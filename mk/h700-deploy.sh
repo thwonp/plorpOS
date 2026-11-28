@@ -74,13 +74,15 @@ if [ "$MODE" = all ]; then
 	adb shell "chmod +x $CARD/plorpOS/pico8/wget"
 	# PortMaster's runner and what it runs on (plorpos-2wl.10)
 	adb shell "mkdir -p $CARD/plorpOS/h700/portmaster"
-	for f in "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so" "$ROOT/build/h700/glrot.so"; do
+	for f in "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so"; do
 		[ -f "$f" ] && adb push "$f" "$CARD/plorpOS/h700/portmaster/" > /dev/null
 	done
 	if [ -f "$ROOT/build/h700/lib32/libSDL2-2.0.so.0" ]; then
 		adb shell "mkdir -p $CARD/plorpOS/lib32"
 		adb push "$ROOT/build/h700/lib32/libSDL2-2.0.so.0" "$CARD/plorpOS/lib32/" > /dev/null
+		[ -f "$ROOT/build/h700/lib32/glrot.so" ] && adb push "$ROOT/build/h700/lib32/glrot.so" "$CARD/plorpOS/lib32/libglrot.so" > /dev/null
 	fi
+	adb push "$ROOT/build/h700/glrot.so" "$CARD/plorpOS/lib/libglrot.so" > /dev/null
 	adb shell "chmod +x $CARD/plorpOS/h700/portmaster/pm-run.sh $CARD/plorpOS/h700/portmaster/retroarch"
 fi
 case $MODE in muse|all)

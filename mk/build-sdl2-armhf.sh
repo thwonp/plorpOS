@@ -29,6 +29,8 @@ mkdir -p "$DL/src"
 tar -xzf "$DL/SDL2-$SDL_VER.tar.gz" -C "$DL/src"
 # patch(1), not git apply: inside this repo git skips files outside its index, silently.
 patch -s -p1 -d "$DL/src/SDL2-$SDL_VER" < "$ROOT/mk/patches/sdl2-h700.patch"
+# And tools/glrot.c for 32-bit raw-GL ports on a turned panel (RG28XX).
+cp "$ROOT/tools/glrot.c" "$DL/src/glrot.c"
 # ALSA's headers are all SDL needs of it: it loads libasound at run time.
 if [ ! -d "$DL/alsa/usr/include/alsa" ]; then
 	mkdir -p "$DL/alsa"
@@ -75,6 +77,11 @@ if arm-linux-gnueabihf-objdump -T /out/libSDL2-2.0.so.0 | grep -E 'GLIBC_2\.(3[6
 	echo "!! needs glibc newer than BaseOS's 2.35" >&2
 	exit 1
 fi
+mkdir -p /tmp/stub
+echo | arm-linux-gnueabihf-gcc -shared -x c - -o /tmp/stub/libGLESv2.so -Wl,-soname,libGLESv2.so.2
+echo | arm-linux-gnueabihf-gcc -shared -x c - -o /tmp/stub/libEGL.so -Wl,-soname,libEGL.so.1
+arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -std=gnu11 -shared -fPIC -o /out/glrot.so /dl/src/glrot.c \
+	-ldl -Wl,--no-as-needed -L/tmp/stub -lGLESv2 -lEGL
 echo built
 INNER
-ls -la "$OUT/libSDL2-2.0.so.0"
+ls -la "$OUT/libSDL2-2.0.so.0" "$OUT/glrot.so"

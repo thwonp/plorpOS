@@ -245,7 +245,10 @@ elif [ "$PLATFORM" = h700 ]; then
 	mkdir -p "$P/lib32"
 	cp "$B/lib32/libSDL2-2.0.so.0" "$P/lib32/"   # SDL2 for 32-bit ports (mk/build-sdl2-armhf.sh)
 	mkdir -p "$P/h700/portmaster"
-	cp "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$B/pmtools.squashfs" "$B/portcompat.so" "$B/glrot.so" "$P/h700/portmaster/"
+	cp "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$B/pmtools.squashfs" "$B/portcompat.so" "$P/h700/portmaster/"
+	# Raw-GL ports on a turned panel (tools/glrot.c): one name, each process finds its own.
+	cp "$B/glrot.so" "$P/lib/libglrot.so"
+	cp "$B/lib32/glrot.so" "$P/lib32/libglrot.so"
 	mkdir -p "$P/h700/usb-audio"   # USB DACs on the RG35XX H / SP, loaded by launch_frontend.sh (plorpos-2wl.15)
 	cp "$ROOT/sd/h700/usb-audio/"*.ko "$P/h700/usb-audio/"
 	# By soname, as the binaries ask for them; FFmpeg's LGPL text beside it

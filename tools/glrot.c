@@ -18,12 +18,19 @@
  * glBindFramebuffer and glGetIntegerv; the same two are exported here for
  * ports that link libGLESv2 directly.
  *
+ * gl4es ports: SDL's GL library is gl4es, so the game keeps gl4es's own
+ * functions (no wrappers through SDL), and gl4es is pointed at this library
+ * as its GLES and EGL (LIBGL_GLES, LIBGL_EGL in pm-run.sh). Linked against
+ * the real two, every other name falls through to them; eglSwapBuffers here
+ * draws the turned frame once gl4es has flushed its own.
+ *
  * Mapping, as the renderer's: logical (x,y) shows at panel (y, 639-x).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 typedef unsigned int GLenum, GLuint, GLbitfield;
 typedef int GLint, GLsizei;
@@ -165,6 +172,7 @@ static void load(void)
 static GLuint fbo, tex, rb, prog, vbo;
 static int lw, lh;
 static int off;   /* SDL's renderer has the window: it turns its own drawing */
+static int via_egl;   /* our eglSwapBuffers saw the swap: SDL's hook stands aside */
 
 static void teardown(void)
 {
@@ -252,14 +260,20 @@ static void make_prog(void)
 
 /* Before the swap (after = 0): the frame onto the panel, turned, with the
  * app's state as it was afterwards. After it (after = 1): ours bound again. */
+static void turn(void);
+
 void glrot_swap(int after)
+{
+	if (!fbo || via_egl) return;
+	if (after) { p_glBindFramebuffer(GL_FRAMEBUFFER, fbo); return; }
+	turn();
+}
+
+static void turn(void)
 {
 	struct { GLint en, size, stride, type, norm, buf; void *ptr; } va[2];
 	GLint cur_prog, abuf, atex, tex0, vp[4], vao = 0, samp = 0, i;
 	GLboolean sc, bl, dt, cf, st, cm[4];
-
-	if (!fbo) return;
-	if (after) { p_glBindFramebuffer(GL_FRAMEBUFFER, fbo); return; }
 
 	p_glGetIntegerv(GL_CURRENT_PROGRAM, &cur_prog);
 	p_glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &abuf);
@@ -337,9 +351,26 @@ void glGetIntegerv(GLenum pname, GLint *v)
 		*v = 0;
 }
 
+/* gl4es's swap, after its last flush: the frame turned, then the real swap. */
+typedef void *EGLDisplay, *EGLSurface;
+unsigned int eglSwapBuffers(EGLDisplay dpy, EGLSurface surf)
+{
+	static unsigned int (*p_swap)(EGLDisplay, EGLSurface);
+	unsigned int r;
+
+	if (!p_swap) p_swap = (unsigned int (*)(EGLDisplay, EGLSurface))dlsym(RTLD_NEXT, "eglSwapBuffers");
+	if (!fbo) return p_swap(dpy, surf);
+	via_egl = 1;
+	turn();
+	r = p_swap(dpy, surf);
+	p_glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+	return r;
+}
+
 void *glrot_getproc(const char *name)
 {
-	if (!name) return NULL;
+	/* SDL's GL library is gl4es: the game keeps gl4es's functions. */
+	if (!name || getenv("SDL_VIDEO_GL_DRIVER")) return NULL;
 	if (!__builtin_strcmp(name, "glBindFramebuffer")) return (void *)glBindFramebuffer;
 	if (!__builtin_strcmp(name, "glGetIntegerv")) return (void *)glGetIntegerv;
 	return NULL;
