@@ -487,6 +487,48 @@ static void prune(void)
 	CHECK(there("P/Music/Plex"), "Music/Plex went");
 }
 
+/* Ignore Leading Articles (plorpos-uplc): the sort name, and the shelf's two
+ * name orders following it. A library built by hand: three artists, one
+ * album each, in the scan's (strcasecmp) order. */
+static void articles(void)
+{
+	ml_artist ar[3] = { { .first = 0, .n = 1 }, { .first = 1, .n = 1 }, { .first = 2, .n = 1 } };
+	ml_album al[3];
+	ml_lib l = { 0 };
+	int out[3];
+
+	snprintf(ar[0].name, sizeof ar[0].name, "Beck");
+	snprintf(ar[1].name, sizeof ar[1].name, "Radiohead");
+	snprintf(ar[2].name, sizeof ar[2].name, "The Strokes");
+	memset(al, 0, sizeof al);
+	snprintf(al[0].name, sizeof al[0].name, "Odelay");
+	snprintf(al[1].name, sizeof al[1].name, "The Bends");
+	snprintf(al[2].name, sizeof al[2].name, "Is This It");
+	l.artists = ar; l.nartists = 3; l.albums = al; l.nalbums = 3;
+
+	ml_ignore_articles = false;
+	CHECK(!strcmp(ml_sort_name("The Strokes"), "The Strokes"), "off: names as they are");
+	CHECK(ml_shelf_order(&l, ML_BY_ARTIST, false, NULL, out) == 3 && out[2] == 2, "off: The Strokes under T");
+	ml_ignore_articles = true;
+	CHECK(!strcmp(ml_sort_name("The Strokes"), "Strokes"), "The skipped");
+	CHECK(!strcmp(ml_sort_name("a Tribe Called Quest"), "Tribe Called Quest"), "A skipped, any case");
+	CHECK(!strcmp(ml_sort_name("An Horse"), "Horse"), "An skipped");
+	CHECK(!strcmp(ml_sort_name("The"), "The") && !strcmp(ml_sort_name("The "), "The "), "nothing after: kept");
+	CHECK(!strcmp(ml_sort_name("Theory of a Deadman"), "Theory of a Deadman") &&
+	      !strcmp(ml_sort_name("A-ha"), "A-ha") && !strcmp(ml_sort_name("Anthrax"), "Anthrax"),
+	      "only a whole word");
+	CHECK(ml_namecmp("The Strokes", "Radiohead") > 0 && ml_namecmp("The Beatles", "Beck") < 0,
+	      "compares past it");
+	CHECK(ml_shelf_order(&l, ML_BY_ARTIST, false, NULL, out) == 3 &&
+	      out[0] == 0 && out[1] == 1 && out[2] == 2, "artist order: Beck, Radiohead, (The) Strokes");
+	snprintf(ar[2].name, sizeof ar[2].name, "The Beatles");
+	CHECK(ml_shelf_order(&l, ML_BY_ARTIST, false, NULL, out) == 3 &&
+	      out[0] == 2 && out[1] == 0 && out[2] == 1, "artist order: (The) Beatles before Beck");
+	CHECK(ml_shelf_order(&l, ML_BY_ALBUM, false, NULL, out) == 3 &&
+	      out[0] == 1 && out[1] == 2 && out[2] == 0, "album order: (The) Bends, Is This It, Odelay");
+	ml_ignore_articles = false;
+}
+
 int main(void)
 {
 	char cmd[300];
@@ -498,6 +540,7 @@ int main(void)
 	names();
 	scan();
 	orders();
+	articles();
 	card();
 	plex();
 	jellyfin();

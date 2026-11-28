@@ -918,10 +918,10 @@ build-native/logpack-check: tools/logpack-check.c src/logpack.c src/logpack.h FO
 check-playlist: build-native/playlist-check
 	@./build-native/playlist-check
 
-build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.h FORCE
+build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.h src/muselib.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/playlist-check.c src/playlist.c
+	      -o $@ tools/playlist-check.c src/playlist.c src/muselib.c
 
 # Podcast feeds and OPML (plorpos-7ni.2): the reader's edge cases.
 check-podfeed: build-native/podfeed-check

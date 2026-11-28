@@ -13178,9 +13178,9 @@ static menu_result muse_vis_key(app *a, void *ctx, in_button key, int sel)
 /* UI Settings (owner, plorpos-935): how Muse+ looks - its tabs, Now
  * Playing's layout, the Sources offered. */
 #if defined(PLATFORM_MIYOO)   /* the Flip never had Now-Playing Layout: Playback Settings is not there (f1p.58) */
-enum { MU_TABS, MU_SOURCES, MU_ROWS, MU_LAYOUT = -1 };
+enum { MU_TABS, MU_ARTICLES, MU_SOURCES, MU_ROWS, MU_LAYOUT = -1 };
 #else
-enum { MU_TABS, MU_LAYOUT, MU_SOURCES, MU_ROWS };
+enum { MU_TABS, MU_LAYOUT, MU_ARTICLES, MU_SOURCES, MU_ROWS };
 #endif
 
 static int muse_ui_build(void *ctx, menu_row *rows, int max, const char **heading)
@@ -13193,6 +13193,8 @@ static int muse_ui_build(void *ctx, menu_row *rows, int max, const char **headin
 	if (MU_LAYOUT >= 0)
 		rows[MU_LAYOUT > 0 ? MU_LAYOUT : 0] = (menu_row){ "Now-Playing Layout",
 		                                                 np_layout_long() ? "Longer Titles" : "Original", true };
+	/* Ignore Leading Articles (owner, plorpos-uplc): db "muse.articles". */
+	rows[MU_ARTICLES] = (menu_row){ "Ignore Leading Articles", ml_ignore_articles ? "Yes" : "No", true };
 	rows[MU_SOURCES] = (menu_row){ "Visible Sources", NULL, true };
 	return MU_ROWS;
 }
@@ -13203,6 +13205,14 @@ static menu_result muse_ui_key(app *a, void *ctx, in_button key, int sel)
 	if (sel == MU_LAYOUT && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		g_np_long = !np_layout_long();
 		db_set_int(db_dev(), "muse.nplayout", !g_np_long);
+		return MENU_STAY;
+	}
+	if (sel == MU_ARTICLES && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		ml_ignore_articles = !ml_ignore_articles;
+		db_set_int(db_dev(), "muse.articles", ml_ignore_articles);
+		/* The shelf's order now; the Artists tab sees the change itself. */
+		for (int m = 0; m < a->sys.count; m++)
+			if (is_muse(&a->sys.systems[m])) sort_shelf(a, m);
 		return MENU_STAY;
 	}
 	if (key != IN_ACCEPT) return MENU_STAY;
@@ -18261,7 +18271,7 @@ static void muse_set_filter(sysview *v, int ar, int album)
 /* The initial an artist is listed under, for the jump. */
 static int muse_initial(int ar)
 {
-	unsigned char c = (unsigned char)g_muse.artists[ar].name[0];
+	unsigned char c = (unsigned char)ml_sort_name(g_muse.artists[ar].name)[0];
 
 	return isalpha(c) ? toupper(c) : '#';
 }
@@ -18390,7 +18400,17 @@ static void muse_tab_set(int t)
 
 /* The artists of the kind shown, with their album counts. Built again when
  * the library or the kind changes. */
-static struct { int *ix; char (*val)[12]; int n, gen; unsigned card_gen; bool books, off; } g_mar;
+static struct { int *ix; char (*val)[12]; int n, gen; unsigned card_gen; bool books, off, art; } g_mar;
+
+/* Ignore Leading Articles (plorpos-uplc): the Artists tab by sort name, for
+ * every Source - the library and the servers' indexes keep their own order. */
+static int mar_cmp(const void *a, const void *b)
+{
+	int x = *(const int *)a, y = *(const int *)b;
+	int c = ml_namecmp(g_muse.artists[x].name, g_muse.artists[y].name);
+
+	return c ? c : x - y;
+}
 
 static void muse_artists_build(void)
 {
@@ -18398,7 +18418,7 @@ static void muse_artists_build(void)
 	int i, cnt = 0;
 
 	if (g_mar.ix && g_mar.gen == g_muse_gen && g_mar.books == books && g_mar.off == off &&
-	    (!off || g_mar.card_gen == g_muse_card_gen))
+	    g_mar.art == ml_ignore_articles && (!off || g_mar.card_gen == g_muse_card_gen))
 		return;
 	free(g_mar.ix);
 	free(g_mar.val);
@@ -18419,9 +18439,21 @@ static void muse_artists_build(void)
 			for (int k = r->first; k < r->first + r->n; k++) n += muse_offline_has(k);
 			if (!n) continue;
 		}
-		snprintf(g_mar.val[g_mar.n], sizeof g_mar.val[0], "%d", n);
 		g_mar.ix[g_mar.n++] = i;
 	}
+	/* Sorted, then the counts: val goes with ix. */
+	if (ml_ignore_articles) qsort(g_mar.ix, (size_t)g_mar.n, sizeof *g_mar.ix, mar_cmp);
+	for (i = 0; i < g_mar.n; i++) {
+		const ml_artist *r = &g_muse.artists[g_mar.ix[i]];
+		int n = r->n;
+
+		if (off) {
+			n = 0;
+			for (int k = r->first; k < r->first + r->n; k++) n += muse_offline_has(k);
+		}
+		snprintf(g_mar.val[i], sizeof g_mar.val[0], "%d", n);
+	}
+	g_mar.art = ml_ignore_articles;
 	g_mar.gen = g_muse_gen;
 	g_mar.card_gen = g_muse_card_gen;
 	g_mar.books = books;
@@ -23786,7 +23818,11 @@ static char shelf_initial(const char *s)
 /* What the letter jump reads: the title, or on Muse's shelf the artist. */
 static const char *shelf_key(const sysview *v, int i)
 {
-	return v->jump_by_name ? v->list.items[i].name : v->list.items[i].title;
+	const char *k = v->jump_by_name ? v->list.items[i].name : v->list.items[i].title;
+
+	/* Muse's shelf jumps the way it sorts (Ignore Leading Articles, uplc);
+	 * a games shelf never skips them (see shelf_initial). */
+	return v->album ? ml_sort_name(k) : k;
 }
 
 /* The group card i is in for the jump: its initial, or in Muse's year order
@@ -24720,6 +24756,8 @@ static void muse_install(app *a)
 	g_muse = g_walk_lib;
 	memset(&g_walk_lib, 0, sizeof g_walk_lib);
 	g_muse_gen++;
+	/* Every Source arrives here, before its views are built (plorpos-uplc). */
+	ml_ignore_articles = db_get_int(db_dev(), "muse.articles", 0) != 0;
 	for (m = 0; m < a->sys.count; m++)
 		if (is_muse(&a->sys.systems[m])) break;
 	if (!g_walk_ok || g_muse.ntracks == 0 ||
