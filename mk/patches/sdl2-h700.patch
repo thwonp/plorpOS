@@ -55,37 +55,23 @@ index e1b5d74..3ece27c 100644
          test_bit(REL_X, bitmask_rel) && test_bit(REL_Y, bitmask_rel) &&
          test_bit(BTN_MOUSE, bitmask_key)) {
 diff --git a/src/render/opengles2/SDL_render_gles2.c b/src/render/opengles2/SDL_render_gles2.c
-index 43aebda..9937e2d 100644
+index 43aebda..ccbb6ff 100644
 --- a/src/render/opengles2/SDL_render_gles2.c
 +++ b/src/render/opengles2/SDL_render_gles2.c
-@@ -141,6 +141,11 @@ typedef struct
+@@ -141,6 +141,12 @@ typedef struct
      int drawableh;
      GLES2_ProgramCacheEntry *program;
      GLfloat projection[4][4];
 +    /* plorpOS: a portrait panel shown landscape (the RG28XX's 480x640, mounted
-+     * a quarter turn counter-clockwise). SDL_PANEL_CCW=90 makes the window
-+     * target logically drawable-height wide and drawable-width tall; logical
-+     * (x, y) lands on panel pixel (y, H - 1 - x). Off by default. */
++     * a quarter turn counter-clockwise). With SDL_PANEL_CCW=90 the mali video
++     * driver makes the window the landscape picture and this turns it onto
++     * the panel: logical (x, y) lands on panel pixel (y, W - 1 - x), W the
++     * window's width. Off by default. */
 +    SDL_bool rot90;
  } GLES2_DrawStateCache;
  
  typedef struct GLES2_RenderData
-@@ -316,7 +321,13 @@ static void GLES2_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *eve
- 
- static int GLES2_GetOutputSize(SDL_Renderer *renderer, int *w, int *h)
- {
--    SDL_GL_GetDrawableSize(renderer->window, w, h);
-+    GLES2_RenderData *data = (GLES2_RenderData *)renderer->driverdata;
-+
-+    if (data && data->drawstate.rot90) {
-+        SDL_GL_GetDrawableSize(renderer->window, h, w);
-+    } else {
-+        SDL_GL_GetDrawableSize(renderer->window, w, h);
-+    }
-     return 0;
- }
- 
-@@ -929,13 +940,31 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
+@@ -929,13 +935,31 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
  
      if (data->drawstate.viewport_dirty) {
          const SDL_Rect *viewport = &data->drawstate.viewport;
@@ -123,7 +109,7 @@ index 43aebda..9937e2d 100644
          }
          data->drawstate.viewport_dirty = SDL_FALSE;
      }
-@@ -952,9 +981,13 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
+@@ -952,9 +976,13 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
      if (data->drawstate.cliprect_enabled && data->drawstate.cliprect_dirty) {
          const SDL_Rect *viewport = &data->drawstate.viewport;
          const SDL_Rect *rect = &data->drawstate.cliprect;
@@ -140,7 +126,7 @@ index 43aebda..9937e2d 100644
          data->drawstate.cliprect_dirty = SDL_FALSE;
      }
  
-@@ -1915,6 +1948,36 @@ static int GLES2_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
+@@ -1915,6 +1943,36 @@ static int GLES2_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
  
      SDL_GetRendererOutputSize(renderer, &w, &h);
  
@@ -177,7 +163,7 @@ index 43aebda..9937e2d 100644
      data->glReadPixels(rect->x, renderer->target ? rect->y : (h - rect->y) - rect->h,
                         rect->w, rect->h, GL_RGBA, GL_UNSIGNED_BYTE, temp_pixels);
      if (GL_CheckError("glReadPixels()", renderer) < 0) {
-@@ -2216,6 +2279,10 @@ static SDL_Renderer *GLES2_CreateRenderer(SDL_Window *window, Uint32 flags)
+@@ -2216,6 +2274,10 @@ static SDL_Renderer *GLES2_CreateRenderer(SDL_Window *window, Uint32 flags)
      data->drawstate.clear_color = 0xFFFFFFFF;
      data->drawstate.projection[3][0] = -1.0f;
      data->drawstate.projection[3][3] = 1.0f;
@@ -216,10 +202,10 @@ index 04a1fdf..2810112 100644
  #endif
 diff --git a/src/video/mali-fbdev/SDL_malivideo.c b/src/video/mali-fbdev/SDL_malivideo.c
 new file mode 100644
-index 0000000..18cde40
+index 0000000..45df4d8
 --- /dev/null
 +++ b/src/video/mali-fbdev/SDL_malivideo.c
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,223 @@
 +/*
 +  Simple DirectMedia Layer
 +  Copyright (C) 1997-2024 Sam Lantinga <slouken@libsdl.org>
@@ -294,6 +280,17 @@ index 0000000..18cde40
 +    SDL_zero(mode);
 +    mode.w = v.xres;
 +    mode.h = v.yres;
++    /* plorpOS: a portrait panel shown landscape (SDL_PANEL_CCW=90, the
++     * RG28XX). The display, and every window, is the landscape picture; the
++     * GLES2 renderer turns it onto the panel, and the EGL surface stays the
++     * panel's own (MALI_CreateWindow). */
++    {
++        const char *ccw = SDL_getenv("SDL_PANEL_CCW");
++        if (ccw && SDL_atoi(ccw) == 90 && v.yres > v.xres) {
++            mode.w = v.yres;
++            mode.h = v.xres;
++        }
++    }
 +    mode.format = v.bits_per_pixel == 16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_ARGB8888;
 +    mode.refresh_rate = 60;
 +    if (SDL_AddBasicVideoDisplay(&mode) < 0) {
@@ -346,6 +343,13 @@ index 0000000..18cde40
 +    window->flags |= SDL_WINDOW_FULLSCREEN | SDL_WINDOW_OPENGL;
 +    data->native.width = mode->w;
 +    data->native.height = mode->h;
++    {
++        const char *ccw = SDL_getenv("SDL_PANEL_CCW");
++        if (ccw && SDL_atoi(ccw) == 90 && mode->w > mode->h) {
++            data->native.width = mode->h;   /* the panel itself */
++            data->native.height = mode->w;
++        }
++    }
 +
 +    data->egl_surface = SDL_EGL_CreateSurface(_this, (NativeWindowType)&data->native);
 +    if (data->egl_surface == EGL_NO_SURFACE) {
