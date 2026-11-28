@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: MIT */
+/* What a system's folder lists (src/library.c lib_scan, plorpos-tcx9): games
+ * one folder down, disc sets as one game, genre folders as their games, and a
+ * game copied into a subfolder found although the cache was written before. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utime.h>
+
+#include "../src/library.h"
+
+static int failures;
+static char root[256];
+
+#define CHECK(cond, what) do { if (cond) printf("ok   %s\n", what); \
+	else { printf("FAIL %s\n", what); failures++; } } while (0)
+
+static void touch(const char *rel)
+{
+	char p[1024], *s;
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/%s", root, rel);
+	for (s = p + strlen(root) + 1; (s = strchr(s, '/')); s++) { *s = '\0'; mkdir(p, 0755); *s = '/'; }
+	if ((f = fopen(p, "w"))) fclose(f);
+}
+
+static const game_entry *find(const game_list *l, const char *name)
+{
+	for (int i = 0; i < l->count; i++)
+		if (!strcmp(l->items[i].name, name)) return &l->items[i];
+	return NULL;
+}
+
+static int has(const game_list *l, const char *name, const char *file)
+{
+	const game_entry *g = find(l, name);
+
+	return g && !strcmp(g->file, file);
+}
+
+int main(void)
+{
+	game_list l = { 0 };
+	char roms[300], cache[300], sub[600], cmd[400];
+	struct utimbuf t = { 1000000000, 1000000000 };
+
+	snprintf(root, sizeof root, "/tmp/libscan-check.%d", (int)getpid());
+	snprintf(roms, sizeof roms, "%s/Roms", root);
+	snprintf(cache, sizeof cache, "%s/cache", root);
+	mkdir(root, 0755);
+	touch("Roms/SNES/Top.sfc");
+	touch("Roms/SNES/RPG/Chrono Trigger (USA).sfc");
+	touch("Roms/SNES/RPG/Secret of Mana.sfc");
+	touch("Roms/SNES/RPG/readme.txt");
+	touch("Roms/SNES/Deeper/Sub/Hidden.sfc");
+	touch("Roms/SNES/Top/Other.sfc");
+	touch("Roms/SNES/Dupes/Top.sfc");
+	lib_scan(roms, "SNES", "sfc,smc", &l);
+	CHECK(l.count == 3, "SNES: Top + 2 RPG games + nothing else (3)");
+	CHECK(has(&l, "Chrono Trigger (USA)", "RPG/Chrono Trigger (USA).sfc"), "a game one folder down, named by its file");
+	CHECK(find(&l, "Chrono Trigger (USA)") && !strcmp(find(&l, "Chrono Trigger (USA)")->title, "Chrono Trigger"),
+	      "its title cut like any other");
+	CHECK(has(&l, "Secret of Mana", "RPG/Secret of Mana.sfc"), "and its neighbour");
+	CHECK(!find(&l, "readme") && !find(&l, "Hidden") && !find(&l, "Other"),
+	      "no stray file, nothing two down, a folder shadowed by a file left alone");
+	CHECK(has(&l, "Top", "Top.sfc"), "a name already listed is not listed twice");
+	lib_free(&l);
+
+	touch("Roms/PS1/FF7/FF7 (Disc 1).chd");
+	touch("Roms/PS1/FF7/FF7 (Disc 2).chd");
+	touch("Roms/PS1/FF7/FF7 (Disc 3).chd");
+	touch("Roms/PS1/RPG/Xenogears (Disc 1).chd");
+	touch("Roms/PS1/RPG/Xenogears (Disc 2).chd");
+	touch("Roms/PS1/RPG/Legend of Dragoon.chd");
+	touch("Roms/PS1/Ape/Ape Escape.cue");
+	touch("Roms/PS1/Ape/Ape Escape.bin");
+	touch("Roms/PS1/Multi/Game A.cue");
+	touch("Roms/PS1/Multi/Game A.bin");
+	touch("Roms/PS1/Multi/Game B.cue");
+	touch("Roms/PS1/Multi/Game B (Track 2).bin");
+	touch("Roms/PS1/Set/Set.m3u");
+	touch("Roms/PS1/Set/Set (Disc 1).chd");
+	touch("Roms/PS1/Set/Other Game.chd");
+	touch("Roms/PS1/Single/Only.chd");
+	lib_scan(roms, "PS1", "chd,cue,m3u,pbp,bin,iso", &l);
+	CHECK(has(&l, "FF7", "FF7/FF7 (Disc 1).chd"), "discs differing by (Disc N): one game, Disc 1");
+	CHECK(has(&l, "Xenogears (Disc 1)", "RPG/Xenogears (Disc 1).chd") &&
+	      has(&l, "Legend of Dragoon", "RPG/Legend of Dragoon.chd"), "a genre folder of discs: each file");
+	CHECK(has(&l, "Ape", "Ape/Ape Escape.cue"), "one cue and its bin: one game, the cue");
+	CHECK(has(&l, "Game A", "Multi/Game A.cue") && has(&l, "Game B", "Multi/Game B.cue") &&
+	      !find(&l, "Game B (Track 2)"), "several cues: each cue, their bins not listed");
+	CHECK(has(&l, "Set", "Set/Set.m3u") && !find(&l, "Other Game"), "an .m3u: the folder is one game");
+	CHECK(has(&l, "Only", "Single/Only.chd") || has(&l, "Single", "Single/Only.chd"), "a lone disc: one game");
+	CHECK(has(&l, "Single", "Single/Only.chd"), "...named after its folder, as before");
+	CHECK(l.count == 9, "PS1: 9 games");
+	lib_free(&l);
+
+	/* The cache: written, trusted, then a game copied into RPG/ is found. */
+	lib_cache_dir(cache);
+	lib_cache_use(true);
+	snprintf(sub, sizeof sub, "%s/SNES/RPG", roms);
+	utime(sub, &t);
+	lib_scan(roms, "SNES", "sfc,smc", &l);
+	CHECK(l.count == 3, "cache written (3)");
+	lib_free(&l);
+	lib_scan(roms, "SNES", "sfc,smc", &l);
+	CHECK(l.count == 3, "cache read (3)");
+	lib_free(&l);
+	touch("Roms/SNES/RPG/Terranigma.sfc");     /* the subfolder's mtime moves; the top's does not */
+	lib_scan(roms, "SNES", "sfc,smc", &l);
+	CHECK(l.count == 4 && find(&l, "Terranigma"), "a game copied into a subfolder is found");
+	lib_free(&l);
+
+	snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
+	if (system(cmd) != 0) { }
+	printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);
+	return failures != 0;
+}

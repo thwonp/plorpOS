@@ -96,6 +96,109 @@ bool lib_folder_game(const char *dirpath, char *out, size_t outsz)
 	return true;
 }
 
+static bool is_file(const char *full, const struct dirent *e);
+
+/* A name with its extension and any "(Disc N)" / "(CD N)" taken out, for
+ * telling one game's discs from several games. */
+static void disc_stem(const char *name, char *out, size_t n)
+{
+	const char *dot = strrchr(name, '.');
+	size_t len = dot && dot != name ? (size_t)(dot - name) : strlen(name), o = 0, i;
+
+	for (i = 0; i < len && o + 1 < n; i++) {
+		if (name[i] == '(' && (!strncasecmp(name + i + 1, "disc ", 5) || !strncasecmp(name + i + 1, "cd ", 3))) {
+			const char *close = memchr(name + i, ')', len - i);
+
+			if (close) {
+				i = (size_t)(close - name);
+				while (o > 0 && out[o - 1] == ' ') o--;   /* "Game (Disc 1)" -> "Game" */
+				continue;
+			}
+		}
+		out[o++] = name[i];
+	}
+	while (o > 0 && out[o - 1] == ' ') o--;
+	out[o] = '\0';
+}
+
+static bool ext_is(const char *name, const char *const *list)
+{
+	const char *ext = ext_of(name);
+
+	for (; ext && *list; list++)
+		if (!strcasecmp(ext, *list)) return true;
+	return false;
+}
+
+int lib_subfolder(const char *sysdir, const char *sub, const char *exts, lib_emit emit, void *ctx)
+{
+	static const char *const SHEETS[] = { "cue", "ccd", "toc", NULL };
+	static const char *const TRACKS[] = { "bin", "img", "sub", "wav", NULL };
+	char dir[LIB_PATH * 2], (*names)[LIB_NAME] = NULL, stem[LIB_NAME], first[LIB_NAME] = "";
+	int n = 0, cap = 0, sheets = 0, discs = 0, i, games = 0;
+	bool m3u = false, one_title = true, other = false;
+	struct dirent *e;
+	DIR *d;
+
+	if (snprintf(dir, sizeof dir, "%s/%s", sysdir, sub) >= (int)sizeof dir || !(d = opendir(dir)))
+		return 0;
+	while ((e = readdir(d))) {
+		char full[LIB_PATH * 3];
+
+		if (e->d_name[0] == '.' || strlen(e->d_name) >= LIB_NAME) continue;
+		snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
+		if (!is_file(full, e)) continue;
+		if (n == cap) {
+			void *bigger = realloc(names, (size_t)(cap ? cap * 2 : 32) * sizeof *names);
+
+			if (!bigger) break;
+			names = bigger;
+			cap = cap ? cap * 2 : 32;
+		}
+		snprintf(names[n++], LIB_NAME, "%s", e->d_name);
+	}
+	closedir(d);
+	for (i = 0; i < n; i++) {
+		const char *ext = ext_of(names[i]);
+
+		if (ext && !strcasecmp(ext, "m3u")) m3u = true;
+		if (ext_is(names[i], SHEETS)) sheets++;
+		if (disc_rank(names[i]) >= 0) {
+			discs++;
+			disc_stem(names[i], stem, sizeof stem);
+			if (!first[0]) snprintf(first, sizeof first, "%s", stem);
+			else if (strcasecmp(first, stem) && !(sheets && ext_is(names[i], TRACKS))) one_title = false;
+		} else if (ext_allowed(ext, exts)) {
+			other = true;
+		}
+	}
+	/* A track named after its sheet is the same title, so a cue/bin pair
+	 * reads as one; a different .bin beside a single sheet is still a track. */
+	if (m3u || sheets == 1 || (discs > 0 && one_title && !other)) {
+		char inside[LIB_NAME], file[LIB_PATH];
+
+		if (lib_folder_game(dir, inside, sizeof inside) &&
+		    snprintf(file, sizeof file, "%s/%s", sub, inside) < (int)sizeof file) {
+			emit(ctx, file, sub, true);
+			games = 1;
+		}
+	} else {
+		for (i = 0; i < n; i++) {
+			char file[LIB_PATH], name[LIB_NAME], *dot;
+
+			if (!ext_allowed(ext_of(names[i]), exts)) continue;
+			if (sheets && ext_is(names[i], TRACKS)) continue;
+			if (snprintf(file, sizeof file, "%s/%s", sub, names[i]) >= (int)sizeof file) continue;
+			snprintf(name, sizeof name, "%s", names[i]);
+			if ((dot = strrchr(name, '.')) && dot != name) *dot = '\0';
+			emit(ctx, file, name, false);
+			games++;
+		}
+	}
+	free(names);
+	return games;
+}
+
 static int game_cmp(const void *pa, const void *pb)
 {
 	return lib_order(pa, pb);
@@ -198,8 +301,12 @@ void lib_cache_dir(const char *dir)
 }
 void lib_cache_use(bool read) { g_cache_read = read; }
 
-#define LIBC_MAGIC "LIBC0001"
-typedef struct { char magic[8]; int64_t mtime; uint32_t exts, count, skipped, entry; } libc_hdr;
+/* 0002 (plorpos-tcx9): the subfolders read, with their mtimes, after the
+ * skipped names - a game copied into one changes only its mtime, so each is
+ * checked by a stat (no directory read) before the cache is trusted. */
+#define LIBC_MAGIC "LIBC0002"
+typedef struct { char magic[8]; int64_t mtime; uint32_t exts, count, skipped, entry, nsub; } libc_hdr;
+typedef struct { char name[LIB_NAME]; int64_t mtime; } libc_sub;
 
 static uint32_t libc_hash(const char *s)
 {
@@ -218,10 +325,12 @@ static void libc_path(char *out, size_t n, const char *folder, const char *suffi
 	snprintf(out, n, "%s/%s.bin%s", g_cache_dir, flat, suffix);
 }
 
-static void libc_save(const char *folder, const char *exts, time_t mtime, const game_list *l)
+static void libc_save(const char *folder, const char *exts, time_t mtime, const game_list *l,
+                      const libc_sub *subs, int nsub)
 {
 	char path[640], tmp[648];
-	libc_hdr h = { LIBC_MAGIC, (int64_t)mtime, libc_hash(exts), (uint32_t)l->count, (uint32_t)l->skipped, (uint32_t)sizeof(game_entry) };
+	libc_hdr h = { LIBC_MAGIC, (int64_t)mtime, libc_hash(exts), (uint32_t)l->count, (uint32_t)l->skipped,
+	               (uint32_t)sizeof(game_entry), (uint32_t)nsub };
 	FILE *f;
 	int i;
 
@@ -231,6 +340,10 @@ static void libc_save(const char *folder, const char *exts, time_t mtime, const 
 	if (!(f = fopen(tmp, "wb"))) return;
 	fwrite(&h, sizeof h, 1, f);
 	fwrite(l->skipped_eg, sizeof l->skipped_eg, 1, f);
+	for (i = 0; i < nsub; i++) {
+		fwrite(subs[i].name, strlen(subs[i].name) + 1, 1, f);
+		fwrite(&subs[i].mtime, sizeof subs[i].mtime, 1, f);
+	}
 	for (i = 0; i < l->count; i++) {
 		const game_entry *g = &l->items[i];
 
@@ -244,7 +357,7 @@ static void libc_save(const char *folder, const char *exts, time_t mtime, const 
 
 /* True and `out` filled when the file matches; false on any doubt (the caller
  * then reads the card). */
-static bool libc_load(const char *folder, const char *exts, time_t mtime, game_list *out)
+static bool libc_load(const char *sysdir, const char *folder, const char *exts, time_t mtime, game_list *out)
 {
 	char path[640];
 	libc_hdr h;
@@ -264,11 +377,23 @@ static bool libc_load(const char *folder, const char *exts, time_t mtime, game_l
 	f = NULL;
 	memcpy(&h, buf, sizeof h);
 	if (memcmp(h.magic, LIBC_MAGIC, 8) || h.mtime != (int64_t)mtime || h.exts != libc_hash(exts)
-	    || h.entry != sizeof(game_entry) || h.count > 200000 || h.skipped > 100000) goto bad;
+	    || h.entry != sizeof(game_entry) || h.count > 200000 || h.skipped > 100000 || h.nsub > 100000) goto bad;
 	p = buf + sizeof h;
 	end = buf + len;
 	memcpy(out->skipped_eg, p, sizeof out->skipped_eg);
 	p += sizeof out->skipped_eg;
+	for (i = 0; i < h.nsub; i++) {   /* each subfolder as it was, or the card is read */
+		unsigned char *z = memchr(p, 0, (size_t)(end - p));
+		char sub[LIB_PATH * 3];
+		struct stat st;
+		int64_t was;
+
+		if (!z || (size_t)(end - z - 1) < sizeof was) goto bad;
+		memcpy(&was, z + 1, sizeof was);
+		snprintf(sub, sizeof sub, "%s/%s", sysdir, (const char *)p);
+		if (stat(sub, &st) != 0 || (int64_t)st.st_mtime != was) goto bad;
+		p = z + 1 + sizeof was;
+	}
 	if (h.count && !(list = calloc(h.count, sizeof *list))) goto bad;
 	for (i = 0; i < h.count; i++) {
 		char *dst[3] = { list[i].file, list[i].name, list[i].title };
@@ -299,9 +424,43 @@ bad:
 	return false;
 }
 
+/* lib_scan's pass 2 collects a subfolder's games through this. */
+struct scan_ctx { game_entry **list; int *n, *cap; const char *dirpath; };
+
+static void scan_add(void *ctx, const char *file, const char *name, bool folder)
+{
+	struct scan_ctx *c = ctx;
+	game_entry *g;
+	struct stat st;
+	char full[LIB_PATH * 3];
+
+	for (int k = 0; k < *c->n; k++)
+		if (!strcasecmp((*c->list)[k].name, name)) return;
+	if (*c->n == *c->cap) {
+		/* Grow cap only once the memory is actually there. */
+		game_entry *bigger = realloc(*c->list, (size_t)*c->cap * 2 * sizeof **c->list);
+
+		if (!bigger) return;
+		*c->list = bigger;
+		*c->cap *= 2;
+	}
+	g = &(*c->list)[(*c->n)++];
+	memset(g, 0, sizeof *g);
+	snprintf(g->file, sizeof g->file, "%s", file);
+	snprintf(g->name, sizeof g->name, "%s", name);
+	/* A disc set's FOLDER mtime (copying a disc into it touches the folder);
+	 * a game file's own. */
+	if (folder) snprintf(full, sizeof full, "%s/%s", c->dirpath, name);
+	else snprintf(full, sizeof full, "%s/%s", c->dirpath, file);
+	if (stat(full, &st) == 0) g->added = (long)st.st_mtime;
+	lib_title(g->name, g->title, sizeof g->title);
+}
+
 bool lib_scan(const char *roms_root, const char *folder, const char *exts,
               game_list *out)
 {
+	libc_sub *subs = NULL;
+	int nsub = 0, subcap = 0;
 	char dirpath[LIB_PATH * 2];
 	DIR *d;
 	struct dirent *e;
@@ -316,7 +475,7 @@ bool lib_scan(const char *roms_root, const char *folder, const char *exts,
 	out->skipped = 0;
 	snprintf(dirpath, sizeof dirpath, "%s/%s", roms_root, folder);
 	have_dst = g_cache_dir[0] && stat(dirpath, &dst) == 0;
-	if (have_dst && libc_load(folder, exts, dst.st_mtime, out)) return out->count > 0;
+	if (have_dst && libc_load(dirpath, folder, exts, dst.st_mtime, out)) return out->count > 0;
 	d = opendir(dirpath);
 	if (!d) return false;
 	list = malloc((size_t)cap * sizeof *list);
@@ -364,61 +523,56 @@ bool lib_scan(const char *roms_root, const char *folder, const char *exts,
 		n++;
 	}
 
-	/* Pass 2: a subfolder holding a disc image is a game too -- one entry
-	 * named after the folder, launching the image inside it. Skip a folder
+	/* Pass 2: a subfolder's games (lib_subfolder, plorpos-tcx9) - the folder
+	 * as one game (a disc set), or each game file in it. Skip a folder
 	 * shadowed by a same-named top-level file so the two layouts cannot
-	 * double up. */
+	 * double up, and a file whose name a game already has (saves go by
+	 * name). Every subfolder read is noted for the cache. */
 	files_n = n;
 	rewinddir(d);
-	while ((e = readdir(d))) {
-		char full[LIB_PATH * 3], inside[LIB_NAME];
-		bool shadowed = false;
-		if (e->d_name[0] == '.') continue;
-		snprintf(full, sizeof full, "%s/%s", dirpath, e->d_name);
-		if (!is_dir(full, e)) continue;
-		for (int k = 0; k < files_n; k++)
-			if (strcasecmp(list[k].name, e->d_name) == 0) { shadowed = true; break; }
-		if (shadowed) continue;
-		if (!lib_folder_game(full, inside, sizeof inside)) {
-			char shown[LIB_NAME];
+	{
+		struct scan_ctx sc = { &list, &n, &cap, dirpath };
 
-			snprintf(shown, sizeof shown, "%.*s/", LIB_NAME - 2, e->d_name);
-			note_skip(out, shown);
-			continue;
-		}
-		if (n == cap) {
-			/* Grow cap only once the memory is actually there. Doubling it
-			 * first and then bailing would leave the second pass believing
-			 * there is room in a buffer that never grew. */
-			game_entry *bigger = realloc(list, (size_t)cap * 2 * sizeof *list);
-			if (!bigger) break;
-			list = bigger;
-			cap *= 2;
-		}
-		memset(&list[n], 0, sizeof list[n]);
-		snprintf(list[n].file, sizeof list[n].file, "%s/%s", e->d_name, inside);
-		snprintf(list[n].name, sizeof list[n].name, "%s", e->d_name);
-		{   /* The FOLDER's mtime, not the disc image's. The folder is the
-		     * game here, and copying a disc into it touches the folder. */
+		while ((e = readdir(d))) {
+			char full[LIB_PATH * 3];
+			bool shadowed = false;
 			struct stat st;
-			char dirfull[LIB_PATH * 3];
 
-			snprintf(dirfull, sizeof dirfull, "%s/%s", dirpath, e->d_name);
-			if (stat(dirfull, &st) == 0) list[n].added = (long)st.st_mtime;
+			if (e->d_name[0] == '.' || strlen(e->d_name) >= LIB_NAME) continue;
+			snprintf(full, sizeof full, "%s/%s", dirpath, e->d_name);
+			if (!is_dir(full, e)) continue;
+			if (nsub == subcap) {
+				libc_sub *bigger = realloc(subs, (size_t)(subcap ? subcap * 2 : 16) * sizeof *subs);
+
+				if (bigger) { subs = bigger; subcap = subcap ? subcap * 2 : 16; }
+			}
+			if (nsub < subcap && stat(full, &st) == 0) {
+				snprintf(subs[nsub].name, sizeof subs[nsub].name, "%s", e->d_name);
+				subs[nsub++].mtime = (int64_t)st.st_mtime;
+			}
+			for (int k = 0; k < files_n; k++)
+				if (strcasecmp(list[k].name, e->d_name) == 0) { shadowed = true; break; }
+			if (shadowed) continue;
+			if (!lib_subfolder(dirpath, e->d_name, exts, scan_add, &sc)) {
+				char shown[LIB_NAME];
+
+				snprintf(shown, sizeof shown, "%.*s/", LIB_NAME - 2, e->d_name);
+				note_skip(out, shown);
+			}
 		}
-		lib_title(list[n].name, list[n].title, sizeof list[n].title);
-		n++;
 	}
 	closedir(d);
 
 	if (n == 0) {
 		free(list);
-		if (have_dst) libc_save(folder, exts, dst.st_mtime, out);
+		if (have_dst) libc_save(folder, exts, dst.st_mtime, out, subs, nsub);
+		free(subs);
 		return false;
 	}
 	qsort(list, (size_t)n, sizeof *list, game_cmp);
 	out->items = list;
 	out->count = n;
-	if (have_dst) libc_save(folder, exts, dst.st_mtime, out);
+	if (have_dst) libc_save(folder, exts, dst.st_mtime, out, subs, nsub);
+	free(subs);
 	return true;
 }

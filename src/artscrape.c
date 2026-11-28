@@ -574,6 +574,24 @@ static bool ext_allowed(const char *name, const char *exts)
  * .media/<folder>.png - unless a file of the same stem already is that game.
  * ScreenScraper is asked by the folder's name with the launched image's
  * extension (plorpos-5tm.25). */
+/* One of a subfolder's games (lib_subfolder): its name, and the extension
+ * of the file that launches it. A name already listed is the shelf's
+ * duplicate and is skipped, as lib_scan skips it. */
+static void rom_add(void *ctx, const char *file, const char *name, bool folder)
+{
+	const char *dot = strrchr(file, '.');
+	int k;
+
+	(void)ctx;
+	(void)folder;
+	if (g_nroms >= ENTRIES_MAX || strlen(name) >= NAME_MAX_) return;
+	for (k = 0; k < g_nroms; k++)
+		if (!strcasecmp(g_roms[k], name)) return;
+	snprintf(g_roms[g_nroms], NAME_MAX_, "%s", name);
+	snprintf(g_rext[g_nroms], sizeof g_rext[0], "%s", dot && !strchr(dot, '/') ? dot : "");
+	g_nroms++;
+}
+
 static void read_roms(const char *dir, const char *exts)
 {
 	DIR *d = opendir(dir);
@@ -606,10 +624,11 @@ static void read_roms(const char *dir, const char *exts)
 	{
 		int files = g_nroms, k;
 
+		/* A subfolder's games by the shelf's own rule (lib_subfolder,
+		 * plorpos-tcx9), so what the shelf lists is what gets art. */
 		rewinddir(d);
 		while ((e = readdir(d)) && g_nroms < ENTRIES_MAX) {
-			char full[ARTPATH_MAX], inside[NAME_MAX_];
-			const char *dot;
+			char full[ARTPATH_MAX];
 			struct stat st;
 
 			if (e->d_name[0] == '.') continue;
@@ -619,12 +638,7 @@ static void read_roms(const char *dir, const char *exts)
 			for (k = 0; k < files; k++)
 				if (!strcasecmp(g_roms[k], e->d_name)) break;
 			if (k < files) continue;
-			if (!lib_folder_game(full, inside, sizeof inside)) continue;
-			if (snprintf(g_roms[g_nroms], NAME_MAX_, "%s", e->d_name)
-			    >= NAME_MAX_) continue;
-			dot = strrchr(inside, '.');
-			snprintf(g_rext[g_nroms], sizeof g_rext[0], "%s", dot ? dot : "");
-			g_nroms++;
+			lib_subfolder(dir, e->d_name, exts, rom_add, NULL);
 		}
 	}
 	closedir(d);

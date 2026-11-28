@@ -61,6 +61,18 @@ bool lib_is_disc(const char *name);
  * launches (.m3u first) in out. */
 bool lib_folder_game(const char *dirpath, char *out, size_t outsz);
 
+/* The games one subfolder of a system holds (plorpos-tcx9): Roms/<System>/
+ * <sub>/ is ONE game - named after the folder, launching its best disc - when
+ * it holds an .m3u, a single .cue/.ccd/.toc (with its tracks), or disc images
+ * that differ only by "(Disc N)" (one image included). Otherwise every file of
+ * an allowed extension in it is a game of its own, named after the file; a
+ * folder of cue sheets keeps their .bin/.img tracks off the list. Deeper
+ * folders are not looked in. `emit` is called once per game with the launch
+ * path relative to the system folder ("<sub>/<file>"), the game's name, and
+ * whether it is the folder that is the game. The number of games. */
+typedef void (*lib_emit)(void *ctx, const char *file, const char *name, bool folder);
+int lib_subfolder(const char *sysdir, const char *sub, const char *exts, lib_emit emit, void *ctx);
+
 bool lib_scan(const char *roms_root, const char *folder, const char *exts,
               game_list *out);
 
