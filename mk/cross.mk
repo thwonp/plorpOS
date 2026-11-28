@@ -199,6 +199,12 @@ $(BUILD)/portcompat.so: tools/portcompat.c
 	$(CC) -O2 $(CPU) -Wall -Wextra -std=gnu11 -shared -fPIC \
 		-o $@ $< -ldl
 
+# Preloaded into ports on a turned panel (RG28XX): raw-GL frames drawn turned.
+$(BUILD)/glrot.so: tools/glrot.c
+	mkdir -p $(BUILD)
+	$(CC) -O2 $(CPU) -Wall -Wextra -std=gnu11 -shared -fPIC \
+		-o $@ $< -ldl
+
 $(BUILD)/setbright: tools/setbright.c
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(CPU) -Wall -std=gnu11 -o $@ $<

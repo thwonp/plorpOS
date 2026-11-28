@@ -78,6 +78,9 @@ if [ -n "${PLORPOS_PM_GUI:-}" ]; then
 else
 	# What BaseOS lacks that a port takes for granted (tools/portcompat.c).
 	export LD_PRELOAD=$HERE/portcompat.so${LD_PRELOAD:+:$LD_PRELOAD}
+	# A portrait panel shown landscape (RG28XX): raw-GL ports drawn turned
+	# (tools/glrot.c). Our SDL turns what its own renderer draws.
+	[ "${SDL_PANEL_CCW:-0}" = 90 ] && [ -f "$HERE/glrot.so" ] && LD_PRELOAD=$HERE/glrot.so:$LD_PRELOAD
 	# Older port scripts source device_info.txt again after control.txt, and
 	# its probe names the system anew: the script is sourced with a RETURN
 	# trap that names ROCKNIX again each time a file it sources finishes

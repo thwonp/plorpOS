@@ -55,10 +55,18 @@ index e1b5d74..3ece27c 100644
          test_bit(REL_X, bitmask_rel) && test_bit(REL_Y, bitmask_rel) &&
          test_bit(BTN_MOUSE, bitmask_key)) {
 diff --git a/src/render/opengles2/SDL_render_gles2.c b/src/render/opengles2/SDL_render_gles2.c
-index 43aebda..ccbb6ff 100644
+index 43aebda..ffe80a9 100644
 --- a/src/render/opengles2/SDL_render_gles2.c
 +++ b/src/render/opengles2/SDL_render_gles2.c
-@@ -141,6 +141,12 @@ typedef struct
+@@ -23,6 +23,7 @@
+ #if SDL_VIDEO_RENDER_OGL_ES2
+ 
+ #include "SDL_hints.h"
++#include <dlfcn.h>
+ #include "../../video/SDL_sysvideo.h" /* For SDL_GL_SwapWindowWithResult */
+ #include "SDL_opengles2.h"
+ #include "../SDL_sysrender.h"
+@@ -141,6 +142,12 @@ typedef struct
      int drawableh;
      GLES2_ProgramCacheEntry *program;
      GLfloat projection[4][4];
@@ -71,7 +79,7 @@ index 43aebda..ccbb6ff 100644
  } GLES2_DrawStateCache;
  
  typedef struct GLES2_RenderData
-@@ -929,13 +935,31 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
+@@ -929,13 +936,31 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
  
      if (data->drawstate.viewport_dirty) {
          const SDL_Rect *viewport = &data->drawstate.viewport;
@@ -109,7 +117,7 @@ index 43aebda..ccbb6ff 100644
          }
          data->drawstate.viewport_dirty = SDL_FALSE;
      }
-@@ -952,9 +976,13 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
+@@ -952,9 +977,13 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
      if (data->drawstate.cliprect_enabled && data->drawstate.cliprect_dirty) {
          const SDL_Rect *viewport = &data->drawstate.viewport;
          const SDL_Rect *rect = &data->drawstate.cliprect;
@@ -126,7 +134,7 @@ index 43aebda..ccbb6ff 100644
          data->drawstate.cliprect_dirty = SDL_FALSE;
      }
  
-@@ -1915,6 +1943,36 @@ static int GLES2_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
+@@ -1915,6 +1944,36 @@ static int GLES2_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
  
      SDL_GetRendererOutputSize(renderer, &w, &h);
  
@@ -163,13 +171,21 @@ index 43aebda..ccbb6ff 100644
      data->glReadPixels(rect->x, renderer->target ? rect->y : (h - rect->y) - rect->h,
                         rect->w, rect->h, GL_RGBA, GL_UNSIGNED_BYTE, temp_pixels);
      if (GL_CheckError("glReadPixels()", renderer) < 0) {
-@@ -2216,6 +2274,10 @@ static SDL_Renderer *GLES2_CreateRenderer(SDL_Window *window, Uint32 flags)
+@@ -2216,6 +2275,18 @@ static SDL_Renderer *GLES2_CreateRenderer(SDL_Window *window, Uint32 flags)
      data->drawstate.clear_color = 0xFFFFFFFF;
      data->drawstate.projection[3][0] = -1.0f;
      data->drawstate.projection[3][3] = 1.0f;
 +    {
 +        const char *ccw = SDL_getenv("SDL_PANEL_CCW");
 +        data->drawstate.rot90 = (ccw && SDL_atoi(ccw) == 90) ? SDL_TRUE : SDL_FALSE;
++        if (data->drawstate.rot90) {
++            /* We turn our own drawing: glrot.so (preloaded into ports, see
++             * plorpOS tools/glrot.c) leaves this window alone. */
++            void (*off)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "glrot_disable");
++            if (off) {
++                off();
++            }
++        }
 +    }
  
      GL_CheckError("", renderer);
@@ -202,10 +218,10 @@ index 04a1fdf..2810112 100644
  #endif
 diff --git a/src/video/mali-fbdev/SDL_malivideo.c b/src/video/mali-fbdev/SDL_malivideo.c
 new file mode 100644
-index 0000000..45df4d8
+index 0000000..0c65526
 --- /dev/null
 +++ b/src/video/mali-fbdev/SDL_malivideo.c
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,295 @@
 +/*
 +  Simple DirectMedia Layer
 +  Copyright (C) 1997-2024 Sam Lantinga <slouken@libsdl.org>
@@ -235,6 +251,7 @@ index 0000000..45df4d8
 +
 +#if defined(SDL_VIDEO_DRIVER_MALI) && defined(SDL_VIDEO_OPENGL_EGL)
 +
++#include <dlfcn.h>
 +#include <fcntl.h>
 +#include <linux/fb.h>
 +#include <sys/ioctl.h>
@@ -385,6 +402,77 @@ index 0000000..45df4d8
 +static SDL_EGL_SwapWindow_impl(MALI)
 +static SDL_EGL_MakeCurrent_impl(MALI)
 +
++/* Raw-GL apps on a turned panel: glrot.so (plorpOS tools/glrot.c), preloaded
++ * into ports only there, draws their frame turned. Found by name, so without
++ * it nothing here does anything. */
++static void (*glrot_mc)(int, int);
++static void (*glrot_sw)(int);
++static void *(*glrot_gp)(const char *);
++static SDL_bool glrot_looked;
++
++static void glrot_look(void)
++{
++    if (glrot_looked) {
++        return;
++    }
++    glrot_looked = SDL_TRUE;
++    glrot_mc = (void (*)(int, int))dlsym(RTLD_DEFAULT, "glrot_make_current");
++    glrot_sw = (void (*)(int))dlsym(RTLD_DEFAULT, "glrot_swap");
++    glrot_gp = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "glrot_getproc");
++}
++
++static int MALI_GLES_MakeCurrentRot(_THIS, SDL_Window *window, SDL_GLContext context)
++{
++    int r = MALI_GLES_MakeCurrent(_this, window, context);
++    SDL_WindowData *data = window ? (SDL_WindowData *)window->driverdata : NULL;
++
++    glrot_look();
++    /* Only a window whose panel is turned: native size is not the window's. */
++    if (r == 0 && context && data && glrot_mc && data->native.width != window->w) {
++        glrot_mc(window->w, window->h);
++    }
++    return r;
++}
++
++/* A new context is current without GL_MakeCurrent (SDL_GL_CreateContext). */
++static SDL_GLContext MALI_GLES_CreateContextRot(_THIS, SDL_Window *window)
++{
++    SDL_GLContext context = MALI_GLES_CreateContext(_this, window);
++    SDL_WindowData *data = window ? (SDL_WindowData *)window->driverdata : NULL;
++
++    glrot_look();
++    if (context && data && glrot_mc && data->native.width != window->w) {
++        glrot_mc(window->w, window->h);
++    }
++    return context;
++}
++
++static int MALI_GLES_SwapWindowRot(_THIS, SDL_Window *window)
++{
++    int r;
++
++    glrot_look();
++    if (glrot_sw) {
++        glrot_sw(0);
++    }
++    r = MALI_GLES_SwapWindow(_this, window);
++    if (glrot_sw) {
++        glrot_sw(1);
++    }
++    return r;
++}
++
++static void *MALI_GL_GetProcAddress(_THIS, const char *proc)
++{
++    void *p = NULL;
++
++    glrot_look();
++    if (glrot_gp) {
++        p = glrot_gp(proc);
++    }
++    return p ? p : SDL_EGL_GetProcAddress(_this, proc);
++}
++
 +static void MALI_Destroy(SDL_VideoDevice *device)
 +{
 +    SDL_free(device);
@@ -410,13 +498,13 @@ index 0000000..45df4d8
 +    device->DestroyWindow = MALI_DestroyWindow;
 +    device->PumpEvents = MALI_PumpEvents;
 +    device->GL_LoadLibrary = MALI_GLES_LoadLibrary;
-+    device->GL_GetProcAddress = SDL_EGL_GetProcAddress;
++    device->GL_GetProcAddress = MALI_GL_GetProcAddress;
 +    device->GL_UnloadLibrary = SDL_EGL_UnloadLibrary;
-+    device->GL_CreateContext = MALI_GLES_CreateContext;
-+    device->GL_MakeCurrent = MALI_GLES_MakeCurrent;
++    device->GL_CreateContext = MALI_GLES_CreateContextRot;
++    device->GL_MakeCurrent = MALI_GLES_MakeCurrentRot;
 +    device->GL_SetSwapInterval = SDL_EGL_SetSwapInterval;
 +    device->GL_GetSwapInterval = SDL_EGL_GetSwapInterval;
-+    device->GL_SwapWindow = MALI_GLES_SwapWindow;
++    device->GL_SwapWindow = MALI_GLES_SwapWindowRot;
 +    device->GL_DeleteContext = SDL_EGL_DeleteContext;
 +    return device;
 +}

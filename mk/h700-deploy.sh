@@ -74,7 +74,7 @@ if [ "$MODE" = all ]; then
 	adb shell "chmod +x $CARD/plorpOS/pico8/wget"
 	# PortMaster's runner and what it runs on (plorpos-2wl.10)
 	adb shell "mkdir -p $CARD/plorpOS/h700/portmaster"
-	for f in "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so"; do
+	for f in "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so" "$ROOT/build/h700/glrot.so"; do
 		[ -f "$f" ] && adb push "$f" "$CARD/plorpOS/h700/portmaster/" > /dev/null
 	done
 	if [ -f "$ROOT/build/h700/lib32/libSDL2-2.0.so.0" ]; then
