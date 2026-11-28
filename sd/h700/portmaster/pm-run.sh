@@ -74,6 +74,8 @@ fi
 
 cd "$(dirname "$1")" || exit 1
 if [ -n "${PLORPOS_PM_GUI:-}" ]; then
+	# Its splash is LOVE, raw GL: turned like a port's on a turned panel.
+	[ "${SDL_PANEL_CCW:-0}" = 90 ] && [ -f "$HERE/glrot.so" ] && export LD_PRELOAD=$HERE/glrot.so${LD_PRELOAD:+:$LD_PRELOAD}
 	bash "$@" plorpos
 else
 	# What BaseOS lacks that a port takes for granted (tools/portcompat.c).
