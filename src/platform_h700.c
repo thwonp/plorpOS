@@ -118,6 +118,15 @@ SDL_Renderer *plat_renderer(void) { return ren; }
 
 /* ---- video ----------------------------------------------------------- */
 
+/* A portrait panel shown landscape (the RG28XX, plorpos-7ny.44): launch_frontend.sh
+ * sets SDL_PANEL_CCW=90 from BaseOS's BASEOS_PANEL_ROTATION_CCW. The GL window's
+ * turn is our SDL's (mk/patches/sdl2-h700.patch); this surface is ours to turn. */
+static bool panel_ccw90(void)
+{
+	const char *e = getenv("SDL_PANEL_CCW");
+	return e && atoi(e) == 90;
+}
+
 bool plat_video_init(void)
 {
 	/* The window is the panel's size, read off fb0: 720x480 on the RG SP,
@@ -159,6 +168,12 @@ bool plat_video_init(void)
 		if (fd >= 0 && ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && v.xres > 0 && v.yres > 0) {
 			panel_w = (int)v.xres;
 			panel_h = (int)v.yres;
+			/* A portrait panel turned to landscape (RG28XX): SDL's GLES2
+			 * renderer turns each frame, so we draw landscape. */
+			if (panel_ccw90() && panel_h > panel_w) {
+				panel_w = (int)v.yres;
+				panel_h = (int)v.xres;
+			}
 		}
 		if (fd >= 0 && ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && v.yres_virtual > 2 * v.yres) {
 			two = v;
@@ -210,15 +225,6 @@ static struct fb_fix_screeninfo ov_fix;
  * and our menu after Continue (plorpos-7ny.36, 2026-10-06). */
 static uint8_t *ov_saved;
 static size_t ov_saved_at, ov_saved_len;
-
-/* A portrait panel shown landscape (the RG28XX, plorpos-7ny.44): launch_frontend.sh
- * sets SDL_PANEL_CCW=90 from BaseOS's BASEOS_PANEL_ROTATION_CCW. The GL window's
- * turn is our SDL's (mk/patches/sdl2-h700.patch); this surface is ours to turn. */
-static bool panel_ccw90(void)
-{
-	const char *e = getenv("SDL_PANEL_CCW");
-	return e && atoi(e) == 90;
-}
 
 bool plat_video_init_over_child(void)
 {
