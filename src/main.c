@@ -11548,7 +11548,17 @@ enum { PS_WAKE, PS_SCREEN_OFF,
 #if !defined(PLATFORM_MIYOO)
        PS_PAUSE_DELAY,
 #endif
-       PS_LOCK, PS_SLEEPRESET, PS_REWIND, PS_COUNT };
+       PS_LOCK, PS_SLEEPRESET, PS_REWIND, PS_RG, PS_COUNT };
+
+/* ReplayGain (plorpos-rhfw), db "muse.rg": 0 Off (default), 1 Track, 2 Album. */
+static const char *const MUSE_RG_LABEL[] = { "Off", "Track", "Album" };
+
+static int muse_rg(void)
+{
+	const int m = db_get_int(db_dev(), "muse.rg", 0);
+
+	return m >= 0 && m <= 2 ? m : 0;
+}
 
 static int muse_set_build(void *ctx, menu_row *rows, int max,
                           const char **heading)
@@ -11587,6 +11597,12 @@ static int muse_set_build(void *ctx, menu_row *rows, int max,
 		rows[PS_REWIND] = (menu_row){ "Auto Rewind", "Off", false };
 	else
 		rows[PS_REWIND] = (menu_row){ "Auto Rewind", auto_rewind_on() ? "On" : "Off", true };
+	/* ReplayGain (owner, plorpos-rhfw): music only, so on a book or podcast
+	 * Source the row says so and is not live, as Auto Rewind is on music. */
+	if (muse_src_shown() == MSRC_MUSIC || srv_of(muse_src_shown()))
+		rows[PS_RG] = (menu_row){ "ReplayGain", MUSE_RG_LABEL[muse_rg()], true };
+	else
+		rows[PS_RG] = (menu_row){ "ReplayGain", "music only", false };
 	/* Now-Playing Layout: UI Settings (plorpos-935); Hotkeys: Muse+'s menu (bn9.14) */
 	return PS_COUNT;
 }
@@ -11792,6 +11808,13 @@ static menu_result muse_set_key(app *a, void *ctx, in_button key, int sel)
 		g_auto_rewind = !auto_rewind_on();
 		db_set_int(db_dev(), "muse.autorewind", g_auto_rewind);
 		musec_set_auto_rewind(g_auto_rewind);
+	}
+	if (sel == PS_RG && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT) &&
+	    (muse_src_shown() == MSRC_MUSIC || srv_of(muse_src_shown()))) {
+		const int m = (muse_rg() + (key == IN_LEFT ? 2 : 1)) % 3;
+
+		db_set_int(db_dev(), "muse.rg", m);
+		musec_set_replaygain(m);
 	}
 	return MENU_STAY;
 }
@@ -26807,6 +26830,7 @@ int main(int argc, char *argv[])
 			musec_set_remote(muse_resolve, muse_owns, muse_stream_failed);
 			musec_set_online(net_online);
 			musec_set_auto_rewind(db_get_int(db_dev(), "muse.autorewind", 0) != 0);
+			musec_set_replaygain(muse_rg());
 			musec_on_resume(muse_resume_hold);
 			musec_on_play_stopped(muse_play_stopped);   /* a finished book: again (5tm.18) */
 			musec_on_state(muse_on_state);      /* Timeline, Sleep Timer (i8d.5/.6) */

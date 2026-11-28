@@ -643,6 +643,7 @@ Sleep leaves music playing: a POWER tap turns off only the screen.
 | **Sleep Button Lock** | `On`: face and shoulder buttons ignored while music plays with the screen dark |
 | **Games Reset Sleep Timer** | a play/pause restarts the Sleep Timer |
 | **Auto Rewind** | books and podcasts: back 3 s after 10 s paused, 10 s after 1 min, 20 s after 5 min, 30 s after 30 min. Off by default |
+| **ReplayGain** | music only: plays tracks at the level their ReplayGain tags ask for. `Track` evens out every song, `Album` keeps an album's own quiet and loud songs. Off by default. Tags only (REPLAYGAIN_* or Opus R128_*); untagged files play as they are. Tag your library with foobar2000, Mp3tag or `rsgain` |
 
 - In the dark, the volume keys and headset buttons work without lighting the
   screen.

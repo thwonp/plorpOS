@@ -14,7 +14,10 @@
  *
  * THE PROTOCOL, one line each way, tab-separated key=value after a verb:
  *
- *   in   PLAY    path=  [at=]  [speed=]   open and play, from `at` seconds
+ *   in   PLAY    path=  [at=]  [speed=]  [rg=track|album]
+ *                                            open and play, from `at` seconds;
+ *                                            rg: ReplayGain from its tags (rg.h)
+ *        RG      mode=track|album|off        ReplayGain for what is playing
  *        PAUSE | RESUME | STOP
  *        SEEK    at=
  *        SPEED   x=                          0.5-2.0, pitch preserved
@@ -25,7 +28,10 @@
  *        ARTIST  dir=                        who a folder of tracks is by
  *   out  READY   proto=2
  *        STATE   state=playing|paused|stopped  path=
- *        META    title= artist= album= len= chapters= codec=
+ *        META    title= artist= album= len= chapters= codec= [rg=]
+ *                                              rg: the dB ReplayGain applies,
+ *                                              "none" for an untagged file;
+ *                                              absent when it is off
  *                                              codec: "FLAC 16/44.1", "MP3 320"
  *        CHAPTER i= at= title=                 one per chapter, after META
  *        POS     at= len=                      about once a second while playing
@@ -43,6 +49,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -60,6 +67,7 @@
 #include "cover.h"
 #include "dec.h"
 #include "pcm.h"
+#include "rg.h"
 #include "tags.h"
 
 #define SOCK_PATH "/tmp/muse.sock"
@@ -68,7 +76,7 @@
 
 typedef enum { ST_STOPPED, ST_PLAYING, ST_PAUSED } st;
 typedef enum { C_NONE, C_PLAY, C_PAUSE, C_RESUME, C_STOP, C_SEEK, C_SPEED,
-               C_SINK } cmd;
+               C_SINK, C_RG } cmd;
 
 /* Everything the two threads share, under one lock. The player thread owns
  * the decoder and the output; the main thread owns the socket. Neither
@@ -85,6 +93,8 @@ static struct {
 	 * socket thread never reaches into the decoder the player thread is
 	 * using. 256 chapters is more than any book this card will carry. */
 	char   title[256], artist[256], album[256], codec[32];
+	int    rg_mode;                   /* RG_*, for META */
+	double rg_db;                     /* what it applies; NAN untagged */
 	int    nch;
 	double ch_at[256];
 	char   ch_title[256][96];
@@ -106,7 +116,7 @@ static struct {
  * So repeats of the SAME verb still merge, where the newest is the only one
  * that means anything - SEEK, SPEED, SINK - and everything else waits its turn. */
 #define QCAP 16
-typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; } qcmd;
+typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; int rg; } qcmd;
 static qcmd Q[QCAP];
 static int  q_head, q_len;               /* under S.mu */
 
@@ -115,7 +125,7 @@ static void q_push(const qcmd *in)
 	int last = (q_head + q_len - 1) % QCAP;
 
 	if (q_len > 0 && Q[last].c == in->c &&
-	    (in->c == C_SEEK || in->c == C_SPEED || in->c == C_SINK)) {
+	    (in->c == C_SEEK || in->c == C_SPEED || in->c == C_SINK || in->c == C_RG)) {
 		Q[last] = *in;
 		return;
 	}
@@ -127,6 +137,7 @@ static void q_push(const qcmd *in)
 static int   g_wake[2] = { -1, -1 };   /* player -> main: something to say */
 static dec  *g_dec;                    /* player thread only */
 static char  g_dev[128] = "default";   /* player thread only */
+static int   g_rg_q = RG_UNITY;        /* player thread only: ReplayGain, Q16 */
 /* The codec, where Muse goes when it has nowhere else: "default" unless the
  * launcher names it in MUSE_CODEC. The Bricks' alsa-lib settles what
  * "default" means once per process, and a process that met a USB DAC there
@@ -210,10 +221,21 @@ static void snapshot(void)
 	}
 }
 
+/* ReplayGain for what is open (plorpos-rhfw): one multiplier from its tags,
+ * kept across seeks and pauses, since those reopen the same file. */
+static const char *rg_tag(void *d, const char *key) { return dec_tag(d, key); }
+
+static void rg_set(int mode)
+{
+	S.rg_mode = mode;
+	g_rg_q = g_dec ? rg_gain(rg_tag, g_dec, mode, &S.rg_db) : RG_UNITY;
+	if (!g_dec) S.rg_db = NAN;
+}
+
 static void handle(const qcmd *q)
 {
 	static const char *const names[] = { "none", "PLAY", "PAUSE", "RESUME", "STOP",
-	                                     "SEEK", "SPEED", "SINK" };
+	                                     "SEEK", "SPEED", "SINK", "RG" };
 
 	if (q->c != C_NONE)
 		pcm_note("%s%s%s", names[q->c], q->c == C_SINK ? " " : "",
@@ -233,6 +255,7 @@ static void handle(const qcmd *q)
 		pcm_drop();
 		if (reopen(q->at)) {
 			snapshot();
+			rg_set(q->rg);
 			S.state = ST_PLAYING;
 			S.ev_meta = S.ev_state = 1;
 			wake();
@@ -322,6 +345,12 @@ static void handle(const qcmd *q)
 		if (S.state == ST_PLAYING) reseek(S.heard);
 		break;
 	}
+	case C_RG:
+		/* Said again by the launcher when the setting changes, for the track
+		 * already playing; META carries the new figure. */
+		rg_set(q->rg);
+		if (g_dec) { S.ev_meta = 1; wake(); }
+		break;
 	case C_STOP:
 		pcm_drop();
 		dec_close(g_dec);
@@ -410,6 +439,7 @@ static void *player(void *arg)
 		 * not wait behind it. */
 		pthread_mutex_unlock(&S.mu);
 		n = dec_read(g_dec, buf, CHUNK);
+		if (n > 0 && g_rg_q != RG_UNITY) rg_apply(buf, n * DEC_CHANNELS, g_rg_q);
 		if (n > 0 && !pcm_write(buf, n)) { n = -1; lost = true; }
 		pthread_mutex_lock(&S.mu);
 
@@ -531,9 +561,15 @@ static void announce(int fd, int all)
 	if (S.ev_meta || (all && S.state != ST_STOPPED)) {
 		int i;
 
-		send_line(fd, "META\ttitle=%s\tartist=%s\talbum=%s\tlen=%.1f\tchapters=%d\tcodec=%s",
+		char rg[24] = "";
+
+		if (S.rg_mode != RG_OFF) {
+			if (isnan(S.rg_db)) snprintf(rg, sizeof rg, "\trg=none");
+			else snprintf(rg, sizeof rg, "\trg=%.2f", S.rg_db);
+		}
+		send_line(fd, "META\ttitle=%s\tartist=%s\talbum=%s\tlen=%.1f\tchapters=%d\tcodec=%s%s",
 		          clean(S.title, a, sizeof a), clean(S.artist, b, sizeof b),
-		          clean(S.album, c, sizeof c), S.len, S.nch, S.codec);
+		          clean(S.album, c, sizeof c), S.len, S.nch, S.codec, rg);
 		for (i = 0; i < S.nch; i++)
 			send_line(fd, "CHAPTER\ti=%d\tat=%.1f\ttitle=%s", i, S.ch_at[i],
 			          clean(S.ch_title[i], a, sizeof a));
@@ -602,6 +638,7 @@ static void command(int fd, const char *line)
 		arg(line, "at", v, sizeof v);    q.at = atof(v);
 		arg(line, "speed", v, sizeof v); q.speed = atof(v);
 		arg(line, "proxy", q.proxy, sizeof q.proxy);
+		arg(line, "rg", v, sizeof v);    q.rg = rg_mode(v);
 		if (q.path[0]) q.c = C_PLAY;
 	} else if (!strncmp(line, "PAUSE", 5))  q.c = C_PAUSE;
 	else if (!strncmp(line, "RESUME", 6))   q.c = C_RESUME;
@@ -617,6 +654,10 @@ static void command(int fd, const char *line)
 	} else if (!strncmp(line, "SINK", 4)) {
 		arg(line, "device", q.dev, sizeof q.dev);
 		if (q.dev[0]) q.c = C_SINK;
+	} else if (!strncmp(line, "RG", 2)) {
+		arg(line, "mode", v, sizeof v);
+		q.rg = rg_mode(v);
+		q.c = C_RG;
 	}
 	if (q.c != C_NONE) {
 		pthread_mutex_lock(&S.mu);

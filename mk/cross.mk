@@ -163,7 +163,7 @@ $(BUILD)/muse: $(MUSE_SRC) $(wildcard src/muse/*.h)
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(CPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
 	      -D_GNU_SOURCE $(MUSE_DEFS) -I$(SYSROOT)/usr/include $(LDFLAGS) $(MUSE_LDFLAGS) -o $@ $(MUSE_SRC) \
-	      -lavformat -lavcodec -lavfilter -lswresample -lavutil -lpthread -ldl
+	      -lavformat -lavcodec -lavfilter -lswresample -lavutil -lpthread -ldl -lm
 
 # Talks to Muse by hand over ssh; the device's BusyBox nc has no -U.
 $(BUILD)/musectl: tools/musectl.c

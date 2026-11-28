@@ -57,6 +57,10 @@ static mu_now  g_now;
  * has none, or the file never opens, this name stands in. */
 static char    g_title_wait[96];
 static bool    g_book;              /* the queue is a book: in order, always */
+/* Playback Settings > ReplayGain (plorpos-rhfw): 0 Off, 1 Track, 2 Album.
+ * Music only: a book or a podcast is never sent it. */
+static int     g_rg;
+static const char *const RG_NAME[] = { "off", "track", "album" };
 static double  g_start_at;          /* where the first PLAY of a queue starts */
 static bool    g_ran_out;           /* see musec_take_ran_out */
 static bool    g_end_cut;           /* see musec_end_cut */
@@ -221,6 +225,14 @@ static int connected(void)
 
 static void play_current(void);
 
+/* Set at start and on a change; a change reaches the music already playing
+ * (sendf says nothing while Muse is not connected). */
+void musec_set_replaygain(int mode)
+{
+	g_rg = mode >= 0 && mode <= 2 ? mode : 0;
+	if (!g_book && g_qn > 0) sendf("RG\tmode=%s", RG_NAME[g_rg]);
+}
+
 /* The resolver's word on what a remote track is, for when the daemon's
  * META has no rate in it. */
 static char g_codec_remote[32];
@@ -318,10 +330,12 @@ static void play_current(void)
 			 * tailscaled where Tailscale is userspace (ts_proxy). */
 			const char *px = ts_proxy();
 
-			sendf("PLAY\tpath=%s\tat=%.1f\tspeed=%.2f%s%s", r.url, g_start_at, g_speed,
-			      px ? "\tproxy=" : "", px ? px : "");
+			sendf("PLAY\tpath=%s\tat=%.1f\tspeed=%.2f%s%s%s%s", r.url, g_start_at, g_speed,
+			      px ? "\tproxy=" : "", px ? px : "",
+			      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "");
 		} else
-			sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f", g_root, q, g_start_at, g_speed);
+			sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s%s", g_root, q, g_start_at, g_speed,
+			      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "");
 		g_nch = 0;                     /* the new file says its own */
 		/* No title until META: the tag, or the name the file has if it has none. */
 		if (remote) snprintf(g_title_wait, sizeof g_title_wait, "%s", r.title);
