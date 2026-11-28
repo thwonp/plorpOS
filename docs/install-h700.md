@@ -66,8 +66,8 @@ Saved Wi-Fi networks (with passwords) are in
 `.userdata/<device>/logs/`.
 
 The RG28XX has no Wi-Fi or Bluetooth, so the network features (downloads,
-scraping, sync, updates over Wi-Fi) are not available on it. Its panel runs at
-about 57.8 Hz, so 60 fps games run about 4% slow with every frame shown.
+scraping, sync, updates over Wi-Fi) are not available on it. plorpOS sets its
+panel to 60 Hz (from 57.7), so games run at full speed.
 
 ### Controls
 
