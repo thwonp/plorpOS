@@ -2,6 +2,7 @@
 /* See dec.h. */
 #include "dec.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,6 +59,7 @@ struct dec {
 	int64_t          given;      /* frames handed over since `base` */
 	AVAudioFifo     *held;       /* the last chain's tail, after a speed change */
 	int              cut;        /* the end came from a read that failed */
+	double           end;        /* file seconds where the audio ends, 0 unknown */
 };
 
 static int build_graph(dec *d, char *err, size_t errn)
@@ -179,6 +181,20 @@ dec *dec_open(const char *path, const char *proxy, double at, double speed, char
 	}
 	d->si = av_find_best_stream(d->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
 	if (d->si < 0 || !codec) { snprintf(err, errn, "no audio in the file"); goto fail; }
+	/* Gapless (plorpos-lit6): an AAC file's last frame is padded out with
+	 * silence that FFmpeg plays, ~8 ms of gap at every join. MP4's edit
+	 * list says where the audio really stops - FFmpeg trims the encoder's
+	 * delay at the start by it but not the padding at the end - so the
+	 * stream's duration is where reading stops. MP3's LAME header and
+	 * Opus's granule positions FFmpeg already honours at both ends. */
+	{
+		const AVStream *st = d->fmt->streams[d->si];
+
+		if (strstr(d->fmt->iformat->name, "mp4") && st->duration > 0 &&
+		    st->duration != AV_NOPTS_VALUE)
+			d->end = (double)(st->duration + (st->start_time != AV_NOPTS_VALUE ? st->start_time : 0)) *
+			         av_q2d(st->time_base);
+	}
 
 	d->cc = avcodec_alloc_context3(codec);
 	if (!d->cc ||
@@ -289,6 +305,14 @@ int dec_read(dec *d, int16_t *buf, int max)
 			/* 0 means the graph already has its end; the next get_frame
 			 * returns the tail and then EOF. */
 		}
+	}
+	/* At the end the container names, not the codec's padding: only at
+	 * normal speed, which is all that music (the gapless case) plays at. */
+	if (d->end > 0 && d->speed > 0.999 && d->speed < 1.001) {
+		double from = dec_pos(d);
+		long left = lround((d->end - from) * DEC_RATE);
+
+		if (left < got) got = left > 0 ? (int)left : 0;
 	}
 	d->given += got;
 	return got;
