@@ -89,22 +89,11 @@ export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 # launch.sh's pad map is the launcher's, by position; PortMaster and its ports
 # take control.txt's, by label - SDL would let the inherited one win.
 unset SDL_GAMECONTROLLERCONFIG
-# The Zero 40's stick rests about 2.5 % off centre (ABS_Y -819 to -901), and
-# gptokeyb2 with a port's small dead zone sent Right over and over. A dead
-# zone on the axes (the kernel's "flat"), which SDL honours only when asked
-# to; the launcher and Diatom read the pad raw and are unaffected. The Zero
-# 28's sticks rest at exactly 0 (its driver filters them).
-[ "$BOARD" = zero40 ] && python3 - << 'PY'
-import fcntl, os, struct
-try:
-    fd = os.open('/dev/input/event2', os.O_RDWR)
-    for code in (0, 1):
-        b = bytearray(24); fcntl.ioctl(fd, 0x80184540 + code, b)
-        v = list(struct.unpack('6i', b)); v[4] = 3000
-        fcntl.ioctl(fd, 0x401845c0 + code, struct.pack('6i', *v))
-except OSError:
-    pass
-PY
+# The Zero 40's stick rests about 2.5 % off centre, and gptokeyb2 with a
+# port's small dead zone sent Right over and over. The image's rc.local sets
+# the pad's dead zone (the kernel's "flat") by name (oakmoss-stickflat
+# magicx-input 3000); SDL honours it only when asked to. The Zero 28's sticks
+# rest at exactly 0 (its driver filters them).
 export SDL_LINUX_JOYSTICK_DEADZONES=1
 if [ ! -f "$PM/PortMaster.sh" ] && [ -f "$HERE/PortMaster.zip" ]; then
     rm -rf "$PMDATA/.install"
