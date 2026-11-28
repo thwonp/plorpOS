@@ -18,6 +18,9 @@
  *                                            open and play, from `at` seconds;
  *                                            rg: ReplayGain from its tags (rg.h)
  *        RG      mode=track|album|off        ReplayGain for what is playing
+ *        EQ      path=                       a ParametricEQ.txt to run (eq.h),
+ *                                            "" for none; the same path again
+ *                                            changes nothing
  *        PAUSE | RESUME | STOP
  *        SEEK    at=
  *        SPEED   x=                          0.5-2.0, pitch preserved
@@ -66,6 +69,7 @@
 
 #include "cover.h"
 #include "dec.h"
+#include "eq.h"
 #include "pcm.h"
 #include "rg.h"
 #include "tags.h"
@@ -76,7 +80,7 @@
 
 typedef enum { ST_STOPPED, ST_PLAYING, ST_PAUSED } st;
 typedef enum { C_NONE, C_PLAY, C_PAUSE, C_RESUME, C_STOP, C_SEEK, C_SPEED,
-               C_SINK, C_RG } cmd;
+               C_SINK, C_RG, C_EQ } cmd;
 
 /* Everything the two threads share, under one lock. The player thread owns
  * the decoder and the output; the main thread owns the socket. Neither
@@ -125,7 +129,8 @@ static void q_push(const qcmd *in)
 	int last = (q_head + q_len - 1) % QCAP;
 
 	if (q_len > 0 && Q[last].c == in->c &&
-	    (in->c == C_SEEK || in->c == C_SPEED || in->c == C_SINK || in->c == C_RG)) {
+	    (in->c == C_SEEK || in->c == C_SPEED || in->c == C_SINK || in->c == C_RG ||
+	     in->c == C_EQ)) {
 		Q[last] = *in;
 		return;
 	}
@@ -138,6 +143,8 @@ static int   g_wake[2] = { -1, -1 };   /* player -> main: something to say */
 static dec  *g_dec;                    /* player thread only */
 static char  g_dev[128] = "default";   /* player thread only */
 static int   g_rg_q = RG_UNITY;        /* player thread only: ReplayGain, Q16 */
+static eq_live g_eq;                   /* player thread only: the EQ (plorpos-3rzo) */
+static char  g_eq_path[PATH_MAX_];     /* player thread only: its file, "" none */
 /* The codec, where Muse goes when it has nowhere else: "default" unless the
  * launcher names it in MUSE_CODEC. The Bricks' alsa-lib settles what
  * "default" means once per process, and a process that met a USB DAC there
@@ -232,12 +239,38 @@ static void rg_set(int mode)
 	if (!g_dec) S.rg_db = NAN;
 }
 
+/* The EQ the launcher picked for this output (plorpos-3rzo). It comes before
+ * every PLAY, so a daemon that restarted gets it back; the same file again is
+ * nothing, and a change is logged once. Swapped at the next chunk, faded. */
+static void eq_load(const char *path)
+{
+	char text[16384];
+	size_t n = 0;
+	FILE *f;
+	eq *e;
+
+	if (!strcmp(path, g_eq_path)) return;
+	snprintf(g_eq_path, sizeof g_eq_path, "%s", path);
+	if (!path[0]) { eq_live_set(&g_eq, NULL); say("eq off"); return; }
+	if ((f = fopen(path, "r"))) { n = fread(text, 1, sizeof text - 1, f); fclose(f); }
+	text[n] = '\0';
+	if (!(e = malloc(sizeof *e))) return;
+	if (!n || eq_parse(text, DEC_RATE, e) < 0) {
+		say("eq %s: not a ParametricEQ profile, off", path);
+		free(e);
+		eq_live_set(&g_eq, NULL);
+		return;
+	}
+	say("eq %s, %d band%s", path, e->n, e->n == 1 ? "" : "s");
+	eq_live_set(&g_eq, e);
+}
+
 static void handle(const qcmd *q)
 {
 	static const char *const names[] = { "none", "PLAY", "PAUSE", "RESUME", "STOP",
-	                                     "SEEK", "SPEED", "SINK", "RG" };
+	                                     "SEEK", "SPEED", "SINK", "RG", "EQ" };
 
-	if (q->c != C_NONE)
+	if (q->c != C_NONE && q->c != C_EQ)
 		pcm_note("%s%s%s", names[q->c], q->c == C_SINK ? " " : "",
 		         q->c == C_SINK ? q->dev : "");
 	switch (q->c) {
@@ -345,6 +378,9 @@ static void handle(const qcmd *q)
 		if (S.state == ST_PLAYING) reseek(S.heard);
 		break;
 	}
+	case C_EQ:
+		eq_load(q->path);
+		break;
 	case C_RG:
 		/* Said again by the launcher when the setting changes, for the track
 		 * already playing; META carries the new figure. */
@@ -440,6 +476,7 @@ static void *player(void *arg)
 		pthread_mutex_unlock(&S.mu);
 		n = dec_read(g_dec, buf, CHUNK);
 		if (n > 0 && g_rg_q != RG_UNITY) rg_apply(buf, n * DEC_CHANNELS, g_rg_q);
+		if (n > 0) eq_live_run(&g_eq, buf, n);
 		if (n > 0 && !pcm_write(buf, n)) { n = -1; lost = true; }
 		pthread_mutex_lock(&S.mu);
 
@@ -654,6 +691,9 @@ static void command(int fd, const char *line)
 	} else if (!strncmp(line, "SINK", 4)) {
 		arg(line, "device", q.dev, sizeof q.dev);
 		if (q.dev[0]) q.c = C_SINK;
+	} else if (!strncmp(line, "EQ", 2)) {
+		arg(line, "path", q.path, sizeof q.path);
+		q.c = C_EQ;
 	} else if (!strncmp(line, "RG", 2)) {
 		arg(line, "mode", v, sizeof v);
 		q.rg = rg_mode(v);

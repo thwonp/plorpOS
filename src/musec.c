@@ -61,6 +61,8 @@ static bool    g_book;              /* the queue is a book: in order, always */
  * Music only: a book or a podcast is never sent it. */
 static int     g_rg;
 static const char *const RG_NAME[] = { "off", "track", "album" };
+/* The Equalizer profile for the output in use (plorpos-3rzo), "" none. */
+static char    g_eq[256];
 static double  g_start_at;          /* where the first PLAY of a queue starts */
 static bool    g_ran_out;           /* see musec_take_ran_out */
 static bool    g_end_cut;           /* see musec_end_cut */
@@ -227,6 +229,15 @@ static void play_current(void);
 
 /* Set at start and on a change; a change reaches the music already playing
  * (sendf says nothing while Muse is not connected). */
+/* Said now and again before every PLAY, so a daemon that restarted has it;
+ * the daemon ignores the same path twice. */
+void musec_set_eq(const char *path)
+{
+	if (!strcmp(path, g_eq)) return;
+	snprintf(g_eq, sizeof g_eq, "%s", path);
+	sendf("EQ\tpath=%s", g_eq);
+}
+
 void musec_set_replaygain(int mode)
 {
 	g_rg = mode >= 0 && mode <= 2 ? mode : 0;
@@ -323,6 +334,7 @@ static void play_current(void)
 		g_asked = true;
 		g_play_remote = remote;
 		if (g_before_heard) g_before_heard();
+		sendf("EQ\tpath=%s", g_eq);
 		/* Only the queue's first PLAY starts part way: every track after it
 		 * is one the queue moved on to, from its beginning. */
 		if (remote) {

@@ -62,7 +62,7 @@ CHECKS = check-jellyfin check-cheevos check-hare check-httpd check-idle check-ra
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-sysorder check-paused \
-         check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg
+         check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -558,6 +558,17 @@ build-native/emptywrap-check: tools/emptywrap-check.c src/textwrap.c src/textwra
 	@mkdir -p build-native
 	@cc -std=c11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c \
 		$$(pkg-config --cflags --libs SDL2_ttf) -lm
+
+# Muse's parametric EQ (plorpos-3rzo): a squig.link/AutoEQ profile parses to
+# the bands it says, each filter answers with its gain at its frequency, and a
+# profile switch fades rather than clicks.
+check-eq: build-native/eq-check
+	@./build-native/eq-check
+
+build-native/eq-check: tools/eq-check.c src/muse/eq.c src/muse/eq.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -g \
+	      -o $@ tools/eq-check.c src/muse/eq.c -lm
 
 # ReplayGain's arithmetic (plorpos-rhfw): which tag wins, the peak cap, the
 # Opus R128 offset and saturation - the parts a wrong sign makes loud.
