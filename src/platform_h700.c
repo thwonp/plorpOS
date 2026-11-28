@@ -211,6 +211,15 @@ static struct fb_fix_screeninfo ov_fix;
 static uint8_t *ov_saved;
 static size_t ov_saved_at, ov_saved_len;
 
+/* A portrait panel shown landscape (the RG28XX, plorpos-7ny.44): launch_frontend.sh
+ * sets SDL_PANEL_CCW=90 from BaseOS's BASEOS_PANEL_ROTATION_CCW. The GL window's
+ * turn is our SDL's (mk/patches/sdl2-h700.patch); this surface is ours to turn. */
+static bool panel_ccw90(void)
+{
+	const char *e = getenv("SDL_PANEL_CCW");
+	return e && atoi(e) == 90;
+}
+
 bool plat_video_init_over_child(void)
 {
 	struct fb_var_screeninfo v;
@@ -230,8 +239,9 @@ bool plat_video_init_over_child(void)
 	}
 	ov_fb = mmap(NULL, ov_fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, ov_fd, 0);
 	if (ov_fb == MAP_FAILED) ov_fb = NULL;
-	ov_surf = SDL_CreateRGBSurfaceWithFormat(0, (int)v.xres, (int)v.yres, 32,
-	                                         SDL_PIXELFORMAT_ARGB8888);
+	ov_surf = panel_ccw90()
+		? SDL_CreateRGBSurfaceWithFormat(0, (int)v.yres, (int)v.xres, 32, SDL_PIXELFORMAT_ARGB8888)
+		: SDL_CreateRGBSurfaceWithFormat(0, (int)v.xres, (int)v.yres, 32, SDL_PIXELFORMAT_ARGB8888);
 	ren = ov_surf ? SDL_CreateSoftwareRenderer(ov_surf) : NULL;
 	if (!ov_fb || !ren) {
 		fprintf(stderr, "overlay: %s\n", ov_fb ? SDL_GetError() : "mmap fb0 failed");
@@ -296,8 +306,18 @@ void plat_present(SDL_Renderer *r)
 		int y;
 
 		if (ioctl(ov_fd, FBIOGET_VSCREENINFO, &v) != 0 ||
-		    ((size_t)v.yoffset + (size_t)ov_surf->h) * ov_fix.line_length > ov_fix.smem_len)
+		    ((size_t)v.yoffset + v.yres) * ov_fix.line_length > ov_fix.smem_len)
 			return;
+		if ((int)v.yres == ov_surf->w && (int)v.xres == ov_surf->h && v.xres != v.yres) {
+			/* Turned: logical (x, y) is panel (y, yres - 1 - x). */
+			uint8_t *base = ov_fb + (size_t)v.yoffset * ov_fix.line_length + (size_t)v.xoffset * 4;
+			for (y = 0; y < ov_surf->h; y++) {
+				const uint32_t *s = (const uint32_t *)((uint8_t *)ov_surf->pixels + (size_t)y * (size_t)ov_surf->pitch);
+				for (int x = 0; x < ov_surf->w; x++)
+					*(uint32_t *)(base + (size_t)(ov_surf->w - 1 - x) * ov_fix.line_length + (size_t)y * 4) = s[x];
+			}
+			return;
+		}
 		for (y = 0; y < ov_surf->h; y++)
 			memcpy(ov_fb + ((size_t)v.yoffset + (size_t)y) * ov_fix.line_length +
 			       (size_t)v.xoffset * 4,

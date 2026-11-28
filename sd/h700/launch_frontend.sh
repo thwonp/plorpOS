@@ -19,6 +19,10 @@ DIR=$SD/plorpOS
 DEVICE=rgsp
 [ -f /etc/baseos-release ] && . /etc/baseos-release && DEVICE=${BASEOS_DEVICE:-rgsp}
 export TORTOS_USERDATA=$SD/.userdata/$DEVICE
+# A portrait panel shown landscape (the RG28XX's 480x640, plorpos-7ny.44): our
+# SDL's GLES2 renderer and Diatom turn every frame onto it by this.
+[ -n "${BASEOS_PANEL_ROTATION_CCW:-}" ] && [ "$BASEOS_PANEL_ROTATION_CCW" != 0 ] &&
+	export SDL_PANEL_CCW=$BASEOS_PANEL_ROTATION_CCW
 export HOME=$TORTOS_USERDATA
 # Our SDL2: BaseOS has no aarch64 one (mk/fetch-h700-sysroot.sh).
 export LD_LIBRARY_PATH=$DIR/lib

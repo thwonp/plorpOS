@@ -54,6 +54,140 @@ index e1b5d74..3ece27c 100644
      if (test_bit(EV_REL, bitmask_ev) &&
          test_bit(REL_X, bitmask_rel) && test_bit(REL_Y, bitmask_rel) &&
          test_bit(BTN_MOUSE, bitmask_key)) {
+diff --git a/src/render/opengles2/SDL_render_gles2.c b/src/render/opengles2/SDL_render_gles2.c
+index 43aebda..9937e2d 100644
+--- a/src/render/opengles2/SDL_render_gles2.c
++++ b/src/render/opengles2/SDL_render_gles2.c
+@@ -141,6 +141,11 @@ typedef struct
+     int drawableh;
+     GLES2_ProgramCacheEntry *program;
+     GLfloat projection[4][4];
++    /* plorpOS: a portrait panel shown landscape (the RG28XX's 480x640, mounted
++     * a quarter turn counter-clockwise). SDL_PANEL_CCW=90 makes the window
++     * target logically drawable-height wide and drawable-width tall; logical
++     * (x, y) lands on panel pixel (y, H - 1 - x). Off by default. */
++    SDL_bool rot90;
+ } GLES2_DrawStateCache;
+ 
+ typedef struct GLES2_RenderData
+@@ -316,7 +321,13 @@ static void GLES2_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *eve
+ 
+ static int GLES2_GetOutputSize(SDL_Renderer *renderer, int *w, int *h)
+ {
+-    SDL_GL_GetDrawableSize(renderer->window, w, h);
++    GLES2_RenderData *data = (GLES2_RenderData *)renderer->driverdata;
++
++    if (data && data->drawstate.rot90) {
++        SDL_GL_GetDrawableSize(renderer->window, h, w);
++    } else {
++        SDL_GL_GetDrawableSize(renderer->window, w, h);
++    }
+     return 0;
+ }
+ 
+@@ -929,13 +940,31 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
+ 
+     if (data->drawstate.viewport_dirty) {
+         const SDL_Rect *viewport = &data->drawstate.viewport;
+-        data->glViewport(viewport->x,
+-                         data->drawstate.target ? viewport->y : (data->drawstate.drawableh - viewport->y - viewport->h),
+-                         viewport->w, viewport->h);
++        const SDL_bool rot = data->drawstate.rot90 && !data->drawstate.target;
++        if (rot) {
++            /* The panel's height is the logical width, so a logical rect
++             * (x, y, w, h) is the GL rect (y, x, h, w), origin bottom-left. */
++            data->glViewport(viewport->y, viewport->x, viewport->h, viewport->w);
++        } else {
++            data->glViewport(viewport->x,
++                             data->drawstate.target ? viewport->y : (data->drawstate.drawableh - viewport->y - viewport->h),
++                             viewport->w, viewport->h);
++        }
+         if (viewport->w && viewport->h) {
+-            data->drawstate.projection[0][0] = 2.0f / viewport->w;
+-            data->drawstate.projection[1][1] = (data->drawstate.target ? 2.0f : -2.0f) / viewport->h;
+-            data->drawstate.projection[3][1] = data->drawstate.target ? -1.0f : 1.0f;
++            if (rot) {
++                /* clip x = 2y/h - 1, clip y = 2x/w - 1 */
++                data->drawstate.projection[0][0] = 0.0f;
++                data->drawstate.projection[1][0] = 2.0f / viewport->h;
++                data->drawstate.projection[0][1] = 2.0f / viewport->w;
++                data->drawstate.projection[1][1] = 0.0f;
++                data->drawstate.projection[3][1] = -1.0f;
++            } else {
++                data->drawstate.projection[1][0] = 0.0f;
++                data->drawstate.projection[0][1] = 0.0f;
++                data->drawstate.projection[0][0] = 2.0f / viewport->w;
++                data->drawstate.projection[1][1] = (data->drawstate.target ? 2.0f : -2.0f) / viewport->h;
++                data->drawstate.projection[3][1] = data->drawstate.target ? -1.0f : 1.0f;
++            }
+         }
+         data->drawstate.viewport_dirty = SDL_FALSE;
+     }
+@@ -952,9 +981,13 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
+     if (data->drawstate.cliprect_enabled && data->drawstate.cliprect_dirty) {
+         const SDL_Rect *viewport = &data->drawstate.viewport;
+         const SDL_Rect *rect = &data->drawstate.cliprect;
+-        data->glScissor(viewport->x + rect->x,
+-                        data->drawstate.target ? viewport->y + rect->y : data->drawstate.drawableh - viewport->y - rect->y - rect->h,
+-                        rect->w, rect->h);
++        if (data->drawstate.rot90 && !data->drawstate.target) {
++            data->glScissor(viewport->y + rect->y, viewport->x + rect->x, rect->h, rect->w);
++        } else {
++            data->glScissor(viewport->x + rect->x,
++                            data->drawstate.target ? viewport->y + rect->y : data->drawstate.drawableh - viewport->y - rect->y - rect->h,
++                            rect->w, rect->h);
++        }
+         data->drawstate.cliprect_dirty = SDL_FALSE;
+     }
+ 
+@@ -1915,6 +1948,36 @@ static int GLES2_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
+ 
+     SDL_GetRendererOutputSize(renderer, &w, &h);
+ 
++    if (data->drawstate.rot90 && !renderer->target) {
++        /* Read the panel's rect, then turn it back: logical (c, r) of the rect
++         * is GL pixel (r, c) of the panel's (y, x, h, w), rows bottom-up. */
++        const int bpp = SDL_BYTESPERPIXEL(temp_format);
++        Uint8 *phys = SDL_malloc(buflen);
++        int r, c;
++
++        if (!phys) {
++            SDL_free(temp_pixels);
++            return SDL_OutOfMemory();
++        }
++        data->glReadPixels(rect->y, rect->x, rect->h, rect->w, GL_RGBA, GL_UNSIGNED_BYTE, phys);
++        if (GL_CheckError("glReadPixels()", renderer) < 0) {
++            SDL_free(phys);
++            SDL_free(temp_pixels);
++            return -1;
++        }
++        for (r = 0; r < rect->h; r++) {
++            for (c = 0; c < rect->w; c++) {
++                SDL_memcpy((Uint8 *)temp_pixels + (size_t)r * temp_pitch + (size_t)c * bpp,
++                           phys + ((size_t)c * rect->h + r) * bpp, bpp);
++            }
++        }
++        SDL_free(phys);
++        status = SDL_ConvertPixels(rect->w, rect->h, temp_format, temp_pixels, temp_pitch,
++                                   pixel_format, pixels, pitch);
++        SDL_free(temp_pixels);
++        return status;
++    }
++
+     data->glReadPixels(rect->x, renderer->target ? rect->y : (h - rect->y) - rect->h,
+                        rect->w, rect->h, GL_RGBA, GL_UNSIGNED_BYTE, temp_pixels);
+     if (GL_CheckError("glReadPixels()", renderer) < 0) {
+@@ -2216,6 +2279,10 @@ static SDL_Renderer *GLES2_CreateRenderer(SDL_Window *window, Uint32 flags)
+     data->drawstate.clear_color = 0xFFFFFFFF;
+     data->drawstate.projection[3][0] = -1.0f;
+     data->drawstate.projection[3][3] = 1.0f;
++    {
++        const char *ccw = SDL_getenv("SDL_PANEL_CCW");
++        data->drawstate.rot90 = (ccw && SDL_atoi(ccw) == 90) ? SDL_TRUE : SDL_FALSE;
++    }
+ 
+     GL_CheckError("", renderer);
+ 
 diff --git a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
 index 344efec..966c3df 100644
 --- a/src/video/SDL_sysvideo.h
