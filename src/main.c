@@ -13019,6 +13019,12 @@ static bool muse_resolve(const char *rel, musec_remote *out)
 
 	return (m && msrv_resolve(m, rel, out)) || abs_resolve(rel, out) || pod_resolve(rel, out);
 }
+static bool muse_on_card(const char *rel, char *out, size_t n)
+{
+	msrv *m = srv_of_path(rel);
+
+	return m && msrv_on_card(m, rel, out, n);
+}
 static bool muse_owns(const char *daemon_path, const char *rel)
 {
 	for (int i = 0; i < g_nsrv; i++)
@@ -27096,6 +27102,7 @@ int main(int argc, char *argv[])
 			pod_set_offline(db_get_int(db_dev(), MSRC_OFFLINE_KEY[MSRC_PODCASTS], 0) != 0);
 			musec_set_remote(muse_resolve, muse_owns, muse_stream_failed);
 			musec_set_online(net_online);
+			musec_set_on_card(muse_on_card);
 			musec_set_auto_rewind(db_get_int(db_dev(), "muse.autorewind", 0) != 0);
 			musec_set_replaygain(muse_rg());
 			musec_on_resume(muse_resume_hold);
