@@ -249,6 +249,12 @@ makers|Arcade|Nintendo|Sega|...
   more than one disc: open tray, swap, close after a second of play. The
   choice is sent at the next launch so an auto-resume finds its disc. One
   memory card per game, named after the `.m3u`.
+- **Folders:** games one folder down are listed too (`Roms/SNES/RPG/Chrono
+  Trigger.sfc`), and get Scrape Art's box art. A folder is one game when it
+  holds an `.m3u`, a single `.cue`/`.ccd`/`.toc` with its tracks, or discs that
+  differ only by "(Disc N)"; otherwise each game file in it is its own game.
+  Deeper folders are not looked in. A file named like a game already listed
+  is skipped, since saves go by name.
 
 ### Nintendo DS options
 

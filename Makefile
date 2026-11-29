@@ -62,7 +62,8 @@ CHECKS = check-jellyfin check-cheevos check-hare check-httpd check-idle check-ra
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-sysorder check-paused \
-         check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq
+         check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq \
+         check-libscan
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -579,6 +580,16 @@ build-native/rg-check: tools/rg-check.c src/muse/rg.c src/muse/rg.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/rg-check.c src/muse/rg.c -lm
+
+# What a system's folder lists (plorpos-tcx9): games one folder down, disc
+# sets as one game, and the scan cache noticing a game copied into a folder.
+check-libscan: build-native/libscan-check
+	@./build-native/libscan-check
+
+build-native/libscan-check: tools/libscan-check.c src/library.c src/library.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/libscan-check.c src/library.c
 
 # Where sound goes, given a cable, a headset and a setting. Eight combinations
 # and a five-line rule, which is exactly the kind of thing that is obviously
