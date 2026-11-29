@@ -4341,8 +4341,8 @@ static void muse_scrub_start(in_button b, int act, Uint32 from)
 	g_scrub.sent = 0;
 	g_scrub.landed = from;          /* the first jump after SCRUB_HEAR_MS, past a tap */
 	g_scrub.lat = 300;
-	g_scrub.last = g_scrub.base;
 	g_scrub.base = musec_now()->at;
+	g_scrub.last = g_scrub.base;
 }
 
 /* Each poll: the scrub held on (a snippet when the last one was heard), or let go and
