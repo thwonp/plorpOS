@@ -66,47 +66,6 @@
 #define PATH_MAX_ 1024
 #define CHUNK     1024                   /* frames per write: ~21 ms */
 
-/* BLIP: a held Seek's second, laid over the music (plorpos-5eq.3). 30 ms of
- * 1.5 kHz at a quarter of full scale, 5 ms ramps so it does not click; a
- * sine by recurrence (2 cos w), no libm. Asked by the socket thread, mixed by
- * the player into its next writes, so it is as loud as the music is set. */
-#define BLIP_N    1440
-#define BLIP_RAMP 240
-static int g_blip_ask;                  /* __atomic: socket -> player */
-static int g_blip_at = -1;              /* player: the blip's next frame */
-
-static void blip_mix(int16_t *buf, int n)
-{
-	static float tone[BLIP_N];
-	static int made;
-	int i;
-
-	if (!made) {
-		float y1 = 0, y2 = -0.195090322f;   /* sin(0), sin(-w), w = 2 pi 1500/48000 */
-
-		for (i = 0; i < BLIP_N; i++) {
-			float y = 1.961570561f * y1 - y2, e = 1;
-
-			y2 = y1; y1 = y;
-			if (i < BLIP_RAMP) e = (float)i / BLIP_RAMP;
-			else if (i > BLIP_N - BLIP_RAMP) e = (float)(BLIP_N - i) / BLIP_RAMP;
-			tone[i] = y2 * e * 8192;
-		}
-		made = 1;
-	}
-	if (__atomic_exchange_n(&g_blip_ask, 0, __ATOMIC_ACQ_REL)) g_blip_at = 0;
-	for (i = 0; i < n && g_blip_at >= 0; i++) {
-		int c;
-
-		for (c = 0; c < DEC_CHANNELS; c++) {
-			int v = buf[i * DEC_CHANNELS + c] + (int)tone[g_blip_at];
-
-			buf[i * DEC_CHANNELS + c] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-		}
-		if (++g_blip_at >= BLIP_N) g_blip_at = -1;
-	}
-}
-
 typedef enum { ST_STOPPED, ST_PLAYING, ST_PAUSED } st;
 typedef enum { C_NONE, C_PLAY, C_PAUSE, C_RESUME, C_STOP, C_SEEK, C_SPEED,
                C_SINK } cmd;
@@ -451,7 +410,6 @@ static void *player(void *arg)
 		 * not wait behind it. */
 		pthread_mutex_unlock(&S.mu);
 		n = dec_read(g_dec, buf, CHUNK);
-		if (n > 0) blip_mix(buf, n);
 		if (n > 0 && !pcm_write(buf, n)) { n = -1; lost = true; }
 		pthread_mutex_lock(&S.mu);
 
@@ -652,8 +610,6 @@ static void command(int fd, const char *line)
 		arg(line, "at", v, sizeof v);
 		q.at = atof(v);
 		q.c = C_SEEK;
-	} else if (!strncmp(line, "BLIP", 4)) {
-		__atomic_store_n(&g_blip_ask, 1, __ATOMIC_RELEASE);
 	} else if (!strncmp(line, "SPEED", 5)) {
 		arg(line, "x", v, sizeof v);
 		q.speed = atof(v);

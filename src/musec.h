@@ -170,7 +170,7 @@ void musec_pause(void);
 void musec_next(void);
 void musec_prev(void);
 void musec_seek_by(double delta);
-void musec_blip(void);         /* a short tone over the music */
+bool musec_seek_pending(void); /* a seek on its way */
 void musec_stop(void);
 /* Asked when play is pressed on a stopped queue; true when it has played
  * something itself (a finished book from its beginning, plorpos-5tm.18). */

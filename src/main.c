@@ -4278,39 +4278,46 @@ static void muse_hk_set(int i, int act)
 	muse_hk_tell();
 }
 
-/* Seek Forward/Backward held (owner, plorpos-5eq.3): the place moves ahead
- * of (or behind) what plays at 2 s a second at the press, twice that every
- * 2 s held, up to two minutes a second; a blip each second held says how
- * long, the screen off or in the dark; the one seek is on the release. The
- * steps it replaced (10 s, then a minute, then five, eleven a second) went
- * too far too easily in a book. One scrub at a time; a hold nothing has
- * asked about for SCRUB_STALE_MS (a screen left) is dropped, not sought. */
-#define SCRUB_STALE_MS 300
-#define SCRUB_CAP_S    11.813781191217037   /* 2 log2(60): 2 * 2^(t/2) = 120 */
-static struct { in_button b; int dir; Uint32 t0, seen, blip; } g_scrub = { IN_NONE, 0, 0, 0, 0 };
+/* Seek Forward/Backward held (owner, plorpos-5eq.3): a target that runs
+ * ahead of (or behind) where the press found the music, SCRUB_R0 seconds a
+ * second at first, twice that every SCRUB_DOUBLE_S held, up to SCRUB_CAP
+ * seconds a second. Each second held the music jumps there and plays on, a
+ * second's snippet of where the target is, the screen off as well; the
+ * release lands on the target. Paused, the screen shows it and the release
+ * seeks. The steps it replaced (10 s, then a minute, then five, eleven a
+ * second) went too far too easily in a book. One scrub at a time; a hold
+ * nothing has asked about for SCRUB_STALE_MS (a screen left) is dropped. */
+#define SCRUB_R0        2.0
+#define SCRUB_DOUBLE_S  1.0
+#define SCRUB_CAP       120.0
+#define SCRUB_STALE_MS  300
+static struct { in_button b; int dir; Uint32 t0, seen, snip; double base; } g_scrub = { IN_NONE, 0, 0, 0, 0, 0 };
 
 static double scrub_dist(double t)
 {
+	double k = SCRUB_R0 * SCRUB_DOUBLE_S / M_LN2;
+	double tc = SCRUB_DOUBLE_S * log2(SCRUB_CAP / SCRUB_R0);   /* where the rate caps */
+
 	if (t <= 0) return 0;
-	if (t <= SCRUB_CAP_S) return 4.0 / M_LN2 * (pow(2.0, t / 2) - 1);
-	return 4.0 / M_LN2 * 59 + 120 * (t - SCRUB_CAP_S);
+	if (t <= tc) return k * (pow(2.0, t / SCRUB_DOUBLE_S) - 1);
+	return k * (SCRUB_CAP / SCRUB_R0 - 1) + SCRUB_CAP * (t - tc);
 }
 
-/* How far the scrub has the place from what plays, in seconds. */
-static double muse_scrub_off(void)
+/* Where the scrub has the place, clamped to the track. */
+static double muse_scrub_target(const mu_now *mn)
 {
-	if (g_scrub.b == IN_NONE) return 0;
-	return g_scrub.dir * scrub_dist((double)(Uint32)(g_scrub.seen - g_scrub.t0) / 1000);
+	double t = g_scrub.base +
+	           g_scrub.dir * scrub_dist((double)(Uint32)(g_scrub.seen - g_scrub.t0) / 1000);
+
+	if (t < 0) t = 0;
+	if (mn->len > 0 && t > mn->len - 1) t = mn->len - 1;
+	return t;
 }
 
 /* Where Now Playing says it is: what plays, or where a scrub has it. */
 static double muse_shown_at(const mu_now *mn)
 {
-	double t = mn->at + muse_scrub_off();
-
-	if (t < 0) t = 0;
-	if (mn->len > 0 && t > mn->len - 1) t = mn->len - 1;
-	return t;
+	return g_scrub.b == IN_NONE ? mn->at : muse_scrub_target(mn);
 }
 
 /* Button `b` starts a scrub, counted from `from`. */
@@ -4323,28 +4330,33 @@ static void muse_scrub_start(in_button b, int act, Uint32 from)
 	g_scrub.dir = act == MA_SEEKF ? +1 : -1;
 	g_scrub.t0 = from;
 	g_scrub.seen = now;
-	g_scrub.blip = from + 1000;
+	g_scrub.snip = from + 1000;
+	g_scrub.base = musec_now()->at;
 }
 
-/* Each poll: the scrub held on, or let go and sought. */
+/* Each poll: the scrub held on (a snippet each second), or let go and
+ * landed. */
 static void muse_scrub_tick(const in_state *in)
 {
 	Uint32 now = SDL_GetTicks();
-	double off;
+	const mu_now *mn = musec_now();
+	double to;
 
 	if (g_scrub.b == IN_NONE) return;
 	if (now - g_scrub.seen > SCRUB_STALE_MS) { g_scrub.b = IN_NONE; return; }
 	if (in->down[g_scrub.b]) {
 		g_scrub.seen = now;
-		if ((int)(now - g_scrub.blip) >= 0) {
-			if (musec_playing()) musec_blip();
-			g_scrub.blip += 1000;
+		if ((int)(now - g_scrub.snip) >= 0) {
+			g_scrub.snip += 1000;
+			/* A stream's seek still on its way: this second's is skipped. */
+			if (musec_playing() && !musec_seek_pending())
+				musec_seek_by(muse_scrub_target(mn) - mn->at);
 		}
 		return;
 	}
-	off = muse_scrub_off();
+	to = muse_scrub_target(mn);
 	g_scrub.b = IN_NONE;
-	if (fabs(off) >= 0.5) musec_seek_by(off);   /* a tap is no seek: a stream's costs seconds */
+	if (fabs(to - mn->at) >= 0.5) musec_seek_by(to - mn->at);   /* a tap is no seek */
 }
 
 /* Action `act`, once: a tap in the dark, a volume hold in a game, the chord.

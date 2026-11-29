@@ -1203,10 +1203,11 @@ void musec_seek_by(double delta)
 	seek_to(t);
 }
 
-/* A short tone over what plays: a held Seek's second (plorpos-5eq.3). */
-void musec_blip(void)
+/* A seek sent and not yet landed: a held Seek waits for it before its next
+ * snippet, so a stream's slow seeks do not queue up (plorpos-5eq.3). */
+bool musec_seek_pending(void)
 {
-	if (g_now.state == MU_PLAYING) sendf("BLIP");
+	return g_seeking && plat_now_ms() - g_seek_ms < 3000;
 }
 
 void musec_jump_at(int i, double at)
