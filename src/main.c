@@ -16849,7 +16849,7 @@ static const char *ae_msg_fetch(void) { return "Downloading..."; }
 static void autoeq_screen(app *a)
 {
 	static char term[64];
-	char index[512], dest[600], fn[64], msg[120];
+	char index[512], dest[600], fn[64];
 	char (*title)[128] = NULL, (*value)[48] = NULL;
 	ae_hit *h = NULL;
 	lp_rows rows;
@@ -16892,8 +16892,7 @@ static void autoeq_screen(app *a)
 	}
 	fprintf(stderr, "autoeq: saved %s\n", fn);
 	eq_files_scan();
-	snprintf(msg, sizeof msg, "Saved %.56s", fn);
-	plex_say(a, msg);
+	plex_say(a, "Profile saved");
 out:
 	free(h);
 	free(title);
