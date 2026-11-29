@@ -51,6 +51,8 @@ plorpos_files() {
 	cp "$ROOT/res/fonts/jp.ttf" "$_p/"         # the Japanese face, also in UI Settings (plorpos-g8i)
 	cp "$ROOT/res/fonts/menu.ttf" "$_p/"       # the UI face, and the in-game menu's
 	cp "$ROOT/res/singles.png" "$_p/"          # Muse's cover for Singles, the loose songs
+	mkdir -p "$_p/EQ"
+	cp "$ROOT/res/eq/"*.txt "$_p/EQ/"          # Equalizer presets (plorpos-ne0j); AutoEq downloads go beside them
 	# Over The Hare's page. The launcher serves these off the card at P_WEB, so a
 	# payload without them is a card whose transfer screen starts a server and then
 	# answers its own page with a 404. adb-deploy.sh has always pushed them and

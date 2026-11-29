@@ -1,0 +1,2 @@
+Preamp: -5.0 dB
+Filter 1: ON HSC Fc 6000 Hz Gain 5.0 dB Q 0.70

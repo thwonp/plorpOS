@@ -48,6 +48,7 @@
 #include "musec.h"
 #include "plex.h"
 #include "jellyfin.h"
+#include "autoeq.h"
 #include "abs.h"
 #include "museart.h"
 #include "muselib.h"
@@ -11947,6 +11948,10 @@ static void eq_files_scan(void)
 	qsort(g_eq_files, (size_t)g_eq_nfiles, sizeof g_eq_files[0], eq_cmp);
 }
 
+/* The row after the outputs: AutoEq's profiles by headphone (plorpos-ne0j). */
+#define EQ_DOWNLOAD (AOUT_USB + 1)
+static void autoeq_screen(app *a);
+
 static int eq_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	int n = 0;
@@ -11957,6 +11962,7 @@ static int eq_build(void *ctx, menu_row *rows, int max, const char **heading)
 	for (int d = 0; d <= AOUT_USB; d++)
 		rows[n++] = (menu_row){ EQ_ROW[d], g_eq_name[d][0] ? g_eq_name[d] : "Off",
 		                        g_eq_nfiles > 0 || g_eq_name[d][0] };
+	rows[n++] = (menu_row){ "Download Profile...", NULL, true };
 	if (!g_eq_nfiles) {
 		rows[n++] = MENU_RULE;
 		rows[n++] = MENU_NOTE("Put ParametricEQ profiles in plorpOS/EQ");
@@ -11969,8 +11975,8 @@ static menu_result eq_key(app *a, void *ctx, in_button key, int sel)
 	int i, at = -1;
 	aout_state s;
 
-	(void)a;
 	(void)ctx;
+	if (sel == EQ_DOWNLOAD && key == IN_ACCEPT) { autoeq_screen(a); return MENU_STAY; }
 	if (sel < 0 || sel > AOUT_USB || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT))
 		return MENU_STAY;
 	for (i = 0; i < g_eq_nfiles; i++)
@@ -16843,6 +16849,66 @@ static int pod_pick_hits(app *a, const char *header, char (*title)[128], char (*
 	lp_rows rows = { title, value };
 
 	return muse_long_pick(a, header, &rows, n, 0, "Subscribe");
+}
+
+/* Equalizer > Download Profile... (plorpos-ne0j): AutoEq's index fetched to the
+ * card once a month, searched by headphone name on the keyboard, and the
+ * profile picked saved to plorpOS/EQ - listed for every output at once. */
+#define AE_HITS 100
+static const char *ae_msg_index(void) { return "Reading AutoEq's list..."; }
+static const char *ae_msg_fetch(void) { return "Downloading..."; }
+
+static void autoeq_screen(app *a)
+{
+	static char term[64];
+	char index[512], dest[600], fn[64];
+	char (*title)[128] = NULL, (*value)[48] = NULL;
+	ae_hit *h = NULL;
+	lp_rows rows;
+	kb_result kr;
+	int n, k, i;
+	bool twin = false;
+
+	if (!net_online()) { plex_say(a, "Downloading a profile needs Wi-Fi"); return; }
+	snprintf(index, sizeof index, "%s/autoeq", P_SHARED);
+	mkdir(index, 0755);
+	snprintf(index, sizeof index, "%s/autoeq/INDEX.md", P_SHARED);
+	autoeq_index_start(index);
+	if (src_wait(a, "AutoEq", ae_msg_index, autoeq_poll) <= 0) {
+		if (autoeq_poll() < 0) plex_say(a, "AutoEq did not answer");
+		return;
+	}
+	kr = kb_prompt_hint(a->r, &a->in, "Headphone Name", "e.g. HD 600", term, (int)sizeof term,
+	                    MUSE_ACCENT, abs_kb_backdrop, power_due_ctx, a);
+	if (kr == KB_POWER) { power_off(a); return; }
+	if (kr != KB_ACCEPT || !term[0]) return;
+	if (!(h = calloc(AE_HITS, sizeof *h)) || !(title = calloc(AE_HITS, sizeof *title)) ||
+	    !(value = calloc(AE_HITS, sizeof *value))) goto out;
+	if ((n = autoeq_search(index, term, h, AE_HITS)) <= 0) { plex_say(a, "No profiles found"); goto out; }
+	for (i = 0; i < n; i++) {
+		snprintf(title[i], sizeof title[i], "%s", h[i].name);
+		snprintf(value[i], sizeof value[i], "%s", h[i].source);
+	}
+	rows = (lp_rows){ title, value };
+	if ((k = muse_long_pick(a, term, &rows, n, 0, "Download")) < 0) goto out;
+	/* The same headphone measured by two sources: the source in the name. */
+	for (i = 0; i < n; i++) twin = twin || (i != k && !strcmp(h[i].name, h[k].name));
+	autoeq_file_name(&h[k], twin, fn, sizeof fn);
+	snprintf(dest, sizeof dest, "%s/EQ", P_ROOT);
+	mkdir(dest, 0755);
+	snprintf(dest, sizeof dest, "%s/EQ/%s.txt", P_ROOT, fn);
+	autoeq_fetch_start(&h[k], dest);
+	if (src_wait(a, "AutoEq", ae_msg_fetch, autoeq_poll) <= 0) {
+		if (autoeq_poll() < 0) plex_say(a, "The profile did not download");
+		goto out;
+	}
+	fprintf(stderr, "autoeq: saved %s\n", fn);
+	eq_files_scan();
+	plex_say(a, "Profile saved");
+out:
+	free(h);
+	free(title);
+	free(value);
 }
 
 /* More > Chapters: the m4b's chapters when the file has them (as L1/R1 go),
