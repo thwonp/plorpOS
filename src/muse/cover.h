@@ -27,5 +27,6 @@ int cover_extract(const char *path, const char *base, char *out, size_t n);
  * "year" and is the fallback. The first four characters, when they are digits.
  * 0 when there is none, -1 when the file could not be read (plorpos-xav). */
 int tag_year(const char *path);
+int tag_lyrics(const char *path, const char *out);
 
 #endif

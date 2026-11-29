@@ -62,7 +62,7 @@ CHECKS = check-jellyfin check-cheevos check-hare check-httpd check-idle check-ra
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-sysorder check-paused \
-         check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq
+         check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq check-lyrics
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -569,6 +569,16 @@ build-native/eq-check: tools/eq-check.c src/muse/eq.c src/muse/eq.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -g \
 	      -o $@ tools/eq-check.c src/muse/eq.c -lm
+
+# Lyrics (plorpos-au1t): LRC's tags, several to a line and an offset; plain
+# lyrics; the line being sung at a time.
+check-lyrics: build-native/lyrics-check
+	@./build-native/lyrics-check
+
+build-native/lyrics-check: tools/lyrics-check.c src/lyrics.c src/lyrics.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -DLYRICS_NO_NET -O1 -g \
+	      -o $@ tools/lyrics-check.c src/lyrics.c -lpthread
 
 # ReplayGain's arithmetic (plorpos-rhfw): which tag wins, the peak cap, the
 # Opus R128 offset and saturation - the parts a wrong sign makes loud.

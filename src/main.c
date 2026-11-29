@@ -48,6 +48,7 @@
 #include "musec.h"
 #include "plex.h"
 #include "jellyfin.h"
+#include "lyrics.h"
 #include "abs.h"
 #include "museart.h"
 #include "muselib.h"
@@ -16873,6 +16874,132 @@ static bool np_chapters(app *a)
 	return true;
 }
 
+/* LYRICS (plorpos-au1t): More > Lyrics on a song, a screen of its own - where
+ * lyrics belong on Now Playing is the owner's to say. From, in order: an .lrc
+ * beside the file; the file's own tag (the daemon reads it); one fetched
+ * before, kept in <shared>/lyrics; LRCLIB, asked once a song. Synced lines
+ * follow the song, the one being sung lit; plain ones scroll. */
+static lyrics g_lyr;
+static unsigned g_lyr_asked;
+static const char *lyr_title(void *ctx, int i) { (void)ctx; return g_lyr.l[i].text[0] ? g_lyr.l[i].text : " "; }
+static const char *lyr_msg_tag(void)   { return "Reading the file..."; }
+static const char *lyr_msg_fetch(void) { return "Looking up lyrics..."; }
+static int lyr_poll_tag(void)
+{
+	int r = musec_lyrics_take();
+
+	return r ? r : plat_now_ms() - g_lyr_asked > 3000 ? -1 : 0;
+}
+
+/* `path`'s text, or NULL (missing, empty, over 256 KB). */
+static char *lyr_read(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	char *b = NULL;
+	long n;
+
+	if (!f) return NULL;
+	if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > 0 && n < 256 * 1024 && fseek(f, 0, SEEK_SET) == 0 &&
+	    (b = malloc((size_t)n + 1)) && fread(b, 1, (size_t)n, f) == (size_t)n)
+		b[n] = '\0';
+	else { free(b); b = NULL; }
+	fclose(f);
+	return b;
+}
+
+static bool lyr_read_ok(const char *path) { struct stat st; return stat(path, &st) == 0; }
+
+static void np_lyrics(app *a)
+{
+	const char *const help[] = { "B", "Back" };
+	const mu_now *mn = musec_now();
+	const char *t = musec_track(mn->index);
+	char path[CFG_STR * 2 + LIB_PATH], cache[CFG_STR * 2 + 64], key[300], *text = NULL, *dot;
+	ui_pace pace = {0};
+	gl_scroll gs = {0};
+	gl_list L;
+	gl_geom g;
+	struct stat st;
+	int sel = 0, follow = 1, last = -2;
+	unsigned held = 0;
+
+	if (!t) return;
+	snprintf(key, sizeof key, "%s\n%s", mn->artist, mn->title);
+	snprintf(cache, sizeof cache, "%s/lyrics", P_SHARED);
+	mkdir(cache, 0755);
+	snprintf(cache, sizeof cache, "%s/lyrics/%08x.lrc", P_SHARED, (unsigned)fnv_str(2166136261u, key));
+	/* 1: beside the file, on the card. */
+	snprintf(path, sizeof path, "%s/%s", P_CARD, t);
+	if (stat(path, &st) == 0) {
+		if ((dot = strrchr(path, '.')) && !strchr(dot, '/')) snprintf(dot, sizeof path - (size_t)(dot - path), ".lrc");
+		text = lyr_read(path);
+		/* 2: its own tag, into the cache, which is then where they are. */
+		if (!text && !lyr_read_ok(cache) && musec_lyrics_ask(t, cache)) {
+			g_lyr_asked = plat_now_ms();
+			src_wait(a, "Lyrics", lyr_msg_tag, lyr_poll_tag);
+		}
+	}
+	/* 3: kept from before (an empty file: LRCLIB has none). 4: LRCLIB. */
+	if (!text && stat(cache, &st) != 0 && net_online() && mn->title[0] && mn->artist[0]) {
+		lyrics_fetch_start(mn->artist, mn->title, mn->album, mn->len, cache);
+		if (src_wait(a, "Lyrics", lyr_msg_fetch, lyrics_poll) < 0) plex_say(a, "LRCLIB did not answer");
+	}
+	if (!text) text = lyr_read(cache);
+	lyrics_free(&g_lyr);
+	if (!text || !lyrics_parse(text, &g_lyr) || !g_lyr.n) {
+		free(text);
+		plex_say(a, net_online() ? "No lyrics for this song" : "No lyrics on the card (Wi-Fi is off)");
+		return;
+	}
+	free(text);
+	fprintf(stderr, "muse: lyrics, %d %s lines\n", g_lyr.n, g_lyr.synced ? "synced" : "plain");
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!want_quit && a->running) {
+		int now;
+
+		muse_screen_poll();
+		gl_poll(a, &gs, true);
+		if (a->in.quit_requested) { a->running = false; break; }
+		{
+			pwr_action pa = power_check(a);
+			if (pa == PWR_POWEROFF) { muse_power(a); break; }
+		}
+		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_SELECT]) break;
+		memset(&L, 0, sizeof L);
+		L.key = GL_KEY_PICK;
+		L.header = mn->title[0] ? mn->title : "Lyrics";
+		L.n = g_lyr.n;
+		L.accent = MUSE_ACCENT;
+		L.title = lyr_title;
+		L.help = help;
+		L.nhelp = 1;
+		gl_geometry(&g, &L);
+		/* Up/Down look around; the song takes the lines back 4 s after. */
+		if (in_repeat(&a->in, IN_UP))   { sel = sel > 0 ? sel - 1 : 0; follow = 0; held = plat_now_ms(); }
+		if (in_repeat(&a->in, IN_DOWN)) { sel = sel < g_lyr.n - 1 ? sel + 1 : sel; follow = 0; held = plat_now_ms(); }
+		if (!follow && plat_now_ms() - held > 4000) follow = 1;
+		if (g_lyr.synced && follow && (now = lyrics_at(&g_lyr, musec_now()->at + 0.3)) != last) {
+			last = now;
+			sel = now < 0 ? 0 : now;
+		}
+		gl_scroll_apply(&gs, &sel, g_lyr.n);
+		vol_keys(&a->in);
+		L.cur = sel;
+		L.phase = mq_phase(MQ_SHELF, -4, sel);
+		if (!screen_draw_due(a, &pace, (Uint32)(sel * 7919 + g_lyr.n))) {
+			SDL_Delay(IDLE_POLL_MS);
+			continue;
+		}
+		draw_background(a);
+		gl_draw(a, &L);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
 /* TIMELINE: every play and pause of a book, when and where - one line each in
  * muse-timeline.tsv, "<book>\t<epoch>\t<file>\t<seconds>\tP|S". A book on the
  * Audiobookshelf server is named by its item, so both copies share one; any
@@ -17087,7 +17214,8 @@ static int np_more_build(void *ctx, menu_row *rows, int max, const char **headin
 	else snprintf(slp, sizeof slp, "Off");
 	if (!musec_is_book()) {
 		rows[0] = (menu_row){ "Sleep Timer", slp, true };
-		return 1;
+		rows[1] = (menu_row){ "Lyrics", NULL, true };
+		return 2;
 	}
 	speed_label(musec_speed(), spd, sizeof spd);
 	if (musec_chapters() > 1) snprintf(chp, sizeof chp, "%d of %d", musec_chapter_now() + 1, musec_chapters());
@@ -17107,7 +17235,9 @@ static menu_result np_more_key(app *a, void *ctx, in_button key, int sel)
 	bool step = key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT;
 
 	(void)ctx;
-	if (!musec_is_book()) sel = sel == 0 ? 1 : -1;     /* music: the timer alone */
+	/* Music: the timer, then Lyrics (plorpos-au1t). */
+	if (!musec_is_book() && sel == 1 && key == IN_ACCEPT) { np_lyrics(a); return MENU_STAY; }
+	if (!musec_is_book()) sel = sel == 0 ? 1 : -1;
 	if (sel == 0 && step) {
 		double x = round(musec_speed() * 10) / 10;
 

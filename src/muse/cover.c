@@ -59,6 +59,35 @@ int tag_year(const char *path)
 	return y;
 }
 
+/* The lyrics a file carries (plorpos-au1t) - ID3's USLT ("lyrics-eng"),
+ * Vorbis/Opus LYRICS or UNSYNCEDLYRICS, MP4's lyrics - into `out`, through
+ * <out>.part. 1 written, 0 none, -1 unreadable. */
+int tag_lyrics(const char *path, const char *out)
+{
+	static const char *const keys[] = { "lyrics", "unsyncedlyrics" };
+	AVFormatContext *fmt = NULL;
+	AVDictionaryEntry *e = NULL;
+	char part[1100];
+	FILE *f;
+	int k, ok = 0;
+
+	if (avformat_open_input(&fmt, path, NULL, NULL) < 0) return -1;
+	for (k = 0; k < 2 && !e; k++) {
+		e = av_dict_get(fmt->metadata, keys[k], NULL, AV_DICT_IGNORE_SUFFIX);
+		if (!e && fmt->nb_streams) e = av_dict_get(fmt->streams[0]->metadata, keys[k], NULL, AV_DICT_IGNORE_SUFFIX);
+	}
+	if (e && e->value[0]) {
+		snprintf(part, sizeof part, "%s.part", out);
+		if ((f = fopen(part, "w"))) {
+			fputs(e->value, f);
+			ok = fclose(f) == 0 && rename(part, out) == 0;
+			if (!ok) unlink(part);
+		}
+	}
+	avformat_close_input(&fmt);
+	return ok;
+}
+
 int cover_extract(const char *path, const char *base, char *out, size_t n)
 {
 	AVFormatContext *fmt = NULL;
