@@ -16890,7 +16890,9 @@ static bool muse_search_screen(app *a)
 
 		if (al->n <= 0 || al->book != books || !has_words(al->name, term)) continue;
 		snprintf(title[n], sizeof title[n], "%s", al->name);
-		snprintf(value[n], sizeof value[n], "%s", g_muse.artists[muse_artist_of(i)].name);
+		/* Told from a track of the same name by the word. */
+		snprintf(value[n], sizeof value[n], "%s \xc2\xb7 %s", books ? "Book" : "Album",
+		         g_muse.artists[muse_artist_of(i)].name);
 		kind[n] = 1; idx[n++] = i; nal++;
 	}
 	/* Tracks by album, so each knows its own: not a book's chapters, which
