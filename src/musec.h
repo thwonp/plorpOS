@@ -150,6 +150,11 @@ int         musec_chapter_now(void);
 /* True once each time a queue plays out to its end - the last track ended by
  * itself, not stopped or replaced. A book that does has been finished. */
 bool musec_take_ran_out(void);
+/* Sleep Timer End of Chapter on a book of files (plorpos-olr7): on, the
+ * current file's end moves the queue to the next file and stops there
+ * instead of playing it (once). take: whether that happened, once. */
+void musec_stop_after(bool on);
+bool musec_take_stopped_after(void);
 /* A PLAY or RESUME sent and not answered yet: a stream opening, which takes
  * seconds (plorpos-7ni.18). */
 bool musec_asked(void);

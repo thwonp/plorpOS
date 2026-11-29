@@ -419,9 +419,30 @@ static void arrived(const char *next)
 
 /* The next track the queue's mode names, or the end. `failed` is a track that
  * would not play rather than one that finished - see muq_failed. */
+/* Sleep Timer End of Chapter on a book of files (plorpos-olr7): at this
+ * file's end the queue moves on to the next and waits there, stopped - A
+ * starts it - rather than playing it. */
+static bool g_stop_after, g_stopped_after;
+
 static void advance(bool failed)
 {
-	if ((failed ? muq_failed(&g_order) : muq_ended(&g_order)) >= 0) {
+	int t = failed ? muq_failed(&g_order) : muq_ended(&g_order);
+
+	if (!failed && g_stop_after && t >= 0) {
+		t = muq_current(&g_order);
+		g_stop_after = false;
+		g_stopped_after = true;
+		g_start_at = 0;
+		g_now.state = MU_STOPPED;
+		g_now.index = g_order.pos;
+		g_now.count = g_qn;
+		g_now.at = 0;
+		if (t >= 0 && t < g_qn)
+			ml_track_name(strrchr(g_q[t], '/') ? strrchr(g_q[t], '/') + 1 : g_q[t],
+			              g_now.title, sizeof g_now.title);
+		return;
+	}
+	if (t >= 0) {
 		play_current();
 		g_advanced = true;
 	} else {
@@ -1435,6 +1456,16 @@ int musec_chapter_now(void)
 bool musec_end_cut(void)
 {
 	return g_end_cut;
+}
+
+void musec_stop_after(bool on) { g_stop_after = on; }
+
+bool musec_take_stopped_after(void)
+{
+	bool r = g_stopped_after;
+
+	g_stopped_after = false;
+	return r;
 }
 
 bool musec_take_ran_out(void)
