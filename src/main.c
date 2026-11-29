@@ -4281,8 +4281,9 @@ static void muse_hk_set(int i, int act)
 /* Seek Forward/Backward held (owner, plorpos-5eq.3): a target that runs
  * ahead of (or behind) where the press found the music, SCRUB_R0 seconds a
  * second at first, twice that every SCRUB_DOUBLE_S held (owner: faster, 2026-11-29), up to SCRUB_CAP
- * seconds a second. Each second held the music jumps there and plays on, a
- * second's snippet of where the target is, the screen off as well; the
+ * seconds a second. Every SCRUB_SNIP_MS held the music jumps there and plays
+ * on, a snippet of where the target is, the screen off as well (1 s lagged
+ * too far behind, owner); the
  * release lands on the target. Paused, the screen shows it and the release
  * seeks. The steps it replaced (10 s, then a minute, then five, eleven a
  * second) went too far too easily in a book. One scrub at a time; a hold
@@ -4292,6 +4293,7 @@ static void muse_hk_set(int i, int act)
 #define SCRUB_CAP       300.0
 #define SCRUB_STALE_MS  300
 #define SCRUB_TAP_MS    300     /* let go sooner: a skip */
+#define SCRUB_SNIP_MS   500     /* a snippet this often; each aims half of it ahead */
 static struct { in_button b; int dir; Uint32 t0, seen, snip; double base; } g_scrub = { IN_NONE, 0, 0, 0, 0, 0 };
 
 static double scrub_dist(double t)
@@ -4304,11 +4306,12 @@ static double scrub_dist(double t)
 	return k * (SCRUB_CAP / SCRUB_R0 - 1) + SCRUB_CAP * (t - tc);
 }
 
-/* Where the scrub has the place, clamped to the track. */
-static double muse_scrub_target(const mu_now *mn)
+/* Where the scrub has the place `lead` seconds from now, clamped to the
+ * track. */
+static double muse_scrub_target(const mu_now *mn, double lead)
 {
 	double t = g_scrub.base +
-	           g_scrub.dir * scrub_dist((double)(Uint32)(g_scrub.seen - g_scrub.t0) / 1000);
+	           g_scrub.dir * scrub_dist((double)(Uint32)(g_scrub.seen - g_scrub.t0) / 1000 + lead);
 
 	if (t < 0) t = 0;
 	if (mn->len > 0 && t > mn->len - 1) t = mn->len - 1;
@@ -4318,7 +4321,7 @@ static double muse_scrub_target(const mu_now *mn)
 /* Where Now Playing says it is: what plays, or where a scrub has it. */
 static double muse_shown_at(const mu_now *mn)
 {
-	return g_scrub.b == IN_NONE ? mn->at : muse_scrub_target(mn);
+	return g_scrub.b == IN_NONE ? mn->at : muse_scrub_target(mn, 0);
 }
 
 /* Button `b` starts a scrub, counted from `from`. */
@@ -4331,7 +4334,7 @@ static void muse_scrub_start(in_button b, int act, Uint32 from)
 	g_scrub.dir = act == MA_SEEKF ? +1 : -1;
 	g_scrub.t0 = from;
 	g_scrub.seen = now;
-	g_scrub.snip = from + 1000;
+	g_scrub.snip = from + SCRUB_SNIP_MS;
 	g_scrub.base = musec_now()->at;
 }
 
@@ -4348,10 +4351,10 @@ static void muse_scrub_tick(const in_state *in)
 	if (in->down[g_scrub.b]) {
 		g_scrub.seen = now;
 		if ((int)(now - g_scrub.snip) >= 0) {
-			g_scrub.snip += 1000;
-			/* A stream's seek still on its way: this second's is skipped. */
+			g_scrub.snip += SCRUB_SNIP_MS;
+			/* A stream's seek still on its way: this one is skipped. */
 			if (musec_playing() && !musec_seek_pending())
-				musec_seek_by(muse_scrub_target(mn) - mn->at);
+				musec_seek_by(muse_scrub_target(mn, SCRUB_SNIP_MS / 2000.0) - mn->at);
 		}
 		return;
 	}
@@ -4361,7 +4364,7 @@ static void muse_scrub_tick(const in_state *in)
 		musec_seek_by(g_scrub.dir > 0 ? +SKIP_FWD_S : -SKIP_BACK_S);
 		return;
 	}
-	to = muse_scrub_target(mn);
+	to = muse_scrub_target(mn, 0);
 	if (fabs(to - mn->at) >= 0.5) musec_seek_by(to - mn->at);
 }
 
