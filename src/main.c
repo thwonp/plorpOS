@@ -4284,9 +4284,10 @@ static void muse_hk_set(int i, int act)
  * seconds a second. While held the music jumps there and plays on, a
  * snippet of where the target is, the screen off as well; the next jump
  * waits for this one to land and be heard for SCRUB_HEAR_MS, and aims ahead
- * by what the last seek took, so a slow seek (a stream, a long jump) is
- * neither silence nor behind (owner: fixed 1 s and 0.5 s clocks lagged and
- * went quiet). The
+ * by what seeks have been taking (an average, at most a second), so a slow
+ * seek (a stream, a long jump) is neither silence nor behind; never short of
+ * the jump before (a 1 s seek then a quick one went 344 -> 316, back, on a
+ * podcast). Owner: fixed 1 s and 0.5 s clocks lagged and went quiet. The
  * release lands on the target. Paused, the screen shows it and the release
  * seeks. The steps it replaced (10 s, then a minute, then five, eleven a
  * second) went too far too easily in a book. One scrub at a time; a hold
@@ -4296,8 +4297,8 @@ static void muse_hk_set(int i, int act)
 #define SCRUB_CAP       300.0
 #define SCRUB_STALE_MS  300
 #define SCRUB_TAP_MS    300     /* let go sooner: a skip */
-#define SCRUB_HEAR_MS   400     /* each snippet heard this long before the next jump */
-static struct { in_button b; int dir; Uint32 t0, seen, sent, landed, lat; double base; } g_scrub = { IN_NONE, 0, 0, 0, 0, 0, 0, 0 };
+#define SCRUB_HEAR_MS   600     /* each snippet heard this long before the next jump */
+static struct { in_button b; int dir; Uint32 t0, seen, sent, landed, lat; double base, last; } g_scrub = { IN_NONE, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 static double scrub_dist(double t)
 {
@@ -4340,6 +4341,7 @@ static void muse_scrub_start(in_button b, int act, Uint32 from)
 	g_scrub.sent = 0;
 	g_scrub.landed = from;          /* the first jump after SCRUB_HEAR_MS, past a tap */
 	g_scrub.lat = 300;
+	g_scrub.last = g_scrub.base;
 	g_scrub.base = musec_now()->at;
 }
 
@@ -4356,14 +4358,19 @@ static void muse_scrub_tick(const in_state *in)
 	if (in->down[g_scrub.b]) {
 		g_scrub.seen = now;
 		if (g_scrub.sent && !musec_seek_pending()) {     /* the last jump landed */
-			g_scrub.lat = now - g_scrub.sent;
+			Uint32 took = now - g_scrub.sent;
+
+			g_scrub.lat = (g_scrub.lat + (took < 1000 ? took : 1000)) / 2;
 			g_scrub.landed = now;
 			g_scrub.sent = 0;
 		}
 		if (!g_scrub.sent && now - g_scrub.landed >= SCRUB_HEAR_MS && musec_playing()) {
 			double lead = (g_scrub.lat + SCRUB_HEAR_MS / 2) / 1000.0;
+			double to = muse_scrub_target(mn, lead);
 
-			musec_seek_by(muse_scrub_target(mn, lead) - mn->at);
+			if (g_scrub.dir * (to - g_scrub.last) < 0) to = g_scrub.last;   /* never back */
+			g_scrub.last = to;
+			musec_seek_by(to - mn->at);
 			g_scrub.sent = now;
 		}
 		return;
@@ -4375,6 +4382,8 @@ static void muse_scrub_tick(const in_state *in)
 		return;
 	}
 	to = muse_scrub_target(mn, 0);
+	/* A snippet aimed ahead already playing past it: stay there, not back. */
+	if (g_scrub.last != g_scrub.base && g_scrub.dir * (to - mn->at) < 0) return;
 	if (fabs(to - mn->at) >= 0.5) musec_seek_by(to - mn->at);
 }
 
