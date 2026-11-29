@@ -4291,6 +4291,7 @@ static void muse_hk_set(int i, int act)
 #define SCRUB_DOUBLE_S  0.75
 #define SCRUB_CAP       300.0
 #define SCRUB_STALE_MS  300
+#define SCRUB_TAP_MS    300     /* let go sooner: a skip */
 static struct { in_button b; int dir; Uint32 t0, seen, snip; double base; } g_scrub = { IN_NONE, 0, 0, 0, 0, 0 };
 
 static double scrub_dist(double t)
@@ -4354,9 +4355,14 @@ static void muse_scrub_tick(const in_state *in)
 		}
 		return;
 	}
-	to = muse_scrub_target(mn);
 	g_scrub.b = IN_NONE;
-	if (fabs(to - mn->at) >= 0.5) musec_seek_by(to - mn->at);   /* a tap is no seek */
+	/* A tap is a skip (owner, 5eq.3). */
+	if (g_scrub.seen - g_scrub.t0 < SCRUB_TAP_MS) {
+		musec_seek_by(g_scrub.dir > 0 ? +SKIP_FWD_S : -SKIP_BACK_S);
+		return;
+	}
+	to = muse_scrub_target(mn);
+	if (fabs(to - mn->at) >= 0.5) musec_seek_by(to - mn->at);
 }
 
 /* Action `act`, once: a tap in the dark, a volume hold in a game, the chord.
