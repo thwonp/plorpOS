@@ -593,7 +593,7 @@ and the Source.
 |---|---|
 | **A** | pause / play |
 | **L1/R1** | previous / next track (or book file). After 3 s, L1 restarts |
-| **Left/Right** | seek: hold to move back / ahead, faster the longer you hold (2 s per second at first, doubling each second, up to 2 min per second). Each second you hear a snippet from where it has got to; it stays there when you let go |
+| **Left/Right** | seek: hold to move back / ahead, faster the longer you hold (2 s per second at first, doubling every 0.75 s, up to 5 min per second). Each second you hear a snippet from where it has got to; it stays there when you let go |
 | **L2/R2** | skip back 15 s / ahead 30 s |
 | **Y** | play mode (music): in order, repeat all, repeat one, shuffle |
 | **X** | **More** |

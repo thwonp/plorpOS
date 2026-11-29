@@ -4280,7 +4280,7 @@ static void muse_hk_set(int i, int act)
 
 /* Seek Forward/Backward held (owner, plorpos-5eq.3): a target that runs
  * ahead of (or behind) where the press found the music, SCRUB_R0 seconds a
- * second at first, twice that every SCRUB_DOUBLE_S held, up to SCRUB_CAP
+ * second at first, twice that every SCRUB_DOUBLE_S held (owner: faster, 2026-11-29), up to SCRUB_CAP
  * seconds a second. Each second held the music jumps there and plays on, a
  * second's snippet of where the target is, the screen off as well; the
  * release lands on the target. Paused, the screen shows it and the release
@@ -4288,8 +4288,8 @@ static void muse_hk_set(int i, int act)
  * second) went too far too easily in a book. One scrub at a time; a hold
  * nothing has asked about for SCRUB_STALE_MS (a screen left) is dropped. */
 #define SCRUB_R0        2.0
-#define SCRUB_DOUBLE_S  1.0
-#define SCRUB_CAP       120.0
+#define SCRUB_DOUBLE_S  0.75
+#define SCRUB_CAP       300.0
 #define SCRUB_STALE_MS  300
 static struct { in_button b; int dir; Uint32 t0, seen, snip; double base; } g_scrub = { IN_NONE, 0, 0, 0, 0, 0 };
 
