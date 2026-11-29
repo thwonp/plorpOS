@@ -101,6 +101,14 @@ done:
 	return ok;
 }
 
+/* Whether the input can be asked for a byte range: a file, or a server that
+ * answers ranges. Plex's and Jellyfin's live transcodes cannot (plorpos-5eq.31):
+ * FFmpeg's seek in one "succeeds" without moving, or reads to the end of it. */
+static int seekable(const dec *d)
+{
+	return d->fmt && d->fmt->pb && (d->fmt->pb->seekable & AVIO_SEEKABLE_NORMAL);
+}
+
 dec *dec_open(const char *path, const char *proxy, double at, double speed, char *err, size_t errn)
 {
 	dec *d = calloc(1, sizeof *d);
@@ -214,7 +222,7 @@ dec *dec_open(const char *path, const char *proxy, double at, double speed, char
 	 * dec_read drops is whole frames that end before it. At most one frame
 	 * early - 26 ms of MP3, 23 of AAC - which is inaudible on a resume and a
 	 * great deal simpler than trimming inside a planar frame. */
-	if (d->at > 0)
+	if (d->at > 0 && seekable(d))
 		av_seek_frame(d->fmt, -1, (int64_t)(d->at * AV_TIME_BASE),
 		              AVSEEK_FLAG_BACKWARD);
 	return d;
@@ -257,6 +265,14 @@ static int feed(dec *d)
 		if (r < 0) {
 			if (r != AVERROR_EOF) d->cut = 1;
 			avcodec_send_packet(d->cc, NULL);      /* flush, then drain above */
+			continue;
+		}
+		/* Reading on to `at` in a stream that cannot seek: packets that end
+		 * well before it go undecoded, the last half second decoded for the
+		 * decoder to settle, and feed's own check drops the rest. */
+		if (d->pkt->stream_index == d->si && !seekable(d) && d->pkt->pts != AV_NOPTS_VALUE &&
+		    (double)(d->pkt->pts + d->pkt->duration) * av_q2d(st->time_base) < d->at - 0.5) {
+			av_packet_unref(d->pkt);
 			continue;
 		}
 		if (d->pkt->stream_index == d->si)
@@ -427,7 +443,15 @@ int dec_seek(dec *d, double at)
 
 	if (!d || !d->fmt) return 0;
 	if (at < 0) at = 0;
-	if (av_seek_frame(d->fmt, -1, (int64_t)(at * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD) < 0)
+	/* A stream that cannot be asked for a byte range - Plex's live transcode,
+	 * which has no length either - "seeks" back by reading on from where it
+	 * is: FFmpeg says it worked and the position never goes back, playing or
+	 * paused (plorpos-5eq.31). Behind where it is, say it cannot, and the
+	 * caller opens it again at `at`. Ahead, reading on is the seek. */
+	if (!seekable(d) && at < dec_pos(d))
+		return 0;
+	if (seekable(d) &&
+	    av_seek_frame(d->fmt, -1, (int64_t)(at * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD) < 0)
 		return 0;
 	avcodec_flush_buffers(d->cc);
 	av_frame_unref(d->in);
