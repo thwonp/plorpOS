@@ -14,7 +14,18 @@
  *
  * THE PROTOCOL, one line each way, tab-separated key=value after a verb:
  *
- *   in   PLAY    path=  [at=]  [speed=]   open and play, from `at` seconds
+ *   in   PLAY    path=  [at=]  [speed=]  [rg=track|album]
+ *                                            open and play, from `at` seconds;
+ *                                            rg: ReplayGain from its tags (rg.h)
+ *        RG      mode=track|album|off        ReplayGain for what is playing
+ *        NEXT    path=  [rg=]                gapless (plorpos-lit6): the file to
+ *                                            go on to when this one ends, on the
+ *                                            same open output; "" none. A local
+ *                                            file: it opens at the end, in the
+ *                                            time ALSA's queue still plays
+ *        EQ      path=                       a ParametricEQ.txt to run (eq.h),
+ *                                            "" for none; the same path again
+ *                                            changes nothing
  *        PAUSE | RESUME | STOP
  *        SEEK    at=
  *        SPEED   x=                          0.5-2.0, pitch preserved
@@ -25,13 +36,18 @@
  *        ARTIST  dir=                        who a folder of tracks is by
  *   out  READY   proto=2
  *        STATE   state=playing|paused|stopped  path=
- *        META    title= artist= album= len= chapters= codec=
+ *        META    title= artist= album= len= chapters= codec= [rg=]
+ *                                              rg: the dB ReplayGain applies,
+ *                                              "none" for an untagged file;
+ *                                              absent when it is off
  *                                              codec: "FLAC 16/44.1", "MP3 320"
  *        CHAPTER i= at= title=                 one per chapter, after META
  *        POS     at= len=                      about once a second while playing
- *        END     path=  [cut=1]                the file ran out by itself;
+ *        END     path=  [cut=1]  [next=]       the file ran out by itself;
  *                                              cut: a read failed first (a
- *                                              stream that lost its server)
+ *                                              stream that lost its server);
+ *                                              next: NEXT's file already plays,
+ *                                              its META and STATE follow
  *        SINK    device=                       the one in use, after each SINK
  *                                              and on STATUS; "default" when a
  *                                              device would not open
@@ -43,6 +59,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -59,7 +76,9 @@
 
 #include "cover.h"
 #include "dec.h"
+#include "eq.h"
 #include "pcm.h"
+#include "rg.h"
 #include "tags.h"
 
 #define SOCK_PATH "/tmp/muse.sock"
@@ -68,7 +87,7 @@
 
 typedef enum { ST_STOPPED, ST_PLAYING, ST_PAUSED } st;
 typedef enum { C_NONE, C_PLAY, C_PAUSE, C_RESUME, C_STOP, C_SEEK, C_SPEED,
-               C_SINK } cmd;
+               C_SINK, C_RG, C_EQ, C_NEXT } cmd;
 
 /* Everything the two threads share, under one lock. The player thread owns
  * the decoder and the output; the main thread owns the socket. Neither
@@ -85,11 +104,15 @@ static struct {
 	 * socket thread never reaches into the decoder the player thread is
 	 * using. 256 chapters is more than any book this card will carry. */
 	char   title[256], artist[256], album[256], codec[32];
+	int    rg_mode;                   /* RG_*, for META */
+	double rg_db;                     /* what it applies; NAN untagged */
 	int    nch;
 	double ch_at[256];
 	char   ch_title[256][96];
 	int    ev_meta, ev_end, ev_state, ev_sink;   /* for the main thread to announce */
 	int    end_cut;                   /* the END was a read that failed */
+	char   end_path[PATH_MAX_];       /* the file END is about */
+	int    end_next;                  /* ...and S.path already plays after it */
 	char   ev_err[160];
 	char   sink[128];                 /* g_dev, for the main thread to report */
 } S = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER,
@@ -106,7 +129,7 @@ static struct {
  * So repeats of the SAME verb still merge, where the newest is the only one
  * that means anything - SEEK, SPEED, SINK - and everything else waits its turn. */
 #define QCAP 16
-typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; } qcmd;
+typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; int rg; } qcmd;
 static qcmd Q[QCAP];
 static int  q_head, q_len;               /* under S.mu */
 
@@ -115,7 +138,8 @@ static void q_push(const qcmd *in)
 	int last = (q_head + q_len - 1) % QCAP;
 
 	if (q_len > 0 && Q[last].c == in->c &&
-	    (in->c == C_SEEK || in->c == C_SPEED || in->c == C_SINK)) {
+	    (in->c == C_SEEK || in->c == C_SPEED || in->c == C_SINK || in->c == C_RG ||
+	     in->c == C_EQ || in->c == C_NEXT)) {
 		Q[last] = *in;
 		return;
 	}
@@ -127,6 +151,11 @@ static void q_push(const qcmd *in)
 static int   g_wake[2] = { -1, -1 };   /* player -> main: something to say */
 static dec  *g_dec;                    /* player thread only */
 static char  g_dev[128] = "default";   /* player thread only */
+static int   g_rg_q = RG_UNITY;        /* player thread only: ReplayGain, Q16 */
+static eq_live g_eq;                   /* player thread only: the EQ (plorpos-3rzo) */
+static char  g_eq_path[PATH_MAX_];     /* player thread only: its file, "" none */
+static char  g_next[PATH_MAX_];        /* player thread only: NEXT's file, "" none */
+static int   g_next_rg;                /* player thread only: NEXT's ReplayGain */
 /* The codec, where Muse goes when it has nowhere else: "default" unless the
  * launcher names it in MUSE_CODEC. The Bricks' alsa-lib settles what
  * "default" means once per process, and a process that met a USB DAC there
@@ -210,12 +239,49 @@ static void snapshot(void)
 	}
 }
 
+/* ReplayGain for what is open (plorpos-rhfw): one multiplier from its tags,
+ * kept across seeks and pauses, since those reopen the same file. */
+static const char *rg_tag(void *d, const char *key) { return dec_tag(d, key); }
+
+static void rg_set(int mode)
+{
+	S.rg_mode = mode;
+	g_rg_q = g_dec ? rg_gain(rg_tag, g_dec, mode, &S.rg_db) : RG_UNITY;
+	if (!g_dec) S.rg_db = NAN;
+}
+
+/* The EQ the launcher picked for this output (plorpos-3rzo). It comes before
+ * every PLAY, so a daemon that restarted gets it back; the same file again is
+ * nothing, and a change is logged once. Swapped at the next chunk, faded. */
+static void eq_load(const char *path)
+{
+	char text[16384];
+	size_t n = 0;
+	FILE *f;
+	eq *e;
+
+	if (!strcmp(path, g_eq_path)) return;
+	snprintf(g_eq_path, sizeof g_eq_path, "%s", path);
+	if (!path[0]) { eq_live_set(&g_eq, NULL); say("eq off"); return; }
+	if ((f = fopen(path, "r"))) { n = fread(text, 1, sizeof text - 1, f); fclose(f); }
+	text[n] = '\0';
+	if (!(e = malloc(sizeof *e))) return;
+	if (!n || eq_parse(text, DEC_RATE, e) < 0) {
+		say("eq %s: not a ParametricEQ profile, off", path);
+		free(e);
+		eq_live_set(&g_eq, NULL);
+		return;
+	}
+	say("eq %s, %d band%s", path, e->n, e->n == 1 ? "" : "s");
+	eq_live_set(&g_eq, e);
+}
+
 static void handle(const qcmd *q)
 {
 	static const char *const names[] = { "none", "PLAY", "PAUSE", "RESUME", "STOP",
-	                                     "SEEK", "SPEED", "SINK" };
+	                                     "SEEK", "SPEED", "SINK", "RG", "EQ", "NEXT" };
 
-	if (q->c != C_NONE)
+	if (q->c != C_NONE && q->c != C_EQ && q->c != C_NEXT)
 		pcm_note("%s%s%s", names[q->c], q->c == C_SINK ? " " : "",
 		         q->c == C_SINK ? q->dev : "");
 	switch (q->c) {
@@ -230,9 +296,11 @@ static void handle(const qcmd *q)
 		 * rushed. Found on the device 2026-09-18, the first time the launcher
 		 * rather than a test drove it. */
 		S.speed = q->speed > 0 ? q->speed : 1.0;
+		g_next[0] = '\0';             /* the launcher says the next again */
 		pcm_drop();
 		if (reopen(q->at)) {
 			snapshot();
+			rg_set(q->rg);
 			S.state = ST_PLAYING;
 			S.ev_meta = S.ev_state = 1;
 			wake();
@@ -322,7 +390,21 @@ static void handle(const qcmd *q)
 		if (S.state == ST_PLAYING) reseek(S.heard);
 		break;
 	}
+	case C_EQ:
+		eq_load(q->path);
+		break;
+	case C_NEXT:
+		snprintf(g_next, sizeof g_next, "%s", q->path);
+		g_next_rg = q->rg;
+		break;
+	case C_RG:
+		/* Said again by the launcher when the setting changes, for the track
+		 * already playing; META carries the new figure. */
+		rg_set(q->rg);
+		if (g_dec) { S.ev_meta = 1; wake(); }
+		break;
 	case C_STOP:
+		g_next[0] = '\0';
 		pcm_drop();
 		dec_close(g_dec);
 		g_dec = NULL;
@@ -410,6 +492,8 @@ static void *player(void *arg)
 		 * not wait behind it. */
 		pthread_mutex_unlock(&S.mu);
 		n = dec_read(g_dec, buf, CHUNK);
+		if (n > 0 && g_rg_q != RG_UNITY) rg_apply(buf, n * DEC_CHANNELS, g_rg_q);
+		if (n > 0) eq_live_run(&g_eq, buf, n);
 		if (n > 0 && !pcm_write(buf, n)) { n = -1; lost = true; }
 		pthread_mutex_lock(&S.mu);
 
@@ -447,9 +531,41 @@ static void *player(void *arg)
 			S.heard = h > 0 ? h : 0;
 			continue;
 		}
+		if (n == 0 && g_next[0] && !dec_cut(g_dec)) {
+			/* Gapless (plorpos-lit6): NEXT's file opens now and its first
+			 * samples follow this one's last on the same open output - the
+			 * ~200 ms ALSA still holds covers a local open. Speed stays 1.0
+			 * (music), the EQ and its state carry on, ReplayGain is the new
+			 * file's. One that will not open ends as before. */
+			char err[160];
+			dec *nd = dec_open(g_next, "", 0, 1.0, err, sizeof err);
+
+			if (nd) {
+				snprintf(S.end_path, sizeof S.end_path, "%s", S.path);
+				S.end_cut = 0;
+				S.end_next = 1;
+				dec_close(g_dec);
+				g_dec = nd;
+				snprintf(S.path, sizeof S.path, "%s", g_next);
+				S.proxy[0] = '\0';
+				S.speed = 1.0;
+				S.len = dec_len(g_dec);
+				S.heard = 0;
+				g_next[0] = '\0';
+				snapshot();
+				rg_set(g_next_rg);
+				S.ev_end = S.ev_meta = S.ev_state = 1;
+				wake();
+				continue;
+			}
+			say("next %s: %s", g_next, err);
+			g_next[0] = '\0';
+		}
 		if (n == 0) {
 			/* The end of the file. What is queued plays out on its own; the
 			 * launcher hears END and decides what comes next. */
+			snprintf(S.end_path, sizeof S.end_path, "%s", S.path);
+			S.end_next = 0;
 			S.end_cut = dec_cut(g_dec);
 			dec_close(g_dec);
 			g_dec = NULL;
@@ -528,12 +644,27 @@ static void announce(int fd, int all)
 	char a[PATH_MAX_], b[256], c[256];
 
 	pthread_mutex_lock(&S.mu);
+	/* END before META: after a gapless switch the META is the next file's,
+	 * and the launcher moves its queue on at END. */
+	if (S.ev_end) {
+		char np[PATH_MAX_];
+
+		send_line(fd, "END\tpath=%s%s%s%s", clean(S.end_path, a, sizeof a),
+		          S.end_cut ? "\tcut=1" : "", S.end_next ? "\tnext=" : "",
+		          S.end_next ? clean(S.path, np, sizeof np) : "");
+	}
 	if (S.ev_meta || (all && S.state != ST_STOPPED)) {
 		int i;
 
-		send_line(fd, "META\ttitle=%s\tartist=%s\talbum=%s\tlen=%.1f\tchapters=%d\tcodec=%s",
+		char rg[24] = "";
+
+		if (S.rg_mode != RG_OFF) {
+			if (isnan(S.rg_db)) snprintf(rg, sizeof rg, "\trg=none");
+			else snprintf(rg, sizeof rg, "\trg=%.2f", S.rg_db);
+		}
+		send_line(fd, "META\ttitle=%s\tartist=%s\talbum=%s\tlen=%.1f\tchapters=%d\tcodec=%s%s",
 		          clean(S.title, a, sizeof a), clean(S.artist, b, sizeof b),
-		          clean(S.album, c, sizeof c), S.len, S.nch, S.codec);
+		          clean(S.album, c, sizeof c), S.len, S.nch, S.codec, rg);
 		for (i = 0; i < S.nch; i++)
 			send_line(fd, "CHAPTER\ti=%d\tat=%.1f\ttitle=%s", i, S.ch_at[i],
 			          clean(S.ch_title[i], a, sizeof a));
@@ -542,8 +673,6 @@ static void announce(int fd, int all)
 		send_line(fd, "ERROR\twhy=%s", clean(S.ev_err, a, sizeof a));
 		say("error: %s", S.ev_err);
 	}
-	if (S.ev_end) send_line(fd, "END\tpath=%s%s", clean(S.path, a, sizeof a),
-	                        S.end_cut ? "\tcut=1" : "");
 	if (S.ev_state || all)
 		send_line(fd, "STATE\tstate=%s\tpath=%s", st_name(S.state),
 		          clean(S.path, a, sizeof a));
@@ -602,6 +731,7 @@ static void command(int fd, const char *line)
 		arg(line, "at", v, sizeof v);    q.at = atof(v);
 		arg(line, "speed", v, sizeof v); q.speed = atof(v);
 		arg(line, "proxy", q.proxy, sizeof q.proxy);
+		arg(line, "rg", v, sizeof v);    q.rg = rg_mode(v);
 		if (q.path[0]) q.c = C_PLAY;
 	} else if (!strncmp(line, "PAUSE", 5))  q.c = C_PAUSE;
 	else if (!strncmp(line, "RESUME", 6))   q.c = C_RESUME;
@@ -617,6 +747,18 @@ static void command(int fd, const char *line)
 	} else if (!strncmp(line, "SINK", 4)) {
 		arg(line, "device", q.dev, sizeof q.dev);
 		if (q.dev[0]) q.c = C_SINK;
+	} else if (!strncmp(line, "NEXT", 4)) {
+		arg(line, "path", q.path, sizeof q.path);
+		arg(line, "rg", v, sizeof v);
+		q.rg = rg_mode(v);
+		q.c = C_NEXT;
+	} else if (!strncmp(line, "EQ", 2)) {
+		arg(line, "path", q.path, sizeof q.path);
+		q.c = C_EQ;
+	} else if (!strncmp(line, "RG", 2)) {
+		arg(line, "mode", v, sizeof v);
+		q.rg = rg_mode(v);
+		q.c = C_RG;
 	}
 	if (q.c != C_NONE) {
 		pthread_mutex_lock(&S.mu);

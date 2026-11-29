@@ -57,6 +57,17 @@ static mu_now  g_now;
  * has none, or the file never opens, this name stands in. */
 static char    g_title_wait[96];
 static bool    g_book;              /* the queue is a book: in order, always */
+/* Playback Settings > ReplayGain (plorpos-rhfw): 0 Off, 1 Track, 2 Album.
+ * Music only: a book or a podcast is never sent it. */
+static int     g_rg;
+static const char *const RG_NAME[] = { "off", "track", "album" };
+/* The Equalizer profile for the output in use (plorpos-3rzo), "" none. */
+static char    g_eq[256];
+/* Gapless (plorpos-lit6): the next track as NEXT last told the daemon, "" none.
+ * Music on the card only - a stream or a book plays on as before, END then
+ * PLAY. g_quiet: the daemon already moved on, so play_current only follows. */
+static char    g_next_said[LIB_PATH * 2 + 8];
+static bool    g_quiet;
 static double  g_start_at;          /* where the first PLAY of a queue starts */
 static bool    g_ran_out;           /* see musec_take_ran_out */
 static bool    g_end_cut;           /* see musec_end_cut */
@@ -220,6 +231,24 @@ static int connected(void)
 }
 
 static void play_current(void);
+static void next_say(void);
+
+/* Set at start and on a change; a change reaches the music already playing
+ * (sendf says nothing while Muse is not connected). */
+/* Said now and again before every PLAY, so a daemon that restarted has it;
+ * the daemon ignores the same path twice. */
+void musec_set_eq(const char *path)
+{
+	if (!strcmp(path, g_eq)) return;
+	snprintf(g_eq, sizeof g_eq, "%s", path);
+	sendf("EQ\tpath=%s", g_eq);
+}
+
+void musec_set_replaygain(int mode)
+{
+	g_rg = mode >= 0 && mode <= 2 ? mode : 0;
+	if (!g_book && g_qn > 0) sendf("RG\tmode=%s", RG_NAME[g_rg]);
+}
 
 /* The resolver's word on what a remote track is, for when the daemon's
  * META has no rate in it. */
@@ -308,20 +337,26 @@ static void play_current(void)
 		/* Routed BEFORE the PLAY goes, so the track starts where it is heard
 		 * rather than on the speaker for however long the route takes. The
 		 * daemon runs its commands in order, so a SINK sent now lands first. */
-		g_asked = true;
+		g_asked = !g_quiet;
 		g_play_remote = remote;
-		if (g_before_heard) g_before_heard();
-		/* Only the queue's first PLAY starts part way: every track after it
-		 * is one the queue moved on to, from its beginning. */
-		if (remote) {
-			/* A stream goes the way the launcher's own requests do: through
-			 * tailscaled where Tailscale is userspace (ts_proxy). */
-			const char *px = ts_proxy();
+		if (!g_quiet) {
+			if (g_before_heard) g_before_heard();
+			sendf("EQ\tpath=%s", g_eq);
+			/* Only the queue's first PLAY starts part way: every track after it
+			 * is one the queue moved on to, from its beginning. */
+			if (remote) {
+				/* A stream goes the way the launcher's own requests do: through
+				 * tailscaled where Tailscale is userspace (ts_proxy). */
+				const char *px = ts_proxy();
 
-			sendf("PLAY\tpath=%s\tat=%.1f\tspeed=%.2f%s%s", r.url, g_start_at, g_speed,
-			      px ? "\tproxy=" : "", px ? px : "");
-		} else
-			sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f", g_root, q, g_start_at, g_speed);
+				sendf("PLAY\tpath=%s\tat=%.1f\tspeed=%.2f%s%s%s%s", r.url, g_start_at, g_speed,
+				      px ? "\tproxy=" : "", px ? px : "",
+				      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "");
+			} else
+				sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s%s", g_root, q, g_start_at, g_speed,
+				      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "");
+		}
+		g_next_said[0] = '\0';        /* a PLAY, or a switch, used the last NEXT */
 		g_nch = 0;                     /* the new file says its own */
 		/* No title until META: the tag, or the name the file has if it has none. */
 		if (remote) snprintf(g_title_wait, sizeof g_title_wait, "%s", r.title);
@@ -343,6 +378,43 @@ static void play_current(void)
 	g_now.len = g_len_fixed;
 	g_now.index = g_order.pos;
 	g_now.count = g_qn;
+	next_say();
+}
+
+/* Tell the daemon what follows this track, when that changed: after each
+ * PLAY and on every POS, so a queue, shuffle or repeat change is picked up
+ * within a second without a hook in each. */
+static void next_say(void)
+{
+	char want[sizeof g_next_said] = "";
+	int t;
+
+	if (!g_book && !g_play_remote && g_qn > 0 && (t = muq_upcoming(&g_order)) >= 0)
+		snprintf(want, sizeof want, "%s/%s", g_root, g_q[t]);
+	if (!strcmp(want, g_next_said)) return;
+	snprintf(g_next_said, sizeof g_next_said, "%s", want);
+	sendf("NEXT\tpath=%s%s%s", want, g_rg && want[0] ? "\trg=" : "", g_rg && want[0] ? RG_NAME[g_rg] : "");
+}
+
+/* END with next=: the daemon went straight on to the file NEXT named. The
+ * queue moves on as for any end; if it lands on that file the launcher just
+ * follows, and if the queue changed in the last moment it plays what it
+ * says instead. */
+static void arrived(const char *next)
+{
+	char want[sizeof g_next_said];
+	int t = muq_ended(&g_order);
+
+	if (t >= 0) {
+		snprintf(want, sizeof want, "%s/%s", g_root, g_q[t]);
+		g_quiet = !strcmp(want, next);
+		play_current();
+		g_quiet = false;
+		return;
+	}
+	sendf("STOP");
+	g_now.state = MU_STOPPED;
+	g_ran_out = true;
 }
 
 /* The next track the queue's mode names, or the end. `failed` is a track that
@@ -528,6 +600,7 @@ static void event(const char *line)
 		snprintf(g_now.codec, sizeof g_now.codec, "%s",
 		         !has_digit(v) && g_codec_remote[0] ? g_codec_remote : v);
 	} else if (!strncmp(line, "POS", 3)) {
+		next_say();
 		double at;
 
 		field(line, "len", v, sizeof v); if (atof(v) > 0) g_now.len = atof(v);
@@ -558,9 +631,11 @@ static void event(const char *line)
 		}
 		g_now.at = at;
 	} else if (!strncmp(line, "END", 3)) {
-		char cut[4];
+		char cut[4], next[sizeof g_next_said];
 
 		field(line, "cut", cut, sizeof cut);
+		field(line, "next", next, sizeof next);
+		if (next[0]) { arrived(next); return; }
 		g_end_cut = cut[0] == '1';
 		/* A book's stream cut short stops where it is: on to the next file
 		 * skipped the rest of this one, and off the last one the book read

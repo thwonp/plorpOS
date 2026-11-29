@@ -4131,6 +4131,33 @@ static void bt_volume_follow(const char *out, bool fresh)
  * lets go, because at the shelf nothing here reads Diatom's answers. Back
  * towards Diatom, Muse is told first and Diatom is only told once Muse has
  * answered, because Diatom does not retry. */
+/* Playback Settings > Equalizer (plorpos-3rzo): a ParametricEQ profile per
+ * output - AutoEQ's and squig.link's export - from plorpOS/EQ. db
+ * muse.eq.<out> is the file's name without ".txt", "" for Off. */
+static const char *const EQ_KEY[AOUT_USB + 1] = { "muse.eq.spk", "muse.eq.wired",
+                                                  "muse.eq.bt", "muse.eq.usb" };
+static char g_eq_name[AOUT_USB + 1][64];
+static bool g_eq_loaded, g_eq_dirty = true;
+
+/* With aout_apply, every frame: Muse hears the profile only when the output
+ * or its choice changed. */
+static void eq_follow(aout_dest d)
+{
+	static int told = -1;
+	char path[256] = "";
+
+	if (!g_eq_loaded) {
+		for (int i = 0; i <= AOUT_USB; i++)
+			db_get_str(db_dev(), EQ_KEY[i], g_eq_name[i], sizeof g_eq_name[i], "");
+		g_eq_loaded = true;
+	}
+	if ((int)d == told && !g_eq_dirty) return;
+	told = (int)d;
+	g_eq_dirty = false;
+	if (g_eq_name[d][0]) snprintf(path, sizeof path, "%s/EQ/%s.txt", P_ROOT, g_eq_name[d]);
+	musec_set_eq(path);
+}
+
 static void aout_apply(bool force)
 {
 #if defined(PLAT_PIPEWIRE)
@@ -4140,6 +4167,7 @@ static void aout_apply(bool force)
 	(void)force;
 	plat_audio_speaker_only(g_aout_policy == AOUT_SPEAKER);
 	vlim_follow(aout_resolve(&s));
+	eq_follow(aout_resolve(&s));
 #else
 	static char  link_seen[32];
 	static bool  on_usb, muse_was_heard;
@@ -4177,6 +4205,7 @@ static void aout_apply(bool force)
 
 	/* Before any volume goes to a new headset or DAC (plorpos-bn9.9). */
 	vlim_follow(aout_resolve(&s));
+	eq_follow(aout_resolve(&s));
 	if (!muse) {
 		musec_sink(codec);
 		if (named && !musec_sink_settled()) return;     /* Muse is still letting go */
@@ -11678,7 +11707,17 @@ enum { PS_WAKE, PS_SCREEN_OFF,
 #if !defined(PLATFORM_MIYOO)
        PS_PAUSE_DELAY,
 #endif
-       PS_LOCK, PS_SLEEPRESET, PS_REWIND, PS_COUNT };
+       PS_LOCK, PS_SLEEPRESET, PS_REWIND, PS_RG, PS_EQ, PS_COUNT };
+
+/* ReplayGain (plorpos-rhfw), db "muse.rg": 0 Off (default), 1 Track, 2 Album. */
+static const char *const MUSE_RG_LABEL[] = { "Off", "Track", "Album" };
+
+static int muse_rg(void)
+{
+	const int m = db_get_int(db_dev(), "muse.rg", 0);
+
+	return m >= 0 && m <= 2 ? m : 0;
+}
 
 static int muse_set_build(void *ctx, menu_row *rows, int max,
                           const char **heading)
@@ -11717,6 +11756,14 @@ static int muse_set_build(void *ctx, menu_row *rows, int max,
 		rows[PS_REWIND] = (menu_row){ "Auto Rewind", "Off", false };
 	else
 		rows[PS_REWIND] = (menu_row){ "Auto Rewind", auto_rewind_on() ? "On" : "Off", true };
+	/* ReplayGain (owner, plorpos-rhfw): music only, so on a book or podcast
+	 * Source the row says so and is not live, as Auto Rewind is on music. */
+	if (muse_src_shown() == MSRC_MUSIC || srv_of(muse_src_shown()))
+		rows[PS_RG] = (menu_row){ "ReplayGain", MUSE_RG_LABEL[muse_rg()], true };
+	else
+		rows[PS_RG] = (menu_row){ "ReplayGain", "music only", false };
+	/* Equalizer (owner, plorpos-3rzo): a door to a profile per output. */
+	rows[PS_EQ] = (menu_row){ "Equalizer", NULL, true };
 	/* Now-Playing Layout: UI Settings (plorpos-935); Hotkeys: Muse+'s menu (bn9.14) */
 	return PS_COUNT;
 }
@@ -11868,6 +11915,84 @@ static void muse_hotkeys_screen(app *a)
 	         muse_hk_build, muse_hk_key, NULL);
 }
 
+/* Equalizer: a row an output, each Off or one of plorpOS/EQ's profiles,
+ * listed when the screen opens. Left/right/A step through them; the output
+ * in use hears the change at once. */
+static const char *const EQ_ROW[AOUT_USB + 1] = { "Speaker", "Wired", "Bluetooth", "USB DAC" };
+#define EQ_FILES 32
+static char g_eq_files[EQ_FILES][64];
+static int  g_eq_nfiles;
+
+static int eq_cmp(const void *x, const void *y) { return strcasecmp(x, y); }
+
+static void eq_files_scan(void)
+{
+	char dir[256];
+	struct dirent *e;
+	DIR *d;
+
+	g_eq_nfiles = 0;
+	snprintf(dir, sizeof dir, "%s/EQ", P_ROOT);
+	if (!(d = opendir(dir))) return;
+	while ((e = readdir(d)) && g_eq_nfiles < EQ_FILES) {
+		size_t n = strlen(e->d_name);
+
+		if (e->d_name[0] == '.' || n < 5 || n - 4 >= sizeof g_eq_files[0] ||
+		    strcasecmp(e->d_name + n - 4, ".txt"))
+			continue;
+		memcpy(g_eq_files[g_eq_nfiles], e->d_name, n - 4);
+		g_eq_files[g_eq_nfiles++][n - 4] = '\0';
+	}
+	closedir(d);
+	qsort(g_eq_files, (size_t)g_eq_nfiles, sizeof g_eq_files[0], eq_cmp);
+}
+
+static int eq_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	int n = 0;
+
+	(void)ctx;
+	(void)max;
+	*heading = "Equalizer";
+	for (int d = 0; d <= AOUT_USB; d++)
+		rows[n++] = (menu_row){ EQ_ROW[d], g_eq_name[d][0] ? g_eq_name[d] : "Off",
+		                        g_eq_nfiles > 0 || g_eq_name[d][0] };
+	if (!g_eq_nfiles) {
+		rows[n++] = MENU_RULE;
+		rows[n++] = MENU_NOTE("Put ParametricEQ profiles in plorpOS/EQ");
+	}
+	return n;
+}
+
+static menu_result eq_key(app *a, void *ctx, in_button key, int sel)
+{
+	int i, at = -1;
+	aout_state s;
+
+	(void)a;
+	(void)ctx;
+	if (sel < 0 || sel > AOUT_USB || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT))
+		return MENU_STAY;
+	for (i = 0; i < g_eq_nfiles; i++)
+		if (!strcmp(g_eq_files[i], g_eq_name[sel])) at = i;
+	/* -1 is Off, then the files in order, round. */
+	at = key == IN_LEFT ? (at + 1 + g_eq_nfiles) % (g_eq_nfiles + 1) - 1
+	                    : (at + 2) % (g_eq_nfiles + 1) - 1;
+	snprintf(g_eq_name[sel], sizeof g_eq_name[sel], "%s", at < 0 ? "" : g_eq_files[at]);
+	db_set_str(db_dev(), EQ_KEY[sel], g_eq_name[sel]);
+	g_eq_dirty = true;
+	s = aout_now();
+	eq_follow(aout_resolve(&s));
+	return MENU_STAY;
+}
+
+static void eq_screen(app *a)
+{
+	eq_files_scan();
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         eq_build, eq_key, NULL);
+}
+
 /* Wake is a toggle, so A flips it as well as left/right - as Mute Switch.
  * Screen Off is a ladder: left/right step along it, A steps forward and
  * wraps, as Display Mode's A does. */
@@ -11922,6 +12047,14 @@ static menu_result muse_set_key(app *a, void *ctx, in_button key, int sel)
 		g_auto_rewind = !auto_rewind_on();
 		db_set_int(db_dev(), "muse.autorewind", g_auto_rewind);
 		musec_set_auto_rewind(g_auto_rewind);
+	}
+	if (sel == PS_EQ && key == IN_ACCEPT) eq_screen(a);
+	if (sel == PS_RG && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT) &&
+	    (muse_src_shown() == MSRC_MUSIC || srv_of(muse_src_shown()))) {
+		const int m = (muse_rg() + (key == IN_LEFT ? 2 : 1)) % 3;
+
+		db_set_int(db_dev(), "muse.rg", m);
+		musec_set_replaygain(m);
 	}
 	return MENU_STAY;
 }
@@ -26926,6 +27059,7 @@ int main(int argc, char *argv[])
 			musec_set_remote(muse_resolve, muse_owns, muse_stream_failed);
 			musec_set_online(net_online);
 			musec_set_auto_rewind(db_get_int(db_dev(), "muse.autorewind", 0) != 0);
+			musec_set_replaygain(muse_rg());
 			musec_on_resume(muse_resume_hold);
 			musec_on_play_stopped(muse_play_stopped);   /* a finished book: again (5tm.18) */
 			musec_on_state(muse_on_state);      /* Timeline, Sleep Timer (i8d.5/.6) */

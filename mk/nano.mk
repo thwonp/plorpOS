@@ -17,7 +17,7 @@ $(BUILD)/muse: $(MUSE_SRC) $(wildcard src/muse/*.h)
 	mkdir -p $(BUILD)
 	$(CC) $(OPT) $(WARN) -DMUSE_HANDOVER -I$(FF)/include -L$(FF)/lib \
 	      -Wl,-rpath-link,$(FF)/lib -Wl,-rpath,'$$ORIGIN/../lib' -o $@ $(MUSE_SRC) \
-	      -lavformat -lavcodec -lavfilter -lswresample -lavutil -lpthread -ldl
+	      -lavformat -lavcodec -lavfilter -lswresample -lavutil -lpthread -ldl -lm
 
 # The frontend: SDL 1.2 and SDL_ttf from the SDK's sysroot (the device's own),
 # with the launcher's Muse client and library walk, which need no SDL.

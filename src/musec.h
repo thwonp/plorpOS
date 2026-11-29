@@ -47,6 +47,13 @@ void musec_poll(void);
  * A `book` queue plays in order whatever the play mode is: a book shuffled or
  * on repeat is not a way anyone listens to one. The mode is left as it was
  * set, for the music after it. */
+/* Playback Settings > ReplayGain (plorpos-rhfw): 0 Off, 1 Track, 2 Album;
+ * music only. */
+void musec_set_replaygain(int mode);
+/* Playback Settings > Equalizer (plorpos-3rzo): the profile file for the
+ * output in use, "" for none. */
+void musec_set_eq(const char *path);
+
 void musec_play(const char *const *paths, int n, int start, double at, bool book,
                 double speed, const char *artist, const char *album);
 
