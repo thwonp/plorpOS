@@ -683,6 +683,52 @@ static int fetch_track(msrv *m, const char *base, const msrv_track *t, int kbps,
 }
 
 /* thumb: "<album id>/<tag>". */
+/* A loudness figure as text, a number or a string in the JSON; "" when absent. */
+static void jfig(jsv o, const char *k, char *out, size_t n)
+{
+	jsv v;
+
+	out[0] = '\0';
+	if (!js_member(o, k, &v)) return;
+	if (js_str(v, out, n) && out[0]) return;
+	out[0] = '\0';
+	{
+		const char *c = v.b;
+
+		while (c < v.e && (*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r')) c++;
+		if (c < v.e && (*c == '-' || (*c >= '0' && *c <= '9')))   /* not null */
+			snprintf(out, n, "%.2f", js_num(v));
+	}
+}
+
+/* NormalizationGain (Jellyfin 10.9+, to -18 LUFS like ReplayGain 2): the
+ * track's, and its album's from the album item. No peaks (plorpos-rhfw.1). */
+static int gain(msrv *m, const msrv_track *t, char *out, size_t n)
+{
+	char path[200], id[48], album[48] = "", g[2][16] = { "", "" }, *b = NULL;
+	size_t len;
+	jsv root;
+	int code;
+
+	(void)m;
+	part_id(t->part, id, sizeof id);
+	snprintf(path, sizeof path, "/Users/%s/Items/%s", C.user_id, id);
+	if ((code = server_req("GET", path, NULL, &b, &len, 10)) != 200 || !b) { free(b); return code == 0 ? -1 : 0; }
+	root = js_root(b, len);
+	jfig(root, "NormalizationGain", g[0], sizeof g[0]);
+	jstr(root, "AlbumId", album, sizeof album);
+	free(b);
+	if (album[0]) {
+		snprintf(path, sizeof path, "/Users/%s/Items/%s", C.user_id, album);
+		if (server_req("GET", path, NULL, &b, &len, 10) == 200 && b)
+			jfig(js_root(b, len), "NormalizationGain", g[1], sizeof g[1]);
+		free(b);
+	}
+	if (!g[0][0] && !g[1][0]) return 0;
+	snprintf(out, n, "%s,,%s,", g[0], g[1]);
+	return 1;
+}
+
 static int cover_get(msrv *m, const char *thumb, const char *dest, const volatile int *cancel)
 {
 	char base[256], url[700], auth[512], id[48];
@@ -985,7 +1031,7 @@ static const msrv_ops OPS = {
 	.kbps_stream = kbps_stream, .kbps_download = kbps_download,
 	.stamp = stamp, .sync_full = sync_full, .changed = changed,
 	.stream_url = stream_url, .fetch_track = fetch_track, .cover_get = cover_get, .owns_url = owns_url,
-	.timeline = timeline, .scrobble = scrobble,
+	.timeline = timeline, .scrobble = scrobble, .gain = gain,
 	.pl_list = pl_list, .pl_items = pl_items, .pl_create = pl_create, .pl_edit = pl_edit,
 	.fav_list = fav_list, .fav_set = fav_set,
 	.job = job,

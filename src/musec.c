@@ -72,6 +72,12 @@ static char    g_next_said[LIB_PATH * 2 + 8];
 static char    g_next_for[LIB_PATH * 2 + 8];
 static bool    g_quiet;
 static bool  (*g_on_card)(const char *rel, char *out, size_t n);
+/* ReplayGain from the server's loudness (plorpos-rhfw.1): the figures for a
+ * server's track, sent with its PLAY or NEXT (rgf=), or in an RG once they
+ * arrive - g_gain_wait is the queue entry still waiting on them, "" none. */
+static int   (*g_gain)(const char *rel, char *out, size_t n);
+static int     g_gain_wait = -1;
+static unsigned g_gain_since;
 static double  g_start_at;          /* where the first PLAY of a queue starts */
 static bool    g_ran_out;           /* see musec_take_ran_out */
 static bool    g_end_cut;           /* see musec_end_cut */
@@ -248,17 +254,41 @@ void musec_set_eq(const char *path)
 	sendf("EQ\tpath=%s", g_eq);
 }
 
+static bool g_play_remote;           /* the last PLAY was a remote track's */
+
+/* The server's loudness figures for queue entry t: music, ReplayGain on. */
+static int gain_state(int t, char *out, size_t n)
+{
+	out[0] = '\0';
+	return g_gain && !g_book && g_rg && t >= 0 && t < g_qn ? g_gain(g_q[t], out, n) : -1;
+}
+
+static bool gain_of(int t, char *out, size_t n) { return gain_state(t, out, n) == 1; }
+
 void musec_set_replaygain(int mode)
 {
+	char rgf[48];
+	int t = muq_current(&g_order);
+
 	g_rg = mode >= 0 && mode <= 2 ? mode : 0;
-	if (!g_book && g_qn > 0) sendf("RG\tmode=%s", RG_NAME[g_rg]);
+	if (g_book || g_qn <= 0) return;
+	/* A server's track: its figures with the mode, or once they come. */
+	if (g_play_remote && gain_of(t, rgf, sizeof rgf)) {
+		sendf("RG\tmode=%s\trgf=%s", RG_NAME[g_rg], rgf);
+		return;
+	}
+	sendf("RG\tmode=%s", RG_NAME[g_rg]);
+	if (g_play_remote && g_rg) {
+		g_gain_wait = t;
+		g_gain_since = plat_now_ms();
+	}
 }
 
 /* The resolver's word on what a remote track is, for when the daemon's
  * META has no rate in it. */
 static char g_codec_remote[32];
 static bool g_names_remote;          /* see musec_remote.names */
-static bool g_play_remote;           /* the last PLAY was a remote track's */
+
 
 static bool has_digit(const char *s)
 {
@@ -352,13 +382,31 @@ static void play_current(void)
 				/* A stream goes the way the launcher's own requests do: through
 				 * tailscaled where Tailscale is userspace (ts_proxy). */
 				const char *px = ts_proxy();
+				char rgf[48];
+				int gs = gain_state(t, rgf, sizeof rgf);
 
-				sendf("PLAY\tpath=%s\tat=%.1f\tspeed=%.2f%s%s%s%s", r.url, g_start_at, g_speed,
+				/* Figures on their way: the daemon holds it silent until
+				 * the RG that brings them (rhfw.1), not loud then quieter. */
+				sendf("PLAY\tpath=%s\tat=%.1f\tspeed=%.2f%s%s%s%s%s%s%s", r.url, g_start_at, g_speed,
 				      px ? "\tproxy=" : "", px ? px : "",
-				      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "");
+				      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "",
+				      gs == 1 ? "\trgf=" : "", gs == 1 ? rgf : "", gs == 0 ? "\trgw=1" : "");
 			} else
 				sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s%s", g_root, q, g_start_at, g_speed,
 				      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "");
+		}
+		/* A server's track whose figures are not known yet gets them in an RG
+		 * when they come; one the daemon went straight on to gets its own
+		 * now - its NEXT may have gone before they were known. */
+		g_gain_wait = -1;
+		if (remote && g_rg && !g_book) {
+			char rgf[48];
+
+			if (!gain_of(t, rgf, sizeof rgf)) {
+				g_gain_wait = t;
+				g_gain_since = plat_now_ms();
+			} else if (g_quiet)
+				sendf("RG\tmode=%s\trgf=%s", RG_NAME[g_rg], rgf);
 		}
 		g_next_said[0] = '\0';        /* a PLAY, or a switch, used the last NEXT */
 		g_nch = 0;                     /* the new file says its own */
@@ -397,22 +445,28 @@ static void next_say(void)
 	char want[sizeof g_next_said] = "";
 	int t = -1;
 
+	char rgf[48] = "";
+
 	if (!g_book && g_qn > 0 && (t = muq_upcoming(&g_order)) >= 0) {
 		if (!g_play_remote)
 			snprintf(want, sizeof want, "%s/%s", g_root, g_q[t]);
 		else if (t == miss_t && plat_now_ms() - miss_ms < 2000)
 			return;
-		else if (!g_on_card || !g_on_card(g_q[t], want, sizeof want)) {
-			want[0] = '\0';
+		else {
+			/* Asked now so they are known by the time it plays. */
+			gain_of(t, rgf, sizeof rgf);
+			if (!g_on_card || !g_on_card(g_q[t], want, sizeof want)) want[0] = '\0';
+			/* Looked at again in 2 s either way: a pre-fetch that finishes, or
+			 * figures that arrive, change what NEXT says. */
 			miss_t = t;
 			miss_ms = plat_now_ms();
-		} else
-			miss_t = -1;
+		}
 	}
 	if (!strcmp(want, g_next_said)) return;
 	snprintf(g_next_said, sizeof g_next_said, "%s", want);
 	snprintf(g_next_for, sizeof g_next_for, "%s", want[0] ? g_q[t] : "");
-	sendf("NEXT\tpath=%s%s%s", want, g_rg && want[0] ? "\trg=" : "", g_rg && want[0] ? RG_NAME[g_rg] : "");
+	sendf("NEXT\tpath=%s%s%s%s%s", want, g_rg && want[0] ? "\trg=" : "", g_rg && want[0] ? RG_NAME[g_rg] : "",
+	      rgf[0] && want[0] ? "\trgf=" : "", want[0] ? rgf : "");
 }
 
 /* END with next=: the daemon went straight on to the file NEXT named. The
@@ -858,9 +912,29 @@ static void poll_body(void)
  * change musec made itself (a PLAY, a toggle) counts as well as the daemon's. */
 static mu_state g_state_told = MU_OFF;
 
+/* A server's track playing before its figures came: each poll (a table
+ * look, no network), so a PLAY held silent for them starts as they land. */
+static void gain_tick(void)
+{
+	char rgf[48];
+	int gs;
+
+	if (g_gain_wait < 0) return;
+	if (g_gain_wait != muq_current(&g_order) || plat_now_ms() - g_gain_since > 15000) {
+		g_gain_wait = -1;
+		return;
+	}
+	if ((gs = gain_state(g_gain_wait, rgf, sizeof rgf)) == 0) return;
+	/* None to have: the RG alone lets a held PLAY go. */
+	if (gs == 1) sendf("RG\tmode=%s\trgf=%s", RG_NAME[g_rg], rgf);
+	else sendf("RG\tmode=%s", RG_NAME[g_rg]);
+	g_gain_wait = -1;
+}
+
 void musec_poll(void)
 {
 	poll_body();
+	gain_tick();
 	if (g_now.state != g_state_told) {
 		g_state_told = g_now.state;
 		if (g_on_state) g_on_state(g_state_told);
@@ -971,6 +1045,11 @@ int musec_take_net_fail(void)
 void musec_set_on_card(bool (*on_card)(const char *rel, char *out, size_t n))
 {
 	g_on_card = on_card;
+}
+
+void musec_set_gain(int (*gain)(const char *rel, char *out, size_t n))
+{
+	g_gain = gain;
 }
 
 void musec_set_remote(bool (*resolve)(const char *rel, musec_remote *out),

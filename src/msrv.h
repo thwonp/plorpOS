@@ -142,6 +142,12 @@ typedef struct {
 	int  (*fav_list)(msrv *m, int **tracks, int *nt, int **albums, int *na);
 	int  (*fav_set)(msrv *m, int key, bool album, bool on);
 
+	/* A track's loudness as the server measured it (plorpos-rhfw.1), for
+	 * ReplayGain on a file with no tags: "track dB,track peak,album dB,album
+	 * peak", any left empty. 1 got, 0 the server has none, -1 no answer.
+	 * NULL: none kept. */
+	int  (*gain)(msrv *m, const msrv_track *t, char *out, size_t n);
+
 	void (*job)(msrv *m, msrv_job *j);         /* kinds >= MSRV_J_BACKEND */
 } msrv_ops;
 
@@ -194,6 +200,9 @@ bool msrv_cover_take(msrv *m, char *base, size_t n);
 bool msrv_resolve(msrv *m, const char *rel, musec_remote *out);
 bool msrv_owns(msrv *m, const char *daemon_path, const char *rel);
 bool msrv_on_card(msrv *m, const char *rel, char *out, size_t n);
+/* The server's loudness figures for `rel` (see ops.gain) into out: 1 known,
+ * 0 asked of the server (once a run) and not answered yet, -1 none to have. */
+int msrv_gain(msrv *m, const char *rel, char *out, size_t n);
 bool msrv_stream_failed(msrv *m, const char *rel);
 void msrv_prefetch(msrv *m, const char *playing, const char *const *next, int n);
 int  msrv_ahead(msrv *m);

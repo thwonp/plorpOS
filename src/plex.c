@@ -944,6 +944,54 @@ static bool owns_url(const char *daemon_path, int key, const char *part)
 	}
 }
 
+/* A loudness figure as text, a number or a string in the JSON; "" when absent. */
+static void jfig(jsv o, const char *k, char *out, size_t n)
+{
+	jsv v;
+
+	out[0] = '\0';
+	if (!js_member(o, k, &v)) return;
+	if (js_str(v, out, n) && out[0]) return;
+	out[0] = '\0';
+	{
+		const char *c = v.b;
+
+		while (c < v.e && (*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r')) c++;
+		if (c < v.e && (*c == '-' || (*c >= '0' && *c <= '9')))   /* not null */
+			snprintf(out, n, "%.2f", js_num(v));
+	}
+}
+
+/* The audio stream's loudness, from Plex's own analysis (plorpos-rhfw.1): not
+ * in the library's track list, so one request a track. Plex's gain is to
+ * -18 LUFS, ReplayGain 2's reference, so it stands in for the tag as it is. */
+static int gain(msrv *m, const msrv_track *t, char *out, size_t n)
+{
+	char path[64], *b = NULL, g[4][16];
+	size_t len;
+	jsv mc, md, it = { 0 }, e, me, mi = { 0 }, x, pa, pi = { 0 }, y, st, si = { 0 }, s;
+	int code, found = 0;
+
+	(void)m;
+	snprintf(path, sizeof path, "/library/metadata/%d", t->key);
+	if ((code = server_get(path, &b, &len, 10)) != 200 || !b) { free(b); return code == 0 ? -1 : 0; }
+	if (js_member(js_root(b, len), "MediaContainer", &mc) && js_member(mc, "Metadata", &md) &&
+	    js_next(md, &it, &e) && js_member(e, "Media", &me) && js_next(me, &mi, &x) &&
+	    js_member(x, "Part", &pa) && js_next(pa, &pi, &y) && js_member(y, "Stream", &st))
+		while (!found && js_next(st, &si, &s))
+			if (jnum(s, "streamType") == 2) {
+				jfig(s, "gain", g[0], sizeof g[0]);
+				jfig(s, "peak", g[1], sizeof g[1]);
+				jfig(s, "albumGain", g[2], sizeof g[2]);
+				jfig(s, "albumPeak", g[3], sizeof g[3]);
+				found = g[0][0] || g[2][0];
+			}
+	free(b);
+	if (!found) return 0;
+	snprintf(out, n, "%s,%s,%s,%s", g[0], g[1], g[2], g[3]);
+	return 1;
+}
+
 /* ---- playlists -------------------------------------------------------------------- */
 
 static int pl_list(msrv *m, msrv_spl *out, int max)
@@ -1113,7 +1161,7 @@ static const msrv_ops OPS = {
 	.kbps_stream = kbps_stream, .kbps_download = kbps_download,
 	.stamp = stamp, .sync_full = sync_full, .changed = changed,
 	.stream_url = stream_url, .fetch_track = fetch_track, .cover_get = cover_get, .owns_url = owns_url,
-	.timeline = timeline, .scrobble = scrobble,
+	.timeline = timeline, .scrobble = scrobble, .gain = gain,
 	.pl_list = pl_list, .pl_items = pl_items, .pl_create = pl_create, .pl_edit = pl_edit,
 	.fav_list = fav_list, .fav_set = fav_set,
 	.job = job,
