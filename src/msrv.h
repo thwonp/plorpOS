@@ -193,6 +193,7 @@ bool msrv_cover_take(msrv *m, char *base, size_t n);
 
 bool msrv_resolve(msrv *m, const char *rel, musec_remote *out);
 bool msrv_owns(msrv *m, const char *daemon_path, const char *rel);
+bool msrv_on_card(msrv *m, const char *rel, char *out, size_t n);
 bool msrv_stream_failed(msrv *m, const char *rel);
 void msrv_prefetch(msrv *m, const char *playing, const char *const *next, int n);
 int  msrv_ahead(msrv *m);

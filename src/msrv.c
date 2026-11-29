@@ -1466,6 +1466,22 @@ bool msrv_resolve(msrv *m, const char *rel, musec_remote *out)
 	return true;
 }
 
+/* Where track `rel` is on the card - downloaded, or pre-fetched - or false.
+ * No fetch and no network: asked as a track plays, for the daemon to go
+ * straight on to what follows (gapless, plorpos-4xu6). */
+bool msrv_on_card(msrv *m, const char *rel, char *out, size_t n)
+{
+	int i;
+	bool yes = false;
+
+	if (!msrv_is_path(m, rel)) return false;
+	LOCK();
+	if ((i = tab_find(&m->tab, key_of(rel))) >= 0)
+		yes = local_copy(m, &m->tab.tr[i], out, n) || cache_file(m, &m->tab.tr[i], out, n);
+	UNLOCK();
+	return yes;
+}
+
 bool msrv_owns(msrv *m, const char *daemon_path, const char *rel)
 {
 	char copy[1024];

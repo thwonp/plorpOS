@@ -63,11 +63,15 @@ static int     g_rg;
 static const char *const RG_NAME[] = { "off", "track", "album" };
 /* The Equalizer profile for the output in use (plorpos-3rzo), "" none. */
 static char    g_eq[256];
-/* Gapless (plorpos-lit6): the next track as NEXT last told the daemon, "" none.
- * Music on the card only - a stream or a book plays on as before, END then
- * PLAY. g_quiet: the daemon already moved on, so play_current only follows. */
+/* Gapless (plorpos-lit6): the next track as NEXT last told the daemon, "" none,
+ * and the queue entry it stands for. Music on the card - a server's track
+ * too once it is downloaded or pre-fetched (plorpos-4xu6); a stream or a book
+ * plays on as before, END then PLAY. g_quiet: the daemon already moved on, so
+ * play_current only follows. */
 static char    g_next_said[LIB_PATH * 2 + 8];
+static char    g_next_for[LIB_PATH * 2 + 8];
 static bool    g_quiet;
+static bool  (*g_on_card)(const char *rel, char *out, size_t n);
 static double  g_start_at;          /* where the first PLAY of a queue starts */
 static bool    g_ran_out;           /* see musec_take_ran_out */
 static bool    g_end_cut;           /* see musec_end_cut */
@@ -386,13 +390,28 @@ static void play_current(void)
  * within a second without a hook in each. */
 static void next_say(void)
 {
+	/* A server's next track not on the card yet: looked for again every 2 s,
+	 * not on every POS, as its pre-fetch finishes (a few stats each look). */
+	static int miss_t = -1;
+	static unsigned miss_ms;
 	char want[sizeof g_next_said] = "";
-	int t;
+	int t = -1;
 
-	if (!g_book && !g_play_remote && g_qn > 0 && (t = muq_upcoming(&g_order)) >= 0)
-		snprintf(want, sizeof want, "%s/%s", g_root, g_q[t]);
+	if (!g_book && g_qn > 0 && (t = muq_upcoming(&g_order)) >= 0) {
+		if (!g_play_remote)
+			snprintf(want, sizeof want, "%s/%s", g_root, g_q[t]);
+		else if (t == miss_t && plat_now_ms() - miss_ms < 2000)
+			return;
+		else if (!g_on_card || !g_on_card(g_q[t], want, sizeof want)) {
+			want[0] = '\0';
+			miss_t = t;
+			miss_ms = plat_now_ms();
+		} else
+			miss_t = -1;
+	}
 	if (!strcmp(want, g_next_said)) return;
 	snprintf(g_next_said, sizeof g_next_said, "%s", want);
+	snprintf(g_next_for, sizeof g_next_for, "%s", want[0] ? g_q[t] : "");
 	sendf("NEXT\tpath=%s%s%s", want, g_rg && want[0] ? "\trg=" : "", g_rg && want[0] ? RG_NAME[g_rg] : "");
 }
 
@@ -402,12 +421,10 @@ static void next_say(void)
  * says instead. */
 static void arrived(const char *next)
 {
-	char want[sizeof g_next_said];
 	int t = muq_ended(&g_order);
 
 	if (t >= 0) {
-		snprintf(want, sizeof want, "%s/%s", g_root, g_q[t]);
-		g_quiet = !strcmp(want, next);
+		g_quiet = !strcmp(next, g_next_said) && !strcmp(g_q[t], g_next_for);
 		play_current();
 		g_quiet = false;
 		return;
@@ -949,6 +966,11 @@ int musec_take_net_fail(void)
 
 	g_net_fail = 0;
 	return r;
+}
+
+void musec_set_on_card(bool (*on_card)(const char *rel, char *out, size_t n))
+{
+	g_on_card = on_card;
 }
 
 void musec_set_remote(bool (*resolve)(const char *rel, musec_remote *out),
