@@ -6063,6 +6063,9 @@ typedef struct {
 	/* Help along the bottom of a list without tabs: button, label pairs. */
 	const char *const *help;
 	int nhelp;
+	/* The footer is where the song is - time, bar, time left - in place of
+	 * help (Lyrics, au1t). */
+	bool npbar;
 	/* The header runs over the art to the battery (a track list's album
 	 * name); the toast then goes under the art instead. */
 	bool wide_header;
@@ -6084,7 +6087,7 @@ typedef struct { int top, bottom, row_h, rows, col_w, pane_x, pane_w, art_top, a
 
 static int gl_footer_h(const gl_list *L)
 {
-	return L->ntabs > 0 || L->nhelp > 0 ? ui_font_line(UI_F_META) + GL_PAD / 2 : 0;
+	return L->ntabs > 0 || L->nhelp > 0 || L->npbar ? ui_font_line(UI_F_META) + GL_PAD / 2 : 0;
 }
 
 /* Where the battery's corner starts (draw_battery's disc), for a header that
@@ -6350,6 +6353,35 @@ static void gl_draw_footer(app *a, const gl_list *L)
 	}
 }
 
+/* The footer as Now Playing's bar: the time on the left, what is left on the
+ * right, the bar between, dimmed while paused (owner, au1t). */
+static void mmss(char *out, size_t n, double sec);
+
+static void gl_draw_npbar(app *a, const gl_list *L)
+{
+	const mu_now *mn = musec_now();
+	TTF_Font *f = ui_font(UI_F_META);
+	int line = ui_font_line(UI_F_META), y = TORTOS_SCREEN_H - GL_PAD - line;
+	int x0 = GL_PAD * 2, x1 = TORTOS_SCREEN_W - GL_PAD * 2, w, fill;
+	double at = muse_shown_at(mn), k = mn->len > 0 ? at / mn->len : 0;
+	SDL_Color ac = { (Uint8)(L->accent >> 16), (Uint8)(L->accent >> 8), (Uint8)L->accent, 255 };
+	char t0[16], t1[16], rest[20];
+
+	mmss(t0, sizeof t0, at);
+	mmss(t1, sizeof t1, mn->len > at ? mn->len - at : 0);
+	snprintf(rest, sizeof rest, "-%s", t1);
+	x0 += ui_text_tabular(a->r, f, t0, x0, y, -1, UI_TEXT_SOFT) + GL_PAD;
+	if (mn->len > 0) x1 -= ui_text_tabular(a->r, f, rest, x1, y, 1, UI_TEXT_SOFT) + GL_PAD;
+	if ((w = x1 - x0) <= 0) return;
+	y += (line - UI_BAR_H) / 2;
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	ui_round_rect(a->r, &(SDL_Rect){ x0, y, w, UI_BAR_H }, UI_BAR_H / 2, (SDL_Color){ 255, 255, 255, 34 });
+	fill = (int)(w * (k < 0 ? 0 : k > 1 ? 1 : k) + 0.5);
+	if (fill > 0)
+		ui_round_rect(a->r, &(SDL_Rect){ x0, y, fill, UI_BAR_H }, UI_BAR_H / 2,
+		              mn->state == MU_PLAYING ? ac : ui_fade(ac, 0.45f));
+}
+
 /* A passing word ("Marked played"), over the screen in the list's font, low
  * and centered above the footer: the header's corner and the lines under the
  * art were too small to notice (owner, plorpos-7ni.15). */
@@ -6529,6 +6561,7 @@ static void gl_draw(app *a, const gl_list *L)
 		}
 	}
 	if (L->ntabs > 0) gl_draw_footer(a, L);
+	else if (L->npbar) gl_draw_npbar(a, L);
 	else if (L->nhelp > 0) {
 		int y = TORTOS_SCREEN_H - GL_PAD - ui_font_line(UI_F_META), total = 0, x;
 
@@ -16909,54 +16942,113 @@ static char *lyr_read(const char *path)
 
 static bool lyr_read_ok(const char *path) { struct stat st; return stat(path, &st) == 0; }
 
-static void np_lyrics(app *a)
-{
-	const char *const help[] = { "B", "Back" };
-	const mu_now *mn = musec_now();
-	const char *t = musec_track(mn->index);
-	char path[CFG_STR * 2 + LIB_PATH], cache[CFG_STR * 2 + 64], key[300], *text = NULL, *dot;
-	ui_pace pace = {0};
-	gl_scroll gs = {0};
-	gl_list L;
-	gl_geom g;
-	struct stat st;
-	int sel = 0, follow = 1, last = -2;
-	unsigned held = 0;
+/* One song's lyrics, found a step at a time, so the screen can go on while
+ * the file's tag is read or LRCLIB asked - the next song in the queue's are
+ * looked for with the lyrics still up (owner, au1t). */
+enum { LJ_IDLE, LJ_TAG, LJ_FETCH, LJ_DONE };
+static struct {
+	int step;
+	char track[LIB_PATH], cache[CFG_STR * 2 + 64];
+} g_lj;
 
-	if (!t) return;
+static const char *lyr_msg(void) { return g_lj.step == LJ_TAG ? lyr_msg_tag() : lyr_msg_fetch(); }
+
+static void lyr_job_done(char *text)
+{
+	lyrics_free(&g_lyr);
+	if (!text || !lyrics_parse(text, &g_lyr)) g_lyr.n = 0;
+	free(text);
+	g_lj.step = LJ_DONE;
+	fprintf(stderr, "muse: lyrics, %d %s lines\n", g_lyr.n, g_lyr.synced ? "synced" : "plain");
+}
+
+/* 3: kept from before (an empty file: LRCLIB has none). 4: LRCLIB. */
+static void lyr_job_cache(void)
+{
+	const mu_now *mn = musec_now();
+
+	if (!lyr_read_ok(g_lj.cache) && net_online() && mn->title[0] && mn->artist[0]) {
+		lyrics_fetch_start(mn->artist, mn->title, mn->album, mn->len, g_lj.cache);
+		g_lj.step = LJ_FETCH;
+		return;
+	}
+	lyr_job_done(lyr_read(g_lj.cache));
+}
+
+static void lyr_job_start(const char *t)
+{
+	const mu_now *mn = musec_now();
+	char path[CFG_STR * 2 + LIB_PATH], key[300], *text, *dot;
+	struct stat st;
+
+	snprintf(g_lj.track, sizeof g_lj.track, "%s", t);
 	snprintf(key, sizeof key, "%s\n%s", mn->artist, mn->title);
-	snprintf(cache, sizeof cache, "%s/lyrics", P_SHARED);
-	mkdir(cache, 0755);
-	snprintf(cache, sizeof cache, "%s/lyrics/%08x.lrc", P_SHARED, (unsigned)fnv_str(2166136261u, key));
+	snprintf(g_lj.cache, sizeof g_lj.cache, "%s/lyrics", P_SHARED);
+	mkdir(g_lj.cache, 0755);
+	snprintf(g_lj.cache, sizeof g_lj.cache, "%s/lyrics/%08x.lrc", P_SHARED, (unsigned)fnv_str(2166136261u, key));
 	/* 1: beside the file, on the card. */
 	snprintf(path, sizeof path, "%s/%s", P_CARD, t);
 	if (stat(path, &st) == 0) {
 		if ((dot = strrchr(path, '.')) && !strchr(dot, '/')) snprintf(dot, sizeof path - (size_t)(dot - path), ".lrc");
-		text = lyr_read(path);
+		if ((text = lyr_read(path))) { lyr_job_done(text); return; }
 		/* 2: its own tag, into the cache, which is then where they are. */
-		if (!text && !lyr_read_ok(cache) && musec_lyrics_ask(t, cache)) {
+		if (!lyr_read_ok(g_lj.cache) && musec_lyrics_ask(t, g_lj.cache)) {
 			g_lyr_asked = plat_now_ms();
-			src_wait(a, "Lyrics", lyr_msg_tag, lyr_poll_tag);
+			g_lj.step = LJ_TAG;
+			return;
 		}
 	}
-	/* 3: kept from before (an empty file: LRCLIB has none). 4: LRCLIB. */
-	if (!text && stat(cache, &st) != 0 && net_online() && mn->title[0] && mn->artist[0]) {
-		lyrics_fetch_start(mn->artist, mn->title, mn->album, mn->len, cache);
-		if (src_wait(a, "Lyrics", lyr_msg_fetch, lyrics_poll) < 0) plex_say(a, "LRCLIB did not answer");
+	lyr_job_cache();
+}
+
+/* The job a step on: 1 done, 0 still working. */
+static int lyr_job_poll(void)
+{
+	if (g_lj.step == LJ_TAG && lyr_poll_tag() != 0) lyr_job_cache();
+	if (g_lj.step == LJ_FETCH) {
+		int r = lyrics_poll();
+
+		if (r < 0) fprintf(stderr, "muse: lyrics, LRCLIB did not answer\n");
+		if (r != 0) lyr_job_done(lyr_read(g_lj.cache));
 	}
-	if (!text) text = lyr_read(cache);
-	lyrics_free(&g_lyr);
-	if (!text || !lyrics_parse(text, &g_lyr) || !g_lyr.n) {
-		free(text);
-		plex_say(a, net_online() ? "No lyrics for this song" : "No lyrics on the card (Wi-Fi is off)");
+	return g_lj.step == LJ_DONE;
+}
+
+/* A row while there are no lines: still looking, or none found. */
+static const char *lyr_none(void *ctx, int i)
+{
+	(void)ctx; (void)i;
+	if (g_lj.step != LJ_DONE) return lyr_msg();
+	return net_online() ? "No lyrics for this song" : "No lyrics on the card (Wi-Fi is off)";
+}
+
+static void np_lyrics(app *a)
+{
+	const mu_now *mn = musec_now();
+	const char *t = musec_track(mn->index);
+	char was[128];
+	ui_pace pace = {0};
+	gl_scroll gs = {0};
+	gl_list L;
+	gl_geom g;
+	int sel = 0, follow = 1, last = -2;
+	unsigned held = 0, moved = 0;
+
+	if (!t) return;
+	lyr_job_start(t);
+	if (!lyr_job_poll()) src_wait(a, "Lyrics", lyr_msg, lyr_job_poll);
+	/* The first song with none says so and stays on Now Playing; a later one
+	 * says so in the list. */
+	if (g_lj.step != LJ_DONE || !g_lyr.n) {
+		plex_say(a, lyr_none(NULL, 0));
 		return;
 	}
-	free(text);
-	fprintf(stderr, "muse: lyrics, %d %s lines\n", g_lyr.n, g_lyr.synced ? "synced" : "plain");
+	snprintf(was, sizeof was, "%s", mn->title);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (!want_quit && a->running) {
 		int now;
+		bool have;
 
 		muse_screen_poll();
 		gl_poll(a, &gs, true);
@@ -16966,28 +17058,48 @@ static void np_lyrics(app *a)
 			if (pa == PWR_POWEROFF) { muse_power(a); break; }
 		}
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_SELECT]) break;
+		/* The queue moved on: that song's lyrics, once its own title has come
+		 * (or 1.5 s, two songs of one name), and not over a step under way. */
+		lyr_job_poll();
+		t = musec_track(mn->index);
+		if (t && strcmp(t, g_lj.track) && g_lj.step == LJ_DONE) {
+			if (!moved) moved = plat_now_ms();
+			if (strcmp(mn->title, was) || plat_now_ms() - moved > 1500) {
+				snprintf(was, sizeof was, "%s", mn->title);
+				moved = 0;
+				lyrics_free(&g_lyr);
+				lyr_job_start(t);
+				sel = 0; follow = 1; last = -2;
+			}
+		}
+		have = g_lj.step == LJ_DONE && g_lyr.n > 0;
 		memset(&L, 0, sizeof L);
 		L.key = GL_KEY_PICK;
 		L.header = mn->title[0] ? mn->title : "Lyrics";
-		L.n = g_lyr.n;
+		L.n = have ? g_lyr.n : 1;
 		L.accent = MUSE_ACCENT;
-		L.title = lyr_title;
-		L.help = help;
-		L.nhelp = 1;
+		L.title = have ? lyr_title : lyr_none;
+		L.npbar = true;
 		gl_geometry(&g, &L);
 		/* Up/Down look around; the song takes the lines back 4 s after. */
 		if (in_repeat(&a->in, IN_UP))   { sel = sel > 0 ? sel - 1 : 0; follow = 0; held = plat_now_ms(); }
-		if (in_repeat(&a->in, IN_DOWN)) { sel = sel < g_lyr.n - 1 ? sel + 1 : sel; follow = 0; held = plat_now_ms(); }
+		if (in_repeat(&a->in, IN_DOWN)) { sel = sel < L.n - 1 ? sel + 1 : sel; follow = 0; held = plat_now_ms(); }
 		if (!follow && plat_now_ms() - held > 4000) follow = 1;
-		if (g_lyr.synced && follow && (now = lyrics_at(&g_lyr, musec_now()->at + 0.3)) != last) {
+		if (have && g_lyr.synced && follow && (now = lyrics_at(&g_lyr, mn->at + 0.3)) != last) {
 			last = now;
 			sel = now < 0 ? 0 : now;
 		}
-		gl_scroll_apply(&gs, &sel, g_lyr.n);
+		gl_scroll_apply(&gs, &sel, L.n);
+		/* Left/Right and L1/R1 as on Now Playing (Hotkeys); Up and Down are
+		 * the lines'. */
+		muse_hk_poll(&a->in, false);
 		vol_keys(&a->in);
 		L.cur = sel;
 		L.phase = mq_phase(MQ_SHELF, -4, sel);
-		if (!screen_draw_due(a, &pace, (Uint32)(sel * 7919 + g_lyr.n))) {
+		/* The bar's clock is in whole seconds: redrawn as it ticks. */
+		if (!screen_draw_due(a, &pace, (Uint32)(sel * 7919 + L.n * 31 + g_lj.step * 131 + mn->state * 17 +
+		                                         (int)(muse_shown_at(mn) + 0.5) * 104729 +
+		                                         fnv_str(2166136261u, g_lj.track)))) {
 			SDL_Delay(IDLE_POLL_MS);
 			continue;
 		}
