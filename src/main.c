@@ -17340,6 +17340,160 @@ static bool np_timeline(app *a)
 	return true;
 }
 
+/* More > Bookmarks (plorpos-neoc): places kept by hand in a book or an
+ * episode, "<book>\t<epoch>\t<file>\t<seconds>" a line in
+ * muse-bookmarks.tsv. A book is named as the Timeline names it; an episode by
+ * its own file, since a show's episodes share a folder. */
+#define BM_MAX 100
+
+typedef struct { long long when; int index; double at; } bm_ent;
+
+static void bm_path(char *out, size_t n) { snprintf(out, n, "%s/muse-bookmarks.tsv", P_USERDATA); }
+
+static void bm_book_id(int al, char *out, size_t n)
+{
+	const char *p = g_muse.tracks[g_muse.albums[al].first].path;
+
+	if (pod_is_path(p)) snprintf(out, n, "%s", p);
+	else tl_book_id(al, out, n);
+}
+
+static int bm_cmp(const void *x, const void *y)
+{
+	const bm_ent *a = x, *b = y;
+
+	return a->index != b->index ? a->index - b->index : (a->at > b->at) - (a->at < b->at);
+}
+
+/* Book `al`'s bookmarks, in book order. */
+static int bm_load(int al, bm_ent *out, int max)
+{
+	char path[CFG_STR * 2 + 32], id[LIB_PATH], line[LIB_PATH + 96];
+	size_t idl;
+	int n = 0;
+	FILE *f;
+
+	bm_book_id(al, id, sizeof id);
+	idl = strlen(id);
+	bm_path(path, sizeof path);
+	if (!(f = fopen(path, "r"))) return 0;
+	while (n < max && fgets(line, sizeof line, f)) {
+		if (strncmp(line, id, idl) || line[idl] != '\t') continue;
+		if (sscanf(line + idl + 1, "%lld\t%d\t%lf", &out[n].when, &out[n].index, &out[n].at) == 3) n++;
+	}
+	fclose(f);
+	qsort(out, (size_t)n, sizeof *out, bm_cmp);
+	return n;
+}
+
+static void bm_add(int al, int index, double at)
+{
+	char path[CFG_STR * 2 + 32], id[LIB_PATH];
+	FILE *f;
+
+	bm_book_id(al, id, sizeof id);
+	bm_path(path, sizeof path);
+	if (!(f = fopen(path, "a"))) return;
+	fprintf(f, "%s\t%lld\t%d\t%.1f\n", id, (long long)time(NULL), index, at);
+	fclose(f);
+}
+
+/* Book `al`'s bookmark made at `when`, out of the file. */
+static void bm_delete(int al, long long when)
+{
+	char path[CFG_STR * 2 + 32], tmp[CFG_STR * 2 + 40], id[LIB_PATH], line[LIB_PATH + 96];
+	size_t idl;
+	FILE *in, *out;
+
+	bm_book_id(al, id, sizeof id);
+	idl = strlen(id);
+	bm_path(path, sizeof path);
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	if (!(in = fopen(path, "r"))) return;
+	if (!(out = fopen(tmp, "w"))) { fclose(in); return; }
+	while (fgets(line, sizeof line, in)) {
+		long long w;
+
+		if (!strncmp(line, id, idl) && line[idl] == '\t' && sscanf(line + idl + 1, "%lld", &w) == 1 &&
+		    w == when)
+			continue;
+		fputs(line, out);
+	}
+	fclose(in);
+	if (fclose(out) == 0) rename(tmp, path);
+}
+
+/* Where a bookmark is: its chapter in the file playing, else as the
+ * Timeline says it. */
+static void bm_where(int al, const bm_ent *b, char *out, size_t n)
+{
+	const mu_now *mn = musec_now();
+	int c, nch = musec_chapters();
+	char t[16];
+
+	if (nch > 1 && b->index == mn->index) {
+		for (c = nch - 1; c > 0 && musec_chapter_at(c) > b->at + 0.05; c--) ;
+		mmss(t, sizeof t, b->at);
+		snprintf(out, n, "Chapter %d \xc2\xb7 %s", c + 1, t);
+		return;
+	}
+	tl_where(al, b->index, b->at, out, n);
+}
+
+/* The list: Add Bookmark first, then the book's, in order. A on one plays
+ * from it or deletes it. True when it played (More closes). */
+static bool np_bookmarks(app *a)
+{
+	static const char *const ACT[] = { "Play from Here", "Delete" };
+	const mu_now *mn = musec_now();
+	int al = muse_album_of(musec_track(mn->index)), n, i, k;
+	bm_ent *bm;
+	lp_rows rows;
+	bool played = false;
+
+	if (al < 0) return false;
+	bm = calloc(BM_MAX, sizeof *bm);
+	rows.title = calloc(BM_MAX + 1, sizeof *rows.title);
+	rows.value = calloc(BM_MAX + 1, sizeof *rows.value);
+	if (!bm || !rows.title || !rows.value) goto out;
+	for (k = 0;;) {
+		n = bm_load(al, bm, BM_MAX);
+		snprintf(rows.title[0], sizeof rows.title[0], "Add Bookmark");
+		bm_where(al, &(bm_ent){ 0, mn->index, mn->at }, rows.value[0], sizeof rows.value[0]);
+		for (i = 0; i < n; i++) {
+			time_t w = (time_t)bm[i].when;
+			struct tm *tm = localtime(&w);
+
+			bm_where(al, &bm[i], rows.title[i + 1], sizeof rows.title[i + 1]);
+			if (tm) strftime(rows.value[i + 1], sizeof rows.value[i + 1], "%b %d", tm);
+			else rows.value[i + 1][0] = '\0';
+		}
+		if ((k = muse_long_pick(a, "Bookmarks", &rows, n + 1, k, "Select")) < 0) break;
+		if (k == 0) {
+			if (n >= BM_MAX) { muse_toast("Bookmarks are full"); continue; }
+			bm_add(al, mn->index, mn->at);
+			fprintf(stderr, "muse: bookmark at file %d, %.1f s\n", mn->index + 1, mn->at);
+			continue;
+		}
+		i = muse_pick_run(a, rows.title[k], ACT, 2);
+		if (i == 0) {
+			musec_jump_at(bm[k - 1].index, bm[k - 1].at);
+			played = true;
+			break;
+		}
+		if (i == 1) {
+			bm_delete(al, bm[k - 1].when);
+			fprintf(stderr, "muse: bookmark deleted\n");
+			if (k > n - 1) k = n - 1;
+		}
+	}
+out:
+	free(bm);
+	free(rows.title);
+	free(rows.value);
+	return played;
+}
+
 static void speed_label(double x, char *out, size_t n)
 {
 	if (fabs(x * 10 - round(x * 10)) < 0.01) snprintf(out, n, "%.1fx", x);
@@ -17369,7 +17523,8 @@ static int np_more_build(void *ctx, menu_row *rows, int max, const char **headin
 	rows[1] = (menu_row){ "Sleep Timer", slp, true };
 	rows[2] = (menu_row){ "Chapters", chp, true };
 	rows[3] = (menu_row){ "Timeline", NULL, true };
-	return 4;
+	rows[4] = (menu_row){ "Bookmarks", NULL, true };
+	return 5;
 }
 
 /* Speed and Sleep Timer are ladders: left/right step, A steps on and wraps,
@@ -17406,6 +17561,7 @@ static menu_result np_more_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (sel == 2 && key == IN_ACCEPT) return np_chapters(a) ? MENU_DONE : MENU_STAY;
 	if (sel == 3 && key == IN_ACCEPT) return np_timeline(a) ? MENU_DONE : MENU_STAY;
+	if (sel == 4 && key == IN_ACCEPT) return np_bookmarks(a) ? MENU_DONE : MENU_STAY;
 	return MENU_STAY;
 }
 
