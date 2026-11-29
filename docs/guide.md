@@ -593,7 +593,8 @@ and the Source.
 |---|---|
 | **A** | pause / play |
 | **L1/R1** | previous / next track (or book file). After 3 s, L1 restarts |
-| **Left/Right** | back / ahead 10 s. Held: a minute a step after 1 s, five after 3 s |
+| **Left/Right** | seek: hold to move back / ahead, faster the longer you hold (2 s per second at first, up to 2 min per second). A blip each second; it jumps there when you let go |
+| **L2/R2** | skip back 15 s / ahead 30 s |
 | **Y** | play mode (music): in order, repeat all, repeat one, shuffle |
 | **X** | **More** |
 | **B** | the album's tracks, or the list the book came from |
@@ -617,8 +618,12 @@ and the Source.
 
 ### Hotkeys (Muse+)
 
-MENU > **Hotkeys**: Play/Pause, Skip Forward, Skip Backward, Next Track,
-Previous Track.
+MENU > **Hotkeys**: Play/Pause, Skip Forward, Skip Backward, Seek Forward,
+Seek Backward, Next Track, Previous Track.
+
+- **Skip**: one jump a press, 30 s ahead or 15 s back.
+- **Seek**: a hold, as Left/Right above. On a volume key it starts after the
+  hold; in a game, where the hold can't be timed, it is a skip.
 
 - **A** on one, then L1, R1, L2, R2, a d-pad or stick direction. A button
   belongs to one action at a time. **X** clears. **Reset to Default** asks

@@ -4198,8 +4198,6 @@ static void aout_apply(bool force)
 
 #define VOL_SKIP_HOLD_MS 500
 
-static double seek_step(const in_state *in, in_button b);
-
 /* ---- Muse's Hotkeys (owner, plorpos-5eq.6) -------------------------------- *
  *
  * What each shoulder, D-pad and stick direction does on Now Playing, in a
@@ -4208,18 +4206,22 @@ static double seek_step(const in_state *in, in_button b);
  * an action. The same for every Source - a book's L1/R1 change its file as
  * music's change its track (the i8d.9 call withdrawn). A B X Y are fixed.
  * db "muse.hk.<key>", read once. */
-enum { MA_NONE, MA_TOGGLE, MA_FWD, MA_BACK, MA_NEXT, MA_PREV, MA_N };
+enum { MA_NONE, MA_TOGGLE, MA_FWD, MA_BACK, MA_NEXT, MA_PREV, MA_SEEKF, MA_SEEKB, MA_N };
 static const char *const MA_LABEL[MA_N] =
-	{ "None", "Play/Pause", "Skip Forward", "Skip Backward", "Next Track", "Previous Track" };
+	{ "None", "Play/Pause", "Skip Forward", "Skip Backward", "Next Track", "Previous Track",
+	  "Seek Forward", "Seek Backward" };
+/* A skip, one a press: further ahead than back (owner, plorpos-5eq.3). */
+#define SKIP_FWD_S  30
+#define SKIP_BACK_S 15
 enum { MH_L1, MH_R1, MH_L2, MH_R2, MH_LEFT, MH_RIGHT, MH_UP, MH_DOWN,
        MH_SLEFT, MH_SRIGHT, MH_SUP, MH_SDOWN, MH_NP_N,
        MH_VOLUP = MH_NP_N, MH_VOLDN, MH_VOLBOTH, MH_N };
 static const struct { const char *key, *label; in_button b; int def; } MUSE_HK[MH_N] = {
 	{ "l1", "L1", IN_L1, MA_PREV },           { "r1", "R1", IN_R1, MA_NEXT },
-	{ "l2", "L2", IN_L2, MA_NONE },           { "r2", "R2", IN_R2, MA_NONE },
-	{ "left", "Left", IN_LEFT, MA_BACK },         { "right", "Right", IN_RIGHT, MA_FWD },
+	{ "l2", "L2", IN_L2, MA_BACK },           { "r2", "R2", IN_R2, MA_FWD },
+	{ "left", "Left", IN_LEFT, MA_SEEKB },        { "right", "Right", IN_RIGHT, MA_SEEKF },
 	{ "up", "Up", IN_UP, MA_NONE },               { "down", "Down", IN_DOWN, MA_NONE },
-	{ "sleft", "Stick L", IN_SLEFT, MA_BACK },    { "sright", "Stick R", IN_SRIGHT, MA_FWD },
+	{ "sleft", "Stick L", IN_SLEFT, MA_SEEKB },   { "sright", "Stick R", IN_SRIGHT, MA_SEEKF },
 	{ "sup", "Stick U", IN_SUP, MA_NONE },        { "sdown", "Stick D", IN_SDOWN, MA_NONE },
 	{ "volup", "Volume Up, Held", IN_VOLUP, MA_NEXT },
 	{ "voldn", "Volume Down, Held", IN_VOLDN, MA_PREV },
@@ -4276,28 +4278,100 @@ static void muse_hk_set(int i, int act)
 	muse_hk_tell();
 }
 
-/* Action `act`, once: a tap in the dark, a volume hold on music, the chord.
- * A skip is ten seconds. */
+/* Seek Forward/Backward held (owner, plorpos-5eq.3): the place moves ahead
+ * of (or behind) what plays at 2 s a second at the press, twice that every
+ * 2 s held, up to two minutes a second; a blip each second held says how
+ * long, the screen off or in the dark; the one seek is on the release. The
+ * steps it replaced (10 s, then a minute, then five, eleven a second) went
+ * too far too easily in a book. One scrub at a time; a hold nothing has
+ * asked about for SCRUB_STALE_MS (a screen left) is dropped, not sought. */
+#define SCRUB_STALE_MS 300
+#define SCRUB_CAP_S    11.813781191217037   /* 2 log2(60): 2 * 2^(t/2) = 120 */
+static struct { in_button b; int dir; Uint32 t0, seen, blip; } g_scrub = { IN_NONE, 0, 0, 0, 0 };
+
+static double scrub_dist(double t)
+{
+	if (t <= 0) return 0;
+	if (t <= SCRUB_CAP_S) return 4.0 / M_LN2 * (pow(2.0, t / 2) - 1);
+	return 4.0 / M_LN2 * 59 + 120 * (t - SCRUB_CAP_S);
+}
+
+/* How far the scrub has the place from what plays, in seconds. */
+static double muse_scrub_off(void)
+{
+	if (g_scrub.b == IN_NONE) return 0;
+	return g_scrub.dir * scrub_dist((double)(Uint32)(g_scrub.seen - g_scrub.t0) / 1000);
+}
+
+/* Where Now Playing says it is: what plays, or where a scrub has it. */
+static double muse_shown_at(const mu_now *mn)
+{
+	double t = mn->at + muse_scrub_off();
+
+	if (t < 0) t = 0;
+	if (mn->len > 0 && t > mn->len - 1) t = mn->len - 1;
+	return t;
+}
+
+/* Button `b` starts a scrub, counted from `from`. */
+static void muse_scrub_start(in_button b, int act, Uint32 from)
+{
+	Uint32 now = SDL_GetTicks();
+
+	if (g_scrub.b != IN_NONE && now - g_scrub.seen <= SCRUB_STALE_MS) return;
+	g_scrub.b = b;
+	g_scrub.dir = act == MA_SEEKF ? +1 : -1;
+	g_scrub.t0 = from;
+	g_scrub.seen = now;
+	g_scrub.blip = from + 1000;
+}
+
+/* Each poll: the scrub held on, or let go and sought. */
+static void muse_scrub_tick(const in_state *in)
+{
+	Uint32 now = SDL_GetTicks();
+	double off;
+
+	if (g_scrub.b == IN_NONE) return;
+	if (now - g_scrub.seen > SCRUB_STALE_MS) { g_scrub.b = IN_NONE; return; }
+	if (in->down[g_scrub.b]) {
+		g_scrub.seen = now;
+		if ((int)(now - g_scrub.blip) >= 0) {
+			if (musec_playing()) musec_blip();
+			g_scrub.blip += 1000;
+		}
+		return;
+	}
+	off = muse_scrub_off();
+	g_scrub.b = IN_NONE;
+	if (fabs(off) >= 0.5) musec_seek_by(off);   /* a tap is no seek: a stream's costs seconds */
+}
+
+/* Action `act`, once: a tap in the dark, a volume hold in a game, the chord.
+ * A Seek here has no hold to measure (a game's SKIP line is the hold's
+ * threshold, not its length): a skip that way. */
 static void muse_hk_once(int act)
 {
 	switch (act) {
 	case MA_TOGGLE: musec_toggle(); break;
-	case MA_FWD:    musec_seek_by(+10); break;
-	case MA_BACK:   musec_seek_by(-10); break;
+	case MA_FWD: case MA_SEEKF: musec_seek_by(+SKIP_FWD_S); break;
+	case MA_BACK: case MA_SEEKB: musec_seek_by(-SKIP_BACK_S); break;
 	case MA_NEXT:   musec_next(); break;
 	case MA_PREV:   musec_prev(); break;
 	}
 }
 
-/* Action `act` for button `b` as it is held: a skip steps further the
- * longer the hold (seek_step), a track change repeats, play/pause is the
- * press alone. */
+/* Action `act` for button `b` as it is held: a skip is the press alone, a
+ * seek scrubs, a track change repeats, play/pause is the press alone. */
 static void muse_hk_held(in_state *in, int act, in_button b)
 {
 	switch (act) {
 	case MA_TOGGLE: if (in->pressed[b]) musec_toggle(); break;
-	case MA_FWD:    if (in_repeat(in, b)) musec_seek_by(+seek_step(in, b)); break;
-	case MA_BACK:   if (in_repeat(in, b)) musec_seek_by(-seek_step(in, b)); break;
+	case MA_FWD:    if (in->pressed[b]) musec_seek_by(+SKIP_FWD_S); break;
+	case MA_BACK:   if (in->pressed[b]) musec_seek_by(-SKIP_BACK_S); break;
+	case MA_SEEKF: case MA_SEEKB:
+		if (in->pressed[b]) muse_scrub_start(b, act, SDL_GetTicks());
+		break;
 	case MA_NEXT:   if (in_repeat(in, b)) musec_next(); break;
 	case MA_PREV:   if (in_repeat(in, b)) musec_prev(); break;
 	}
@@ -4323,10 +4397,12 @@ static void muse_hk_poll(in_state *in, bool all)
 		if (muse_hk_shadowed(in, i)) continue;
 		muse_hk_held(in, muse_hk_get(i), MUSE_HK[i].b);
 	}
+	muse_scrub_tick(in);
 }
 
-/* With the screen off: button `b` was pressed. */
-static void muse_hk_dark(const in_state *in, in_button b)
+/* With the screen off: button `b` was pressed. `wake`: the press wakes the
+ * screen, and is no scrub (Now Playing, woken, did not see it go down). */
+static void muse_hk_dark(const in_state *in, in_button b, bool wake)
 {
 	int i;
 
@@ -4334,7 +4410,13 @@ static void muse_hk_dark(const in_state *in, in_button b)
 		if (MUSE_HK[i].b != b) continue;
 		if (i >= MH_SLEFT && !muse_hk_stick()) return;
 		if (muse_hk_shadowed(in, i)) i += MH_SLEFT - MH_LEFT;
-		muse_hk_once(muse_hk_get(i));
+		{
+			int act = muse_hk_get(i);
+
+			if (act == MA_SEEKF || act == MA_SEEKB) {
+				if (!wake) muse_scrub_start(MUSE_HK[i].b, act, SDL_GetTicks());
+			} else muse_hk_once(act);
+		}
 		return;
 	}
 }
@@ -4371,6 +4453,7 @@ static void vol_keys_as(in_state *st, bool skips)
 	Uint32 now = SDL_GetTicks();
 	int k;
 
+	muse_scrub_tick(st);            /* a Seek's hold, here on every screen */
 	if (chord) {
 		if (!st->down[IN_VOLUP] && !st->down[IN_VOLDN]) chord = false;
 		return;
@@ -4403,15 +4486,14 @@ static void vol_keys_as(in_state *st, bool skips)
 			if (in_repeat(st, b)) plat_volume_nudge(dir);
 		} else {
 			int act = muse_hk_get(MH_VOLUP + k);
-			bool seeks = act == MA_FWD || act == MA_BACK;
 
-			/* A skip goes on skipping, further the longer, as a held
-			 * Left/Right does; anything else happens once a hold. */
+			/* Once a hold; a Seek scrubs from there to the release. */
 			if (st->down[b] && now - st->down_since[b] >= VOL_SKIP_HOLD_MS &&
-			    (seeks ? in_repeat(st, b) : st->down_since[b] != skipped[k])) {
+			    st->down_since[b] != skipped[k]) {
 				skipped[k] = st->down_since[b];
 				if (moved[k]) { plat_volume_nudge(-dir); moved[k] = false; }
-				if (seeks) musec_seek_by((act == MA_FWD ? +1 : -1) * seek_step(st, b));
+				if (act == MA_SEEKF || act == MA_SEEKB)
+					muse_scrub_start(b, act, st->down_since[b] + VOL_SKIP_HOLD_MS);
 				else muse_hk_once(act);
 			}
 		}
@@ -11598,7 +11680,7 @@ static int muse_set_build(void *ctx, menu_row *rows, int max,
  * action's buttons. The volume keys' holds and chord under Global keep a row a
  * key, Left/Right/A stepping through the actions, where None gives a held
  * volume key back its repeat. */
-static const int MHK_ACT[] = { MA_TOGGLE, MA_FWD, MA_BACK, MA_NEXT, MA_PREV };
+static const int MHK_ACT[] = { MA_TOGGLE, MA_FWD, MA_BACK, MA_SEEKF, MA_SEEKB, MA_NEXT, MA_PREV };
 #define MHK_ACT_N ((int)(sizeof MHK_ACT / sizeof MHK_ACT[0]))
 #define MHK_ROW_ACT 100            /* g_mhk_row: MHK_ROW_ACT + an MA_ action */
 static int g_mhk_row[24];          /* a Global row's key; -1 a heading, -2 Reset */
@@ -15985,19 +16067,6 @@ static void muse_power(app *a)
 
 /* ---- Muse: Now Playing ---------------------------------------------------- */
 
-/* How far one step of left or right seeks: ten seconds a tap, and further the
- * longer it is held - a minute a step after a second, five after three.
- * Eric's, 2026-09-29, for books: at ten seconds a step, eleven steps a second,
- * crossing a seventeen-hour book took nine minutes of holding the d-pad, and
- * now takes about twenty seconds. A song is over long before the steps grow,
- * so music is as it was. */
-static double seek_step(const in_state *in, in_button b)
-{
-	Uint32 held = SDL_GetTicks() - in->down_since[b];
-
-	if (in->pressed[b] || held < 1000) return 10;
-	return held < 3000 ? 60 : 300;
-}
 
 static void mmss(char *out, size_t n, double sec)
 {
@@ -16127,7 +16196,7 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 	                  : musec_asked()           ? "Loading"
 	                  : mn->state == MU_PAUSED  ? "Paused" : "Stopped";
 	int book = musec_is_book() ? muse_album_of(musec_track(mn->index)) : -1;
-	double k = mn->len > 0 ? mn->at / mn->len : 0;
+	double at = muse_shown_at(mn), k = mn->len > 0 ? at / mn->len : 0;
 	char t0[16], t1[16], line[200], fit[200];
 	int y, bar, fill, left, right;
 	/* Where things go, by Playback Settings' Now-Playing Layout (owner,
@@ -16378,11 +16447,11 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 		ui_round_rect(r, &(SDL_Rect){ cx, bar, fill, UI_BAR_H }, UI_BAR_H / 2,
 		              state ? ui_fade(acc, 0.45f) : acc);
 	/* Tabular, so the clock ticking does not move what sits beside it. */
-	mmss(t0, sizeof t0, mn->at);
+	mmss(t0, sizeof t0, at);
 	left = cx + ui_text_tabular(r, fs, t0, cx, bar + 16, -1, UI_TEXT_SOFT);
 	right = cx + cw;
 	if (mn->len > 0) {
-		mmss(t1, sizeof t1, mn->len > mn->at ? mn->len - mn->at : 0);
+		mmss(t1, sizeof t1, mn->len > at ? mn->len - at : 0);
 		snprintf(line, sizeof line, "-%s", t1);
 		right -= ui_text_tabular(r, fs, line, cx + cw, bar + 16, 1, UI_TEXT_SOFT);
 	}
@@ -16411,20 +16480,22 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 			{ MH_L1, MH_R1, "L1/R1" }, { MH_L2, MH_R2, "L2/R2" },
 			{ MH_LEFT, MH_RIGHT, "Left/Right" }, { MH_UP, MH_DOWN, "Up/Down" },
 		};
-		char help[200], trk[64] = "", sk[64] = "";
+		char help[200], trk[64] = "", sk[64] = "", sc[64] = "";
 		size_t k;
 
 		for (k = 0; k < sizeof PAIR / sizeof PAIR[0]; k++) {
 			int x = muse_hk_get(PAIR[k].lo), y = muse_hk_get(PAIR[k].hi);
 			char *to = (x == MA_PREV && y == MA_NEXT) || (x == MA_NEXT && y == MA_PREV) ? trk
-			         : (x == MA_BACK && y == MA_FWD) || (x == MA_FWD && y == MA_BACK) ? sk : NULL;
+			         : (x == MA_BACK && y == MA_FWD) || (x == MA_FWD && y == MA_BACK) ? sk
+			         : (x == MA_SEEKB && y == MA_SEEKF) || (x == MA_SEEKF && y == MA_SEEKB) ? sc : NULL;
 
 			if (!to) continue;
 			snprintf(to + strlen(to), sizeof trk - strlen(to), "%s%s", to[0] ? ", " : "", PAIR[k].name);
 		}
-		snprintf(help, sizeof help, "A: %s%s%s%s%s%s%s    %s", state ? "play" : "pause",
+		snprintf(help, sizeof help, "A: %s%s%s%s%s%s%s%s%s%s    %s", state ? "play" : "pause",
 		         trk[0] ? "    " : "", trk, trk[0] ? ": track" : "",
-		         sk[0] ? "    " : "", sk, sk[0] ? ": seek" : "",
+		         sk[0] ? "    " : "", sk, sk[0] ? ": skip" : "",
+		         sc[0] ? "    " : "", sc, sc[0] ? ": seek" : "",
 		         musec_is_book() ? "X: more" : "Y: mode    X: more");
 		np_help(r, fs, help);
 	}
@@ -16957,7 +17028,7 @@ static muse_exit muse_now_screen(app *a)
 		 * The clock is kept in whole seconds, which is all it shows. */
 		memset(&shown, 0, sizeof shown);
 		shown.st = mn->state;
-		shown.at = (int)(mn->at + 0.5);
+		shown.at = (int)(muse_shown_at(mn) + 0.5);
 		shown.len = (int)(mn->len + 0.5);
 		shown.index = mn->index;
 		shown.count = mn->count;
@@ -17435,7 +17506,7 @@ static void muse_tracks_paint(app *a, const muse_tset *ts, int sel,
 		ui_fit_text(ui_font(UI_F_META), line, L.under[L.nunder++], sizeof L.under[0], g.pane_w);
 	}
 	if (loaded) {
-		mmss(t0, sizeof t0, mn->at);
+		mmss(t0, sizeof t0, muse_shown_at(mn));
 		mmss(t1, sizeof t1, mn->len);
 		snprintf(line, sizeof line, "%s%s  %s / %s", mn->state == MU_PAUSED ? "Paused: " : "",
 		         mn->title, t0, t1);
@@ -17716,7 +17787,7 @@ static muse_exit muse_tset_run(app *a, muse_tset *ts, bool now)
 			rows[n++] = MENU_RULE;
 			rows[n++] = MENU_NOTE(note);
 		} else if (loaded) {
-			mmss(t0, sizeof t0, mn->at);
+			mmss(t0, sizeof t0, muse_shown_at(mn));
 			mmss(t1, sizeof t1, mn->len);
 			snprintf(note, sizeof note, "%s%s  -  %s   %s / %s",
 			         mn->state == MU_PAUSED ? "Paused: " : "", mn->title,
@@ -21254,7 +21325,7 @@ static dark_end music_dark(app *a, unsigned *waited)
 			/* Now Playing's bindings - see muse_now_screen. */
 			if (b == IN_ACCEPT)     musec_toggle();
 			else if (b == IN_Y)     muse_cycle_mode();
-			else muse_hk_dark(&a->in, (in_button)b);
+			else muse_hk_dark(&a->in, (in_button)b, wake);
 #if defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)
 			/* Wake Screen on Press, but not behind a shut lid: a press in
 			 * a bag stays dark (plorpos-5tm.21). */
