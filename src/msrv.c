@@ -118,6 +118,12 @@ struct msrv {
 	int tk_added; unsigned tk_added_ms;
 	int pf_last[AHEAD_MAX + 1], pf_nlast;
 
+	/* the server's loudness figures (plorpos-rhfw.1), under mu: v "?" asked,
+	 * "" none this run; kept in <dir>/gain.tsv once got */
+	struct { int key; char v[48]; } *gain;
+	int ngain, gcap;
+	bool gain_read;
+
 	/* playlists */
 	ms_pl pls[PLS_MAX];                /* under mu */
 	int npls;
@@ -351,9 +357,10 @@ void msrv_set_download_kbps(msrv *m, int kbps) { m->download_kbps = kbps; msrv_c
 
 /* ---- the worker queue ----------------------------------------------------------- */
 
-enum { J_TIMELINE = 1, J_PLS, J_PLDL, J_PLEDIT, J_PICK, J_PLAYS, J_FAVS, J_FAVSET, J_TAB };
+enum { J_TIMELINE = 1, J_PLS, J_PLDL, J_PLEDIT, J_PICK, J_PLAYS, J_FAVS, J_FAVSET, J_TAB, J_GAIN };
 static void do_pls(msrv *m);
 static void do_tab(msrv *m);
+static void do_gain(msrv *m, int key);
 static void do_favs(msrv *m);
 static void do_favset(msrv *m, msrv_job *j);
 static void do_pl_downloads(msrv *m);
@@ -492,6 +499,7 @@ static void *api_main(void *arg)
 		case J_FAVS:     do_favs(m); break;
 		case J_FAVSET:   do_favset(m, j); break;
 		case J_TAB:      do_tab(m); break;
+		case J_GAIN:     do_gain(m, (int)j->n1); break;
 		default:         if (j->kind >= MSRV_J_BACKEND) m->o->job(m, j); break;
 		}
 		free(j);
@@ -1479,6 +1487,87 @@ bool msrv_on_card(msrv *m, const char *rel, char *out, size_t n)
 	if ((i = tab_find(&m->tab, key_of(rel))) >= 0)
 		yes = local_copy(m, &m->tab.tr[i], out, n) || cache_file(m, &m->tab.tr[i], out, n);
 	UNLOCK();
+	return yes;
+}
+
+/* ---- the server's loudness (plorpos-rhfw.1) ------------------------------------- */
+
+/* Under the lock. Grows the table; the entry's index, -1 out of memory. */
+static int gain_put(msrv *m, int key, const char *v)
+{
+	int i;
+
+	for (i = 0; i < m->ngain && m->gain[i].key != key; i++) ;
+	if (i == m->ngain) {
+		if (m->ngain == m->gcap) {
+			int c = m->gcap ? m->gcap * 2 : 256;
+			void *g = realloc(m->gain, sizeof *m->gain * (size_t)c);
+
+			if (!g) return -1;
+			m->gain = g;
+			m->gcap = c;
+		}
+		m->ngain++;
+	}
+	m->gain[i].key = key;
+	snprintf(m->gain[i].v, sizeof m->gain[i].v, "%s", v);
+	return i;
+}
+
+/* Under the lock: what was got on earlier runs. */
+static void gain_load(msrv *m)
+{
+	char p[700], line[96];
+	FILE *f;
+
+	m->gain_read = true;
+	snprintf(p, sizeof p, "%s/gain.tsv", m->dir);
+	if (!(f = fopen(p, "r"))) return;
+	while (fgets(line, sizeof line, f)) {
+		char *tab = strchr(line, '\t');
+
+		if (!tab) continue;
+		tab[1 + strcspn(tab + 1, "\r\n")] = '\0';
+		if (atoi(line) > 0 && tab[1]) gain_put(m, atoi(line), tab + 1);
+	}
+	fclose(f);
+}
+
+static void do_gain(msrv *m, int key)
+{
+	char partk[320], v[48] = "", p[700];
+	msrv_track t;
+	int r = -1;
+	FILE *f;
+
+	if (track_copy(m, key, &t, partk, sizeof partk, NULL, 0)) r = m->o->gain(m, &t, v, sizeof v);
+	LOCK();
+	gain_put(m, key, r == 1 ? v : "");
+	UNLOCK();
+	if (r != 1) return;
+	snprintf(p, sizeof p, "%s/gain.tsv", m->dir);
+	if ((f = fopen(p, "a"))) { fprintf(f, "%d\t%s\n", key, v); fclose(f); }
+}
+
+bool msrv_gain(msrv *m, const char *rel, char *out, size_t n)
+{
+	int key, i;
+	bool yes = false, ask = false;
+
+	if (!m->o->gain || !msrv_is_path(m, rel) || (key = key_of(rel)) <= 0) return false;
+	LOCK();
+	if (!m->gain_read) gain_load(m);
+	for (i = 0; i < m->ngain && m->gain[i].key != key; i++) ;
+	if (i < m->ngain) {
+		if ((yes = m->gain[i].v[0] && m->gain[i].v[0] != '?')) snprintf(out, n, "%s", m->gain[i].v);
+	} else if (!m->offline)
+		ask = gain_put(m, key, "?") >= 0;
+	UNLOCK();
+	if (ask) {
+		msrv_job *j = msrv_job_new(J_GAIN);
+
+		if (j) { j->n1 = key; msrv_push(m, j, false); }
+	}
 	return yes;
 }
 

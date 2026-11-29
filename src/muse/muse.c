@@ -14,11 +14,15 @@
  *
  * THE PROTOCOL, one line each way, tab-separated key=value after a verb:
  *
- *   in   PLAY    path=  [at=]  [speed=]  [rg=track|album]
+ *   in   PLAY    path=  [at=]  [speed=]  [rg=track|album]  [rgf=]
  *                                            open and play, from `at` seconds;
  *                                            rg: ReplayGain from its tags (rg.h)
- *        RG      mode=track|album|off        ReplayGain for what is playing
- *        NEXT    path=  [rg=]                gapless (plorpos-lit6): the file to
+ *                                            rgf: the server's figures for a file
+ *                                            with no tags of its own, "track dB,
+ *                                            track peak,album dB,album peak", any
+ *                                            left empty (plorpos-rhfw.1)
+ *        RG      mode=track|album|off [rgf=] ReplayGain for what is playing
+ *        NEXT    path=  [rg=]  [rgf=]        gapless (plorpos-lit6): the file to
  *                                            go on to when this one ends, on the
  *                                            same open output; "" none. A local
  *                                            file: it opens at the end, in the
@@ -129,7 +133,7 @@ static struct {
  * So repeats of the SAME verb still merge, where the newest is the only one
  * that means anything - SEEK, SPEED, SINK - and everything else waits its turn. */
 #define QCAP 16
-typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; int rg; } qcmd;
+typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; int rg; char rgf[64]; } qcmd;
 static qcmd Q[QCAP];
 static int  q_head, q_len;               /* under S.mu */
 
@@ -156,6 +160,7 @@ static eq_live g_eq;                   /* player thread only: the EQ (plorpos-3r
 static char  g_eq_path[PATH_MAX_];     /* player thread only: its file, "" none */
 static char  g_next[PATH_MAX_];        /* player thread only: NEXT's file, "" none */
 static int   g_next_rg;                /* player thread only: NEXT's ReplayGain */
+static char  g_rgf[64], g_next_rgf[64]; /* player thread only: the server's figures (rgf=) */
 /* The codec, where Muse goes when it has nowhere else: "default" unless the
  * launcher names it in MUSE_CODEC. The Bricks' alsa-lib settles what
  * "default" means once per process, and a process that met a USB DAC there
@@ -241,7 +246,27 @@ static void snapshot(void)
 
 /* ReplayGain for what is open (plorpos-rhfw): one multiplier from its tags,
  * kept across seeks and pauses, since those reopen the same file. */
-static const char *rg_tag(void *d, const char *key) { return dec_tag(d, key); }
+static const char *rg_tag(void *d, const char *key)
+{
+	/* The file's own tags first; a server's figures (rgf=) only where it has
+	 * none - a Plex or Jellyfin track cached as an untagged Opus transcode
+	 * (plorpos-rhfw.1). Peaks too, so the clip guard is the same. */
+	static const char *const K[] = { "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK",
+	                                 "REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_ALBUM_PEAK" };
+	static char v[24];
+	const char *own = dec_tag(d, key), *p = g_rgf;
+	int i;
+
+	if ((own && own[0]) || !g_rgf[0] || dec_tag(d, "R128_TRACK_GAIN")[0] ||
+	    dec_tag(d, "REPLAYGAIN_TRACK_GAIN")[0] || dec_tag(d, "REPLAYGAIN_ALBUM_GAIN")[0])
+		return own;
+	for (i = 0; i < 4 && strcmp(key, K[i]); i++) ;
+	if (i == 4) return own;
+	while (i-- > 0 && (p = strchr(p, ','))) p++;
+	if (!p) return own;
+	snprintf(v, sizeof v, "%.*s", (int)strcspn(p, ","), p);
+	return v;
+}
 
 static void rg_set(int mode)
 {
@@ -298,6 +323,7 @@ static void handle(const qcmd *q)
 		S.speed = q->speed > 0 ? q->speed : 1.0;
 		g_next[0] = '\0';             /* the launcher says the next again */
 		pcm_drop();
+		snprintf(g_rgf, sizeof g_rgf, "%s", q->rgf);
 		if (reopen(q->at)) {
 			snapshot();
 			rg_set(q->rg);
@@ -396,10 +422,13 @@ static void handle(const qcmd *q)
 	case C_NEXT:
 		snprintf(g_next, sizeof g_next, "%s", q->path);
 		g_next_rg = q->rg;
+		snprintf(g_next_rgf, sizeof g_next_rgf, "%s", q->rgf);
 		break;
 	case C_RG:
 		/* Said again by the launcher when the setting changes, for the track
-		 * already playing; META carries the new figure. */
+		 * already playing, and when a server's figures arrive after its PLAY;
+		 * META carries the new figure. */
+		if (q->rgf[0]) snprintf(g_rgf, sizeof g_rgf, "%s", q->rgf);
 		rg_set(q->rg);
 		if (g_dec) { S.ev_meta = 1; wake(); }
 		break;
@@ -553,6 +582,7 @@ static void *player(void *arg)
 				S.heard = 0;
 				g_next[0] = '\0';
 				snapshot();
+				snprintf(g_rgf, sizeof g_rgf, "%s", g_next_rgf);
 				rg_set(g_next_rg);
 				S.ev_end = S.ev_meta = S.ev_state = 1;
 				wake();
@@ -732,6 +762,7 @@ static void command(int fd, const char *line)
 		arg(line, "speed", v, sizeof v); q.speed = atof(v);
 		arg(line, "proxy", q.proxy, sizeof q.proxy);
 		arg(line, "rg", v, sizeof v);    q.rg = rg_mode(v);
+		arg(line, "rgf", q.rgf, sizeof q.rgf);
 		if (q.path[0]) q.c = C_PLAY;
 	} else if (!strncmp(line, "PAUSE", 5))  q.c = C_PAUSE;
 	else if (!strncmp(line, "RESUME", 6))   q.c = C_RESUME;
@@ -751,6 +782,7 @@ static void command(int fd, const char *line)
 		arg(line, "path", q.path, sizeof q.path);
 		arg(line, "rg", v, sizeof v);
 		q.rg = rg_mode(v);
+		arg(line, "rgf", q.rgf, sizeof q.rgf);
 		q.c = C_NEXT;
 	} else if (!strncmp(line, "EQ", 2)) {
 		arg(line, "path", q.path, sizeof q.path);
@@ -758,6 +790,7 @@ static void command(int fd, const char *line)
 	} else if (!strncmp(line, "RG", 2)) {
 		arg(line, "mode", v, sizeof v);
 		q.rg = rg_mode(v);
+		arg(line, "rgf", q.rgf, sizeof q.rgf);
 		q.c = C_RG;
 	}
 	if (q.c != C_NONE) {

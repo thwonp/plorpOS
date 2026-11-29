@@ -13025,6 +13025,12 @@ static bool muse_on_card(const char *rel, char *out, size_t n)
 
 	return m && msrv_on_card(m, rel, out, n);
 }
+static bool muse_gain(const char *rel, char *out, size_t n)
+{
+	msrv *m = srv_of_path(rel);
+
+	return m && msrv_gain(m, rel, out, n);
+}
 static bool muse_owns(const char *daemon_path, const char *rel)
 {
 	for (int i = 0; i < g_nsrv; i++)
@@ -27103,6 +27109,7 @@ int main(int argc, char *argv[])
 			musec_set_remote(muse_resolve, muse_owns, muse_stream_failed);
 			musec_set_online(net_online);
 			musec_set_on_card(muse_on_card);
+			musec_set_gain(muse_gain);
 			musec_set_auto_rewind(db_get_int(db_dev(), "muse.autorewind", 0) != 0);
 			musec_set_replaygain(muse_rg());
 			musec_on_resume(muse_resume_hold);
