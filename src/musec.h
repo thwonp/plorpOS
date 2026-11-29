@@ -108,8 +108,8 @@ void musec_set_online(bool (*online)(void));
  * pre-fetched), for gapless; false when it is not. No network. */
 void musec_set_on_card(bool (*on_card)(const char *rel, char *out, size_t n));
 /* `gain`: a server's loudness figures for its track (msrv_gain), for
- * ReplayGain on a file with no tags; false while not known. */
-void musec_set_gain(bool (*gain)(const char *rel, char *out, size_t n));
+ * ReplayGain on a file with no tags: 1 known, 0 on their way, -1 none. */
+void musec_set_gain(int (*gain)(const char *rel, char *out, size_t n));
 /* Auto Rewind: on, a book paused 10 s or more resumes 3 to 30 s back. The
  * steps, for a book opened again from its kept place. */
 void   musec_set_auto_rewind(bool on);

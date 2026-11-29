@@ -1549,26 +1549,27 @@ static void do_gain(msrv *m, int key)
 	if ((f = fopen(p, "a"))) { fprintf(f, "%d\t%s\n", key, v); fclose(f); }
 }
 
-bool msrv_gain(msrv *m, const char *rel, char *out, size_t n)
+int msrv_gain(msrv *m, const char *rel, char *out, size_t n)
 {
-	int key, i;
-	bool yes = false, ask = false;
+	int key, i, r = -1;
+	bool ask = false;
 
-	if (!m->o->gain || !msrv_is_path(m, rel) || (key = key_of(rel)) <= 0) return false;
+	if (!m->o->gain || !msrv_is_path(m, rel) || (key = key_of(rel)) <= 0) return -1;
 	LOCK();
 	if (!m->gain_read) gain_load(m);
 	for (i = 0; i < m->ngain && m->gain[i].key != key; i++) ;
 	if (i < m->ngain) {
-		if ((yes = m->gain[i].v[0] && m->gain[i].v[0] != '?')) snprintf(out, n, "%s", m->gain[i].v);
-	} else if (!m->offline)
-		ask = gain_put(m, key, "?") >= 0;
+		if (m->gain[i].v[0] == '?') r = 0;
+		else if (m->gain[i].v[0]) { snprintf(out, n, "%s", m->gain[i].v); r = 1; }
+	} else if (!m->offline && gain_put(m, key, "?") >= 0)
+		ask = true, r = 0;
 	UNLOCK();
 	if (ask) {
 		msrv_job *j = msrv_job_new(J_GAIN);
 
 		if (j) { j->n1 = key; msrv_push(m, j, false); }
 	}
-	return yes;
+	return r;
 }
 
 bool msrv_owns(msrv *m, const char *daemon_path, const char *rel)

@@ -75,9 +75,9 @@ static bool  (*g_on_card)(const char *rel, char *out, size_t n);
 /* ReplayGain from the server's loudness (plorpos-rhfw.1): the figures for a
  * server's track, sent with its PLAY or NEXT (rgf=), or in an RG once they
  * arrive - g_gain_wait is the queue entry still waiting on them, "" none. */
-static bool  (*g_gain)(const char *rel, char *out, size_t n);
+static int   (*g_gain)(const char *rel, char *out, size_t n);
 static int     g_gain_wait = -1;
-static unsigned g_gain_since, g_gain_ms;
+static unsigned g_gain_since;
 static double  g_start_at;          /* where the first PLAY of a queue starts */
 static bool    g_ran_out;           /* see musec_take_ran_out */
 static bool    g_end_cut;           /* see musec_end_cut */
@@ -257,11 +257,13 @@ void musec_set_eq(const char *path)
 static bool g_play_remote;           /* the last PLAY was a remote track's */
 
 /* The server's loudness figures for queue entry t: music, ReplayGain on. */
-static bool gain_of(int t, char *out, size_t n)
+static int gain_state(int t, char *out, size_t n)
 {
 	out[0] = '\0';
-	return g_gain && !g_book && g_rg && t >= 0 && t < g_qn && g_gain(g_q[t], out, n);
+	return g_gain && !g_book && g_rg && t >= 0 && t < g_qn ? g_gain(g_q[t], out, n) : -1;
 }
+
+static bool gain_of(int t, char *out, size_t n) { return gain_state(t, out, n) == 1; }
 
 void musec_set_replaygain(int mode)
 {
@@ -278,7 +280,7 @@ void musec_set_replaygain(int mode)
 	sendf("RG\tmode=%s", RG_NAME[g_rg]);
 	if (g_play_remote && g_rg) {
 		g_gain_wait = t;
-		g_gain_since = g_gain_ms = plat_now_ms();
+		g_gain_since = plat_now_ms();
 	}
 }
 
@@ -381,12 +383,14 @@ static void play_current(void)
 				 * tailscaled where Tailscale is userspace (ts_proxy). */
 				const char *px = ts_proxy();
 				char rgf[48];
-				bool hg = gain_of(t, rgf, sizeof rgf);
+				int gs = gain_state(t, rgf, sizeof rgf);
 
-				sendf("PLAY\tpath=%s\tat=%.1f\tspeed=%.2f%s%s%s%s%s%s", r.url, g_start_at, g_speed,
+				/* Figures on their way: the daemon holds it silent until
+				 * the RG that brings them (rhfw.1), not loud then quieter. */
+				sendf("PLAY\tpath=%s\tat=%.1f\tspeed=%.2f%s%s%s%s%s%s%s", r.url, g_start_at, g_speed,
 				      px ? "\tproxy=" : "", px ? px : "",
 				      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "",
-				      hg ? "\trgf=" : "", rgf);
+				      gs == 1 ? "\trgf=" : "", gs == 1 ? rgf : "", gs == 0 ? "\trgw=1" : "");
 			} else
 				sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s%s", g_root, q, g_start_at, g_speed,
 				      g_rg && !g_book ? "\trg=" : "", g_rg && !g_book ? RG_NAME[g_rg] : "");
@@ -400,7 +404,7 @@ static void play_current(void)
 
 			if (!gain_of(t, rgf, sizeof rgf)) {
 				g_gain_wait = t;
-				g_gain_since = g_gain_ms = plat_now_ms();
+				g_gain_since = plat_now_ms();
 			} else if (g_quiet)
 				sendf("RG\tmode=%s\trgf=%s", RG_NAME[g_rg], rgf);
 		}
@@ -443,16 +447,6 @@ static void next_say(void)
 
 	char rgf[48] = "";
 
-	if (g_gain_wait >= 0 && plat_now_ms() - g_gain_ms >= 1000) {
-		if (g_gain_wait != muq_current(&g_order) || plat_now_ms() - g_gain_since > 15000)
-			g_gain_wait = -1;
-		else if (gain_of(g_gain_wait, rgf, sizeof rgf)) {
-			sendf("RG\tmode=%s\trgf=%s", RG_NAME[g_rg], rgf);
-			g_gain_wait = -1;
-		} else
-			g_gain_ms = plat_now_ms();
-		rgf[0] = '\0';
-	}
 	if (!g_book && g_qn > 0 && (t = muq_upcoming(&g_order)) >= 0) {
 		if (!g_play_remote)
 			snprintf(want, sizeof want, "%s/%s", g_root, g_q[t]);
@@ -918,9 +912,29 @@ static void poll_body(void)
  * change musec made itself (a PLAY, a toggle) counts as well as the daemon's. */
 static mu_state g_state_told = MU_OFF;
 
+/* A server's track playing before its figures came: each poll (a table
+ * look, no network), so a PLAY held silent for them starts as they land. */
+static void gain_tick(void)
+{
+	char rgf[48];
+	int gs;
+
+	if (g_gain_wait < 0) return;
+	if (g_gain_wait != muq_current(&g_order) || plat_now_ms() - g_gain_since > 15000) {
+		g_gain_wait = -1;
+		return;
+	}
+	if ((gs = gain_state(g_gain_wait, rgf, sizeof rgf)) == 0) return;
+	/* None to have: the RG alone lets a held PLAY go. */
+	if (gs == 1) sendf("RG\tmode=%s\trgf=%s", RG_NAME[g_rg], rgf);
+	else sendf("RG\tmode=%s", RG_NAME[g_rg]);
+	g_gain_wait = -1;
+}
+
 void musec_poll(void)
 {
 	poll_body();
+	gain_tick();
 	if (g_now.state != g_state_told) {
 		g_state_told = g_now.state;
 		if (g_on_state) g_on_state(g_state_told);
@@ -1033,7 +1047,7 @@ void musec_set_on_card(bool (*on_card)(const char *rel, char *out, size_t n))
 	g_on_card = on_card;
 }
 
-void musec_set_gain(bool (*gain)(const char *rel, char *out, size_t n))
+void musec_set_gain(int (*gain)(const char *rel, char *out, size_t n))
 {
 	g_gain = gain;
 }

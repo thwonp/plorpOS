@@ -21,6 +21,9 @@
  *                                            with no tags of its own, "track dB,
  *                                            track peak,album dB,album peak", any
  *                                            left empty (plorpos-rhfw.1)
+ *                                            rgw=1: those figures are on their
+ *                                            way - nothing is heard until an RG
+ *                                            brings them, or for RGW_MS at most
  *        RG      mode=track|album|off [rgf=] ReplayGain for what is playing
  *        NEXT    path=  [rg=]  [rgf=]        gapless (plorpos-lit6): the file to
  *                                            go on to when this one ends, on the
@@ -133,7 +136,7 @@ static struct {
  * So repeats of the SAME verb still merge, where the newest is the only one
  * that means anything - SEEK, SPEED, SINK - and everything else waits its turn. */
 #define QCAP 16
-typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; int rg; char rgf[64]; } qcmd;
+typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; int rg; char rgf[64]; bool rgw; } qcmd;
 static qcmd Q[QCAP];
 static int  q_head, q_len;               /* under S.mu */
 
@@ -161,6 +164,19 @@ static char  g_eq_path[PATH_MAX_];     /* player thread only: its file, "" none 
 static char  g_next[PATH_MAX_];        /* player thread only: NEXT's file, "" none */
 static int   g_next_rg;                /* player thread only: NEXT's ReplayGain */
 static char  g_rgf[64], g_next_rgf[64]; /* player thread only: the server's figures (rgf=) */
+/* A server's track whose figures are still coming (PLAY rgw=1): held silent
+ * until its RG, so it does not start loud and drop (owner, rhfw.1). Monotonic
+ * ms, 0 none. Player thread only. */
+#define RGW_MS 1500
+static long long g_hold_until;
+
+static long long mono_ms(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 /* The codec, where Muse goes when it has nowhere else: "default" unless the
  * launcher names it in MUSE_CODEC. The Bricks' alsa-lib settles what
  * "default" means once per process, and a process that met a USB DAC there
@@ -324,9 +340,12 @@ static void handle(const qcmd *q)
 		g_next[0] = '\0';             /* the launcher says the next again */
 		pcm_drop();
 		snprintf(g_rgf, sizeof g_rgf, "%s", q->rgf);
+		g_hold_until = 0;
 		if (reopen(q->at)) {
 			snapshot();
 			rg_set(q->rg);
+			/* Its own tags already gave a gain: nothing to wait for. */
+			if (q->rgw && q->rg && isnan(S.rg_db)) g_hold_until = mono_ms() + RGW_MS;
 			S.state = ST_PLAYING;
 			S.ev_meta = S.ev_state = 1;
 			wake();
@@ -430,6 +449,7 @@ static void handle(const qcmd *q)
 		 * META carries the new figure. */
 		if (q->rgf[0]) snprintf(g_rgf, sizeof g_rgf, "%s", q->rgf);
 		rg_set(q->rg);
+		g_hold_until = 0;
 		if (g_dec) { S.ev_meta = 1; wake(); }
 		break;
 	case C_STOP:
@@ -515,6 +535,23 @@ static void *player(void *arg)
 			continue;
 		}
 #endif
+
+		/* Held for a server's figures: a command (its RG) wakes this. */
+		if (g_hold_until) {
+			long long left = g_hold_until - mono_ms();
+
+			if (left > 0) {
+				struct timespec t;
+
+				clock_gettime(CLOCK_REALTIME, &t);
+				t.tv_nsec += (left < 20 ? left : 20) * 1000000L;
+				if (t.tv_nsec >= 1000000000L) { t.tv_sec++; t.tv_nsec -= 1000000000L; }
+				pthread_cond_timedwait(&S.cv, &S.mu, &t);
+				continue;
+			}
+			g_hold_until = 0;
+			fprintf(stderr, "muse: rg: no figures in %d ms, playing on\n", RGW_MS);
+		}
 
 		/* Decode and write WITHOUT the lock: the write blocks for as long as
 		 * the device takes to drain, and a command arriving meanwhile must
@@ -763,6 +800,7 @@ static void command(int fd, const char *line)
 		arg(line, "proxy", q.proxy, sizeof q.proxy);
 		arg(line, "rg", v, sizeof v);    q.rg = rg_mode(v);
 		arg(line, "rgf", q.rgf, sizeof q.rgf);
+		arg(line, "rgw", v, sizeof v);   q.rgw = v[0] == '1';
 		if (q.path[0]) q.c = C_PLAY;
 	} else if (!strncmp(line, "PAUSE", 5))  q.c = C_PAUSE;
 	else if (!strncmp(line, "RESUME", 6))   q.c = C_RESUME;

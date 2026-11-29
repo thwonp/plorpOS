@@ -13025,11 +13025,11 @@ static bool muse_on_card(const char *rel, char *out, size_t n)
 
 	return m && msrv_on_card(m, rel, out, n);
 }
-static bool muse_gain(const char *rel, char *out, size_t n)
+static int muse_gain(const char *rel, char *out, size_t n)
 {
 	msrv *m = srv_of_path(rel);
 
-	return m && msrv_gain(m, rel, out, n);
+	return m ? msrv_gain(m, rel, out, n) : -1;
 }
 static bool muse_owns(const char *daemon_path, const char *rel)
 {

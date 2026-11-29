@@ -200,9 +200,9 @@ bool msrv_cover_take(msrv *m, char *base, size_t n);
 bool msrv_resolve(msrv *m, const char *rel, musec_remote *out);
 bool msrv_owns(msrv *m, const char *daemon_path, const char *rel);
 bool msrv_on_card(msrv *m, const char *rel, char *out, size_t n);
-/* The server's loudness figures for `rel` (see ops.gain) into out, or false
- * while they are not known - then asked of the server, once a run. */
-bool msrv_gain(msrv *m, const char *rel, char *out, size_t n);
+/* The server's loudness figures for `rel` (see ops.gain) into out: 1 known,
+ * 0 asked of the server (once a run) and not answered yet, -1 none to have. */
+int msrv_gain(msrv *m, const char *rel, char *out, size_t n);
 bool msrv_stream_failed(msrv *m, const char *rel);
 void msrv_prefetch(msrv *m, const char *playing, const char *const *next, int n);
 int  msrv_ahead(msrv *m);
