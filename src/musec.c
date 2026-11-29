@@ -698,8 +698,8 @@ static void headset_keys(void)
 			if (!strcmp(act, "toggle"))     musec_toggle();
 			else if (!strcmp(act, "pause")) { if (g_now.state == MU_PLAYING) sendf("PAUSE"); }
 			/* A book's chapters change only under More > Chapters (i8d.9). */
-			else if (!strcmp(act, "next"))  { if (g_book) musec_seek_by(+10); else musec_next(); }
-			else if (!strcmp(act, "prev"))  { if (g_book) musec_seek_by(-10); else musec_prev(); }
+			else if (!strcmp(act, "next"))  { if (g_book) musec_seek_by(+30); else musec_next(); }
+			else if (!strcmp(act, "prev"))  { if (g_book) musec_seek_by(-15); else musec_prev(); }
 		}
 	}
 	if (f) fclose(f);
@@ -1201,6 +1201,13 @@ void musec_seek_by(double delta)
 	if (t < 0) t = 0;
 	if (g_now.len > 0 && t > g_now.len - 1) t = g_now.len - 1;
 	seek_to(t);
+}
+
+/* A seek sent and not yet landed: a held Seek waits for it before its next
+ * snippet, so a stream's slow seeks do not queue up (plorpos-5eq.3). */
+bool musec_seek_pending(void)
+{
+	return g_seeking && plat_now_ms() - g_seek_ms < 3000;
 }
 
 void musec_jump_at(int i, double at)
