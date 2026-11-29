@@ -41,6 +41,8 @@
  *        COVER   path=  base=                write path's picture to base.jpg|png
  *        YEAR    path=                       the year path's tags give it
  *        ARTIST  dir=                        who a folder of tracks is by
+ *        LYRICS  path=  out=                 the file's own lyrics into out
+ *                                            (answers LYRICS out= ok=1|0)
  *   out  READY   proto=2
  *        STATE   state=playing|paused|stopped  path=
  *        META    title= artist= album= len= chapters= codec= [rg=]
@@ -779,6 +781,15 @@ static void command(int fd, const char *line)
 		arg(line, "path", q.path, sizeof q.path);
 		if (!q.path[0]) return;
 		send_line(fd, "YEAR\tpath=%s\tyear=%d", clean(q.path, a, sizeof a), tag_year(q.path));
+		return;
+	}
+	if (!strncmp(line, "LYRICS", 6)) {           /* as COVER (plorpos-au1t) */
+		char out[PATH_MAX_], a[PATH_MAX_ + 8];
+
+		arg(line, "path", q.path, sizeof q.path);
+		arg(line, "out", out, sizeof out);
+		if (!q.path[0] || !out[0]) return;
+		send_line(fd, "LYRICS\tout=%s\tok=%d", clean(out, a, sizeof a), tag_lyrics(q.path, out) == 1);
 		return;
 	}
 	if (!strncmp(line, "ARTIST", 6)) {

@@ -37,6 +37,7 @@ static int     g_cov_head, g_cov_n;
 static char    g_year_path[LIB_PATH * 2];
 static int     g_year;
 static bool    g_year_have;
+static bool g_lyr_have, g_lyr_ok;    /* see musec_lyrics_ask */
 
 /* Who folders are by, answered and not yet taken, the same way. */
 #define ARTIST_RING 8
@@ -777,6 +778,10 @@ static void event(const char *line)
 		field(line, "base", g_cov[k].base, sizeof g_cov[k].base);
 		field(line, "file", g_cov[k].file, sizeof g_cov[k].file);
 		g_cov_n++;
+	} else if (!strncmp(line, "LYRICS", 6)) {
+		field(line, "ok", v, sizeof v);
+		g_lyr_ok = v[0] == '1';
+		g_lyr_have = true;
 	} else if (!strncmp(line, "YEAR", 4)) {
 		field(line, "path", g_year_path, sizeof g_year_path);
 		field(line, "year", v, sizeof v);
@@ -1452,6 +1457,23 @@ bool musec_cover_take(char *base, size_t bn, char *file, size_t fn)
 	g_cov_head = (g_cov_head + 1) % COVER_RING;
 	g_cov_n--;
 	return true;
+}
+
+/* LYRICS (plorpos-au1t): a card file's own lyrics into `out`; the answer
+ * is taken once (g_lyr_have, g_lyr_ok, above). */
+bool musec_lyrics_ask(const char *track, const char *out)
+{
+	if (strpbrk(track, "\t\n") || strpbrk(out, "\t\n") || !connected()) return false;
+	g_lyr_have = false;
+	sendf("LYRICS\tpath=%s/%s\tout=%s", g_root, track, out);
+	return g_fd >= 0;
+}
+
+int musec_lyrics_take(void)
+{
+	if (!g_lyr_have) return 0;
+	g_lyr_have = false;
+	return g_lyr_ok ? 1 : -1;
 }
 
 bool musec_year_ask(const char *track)

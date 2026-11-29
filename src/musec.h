@@ -296,6 +296,10 @@ bool musec_cover_take(char *base, size_t bn, char *file, size_t fn);
  * by the next. Taken as the track asked about and the year: 0 none in the
  * tags, -1 the file would not open (plorpos-xav). */
 bool musec_year_ask(const char *track);
+/* A card track's own lyrics into `out` (plorpos-au1t); take: 0 no answer yet,
+ * 1 written, -1 it has none. */
+bool musec_lyrics_ask(const char *track, const char *out);
+int  musec_lyrics_take(void);
 bool musec_year_take(char *track, size_t n, int *year);
 
 /* Ask who the tracks in `dir` (relative to the music root) are by, from their
