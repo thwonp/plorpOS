@@ -1904,6 +1904,7 @@ static void muse_toast(const char *msg);
 static const char *muse_toast_now(void);
 static void pod_len_note(int al, double len);
 static int g_pod_next = -1;
+static bool sleep_end_episode(void);
 
 static void book_keep(bool now)
 {
@@ -1932,7 +1933,8 @@ static void book_keep(bool now)
 		if (!g_book_done[al]) pod_mark_played(al);   /* not already at 95% */
 		pod_autodel_played(al);                      /* the player is done with it */
 		pod_queue_remove(al);
-		g_pod_next = pod_up_next(al);
+		/* Sleep Timer End of Episode (plorpos-olr7): the Queue waits. */
+		g_pod_next = sleep_end_episode() ? -1 : pod_up_next(al);
 		g_bk.al = -1;
 		return;
 	}
@@ -1995,6 +1997,13 @@ static int g_sleep_min;            /* its length, for a game's restart and a pla
 static bool g_sleep_held;          /* armed, and stopped while a game runs */
 static bool g_sleep_in_game;
 static unsigned g_sleep_fired;     /* when it ran out, for power_check; 0 none */
+/* End of Chapter / End of Episode (plorpos-olr7), instead of minutes: the
+ * book pauses where the chapter it was set in ends - at the next one's start,
+ * kept there - or stops where the file ends (a podcast's episode, a book of
+ * files), and the device sleeps as for the minutes. g_sleep_end_ch: the
+ * chapter it was set in, -1 for a file's end. */
+static bool g_sleep_end;
+static int g_sleep_end_ch = -1;
 
 /* Seconds left, 0 when off. */
 static int sleep_timer_left(void)
@@ -2012,8 +2021,48 @@ static void sleep_timer_arm(void)
 	g_sleep_at = g_sleep_min > 0 ? (plat_now_ms() + (unsigned)g_sleep_min * 60000u) | 1u : 0;
 }
 
+/* The words for End: what ends here. */
+static const char *sleep_end_label(void)
+{
+	const mu_now *mn = musec_now();
+	const char *t = musec_track(mn->index);
+
+	if (musec_chapters() > 1) return "End of Chapter";
+	if (t && pod_is_path(t)) return "End of Episode";
+	return mn->count > 1 ? "End of Chapter" : "End of Book";
+}
+
+static void sleep_end_fire(const char *why)
+{
+	g_sleep_end = false;
+	g_sleep_end_ch = -1;
+	musec_stop_after(false);
+	g_sleep_fired = plat_now_ms() ? plat_now_ms() : 1u;
+	fprintf(stderr, "muse: sleep timer ran out (%s)\n", why);
+}
+
+/* A podcast's episode ran out with End set: the Queue does not go on. */
+static bool sleep_end_episode(void)
+{
+	if (!g_sleep_end) return false;
+	sleep_end_fire("end of episode");
+	return true;
+}
+
+static void sleep_timer_end(bool on)
+{
+	g_sleep_end = on;
+	g_sleep_end_ch = on && musec_chapters() > 1 ? musec_chapter_now() : -1;
+	/* A book of files stops at this file's end; a podcast's episode is
+	 * stopped by book_keep, which holds its Queue back. */
+	musec_stop_after(on && g_sleep_end_ch < 0 && musec_is_book() &&
+	                 !(musec_track(musec_now()->index) && pod_is_path(musec_track(musec_now()->index))));
+	if (on) fprintf(stderr, "muse: sleep timer %s\n", sleep_end_label());
+}
+
 static void sleep_timer_set(int minutes)
 {
+	if (g_sleep_end) sleep_timer_end(false);
 	g_sleep_min = minutes > 0 ? minutes : 0;
 	g_sleep_held = g_sleep_in_game && g_sleep_min > 0;
 	if (g_sleep_held) g_sleep_at = 0;
@@ -2041,6 +2090,34 @@ static void sleep_timer_on_state(mu_state st)
 
 static void sleep_timer_tick(void)
 {
+	if (g_sleep_end) {
+		static double last_at = -1;
+		const mu_now *mn = musec_now();
+		int c;
+
+		if (musec_take_stopped_after()) { sleep_end_fire("end of chapter"); return; }
+		/* A file's end that was the queue's too (a one-file book). */
+		if (g_sleep_end_ch < 0 && mn->state == MU_STOPPED) { sleep_end_fire("end"); return; }
+		if (g_sleep_end_ch < 0 || mn->state != MU_PLAYING) { last_at = -1; return; }
+		c = musec_chapter_now();
+		if (c != g_sleep_end_ch) {
+			double line = musec_chapter_at(g_sleep_end_ch + 1);
+
+			/* Played into the next chapter, from just before its line: paused
+			 * at its start, where A plays on from. Seen within a POS of the
+			 * line. A skip or a seek to another chapter moves End there. */
+			if (c == g_sleep_end_ch + 1 && last_at >= 0 && last_at >= line - 3 && last_at < line) {
+				musec_pause();
+				musec_seek_by(line - mn->at);
+				last_at = -1;
+				sleep_end_fire("end of chapter");
+				return;
+			}
+			g_sleep_end_ch = c;
+		}
+		last_at = mn->at;
+		return;
+	}
 	if (!g_sleep_at || (int)(plat_now_ms() - g_sleep_at) < 0) return;
 	g_sleep_at = 0;
 	g_sleep_min = 0;
@@ -16472,7 +16549,7 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 		 * holds them, and the row would cost the cover its size. */
 		int mrow = ui_font_height(UI_F_META) * 3 / 2 + 12;
 		bool marks = !UI_PORTRAIT
-		          && (lock || sleep_timer_left() > 0
+		          && (lock || sleep_timer_left() > 0 || g_sleep_end
 		              || (musec_is_book() ? fabs(musec_speed() - 1.0) > 0.01
 		                                  : MUSE_MODES[musec_mode()].glyph >= 0));
 
@@ -16611,8 +16688,9 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 			gx += ui_text_width(fs, line) + 12;
 		}
 		/* The sleep timer while it runs, in the minutes left (plorpos-i8d.1). */
-		if (sleep_timer_left() > 0) {
-			snprintf(line, sizeof line, "Sleep %dm", (sleep_timer_left() + 59) / 60);
+		if (g_sleep_end || sleep_timer_left() > 0) {
+			if (g_sleep_end) snprintf(line, sizeof line, "Sleep at %s", musec_chapters() > 1 || musec_now()->count > 1 ? "chapter end" : "end");
+			else snprintf(line, sizeof line, "Sleep %dm", (sleep_timer_left() + 59) / 60);
 			ui_text(r, fs, line, gx, y, -1, acc);
 			gx += ui_text_width(fs, line) + 12;
 		}
@@ -17277,7 +17355,8 @@ static int np_more_build(void *ctx, menu_row *rows, int max, const char **headin
 	(void)ctx;
 	(void)max;
 	*heading = "More";
-	if (left > 0) snprintf(slp, sizeof slp, "%d min", (left + 59) / 60);
+	if (g_sleep_end) snprintf(slp, sizeof slp, "%s", sleep_end_label());
+	else if (left > 0) snprintf(slp, sizeof slp, "%d min", (left + 59) / 60);
 	else snprintf(slp, sizeof slp, "Off");
 	if (!musec_is_book()) {
 		rows[0] = (menu_row){ "Sleep Timer", slp, true };
@@ -17312,11 +17391,18 @@ static menu_result np_more_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (sel == 1 && step) {
 		int left = sleep_timer_left(), m = left > 0 ? (left + 59) / 60 : 0, to;
+		/* A book's ladder has End between Off and 10 (plorpos-olr7): m -1. */
+		bool book = musec_is_book();
 
-		if (key == IN_LEFT)       to = m <= 10 ? 0 : (m - 1) / 10 * 10;
-		else if (key == IN_RIGHT) to = m >= 90 ? 90 : (m / 10 + 1) * 10;
-		else                      to = m >= 90 ? 0 : (m / 10 + 1) * 10;
-		sleep_timer_set(to);
+		if (g_sleep_end) m = -1;
+		if (key == IN_LEFT)       to = m <= 0 ? 0 : m <= 10 ? (book ? -1 : 0) : (m - 1) / 10 * 10;
+		else if (key == IN_RIGHT) to = m >= 90 ? 90 : m == 0 && book ? -1 : m < 0 ? 10 : (m / 10 + 1) * 10;
+		else                      to = m >= 90 ? 0 : m == 0 && book ? -1 : m < 0 ? 10 : (m / 10 + 1) * 10;
+		if (to < 0) {
+			sleep_timer_set(0);
+			sleep_timer_end(true);
+		} else
+			sleep_timer_set(to);
 	}
 	if (sel == 2 && key == IN_ACCEPT) return np_chapters(a) ? MENU_DONE : MENU_STAY;
 	if (sel == 3 && key == IN_ACCEPT) return np_timeline(a) ? MENU_DONE : MENU_STAY;
@@ -17425,7 +17511,7 @@ static muse_exit muse_now_screen(app *a)
 		shown.lock = muse_hold();
 		shown.chapter = musec_chapter_now();
 		shown.speed = (int)(musec_speed() * 100 + 0.5);
-		shown.sleep = (sleep_timer_left() + 59) / 60;
+		shown.sleep = g_sleep_end ? -1 : (sleep_timer_left() + 59) / 60;
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];
 		now = plat_now_ms();
