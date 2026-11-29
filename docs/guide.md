@@ -517,7 +517,7 @@ MENU anywhere in Muse+:
 | **Source** | Local Music, Local Audiobooks, [Plex Music](#plex), [Jellyfin Music](#jellyfin), [Audiobookshelf](#audiobookshelf), [Podcasts](#podcasts) |
 | **Sort By** | artist (or author), album title, or year (newest first) |
 | **Playback Settings** | screen-off, lock and rewind settings (below) |
-| **UI Settings** | **Tab Settings**, **Now-Playing Layout**, **Visible Sources** |
+| **UI Settings** | **Tab Settings**, **Now-Playing Layout**, **Ignore Leading Articles**, **Visible Sources** |
 | **Local Music Settings** | **Album Art**, **Rescan Folder** |
 | **Local Books Settings** | **Rescan Folder** |
 | **<Source> Settings** | for a server Source |
@@ -526,6 +526,7 @@ MENU anywhere in Muse+:
 
 - Muse+ opens on the Source you left it on. SELECT with a book playing opens
   the books.
+- **Ignore Leading Articles**: `Yes` sorts names as if a leading "The", "A" or "An" were not there, so The Strokes sits under S. Names show as they are. Artists, album order, playlists and the letter jump follow it, for every Source. `No` by default.
 - **Visible Sources** hides Sources you don't use. The one in use stays on.
 
 ### Tabs

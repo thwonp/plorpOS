@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "playlist.h"
+#include "muselib.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -58,7 +59,7 @@ static int pl_count(const char *path)
 
 static int by_name(const void *x, const void *y)
 {
-	return strcasecmp(((const pl_info *)x)->name, ((const pl_info *)y)->name);
+	return ml_namecmp(((const pl_info *)x)->name, ((const pl_info *)y)->name);
 }
 
 int pl_list(const char *dir, pl_info *out, int max)

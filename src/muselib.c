@@ -450,12 +450,44 @@ ml_order ml_order_index(const char *name)
  * the artist one - the scan reads artists in order, so of two albums with the
  * same title the one whose artist comes first has the lower number. It is also
  * what keeps the order a function of the folder rather than of qsort. */
-typedef struct { const char *album; int al, year; } shelf_key;
+typedef struct { const char *album, *artist; int al, year; } shelf_key;
+
+bool ml_ignore_articles;
+
+const char *ml_sort_name(const char *s)
+{
+	static const char *const ART[] = { "the ", "a ", "an " };
+	size_t i;
+
+	if (!ml_ignore_articles) return s;
+	for (i = 0; i < sizeof ART / sizeof ART[0]; i++) {
+		size_t n = strlen(ART[i]);
+
+		/* Something must follow: a band called "The" stays where it is. */
+		if (!strncasecmp(s, ART[i], n) && s[n] && s[n] != ' ') return s + n;
+	}
+	return s;
+}
+
+int ml_namecmp(const char *a, const char *b)
+{
+	return strcasecmp(ml_sort_name(a), ml_sort_name(b));
+}
+
+/* Artist order with articles ignored: by the artist's sort name, then the
+ * scan's order, which keeps an artist's albums as they were. */
+static int by_artist(const void *a, const void *b)
+{
+	const shelf_key *x = a, *y = b;
+	int c = ml_namecmp(x->artist, y->artist);
+
+	return c ? c : x->al - y->al;
+}
 
 static int by_album(const void *a, const void *b)
 {
 	const shelf_key *x = a, *y = b;
-	int c = strcasecmp(x->album, y->album);
+	int c = ml_namecmp(x->album, y->album);
 
 	return c ? c : x->al - y->al;
 }
@@ -474,17 +506,26 @@ int ml_shelf_order(const ml_lib *l, ml_order by, bool books, const int *years, i
 	shelf_key *k;
 	int i, n = 0;
 
+	const char **artist_of = NULL;
+
 	for (i = 0; i < l->nalbums; i++)                  /* the scan's, by artist */
 		if (l->albums[i].book == books) out[n++] = i;
-	if (by == ML_BY_ARTIST || n < 2) return n;
+	if ((by == ML_BY_ARTIST && !ml_ignore_articles) || n < 2) return n;
 	k = malloc(sizeof *k * (size_t)n);
 	if (!k) return n;
+	if (by == ML_BY_ARTIST && (artist_of = calloc((size_t)l->nalbums + 1, sizeof *artist_of)))
+		for (i = 0; i < l->nartists; i++)
+			for (int j = l->artists[i].first; j >= 0 && j < l->artists[i].first + l->artists[i].n &&
+			                                  j < l->nalbums; j++)
+				artist_of[j] = l->artists[i].name;
 	for (i = 0; i < n; i++) {
-		k[i].album = l->albums[out[i]].name;
-		k[i].al    = out[i];
-		k[i].year  = years ? years[out[i]] : 0;
+		k[i].album  = l->albums[out[i]].name;
+		k[i].artist = artist_of && artist_of[out[i]] ? artist_of[out[i]] : "";
+		k[i].al     = out[i];
+		k[i].year   = years ? years[out[i]] : 0;
 	}
-	qsort(k, (size_t)n, sizeof *k, by == ML_BY_YEAR ? by_year : by_album);
+	free(artist_of);
+	qsort(k, (size_t)n, sizeof *k, by == ML_BY_YEAR ? by_year : by == ML_BY_ARTIST ? by_artist : by_album);
 	for (i = 0; i < n; i++) out[i] = k[i].al;
 	free(k);
 	return n;

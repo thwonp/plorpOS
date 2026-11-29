@@ -125,4 +125,13 @@ ml_order ml_order_index(const char *name);
  * not a wrong one. */
 int ml_shelf_order(const ml_lib *l, ml_order by, bool books, const int *years, int *out);
 
+/* Muse+ UI Settings > Ignore Leading Articles (plorpos-uplc): when set, the
+ * name lists sort and letter-jump as if "The ", "A " or "An " were not there
+ * ("The Strokes" under S). The shown name never changes. Off by default. */
+extern bool ml_ignore_articles;
+/* The part of a name its order goes by: past a leading article when set. */
+const char *ml_sort_name(const char *s);
+/* strcasecmp on ml_sort_name of both. */
+int ml_namecmp(const char *a, const char *b);
+
 #endif
