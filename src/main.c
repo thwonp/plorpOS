@@ -1233,6 +1233,7 @@ static bool g_dual_muse, g_dual_bottom;
  * is the honest value and the tag is what says which of the two it is. */
 #define MUSE_ACCENT 0x9CD345u
 static ml_lib g_muse;
+static int g_tset_sel0 = -1;  /* the row a track list opens on, once (RG DS secondary; Search) */
 /* Where the scan read it from: the card, which holds Music and Audiobooks. */
 static char   g_muse_root[CFG_STR * 2];
 /* Bumped by every build of the library, so a Muse screen can tell that MENU's
@@ -1277,7 +1278,6 @@ static struct {
 	char pl[PL_NAME_MAX];     /* the playlist's name, checked on the way back */
 	unsigned gen;             /* g_muse_gen it is good for */
 } g_sp;
-static int g_tset_sel0 = -1;  /* the row a track list opens on, once */
 static void sec_place_now(bool now)
 {
 	g_sp.now = now;
@@ -12797,6 +12797,7 @@ static void pod_autodel_day(void);
 enum { PDX_OFFLINE, PDX_CHECK, PDX_SEARCH, PDX_IMPORT, PDX_AUTODEL, PDX_ROWS };
 /* The search's results, in Muse's long list (defined with it). */
 static int pod_pick_hits(app *a, const char *header, char (*title)[128], char (*value)[48], int n);
+static bool muse_search_screen(app *a);
 /* A row's word for a few seconds - "Up to date", "Added 16" - since a toast is
  * a list's and is never seen over this menu (plorpos-i8d.7). */
 typedef struct {
@@ -14568,6 +14569,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (id == SMM_POD) return pod_settings_screen(a) ? MENU_DONE : MENU_STAY;
 				if (id == SMM_DLQ) { muse_dlq_screen(a); return MENU_STAY; }
 				if (id == SMM_HOTKEYS) { muse_hotkeys_screen(a); return MENU_STAY; }
+				if (id == SMM_SEARCH) return muse_search_screen(a) ? MENU_DONE : MENU_STAY;
 				return MENU_STAY;
 			}
 		}
@@ -16911,6 +16913,120 @@ out:
 	free(value);
 }
 
+/* Every space-separated word of `term` in `s`, any case. */
+static bool has_words(const char *s, const char *term)
+{
+	char w[64];
+
+	while (*term) {
+		size_t len;
+
+		while (*term == ' ') term++;
+		if (!(len = strcspn(term, " "))) break;
+		snprintf(w, sizeof w, "%.*s", (int)(len < sizeof w ? len : sizeof w - 1), term);
+		if (!strcasestr(s, w)) return false;
+		term += len;
+	}
+	return true;
+}
+
+/* Muse+ menu > Search (plorpos-vq4t): the library on show - the card's, a
+ * server's index, Audiobookshelf's books - by artist, album and track name,
+ * every word in any case. An artist lists its albums; an album opens; a track
+ * opens its album there. True when something opened (the menu closes). */
+#define MS_ARTISTS 30
+#define MS_ALBUMS  40
+#define MS_HITS    200
+static bool muse_search_screen(app *a)
+{
+	static char term[64];
+	char (*title)[128] = NULL, (*value)[48] = NULL, head[80];
+	int *kind = NULL, *idx = NULL, n = 0, nar = 0, nal = 0, i, j, k;
+	bool books = muse_books_shown(), opened = false;
+	unsigned t0;
+	const char *w_ar = books ? "Author" : "Artist";
+	lp_rows rows;
+	kb_result kr;
+
+	kr = kb_prompt_hint(a->r, &a->in, "Search", books ? "a title or an author" : "an artist, album or song",
+	                    term, (int)sizeof term, MUSE_ACCENT, abs_kb_backdrop, power_due_ctx, a);
+	if (kr == KB_POWER) { power_off(a); return false; }
+	if (kr != KB_ACCEPT || !term[0]) return false;
+	if (!(title = calloc(MS_HITS, sizeof *title)) || !(value = calloc(MS_HITS, sizeof *value)) ||
+	    !(kind = calloc(MS_HITS, sizeof *kind)) || !(idx = calloc(MS_HITS, sizeof *idx))) goto out;
+	t0 = plat_now_ms();
+	for (i = 0; i < g_muse.nartists && nar < MS_ARTISTS; i++) {
+		const ml_artist *ar = &g_muse.artists[i];
+
+		if (ar->n <= 0 || ar->book != books || !has_words(ar->name, term)) continue;
+		snprintf(title[n], sizeof title[n], "%s", ar->name);
+		snprintf(value[n], sizeof value[n], "%s", w_ar);
+		kind[n] = 0; idx[n++] = i; nar++;
+	}
+	for (i = 0; i < g_muse.nalbums && nal < MS_ALBUMS; i++) {
+		const ml_album *al = &g_muse.albums[i];
+
+		if (al->n <= 0 || al->book != books || !has_words(al->name, term)) continue;
+		snprintf(title[n], sizeof title[n], "%s", al->name);
+		/* Told from a track of the same name by the word. */
+		snprintf(value[n], sizeof value[n], "%s \xc2\xb7 %s", books ? "Book" : "Album",
+		         g_muse.artists[muse_artist_of(i)].name);
+		kind[n] = 1; idx[n++] = i; nal++;
+	}
+	/* Tracks by album, so each knows its own: not a book's chapters, which
+	 * are only "Chapter 3" to a search. */
+	for (i = 0; i < g_muse.nalbums && n < MS_HITS && !books; i++) {
+		const ml_album *al = &g_muse.albums[i];
+
+		if (al->book) continue;
+		for (j = 0; j < al->n && n < MS_HITS; j++) {
+			const ml_track *t = &g_muse.tracks[al->first + j];
+
+			if (!has_words(t->name, term)) continue;
+			snprintf(title[n], sizeof title[n], "%s", t->name);
+			snprintf(value[n], sizeof value[n], "%s", g_muse.artists[muse_artist_of(i)].name);
+			kind[n] = 2; idx[n++] = al->first + j;
+		}
+	}
+	fprintf(stderr, "muse: search \"%s\": %d %s, %d albums, %d tracks in %u ms\n", term, nar,
+	        books ? "authors" : "artists", nal, n - nar - nal, plat_now_ms() - t0);
+	if (!n) { plex_say(a, "Nothing found"); goto out; }
+	rows = (lp_rows){ title, value };
+	if ((k = muse_long_pick(a, term, &rows, n, 0, "Open")) < 0) goto out;
+	if (kind[k] == 0) {
+		/* An artist: their albums to pick from, one straight in. */
+		const ml_artist *ar = &g_muse.artists[idx[k]];
+		int al = ar->first;
+
+		if (ar->n > 1) {
+			for (i = 0; i < ar->n && i < MS_HITS; i++) {
+				snprintf(title[i], sizeof title[i], "%s", g_muse.albums[ar->first + i].name);
+				value[i][0] = '\0';
+			}
+			snprintf(head, sizeof head, "%s", ar->name);
+			rows = (lp_rows){ title, value };
+			if ((i = muse_long_pick(a, head, &rows, ar->n < MS_HITS ? ar->n : MS_HITS, 0, "Open")) < 0) goto out;
+			al += i;
+		}
+		muse_tracks(a, al, false);
+	} else if (kind[k] == 1) {
+		muse_tracks(a, idx[k], false);
+	} else {
+		int al = ml_album_of(&g_muse, g_muse.tracks[idx[k]].path);
+
+		if (al < 0) goto out;
+		g_tset_sel0 = idx[k] - g_muse.albums[al].first;   /* on the track */
+		muse_tracks(a, al, false);
+	}
+	opened = true;
+out:
+	free(title);
+	free(value);
+	free(kind);
+	free(idx);
+	return opened;
+}
+
 /* More > Chapters: the m4b's chapters when the file has them (as L1/R1 go),
  * else the book's files. A plays from the start of the one chosen. */
 static bool np_chapters(app *a)
@@ -17991,10 +18107,8 @@ static muse_exit muse_tset_run(app *a, muse_tset *ts, bool now)
 		for (i = 0; p[0] && i < ts->n; i++)
 			if (!strcmp(p, g_muse.tracks[ts->trk[i]].path)) { sel = i; break; }
 	}
-#if defined(PLATFORM_RGDS)
 	if (g_tset_sel0 >= 0 && g_tset_sel0 < ts->n) sel = g_tset_sel0;
 	g_tset_sel0 = -1;
-#endif
 
 	if (now) {
 		how = muse_now_screen(a);
