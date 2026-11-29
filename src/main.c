@@ -4294,20 +4294,28 @@ static void muse_hk_set(int i, int act)
  * nothing has asked about for SCRUB_STALE_MS (a screen left) is dropped. */
 #define SCRUB_R0        2.0
 #define SCRUB_DOUBLE_S  0.75
-#define SCRUB_CAP       300.0
+#define SCRUB_CAP       300.0      /* first gear's top; then second gear: */
+#define SCRUB_DOUBLE2_S 2.0        /* doubling slower, for hours-long single files */
+#define SCRUB_CAP2      1800.0     /* (owner: 30 min/s) */
 #define SCRUB_STALE_MS  300
 #define SCRUB_TAP_MS    300     /* let go sooner: a skip */
 #define SCRUB_HEAR_MS   600     /* each snippet heard this long before the next jump */
 static struct { in_button b; int dir; Uint32 t0, seen, sent, landed, lat; double base, last; } g_scrub = { IN_NONE, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
+/* Seconds moved after `t` held: the rate doubles every SCRUB_DOUBLE_S up to
+ * SCRUB_CAP, then every SCRUB_DOUBLE2_S up to SCRUB_CAP2, then stays. */
 static double scrub_dist(double t)
 {
-	double k = SCRUB_R0 * SCRUB_DOUBLE_S / M_LN2;
-	double tc = SCRUB_DOUBLE_S * log2(SCRUB_CAP / SCRUB_R0);   /* where the rate caps */
+	double k1 = SCRUB_R0 * SCRUB_DOUBLE_S / M_LN2, k2 = SCRUB_CAP * SCRUB_DOUBLE2_S / M_LN2;
+	double t1 = SCRUB_DOUBLE_S * log2(SCRUB_CAP / SCRUB_R0);     /* first gear's top */
+	double t2 = SCRUB_DOUBLE2_S * log2(SCRUB_CAP2 / SCRUB_CAP);  /* second's, after t1 */
+	double d1 = k1 * (SCRUB_CAP / SCRUB_R0 - 1), d2 = k2 * (SCRUB_CAP2 / SCRUB_CAP - 1);
 
 	if (t <= 0) return 0;
-	if (t <= tc) return k * (pow(2.0, t / SCRUB_DOUBLE_S) - 1);
-	return k * (SCRUB_CAP / SCRUB_R0 - 1) + SCRUB_CAP * (t - tc);
+	if (t <= t1) return k1 * (pow(2.0, t / SCRUB_DOUBLE_S) - 1);
+	t -= t1;
+	if (t <= t2) return d1 + k2 * (pow(2.0, t / SCRUB_DOUBLE2_S) - 1);
+	return d1 + d2 + SCRUB_CAP2 * (t - t2);
 }
 
 /* Where the scrub has the place `lead` seconds from now, clamped to the
