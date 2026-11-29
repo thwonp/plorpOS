@@ -48,11 +48,12 @@ int sys_menu_muse_rows(bool books, muse_src src, bool dlq, sm_muse_row *out)
 	if (src == MSRC_ABS) out[n++] = SMM_ABS;
 	if (src == MSRC_PODCASTS) out[n++] = SMM_POD;
 	if (dlq && remote) out[n++] = SMM_DLQ;
-	/* Search (plorpos-vq4t): the library on show; Podcasts has its own. */
-	if (src != MSRC_PODCASTS) out[n++] = SMM_SEARCH;
 	/* On the Flip too: Now Playing's hotkeys work there, and Playback
 	 * Settings, where the row was, is not (plorpos-bn9.14). */
 	out[n++] = SMM_HOTKEYS;
+	/* Search (plorpos-vq4t), at the bottom below Hotkeys (owner): the
+	 * library on show; Podcasts has its own. */
+	if (src != MSRC_PODCASTS) out[n++] = SMM_SEARCH;
 	return n;
 }
 

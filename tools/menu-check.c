@@ -677,10 +677,10 @@ static void system_menu(void)
 		m.wifi = WIFI_CONNECTED;     /* the case above left the radio down */
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
-		ck(mn == 8, "eight rows with only music, Search above Hotkeys (vq4t) (plorpos-935, bn9.14)");
-		ck(!strcmp(mrows[mn - 1].label, "Hotkeys") && mrows[mn - 1].live,
-		   "Hotkeys last, out of Playback Settings (plorpos-bn9.14)");
-		ck(!strcmp(mrows[mn - 2].label, "Search") && mrows[mn - 2].live, "Search above Hotkeys (plorpos-vq4t)");
+		ck(mn == 8, "eight rows with only music, Search below Hotkeys (vq4t) (plorpos-935, bn9.14)");
+		ck(!strcmp(mrows[mn - 2].label, "Hotkeys") && mrows[mn - 2].live,
+		   "Hotkeys out of Playback Settings (plorpos-bn9.14)");
+		ck(!strcmp(mrows[mn - 1].label, "Search") && mrows[mn - 1].live, "Search last, below Hotkeys (owner, plorpos-vq4t)");
 		ck(!strcmp(mrows[0].label, "Albums") && !strcmp(val(&mrows[0]), "7"),
 		   "how many albums");
 		ck(!strcmp(mrows[2].label, "Sort By") && mrows[2].live &&
