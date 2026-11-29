@@ -254,16 +254,6 @@ void musec_set_eq(const char *path)
 	sendf("EQ\tpath=%s", g_eq);
 }
 
-void musec_set_replaygain(int mode)
-{
-	g_rg = mode >= 0 && mode <= 2 ? mode : 0;
-	if (!g_book && g_qn > 0) sendf("RG\tmode=%s", RG_NAME[g_rg]);
-}
-
-/* The resolver's word on what a remote track is, for when the daemon's
- * META has no rate in it. */
-static char g_codec_remote[32];
-static bool g_names_remote;          /* see musec_remote.names */
 static bool g_play_remote;           /* the last PLAY was a remote track's */
 
 /* The server's loudness figures for queue entry t: music, ReplayGain on. */
@@ -272,6 +262,31 @@ static bool gain_of(int t, char *out, size_t n)
 	out[0] = '\0';
 	return g_gain && !g_book && g_rg && t >= 0 && t < g_qn && g_gain(g_q[t], out, n);
 }
+
+void musec_set_replaygain(int mode)
+{
+	char rgf[48];
+	int t = muq_current(&g_order);
+
+	g_rg = mode >= 0 && mode <= 2 ? mode : 0;
+	if (g_book || g_qn <= 0) return;
+	/* A server's track: its figures with the mode, or once they come. */
+	if (g_play_remote && gain_of(t, rgf, sizeof rgf)) {
+		sendf("RG\tmode=%s\trgf=%s", RG_NAME[g_rg], rgf);
+		return;
+	}
+	sendf("RG\tmode=%s", RG_NAME[g_rg]);
+	if (g_play_remote && g_rg) {
+		g_gain_wait = t;
+		g_gain_since = g_gain_ms = plat_now_ms();
+	}
+}
+
+/* The resolver's word on what a remote track is, for when the daemon's
+ * META has no rate in it. */
+static char g_codec_remote[32];
+static bool g_names_remote;          /* see musec_remote.names */
+
 
 static bool has_digit(const char *s)
 {
