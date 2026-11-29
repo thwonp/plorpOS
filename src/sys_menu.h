@@ -210,11 +210,11 @@ typedef enum { SR_CORE, SR_DISPLAY, SR_SHADER, SR_HOTKEYS, SR_PALETTE, SR_TURBO,
  * and the Source's own settings - a card Source's Album Art and Rescan Folder
  * are behind Local Music Settings / Local Books Settings (SMM_LOCAL). */
 typedef enum { SMM_COUNT, SMM_SOURCE, SMM_SORT, SMM_SETTINGS, SMM_UI, SMM_LOCAL,
-               SMM_SRV, SMM_ABS, SMM_POD, SMM_DLQ,
+               SMM_SRV, SMM_ABS, SMM_POD, SMM_DLQ, SMM_MOST,
                SMM_HOTKEYS, /* from Playback Settings (plorpos-bn9.14) */
                SMM_SEARCH   /* last, below Hotkeys (owner, plorpos-vq4t) */
 } sm_muse_row;
-#define SM_MUSE_ROWS 9
+#define SM_MUSE_ROWS 10
 /* Source (plorpos-9rf.2): what Muse's shelf holds, one of four. It took over
  * Show (music or books) and Local/Plex. On Plex and Audiobookshelf, Rescan
  * Folder goes (Resync Library is in the source's own settings, which follow

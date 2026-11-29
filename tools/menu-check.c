@@ -677,7 +677,7 @@ static void system_menu(void)
 		m.wifi = WIFI_CONNECTED;     /* the case above left the radio down */
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
-		ck(mn == 8, "eight rows with only music, Search below Hotkeys (vq4t) (plorpos-935, bn9.14)");
+		ck(mn == 9, "nine rows with only music: Most Played, Hotkeys, Search (637q, vq4t) (plorpos-935, bn9.14)");
 		ck(!strcmp(mrows[mn - 2].label, "Hotkeys") && mrows[mn - 2].live,
 		   "Hotkeys out of Playback Settings (plorpos-bn9.14)");
 		ck(!strcmp(mrows[mn - 1].label, "Search") && mrows[mn - 1].live, "Search last, below Hotkeys (owner, plorpos-vq4t)");
@@ -754,10 +754,10 @@ static void system_menu(void)
 			   ids[2] == SMM_SORT && ids[3] == SMM_SETTINGS && ids[4] == SMM_UI &&
 			   ids[5] == SMM_LOCAL,
 			   "books alone: the count, Sort By, Source, Playback Settings, UI Settings, Local Books Settings");
-			ck(sys_menu_muse_rows(false, MSRC_PLEX, false, ids) == 8 && ids[1] == SMM_SOURCE &&
+			ck(sys_menu_muse_rows(false, MSRC_PLEX, false, ids) == 9 && ids[1] == SMM_SOURCE &&
 			   ids[3] == SMM_SETTINGS && ids[4] == SMM_UI && ids[5] == SMM_SRV,
 			   "Plex: no local settings, Plex Settings after UI Settings");
-			ck(sys_menu_muse_rows(false, MSRC_JELLYFIN, true, ids) == 9 && ids[1] == SMM_SOURCE &&
+			ck(sys_menu_muse_rows(false, MSRC_JELLYFIN, true, ids) == 10 && ids[1] == SMM_SOURCE &&
 			   ids[4] == SMM_UI && ids[5] == SMM_SRV && ids[6] == SMM_DLQ,
 			   "Jellyfin: Plex's rows - its Settings, then Download Queue");
 			ck(sys_menu_muse_rows(true, MSRC_ABS, false, ids) == 8 && ids[3] == SMM_SETTINGS &&
@@ -767,7 +767,7 @@ static void system_menu(void)
 			   ids[1] == SMM_SOURCE && ids[2] == SMM_SETTINGS && ids[3] == SMM_UI &&
 			   ids[4] == SMM_POD,
 			   "Podcasts: no Sort By, Podcast Settings after UI Settings");
-			ck(sys_menu_muse_rows(false, MSRC_PLEX, true, ids) == 9 && ids[5] == SMM_SRV &&
+			ck(sys_menu_muse_rows(false, MSRC_PLEX, true, ids) == 10 && ids[5] == SMM_SRV &&
 			   ids[6] == SMM_DLQ,
 			   "Plex downloading: Download Queue right after Plex Settings (ps8.8)");
 			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, true, ids) == 7 && ids[5] == SMM_DLQ,

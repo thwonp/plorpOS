@@ -2198,12 +2198,120 @@ static void srv_check_tick(void)
 
 /* Muse, polled: what the daemon said, a book's place and the queue kept.
  * Everything that polls Muse comes through here. */
+/* PLAY COUNTS (plorpos-637q): a song counts once it has been heard for half
+ * its length or four minutes, whichever is less - time heard, so a seek to
+ * the end is no play - once each time it plays. One line a play,
+ * "<track>\t<epoch>", in muse-plays.tsv; Most Played adds them up. */
+#define PC_FILE_MAX (256 * 1024)
+static void pc_path(char *out, size_t n) { snprintf(out, n, "%s/muse-plays.tsv", P_USERDATA); }
+
+typedef struct { char *path; int n; } pc_ent;
+
+static int pc_cmp_path(const void *x, const void *y) { return strcmp(((const pc_ent *)x)->path, ((const pc_ent *)y)->path); }
+static int pc_cmp_n(const void *x, const void *y)
+{
+	const pc_ent *a = x, *b = y;
+
+	return a->n != b->n ? b->n - a->n : strcmp(a->path, b->path);
+}
+
+/* Every track's count, most first. The caller frees each path and the list. */
+static int pc_load(pc_ent **out)
+{
+	char path[CFG_STR * 2 + 32], line[LIB_PATH + 32];
+	pc_ent *e = NULL;
+	int n = 0, cap = 0, i, j;
+	FILE *f;
+
+	*out = NULL;
+	pc_path(path, sizeof path);
+	if (!(f = fopen(path, "r"))) return 0;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\t\r\n")] = '\0';
+		if (!line[0]) continue;
+		if (n == cap) {
+			pc_ent *ne = realloc(e, sizeof *e * (size_t)(cap = cap ? cap * 2 : 256));
+
+			if (!ne) break;
+			e = ne;
+		}
+		if (!(e[n].path = strdup(line))) break;
+		e[n++].n = 1;
+	}
+	fclose(f);
+	qsort(e, (size_t)n, sizeof *e, pc_cmp_path);
+	for (i = j = 0; i < n; i++) {                 /* one entry a track, its plays added */
+		if (j > 0 && !strcmp(e[j - 1].path, e[i].path)) { e[j - 1].n++; free(e[i].path); continue; }
+		e[j++] = e[i];
+	}
+	qsort(e, (size_t)j, sizeof *e, pc_cmp_n);
+	*out = e;
+	return j;
+}
+
+/* The file past PC_FILE_MAX: one line a track again would lose the counts,
+ * so each track's plays are kept as that many lines, the oldest tracks
+ * (fewest plays) going first until it is half the size. */
+static void pc_compact(void)
+{
+	char path[CFG_STR * 2 + 32], tmp[CFG_STR * 2 + 40];
+	pc_ent *e;
+	int n = pc_load(&e), i, k;
+	long sz = 0;
+	FILE *f;
+
+	pc_path(path, sizeof path);
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	if ((f = fopen(tmp, "w"))) {
+		for (i = 0; i < n; i++) {
+			sz += (long)(strlen(e[i].path) + 2) * e[i].n;
+			if (sz > PC_FILE_MAX / 2) break;
+			for (k = 0; k < e[i].n; k++) fprintf(f, "%s\n", e[i].path);
+		}
+		if (fclose(f) == 0) rename(tmp, path);
+	}
+	for (i = 0; i < n; i++) free(e[i].path);
+	free(e);
+}
+
+static void plays_tick(void)
+{
+	static char now[LIB_PATH];
+	static unsigned heard_ms, last_ms;
+	static bool counted;
+	const mu_now *mn = musec_now();
+	const char *t = !musec_is_book() && (mn->state == MU_PLAYING || mn->state == MU_PAUSED)
+	                ? musec_track(mn->index) : NULL;
+	unsigned ms = plat_now_ms();
+
+	if (!t) t = "";
+	if (strcmp(t, now)) {
+		snprintf(now, sizeof now, "%s", t);
+		heard_ms = 0;
+		counted = false;
+	}
+	if (t[0] && mn->state == MU_PLAYING && last_ms && ms - last_ms < 2000) heard_ms += ms - last_ms;
+	last_ms = ms;
+	if (!counted && t[0] && mn->len > 1 &&
+	    heard_ms >= (unsigned)(fmin(mn->len / 2, 240) * 1000)) {
+		char path[CFG_STR * 2 + 32];
+		struct stat st;
+		FILE *f;
+
+		counted = true;
+		pc_path(path, sizeof path);
+		if ((f = fopen(path, "a"))) { fprintf(f, "%s\t%lld\n", t, (long long)time(NULL)); fclose(f); }
+		if (stat(path, &st) == 0 && st.st_size > PC_FILE_MAX) pc_compact();
+	}
+}
+
 static void muse_poll(void)
 {
 	const mu_now *mn;
 
 	musec_poll();
 	sleep_timer_tick();
+	plays_tick();
 	mn = musec_now();
 	/* Here, not in the shelf's polls: read in Muse+'s screens and menus too,
 	 * where the marks they change are (plorpos-5tm.12). */
@@ -12875,6 +12983,7 @@ enum { PDX_OFFLINE, PDX_CHECK, PDX_SEARCH, PDX_IMPORT, PDX_AUTODEL, PDX_ROWS };
 /* The search's results, in Muse's long list (defined with it). */
 static int pod_pick_hits(app *a, const char *header, char (*title)[128], char (*value)[48], int n);
 static bool muse_search_screen(app *a);
+static bool muse_most_played(app *a);
 /* A row's word for a few seconds - "Up to date", "Added 16" - since a toast is
  * a list's and is never seen over this menu (plorpos-i8d.7). */
 typedef struct {
@@ -14647,6 +14756,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (id == SMM_DLQ) { muse_dlq_screen(a); return MENU_STAY; }
 				if (id == SMM_HOTKEYS) { muse_hotkeys_screen(a); return MENU_STAY; }
 				if (id == SMM_SEARCH) return muse_search_screen(a) ? MENU_DONE : MENU_STAY;
+				if (id == SMM_MOST) return muse_most_played(a) ? MENU_DONE : MENU_STAY;
 				return MENU_STAY;
 			}
 		}
@@ -18618,6 +18728,30 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 	how = muse_tset_run(a, &ts, now);
 	free(trk);
 	return how;
+}
+
+/* Muse+ menu > Most Played (plorpos-637q): the 50 songs heard most, of the
+ * library on show, as a track list - A plays from one, on down the list. */
+#define MOST_MAX 50
+static bool muse_most_played(app *a)
+{
+	pc_ent *e;
+	int n = pc_load(&e), i, m = 0, *trk = calloc(MOST_MAX + 1, sizeof *trk);
+	muse_tset ts;
+
+	for (i = 0; trk && i < n && m < MOST_MAX; i++) {
+		int t = muse_track_by_path(e[i].path);
+
+		if (t >= 0) trk[m++] = t;
+	}
+	for (i = 0; i < n; i++) free(e[i].path);
+	free(e);
+	fprintf(stderr, "muse: most played: %d of %d played tracks here\n", m, n);
+	if (!trk || !m) { free(trk); plex_say(a, "Nothing played enough yet"); return false; }
+	ts = (muse_tset){ trk, m, -1, "Most Played", NULL, NULL, NULL };
+	muse_tset_run(a, &ts, false);
+	free(trk);
+	return true;
 }
 
 /* A playlist as a track list: its entries that are in the library, each
