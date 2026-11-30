@@ -11208,7 +11208,7 @@ static void bt_screen(app *a)
 				if (want && u.state == BT_NO_ADAPTER) {
 					plat_bt_start();
 					snprintf(u.note, sizeof u.note, "Turning on...");
-					note_until = now + 10000;
+					note_until = now + PLAT_BT_LIVE_START;
 				} else if (!want) {
 					wait_panel(a, "Bluetooth", "Turning off...");
 					plat_bt_stop();
