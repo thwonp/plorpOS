@@ -1490,6 +1490,24 @@ bool msrv_on_card(msrv *m, const char *rel, char *out, size_t n)
 	return yes;
 }
 
+/* Where `rel`'s downloaded copy is, or would be, card-relative
+ * ("Music/Plex/<artist>/<album>/<NN title>.<ext>"), whether or not it is
+ * there: a play's identity across Sources (plorpos-637q). */
+bool msrv_card_path(msrv *m, const char *rel, char *out, size_t n)
+{
+	int i;
+	bool yes = false;
+
+	if (!msrv_is_path(m, rel)) return false;
+	LOCK();
+	if ((i = tab_find(&m->tab, key_of(rel))) >= 0) {
+		local_path(m, &m->tab.tr[i], ext_of(m->tab.tr[i].part), out, n, true);
+		yes = true;
+	}
+	UNLOCK();
+	return yes;
+}
+
 /* ---- the server's loudness (plorpos-rhfw.1) ------------------------------------- */
 
 /* Under the lock. Grows the table; the entry's index, -1 out of memory. */

@@ -2202,9 +2202,59 @@ static void srv_check_tick(void)
 /* PLAY COUNTS (plorpos-637q): a song counts once it has been heard for half
  * its length or four minutes, whichever is less - time heard, so a seek to
  * the end is no play - once each time it plays. One line a play,
- * "<track>\t<epoch>", in muse-plays.tsv; Most Played adds them up. */
+ * "k:<key>\t<epoch>", in muse-plays.tsv. The key names the SONG, not the
+ * file: artist/album/title, lower case, without the folder it sits under
+ * (Music/, Music/Plex/) or its track number, so a song on the card, the same
+ * one streamed from Plex and its downloaded copy are one - and a Source's
+ * Most Played is its own songs ranked by the plays under their keys. */
 #define PC_FILE_MAX (256 * 1024)
 static void pc_path(char *out, size_t n) { snprintf(out, n, "%s/muse-plays.tsv", P_USERDATA); }
+
+/* The key of the song at card-relative `rel` ("Music/<artist>/<album>/<file>",
+ * or "Music/Plex/..." for a download); false for anything else. */
+static bool pc_key(const char *rel, char *out, size_t n)
+{
+	const char *p = rel, *base, *dot, *dirend;
+	size_t o = 0, m;
+
+	if (!rel || strncmp(rel, "Music/", 6)) return false;
+	p += 6;
+	if (!strncmp(p, ML_PLEX "/", sizeof ML_PLEX)) p += sizeof ML_PLEX;
+	else if (!strncmp(p, ML_JELLYFIN "/", sizeof ML_JELLYFIN)) p += sizeof ML_JELLYFIN;
+	base = strrchr(p, '/');
+	base = base ? base + 1 : p;
+	dirend = base;
+	dot = strrchr(base, '.');
+	m = dot && dot > base ? (size_t)(dot - base) : strlen(base);
+	/* "01 ", "101 " (disc 1), "05 - ": the number a copy is named by */
+	{
+		size_t k = 0;
+
+		while (k < m && base[k] >= '0' && base[k] <= '9') k++;
+		if (k > 0 && k < m && strchr(" ._-", base[k])) {
+			while (k < m && strchr(" ._-", base[k])) k++;
+			if (k < m) { base += k; m -= k; }
+		}
+	}
+	for (const char *c = p; c < dirend && o + 1 < n; c++)
+		out[o++] = (char)((*c >= 'A' && *c <= 'Z') ? *c + 32 : *c);
+	for (size_t i = 0; i < m && o + 1 < n; i++)
+		out[o++] = (char)((base[i] >= 'A' && base[i] <= 'Z') ? base[i] + 32 : base[i]);
+	out[o] = '\0';
+	return o > 0;
+}
+
+/* The key of the track the daemon plays as `t`: a server's by the path its
+ * copy has or would have, a card file's own. */
+static bool pc_key_of_play(const char *t, char *out, size_t n)
+{
+	char cp[LIB_PATH];
+
+	for (int i = 0; i < g_nsrv; i++)
+		if (msrv_is_path(g_srvs[i], t))
+			return msrv_card_path(g_srvs[i], t, cp, sizeof cp) && pc_key(cp, out, n);
+	return pc_key(t, out, n);
+}
 
 typedef struct { char *path; int n; } pc_ent;
 
@@ -2217,7 +2267,7 @@ static int pc_cmp_n(const void *x, const void *y)
 }
 
 /* Every track's count, most first. The caller frees each path and the list. */
-static int pc_load(pc_ent **out)
+static int pc_load(pc_ent **out, bool by_count)
 {
 	char path[CFG_STR * 2 + 32], line[LIB_PATH + 32];
 	pc_ent *e = NULL;
@@ -2228,15 +2278,19 @@ static int pc_load(pc_ent **out)
 	pc_path(path, sizeof path);
 	if (!(f = fopen(path, "r"))) return 0;
 	while (fgets(line, sizeof line, f)) {
+		char key[LIB_PATH + 32];
+
 		line[strcspn(line, "\t\r\n")] = '\0';
-		if (!line[0]) continue;
+		if (!strncmp(line, "k:", 2)) snprintf(key, sizeof key, "%s", line + 2);
+		else if (!pc_key(line, key, sizeof key)) continue;   /* an early build's paths: those a card file has */
+		if (!key[0]) continue;
 		if (n == cap) {
 			pc_ent *ne = realloc(e, sizeof *e * (size_t)(cap = cap ? cap * 2 : 256));
 
 			if (!ne) break;
 			e = ne;
 		}
-		if (!(e[n].path = strdup(line))) break;
+		if (!(e[n].path = strdup(key))) break;
 		e[n++].n = 1;
 	}
 	fclose(f);
@@ -2245,7 +2299,7 @@ static int pc_load(pc_ent **out)
 		if (j > 0 && !strcmp(e[j - 1].path, e[i].path)) { e[j - 1].n++; free(e[i].path); continue; }
 		e[j++] = e[i];
 	}
-	qsort(e, (size_t)j, sizeof *e, pc_cmp_n);
+	if (by_count) qsort(e, (size_t)j, sizeof *e, pc_cmp_n);
 	*out = e;
 	return j;
 }
@@ -2257,7 +2311,7 @@ static void pc_compact(void)
 {
 	char path[CFG_STR * 2 + 32], tmp[CFG_STR * 2 + 40];
 	pc_ent *e;
-	int n = pc_load(&e), i, k;
+	int n = pc_load(&e, true), i, k;
 	long sz = 0;
 	FILE *f;
 
@@ -2265,9 +2319,9 @@ static void pc_compact(void)
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	if ((f = fopen(tmp, "w"))) {
 		for (i = 0; i < n; i++) {
-			sz += (long)(strlen(e[i].path) + 2) * e[i].n;
+			sz += (long)(strlen(e[i].path) + 3) * e[i].n;
 			if (sz > PC_FILE_MAX / 2) break;
-			for (k = 0; k < e[i].n; k++) fprintf(f, "%s\n", e[i].path);
+			for (k = 0; k < e[i].n; k++) fprintf(f, "k:%s\n", e[i].path);
 		}
 		if (fclose(f) == 0) rename(tmp, path);
 	}
@@ -2295,13 +2349,14 @@ static void plays_tick(void)
 	last_ms = ms;
 	if (!counted && t[0] && mn->len > 1 &&
 	    heard_ms >= (unsigned)(fmin(mn->len / 2, 240) * 1000)) {
-		char path[CFG_STR * 2 + 32];
+		char path[CFG_STR * 2 + 32], key[LIB_PATH];
 		struct stat st;
 		FILE *f;
 
 		counted = true;
+		if (!pc_key_of_play(t, key, sizeof key)) return;   /* a podcast, a book, a stream no table knows */
 		pc_path(path, sizeof path);
-		if ((f = fopen(path, "a"))) { fprintf(f, "%s\t%lld\n", t, (long long)time(NULL)); fclose(f); }
+		if ((f = fopen(path, "a"))) { fprintf(f, "k:%s\t%lld\n", key, (long long)time(NULL)); fclose(f); }
 		if (stat(path, &st) == 0 && st.st_size > PC_FILE_MAX) pc_compact();
 	}
 }
@@ -13017,7 +13072,6 @@ enum { PDX_OFFLINE, PDX_CHECK, PDX_SEARCH, PDX_IMPORT, PDX_AUTODEL, PDX_ROWS };
 /* The search's results, in Muse's long list (defined with it). */
 static int pod_pick_hits(app *a, const char *header, char (*title)[128], char (*value)[48], int n);
 static bool muse_search_screen(app *a);
-static bool muse_most_played(app *a);
 /* A row's word for a few seconds - "Up to date", "Added 16" - since a toast is
  * a list's and is never seen over this menu (plorpos-i8d.7). */
 typedef struct {
@@ -13677,6 +13731,68 @@ static menu_result muse_vis_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_STAY;
 }
 
+/* Hidden Playlists (plorpos-637q): what was hidden on each music Source - its
+ * Most Played, a server's smart playlists - A shows one again. */
+#define MOST_NAME "Most Played"
+static void muse_pl_set_hidden(muse_src s, const char *name, bool on);
+#define HID_MAX 32
+typedef struct { muse_src src[HID_MAX]; char name[HID_MAX][PL_NAME_MAX]; char lab[HID_MAX][PL_NAME_MAX + 40]; int n; } muse_hid;
+
+static void muse_hid_load(muse_hid *h)
+{
+	h->n = 0;
+	for (int k = 0; k < MSRC_COUNT; k++) {
+		char key[40], v[2048], *p, *nl;
+
+		if (!(k == MSRC_MUSIC || k == MSRC_PLEX || k == MSRC_JELLYFIN) || !muse_src_built((muse_src)k)) continue;
+		snprintf(key, sizeof key, "muse.hidepl.%s", MSRC_KEY[k]);
+		db_get_str(db_dev(), key, v, sizeof v, "");
+		for (p = v; *p && h->n < HID_MAX; p = nl ? nl + 1 : p + strlen(p)) {
+			size_t l;
+
+			nl = strchr(p, '\n');
+			l = nl ? (size_t)(nl - p) : strlen(p);
+			if (l && l < PL_NAME_MAX) {
+				h->src[h->n] = (muse_src)k;
+				snprintf(h->name[h->n], sizeof h->name[0], "%.*s", (int)l, p);
+				snprintf(h->lab[h->n], sizeof h->lab[0], "%s: %s", sys_menu_src_label((muse_src)k), h->name[h->n]);
+				h->n++;
+			}
+			if (!nl) break;
+		}
+	}
+}
+
+static int muse_hidden_n(void)
+{
+	muse_hid h;
+
+	muse_hid_load(&h);
+	return h.n;
+}
+
+static int muse_hid_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	muse_hid *h = ctx;
+	int n;
+
+	*heading = "Hidden Playlists";
+	muse_hid_load(h);
+	for (n = 0; n < h->n && n < max; n++) rows[n] = (menu_row){ h->lab[n], "Show", true };
+	return n;
+}
+
+static menu_result muse_hid_key(app *a, void *ctx, in_button key, int sel)
+{
+	muse_hid *h = ctx;
+
+	(void)a;
+	if (key != IN_ACCEPT || sel < 0 || sel >= h->n) return MENU_STAY;
+	muse_pl_set_hidden(h->src[sel], h->name[sel], false);
+	muse_playlists_forget();
+	return muse_hidden_n() > 0 ? MENU_STAY : MENU_DONE;
+}
+
 /* UI Settings (owner, plorpos-935): how Muse+ looks - its tabs, Now
  * Playing's layout, the Sources offered. */
 #if defined(PLATFORM_MIYOO)   /* the Flip never had Now-Playing Layout: Playback Settings is not there (f1p.58) */
@@ -13698,6 +13814,8 @@ static int muse_ui_build(void *ctx, menu_row *rows, int max, const char **headin
 	/* Ignore Leading Articles (owner, plorpos-uplc): db "muse.articles". */
 	rows[MU_ARTICLES] = (menu_row){ "Ignore Leading Articles", ml_ignore_articles ? "Yes" : "No", true };
 	rows[MU_SOURCES] = (menu_row){ "Visible Sources", NULL, true };
+	/* Hidden Playlists (plorpos-637q): only while one is hidden. */
+	if (muse_hidden_n() > 0) { rows[MU_ROWS] = (menu_row){ "Hidden Playlists", NULL, true }; return MU_ROWS + 1; }
 	return MU_ROWS;
 }
 
@@ -13719,6 +13837,12 @@ static menu_result muse_ui_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (key != IN_ACCEPT) return MENU_STAY;
 	if (sel == MU_TABS) muse_tabs_screen(a);
+	if (sel == MU_ROWS && muse_hidden_n() > 0) {
+		static muse_hid hid;
+
+		menu_run(a, &(menu_style){ .accent = MUSE_ACCENT, .fixed_w = menu_std_width(a) },
+		         muse_hid_build, muse_hid_key, &hid);
+	}
 	if (sel == MU_SOURCES) {
 		muse_src map[MSRC_COUNT];
 
@@ -14790,7 +14914,6 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (id == SMM_DLQ) { muse_dlq_screen(a); return MENU_STAY; }
 				if (id == SMM_HOTKEYS) { muse_hotkeys_screen(a); return MENU_STAY; }
 				if (id == SMM_SEARCH) return muse_search_screen(a) ? MENU_DONE : MENU_STAY;
-				if (id == SMM_MOST) return muse_most_played(a) ? MENU_DONE : MENU_STAY;
 				return MENU_STAY;
 			}
 		}
@@ -18150,6 +18273,60 @@ static void muse_pl_dir(char *out, size_t n)
 	snprintf(out, n, "%s/" PL_DIR_REL, P_CARD);
 }
 
+/* Most Played, the smart playlist (plorpos-637q): row 0 of Local Music's,
+ * Plex's and Jellyfin's Playlists tab unless hidden there; `g_pl_most` says
+ * the row is there. A server's own smart playlists hide the same way: X says
+ * Hide, UI Settings > Hidden Playlists shows them again. The names hidden on
+ * a Source, one a line, in "muse.hidepl.<source>" on the device. */
+static bool g_pl_most;
+static void muse_hidepl_key(muse_src s, char *key, size_t n) { snprintf(key, n, "muse.hidepl.%s", MSRC_KEY[s]); }
+
+static bool muse_pl_hidden(muse_src s, const char *name)
+{
+	char key[40], v[2048], *p, *nl;
+
+	muse_hidepl_key(s, key, sizeof key);
+	db_get_str(db_dev(), key, v, sizeof v, "");
+	for (p = v; *p; p = nl ? nl + 1 : p + strlen(p)) {
+		nl = strchr(p, '\n');
+		if ((size_t)(nl ? nl - p : (long)strlen(p)) == strlen(name) && !strncmp(p, name, strlen(name))) return true;
+		if (!nl) break;
+	}
+	return false;
+}
+
+static void muse_pl_set_hidden(muse_src s, const char *name, bool on)
+{
+	char key[40], v[2048], out[2048] = "", *p, *nl;
+	size_t o = 0;
+
+	muse_hidepl_key(s, key, sizeof key);
+	db_get_str(db_dev(), key, v, sizeof v, "");
+	for (p = v; *p; p = nl ? nl + 1 : p + strlen(p)) {
+		size_t l;
+
+		nl = strchr(p, '\n');
+		l = nl ? (size_t)(nl - p) : strlen(p);
+		if (l && !(l == strlen(name) && !strncmp(p, name, l)) && o + l + 2 < sizeof out) {
+			memcpy(out + o, p, l);
+			o += l;
+			out[o++] = '\n';
+			out[o] = '\0';
+		}
+		if (!nl) break;
+	}
+	if (on && o + strlen(name) + 2 < sizeof out) { memcpy(out + o, name, strlen(name)); o += strlen(name); out[o++] = '\n'; out[o] = '\0'; }
+	db_set_str(db_dev(), key, out);
+}
+/* The Source whose Playlists tab is up when it has playlists to hide (music), else -1. */
+static int muse_most_src(void)
+{
+	if (g_srv) return (int)g_srv_src;
+	if (g_muse_abs || g_muse_pod || muse_books_shown() || muse_local_none()) return -1;
+	return srv_of(muse_src_saved()) ? -1 : (int)MSRC_MUSIC;
+}
+static bool muse_pl_is_most(int i) { return g_pl_most && i == 0; }
+
 static void muse_playlists_load(void)
 {
 	char d[CFG_STR * 2 + 32];
@@ -18168,8 +18345,27 @@ static void muse_playlists_load(void)
 			if (msrv_pl_downloaded(g_srv, g_pls[i].name)) g_pls[kept++] = g_pls[i];
 		g_npls = kept;
 	}
+	g_pl_most = false;
+	{
+		int ms = muse_most_src();
+
+		if (ms >= 0) {                                   /* the hidden ones, a server's smart ones too */
+			int kept = 0;
+
+			for (int i = 0; i < g_npls; i++)
+				if (!muse_pl_hidden((muse_src)ms, g_pls[i].name)) g_pls[kept++] = g_pls[i];
+			g_npls = kept;
+		}
+		if (ms >= 0 && !muse_pl_hidden((muse_src)ms, MOST_NAME) && g_npls < PL_SHOW_MAX) {
+			memmove(&g_pls[1], &g_pls[0], sizeof g_pls[0] * (size_t)g_npls);
+			g_pls[0] = (pl_info){ MOST_NAME, 0 };
+			g_npls++;
+			g_pl_most = true;
+		}
+	}
 	for (int i = 0; i < g_npls; i++)
 		snprintf(g_pl_val[i], sizeof g_pl_val[i], "%d", g_pls[i].n);
+	if (g_pl_most) g_pl_val[0][0] = '\0';      /* no count: it is built when opened */
 }
 
 /* A word for two seconds, on whatever list is up. */
@@ -18315,6 +18511,7 @@ static void muse_add_to_playlist(app *a, int t)
 		labels[n] = fav_at >= 0 ? "Remove from Favorites" : favs; map[n++] = -1;
 	}
 	for (i = 0; i < g_npls && n < MENU_RUN_ROWS; i++) {
+		if (muse_pl_is_most(i)) continue;                 /* built from the plays */
 		if (g_srv && !strcmp(g_pls[i].name, favs)) continue;
 		if (g_srv && msrv_pl_smart(g_srv, g_pls[i].name)) continue;   /* the server's rule fills it */
 		labels[n] = g_pls[i].name; map[n++] = i;
@@ -18972,28 +19169,58 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 	return how;
 }
 
-/* Muse+ menu > Most Played (plorpos-637q): the 50 songs heard most, of the
- * library on show, as a track list - A plays from one, on down the list. */
+/* Most Played (plorpos-637q), a smart playlist at the top of the Playlists
+ * tab of Local Music, Plex and Jellyfin: the 50 songs of the library on show
+ * heard most, by the plays under their keys (see PC_FILE_MAX's note) - each
+ * Source ranks its own, a song on two of them counts on both. Built when it
+ * is opened. */
 #define MOST_MAX 50
-static bool muse_most_played(app *a)
+typedef struct { int t, n; } most_ent;
+
+static int most_cmp(const void *x, const void *y)
+{
+	const most_ent *a = x, *b = y;
+
+	return a->n != b->n ? b->n - a->n : a->t - b->t;
+}
+
+static muse_exit muse_most_played(app *a)
 {
 	pc_ent *e;
-	int n = pc_load(&e), i, m = 0, *trk = calloc(MOST_MAX + 1, sizeof *trk);
+	most_ent *hit = calloc((size_t)MOST_MAX * 4 + 1, sizeof *hit);
+	int n = pc_load(&e, false), i, nh = 0, cap = MOST_MAX * 4, m = 0, *trk;
+	char key[LIB_PATH], cp[LIB_PATH];
 	muse_tset ts;
+	muse_exit how = MUSE_BACK;
 
-	for (i = 0; trk && i < n && m < MOST_MAX; i++) {
-		int t = muse_track_by_path(e[i].path);
+	/* Every track of the library on show whose song has plays; the heaviest kept. */
+	for (int t = 0; hit && n > 0 && t < g_muse.ntracks; t++) {
+		const char *p = g_muse.tracks[t].path;
+		pc_ent k = { key, 0 }, *f;
 
-		if (t >= 0) trk[m++] = t;
+		if (g_srv) { if (!msrv_card_path(g_srv, p, cp, sizeof cp)) continue; p = cp; }
+		if (!pc_key(p, key, sizeof key)) continue;
+		f = bsearch(&k, e, (size_t)n, sizeof *e, pc_cmp_path);
+		if (!f) continue;
+		if (nh == cap) {                         /* keep the best half: bounded however big the library */
+			qsort(hit, (size_t)nh, sizeof *hit, most_cmp);
+			nh = MOST_MAX;
+		}
+		hit[nh++] = (most_ent){ t, f->n };
 	}
 	for (i = 0; i < n; i++) free(e[i].path);
 	free(e);
-	fprintf(stderr, "muse: most played: %d of %d played tracks here\n", m, n);
-	if (!trk || !m) { free(trk); plex_say(a, "Nothing played enough yet"); return false; }
+	if (hit) qsort(hit, (size_t)nh, sizeof *hit, most_cmp);
+	m = nh < MOST_MAX ? nh : MOST_MAX;
+	trk = calloc((size_t)m + 1, sizeof *trk);
+	fprintf(stderr, "muse: most played: %d songs here\n", m);
+	if (!hit || !trk || !m) { muse_toast("Nothing played enough yet"); free(trk); free(hit); return MUSE_BACK; }
+	for (i = 0; i < m; i++) trk[i] = hit[i].t;
 	ts = (muse_tset){ trk, m, -1, "Most Played", NULL, NULL, NULL };
-	muse_tset_run(a, &ts, false);
+	how = muse_tset_run(a, &ts, false);
 	free(trk);
-	return true;
+	free(hit);
+	return how;
 }
 
 /* A playlist as a track list: its entries that are in the library, each
@@ -19006,6 +19233,7 @@ static muse_exit muse_playlist_open(app *a, int idx, bool now)
 	muse_exit how;
 
 	if (idx < 0 || idx >= g_npls) return MUSE_BACK;
+	if (muse_pl_is_most(idx)) return muse_most_played(a);
 	snprintf(name, sizeof name, "%s", g_pls[idx].name);
 	muse_pl_dir(d, sizeof d);
 	if ((n = pl_read(d, name, P_CARD, &v)) < 0) { muse_toast("Failed to read"); return MUSE_BACK; }
@@ -20980,16 +21208,42 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 #endif
 			const char *opts[3] = { "Delete", "Rename", NULL };
 			char d[CFG_STR * 2 + 32], name[PL_NAME_MAX], to[PL_NAME_MAX], msg[200];
-			bool dled;
-			int k;
+			bool dled, most, smart;
+			int k, nopt;
 
 			muse_pl_dir(d, sizeof d);
 			snprintf(name, sizeof name, "%s", g_pls[g_mls_psel].name);
+			most = muse_pl_is_most(g_mls_psel);
+			/* Most Played and a server's own smart playlists are not ours to
+			 * change: Hide, not Delete; UI Settings > Hidden Playlists brings
+			 * them back. */
+			smart = most || (g_srv && msrv_pl_smart(g_srv, name));
 			/* On a server a third: its tracks copied to the card, and kept
 			 * in step (plorpos-5eq.7). */
-			dled = g_srv && msrv_pl_downloaded(g_srv, name);
-			if (g_srv) opts[2] = dled ? "Remove Download" : "Download Playlist";
-			k = muse_pick_run(a, name, opts, g_srv ? 3 : 2);
+			dled = g_srv && !most && msrv_pl_downloaded(g_srv, name);
+			if (smart) {
+				opts[0] = "Hide";
+				opts[1] = g_srv && !most ? (dled ? "Remove Download" : "Download Playlist") : NULL;
+				nopt = opts[1] ? 2 : 1;
+			} else {
+				if (g_srv) opts[2] = dled ? "Remove Download" : "Download Playlist";
+				nopt = g_srv ? 3 : 2;
+			}
+			k = muse_pick_run(a, name, opts, nopt);
+			if (smart && k == 0) {
+				int ms = muse_most_src();
+
+				if (ms >= 0) {
+					muse_pl_set_hidden((muse_src)ms, name, true);
+					g_npls = -1;
+					muse_playlists_load();
+					if (g_mls_psel >= g_npls) g_mls_psel = g_npls > 0 ? g_npls - 1 : 0;
+					muse_toast("Hidden. Re-enable in UI Settings");
+				}
+				ui_redraw_now();
+				continue;
+			}
+			if (smart && k == 1) k = 2;
 			if (k == 2) {
 				if (!dled && muse_net_why()) muse_toast(muse_net_why());
 				else if (!dled && g_srv_src == MSRC_PLEX && plex_allow_sync() == 0) muse_toast(PLEX_NO_SYNC);
