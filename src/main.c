@@ -4373,31 +4373,51 @@ static void bt_volume_follow(const char *out, bool fresh)
  * lets go, because at the shelf nothing here reads Diatom's answers. Back
  * towards Diatom, Muse is told first and Diatom is only told once Muse has
  * answered, because Diatom does not retry. */
-/* Playback Settings > Equalizer (plorpos-3rzo): a ParametricEQ profile per
+/* Audio Settings > Equalizer (plorpos-3rzo): a ParametricEQ profile per
  * output - AutoEQ's and squig.link's export - from plorpOS/EQ. db
- * muse.eq.<out> is the file's name without ".txt", "" for Off. */
-static const char *const EQ_KEY[AOUT_USB + 1] = { "muse.eq.spk", "muse.eq.wired",
-                                                  "muse.eq.bt", "muse.eq.usb" };
-static char g_eq_name[AOUT_USB + 1][64];
+ * muse.eq.<out> is the file's name without ".txt", "" for Off. The speaker
+ * has none (its slot stays so the arrays index by output). muse.eq.pre is a
+ * preamp in dB over every profile's own, or EQ_PRE_AUTO to follow the
+ * profile; it applies to the headphone outputs, with or without a profile.
+ * Everything here is kept twice, the second set for books and podcasts (class
+ * 1, "muse.eqb.*"): the class playing picks the set, and Audio Settings shows
+ * the one for the Source on the shelf. */
+#define EQ_PRE_AUTO 100
+#define EQ_PRE_MIN  (-10)
+#define EQ_PRE_MAX  5
+static const char *const EQ_KEY[2][AOUT_USB + 1] = {
+	{ "muse.eq.spk", "muse.eq.wired", "muse.eq.bt", "muse.eq.usb" },
+	{ "muse.eqb.spk", "muse.eqb.wired", "muse.eqb.bt", "muse.eqb.usb" } };
+static const char *const EQ_PRE_KEY[2] = { "muse.eq.pre", "muse.eqb.pre" };
+static char g_eq_name[2][AOUT_USB + 1][64];
+static int  g_eq_pre[2] = { EQ_PRE_AUTO, EQ_PRE_AUTO };
 static bool g_eq_loaded, g_eq_dirty = true;
+static char g_eq_preview[256];         /* Create Profile's draft, heard while it is edited; "" none */
 
 /* With aout_apply, every frame: Muse hears the profile only when the output
  * or its choice changed. */
 static void eq_follow(aout_dest d)
 {
 	static int told = -1;
-	char path[256] = "";
+	const int c = musec_is_book();         /* what plays picks the set */
+	char path[256] = "", pre[8] = "";
 
 	if (!g_eq_loaded) {
-		for (int i = 0; i <= AOUT_USB; i++)
-			db_get_str(db_dev(), EQ_KEY[i], g_eq_name[i], sizeof g_eq_name[i], "");
+		for (int k = 0; k < 2; k++) {
+			for (int i = AOUT_WIRED; i <= AOUT_USB; i++)
+				db_get_str(db_dev(), EQ_KEY[k][i], g_eq_name[k][i], sizeof g_eq_name[k][i], "");
+			g_eq_pre[k] = db_get_int(db_dev(), EQ_PRE_KEY[k], EQ_PRE_AUTO);
+		}
 		g_eq_loaded = true;
 	}
-	if ((int)d == told && !g_eq_dirty) return;
-	told = (int)d;
+	if ((int)d + 4 * c == told && !g_eq_dirty) return;
+	told = (int)d + 4 * c;
 	g_eq_dirty = false;
-	if (g_eq_name[d][0]) snprintf(path, sizeof path, "%s/EQ/%s.txt", P_ROOT, g_eq_name[d]);
-	musec_set_eq(path);
+	if (d == AOUT_SPK) { musec_set_eq("", ""); return; }
+	if (g_eq_name[c][d][0]) snprintf(path, sizeof path, "%s/EQ/%s.txt", P_ROOT, g_eq_name[c][d]);
+	if (g_eq_pre[c] != EQ_PRE_AUTO) snprintf(pre, sizeof pre, "%d", g_eq_pre[c]);
+	if (g_eq_preview[0]) { snprintf(path, sizeof path, "%s", g_eq_preview); pre[0] = '\0'; }
+	musec_set_eq(path, pre);
 }
 
 static void aout_apply(bool force)
@@ -11992,7 +12012,7 @@ enum { PS_WAKE, PS_SCREEN_OFF,
 #if !defined(PLATFORM_MIYOO)
        PS_PAUSE_DELAY,
 #endif
-       PS_LOCK, PS_SLEEPRESET, PS_REWIND, PS_RG, PS_EQ, PS_COUNT };
+       PS_LOCK, PS_SLEEPRESET, PS_REWIND, PS_COUNT };
 
 /* ReplayGain (plorpos-rhfw), db "muse.rg": 0 Off (default), 1 Track, 2 Album. */
 static const char *const MUSE_RG_LABEL[] = { "Off", "Track", "Album" };
@@ -12041,14 +12061,6 @@ static int muse_set_build(void *ctx, menu_row *rows, int max,
 		rows[PS_REWIND] = (menu_row){ "Auto Rewind", "Off", false };
 	else
 		rows[PS_REWIND] = (menu_row){ "Auto Rewind", auto_rewind_on() ? "On" : "Off", true };
-	/* ReplayGain (owner, plorpos-rhfw): music only, so on a book or podcast
-	 * Source the row says so and is not live, as Auto Rewind is on music. */
-	if (muse_src_shown() == MSRC_MUSIC || srv_of(muse_src_shown()))
-		rows[PS_RG] = (menu_row){ "ReplayGain", MUSE_RG_LABEL[muse_rg()], true };
-	else
-		rows[PS_RG] = (menu_row){ "ReplayGain", "music only", false };
-	/* Equalizer (owner, plorpos-3rzo): a door to a profile per output. */
-	rows[PS_EQ] = (menu_row){ "Equalizer", NULL, true };
 	/* Now-Playing Layout: UI Settings (plorpos-935); Hotkeys: Muse+'s menu (bn9.14) */
 	return PS_COUNT;
 }
@@ -12200,17 +12212,66 @@ static void muse_hotkeys_screen(app *a)
 	         muse_hk_build, muse_hk_key, NULL);
 }
 
-/* Equalizer: a row an output, each Off or one of plorpOS/EQ's profiles,
- * listed when the screen opens. Left/right/A step through them; the output
- * in use hears the change at once. */
+/* Equalizer: a row a headphone output (Wired, Bluetooth, USB DAC), each Off or
+ * one of plorpOS/EQ's profiles, listed when the screen opens, then Preamp.
+ * Left/right/A step through them; the output in use hears the change at
+ * once. Row r is output r + EQ_ROW0. */
+#define EQ_ROW0 AOUT_WIRED
+#define EQ_OUTS (AOUT_USB - AOUT_WIRED + 1)
+#define EQ_PREAMP EQ_OUTS
 static const char *const EQ_ROW[AOUT_USB + 1] = { "Speaker", "Wired", "Bluetooth", "USB DAC" };
-#define EQ_FILES 32
+#define EQ_FILES 64
 static char g_eq_files[EQ_FILES][64];
 static int  g_eq_nfiles;
+static int  g_eq_ui;                    /* the set the screen edits: 0 music, 1 books & podcasts */
 
 static int eq_cmp(const void *x, const void *y) { return strcasecmp(x, y); }
 
-static void eq_files_scan(void)
+/* The four profiles plorpOS ships: Manage Profiles hides these (they come back
+ * with every update) and deletes anything else. The hidden ones are db
+ * "muse.eq.hidden", names joined with '|'. */
+static const char *const EQ_PRESET[] = { "Bass Boost", "Loudness", "Treble Boost", "Voice Boost" };
+#define EQ_PRESETS ((int)(sizeof EQ_PRESET / sizeof EQ_PRESET[0]))
+
+static bool eq_is_preset(const char *name)
+{
+	for (int i = 0; i < EQ_PRESETS; i++)
+		if (!strcmp(name, EQ_PRESET[i])) return true;
+	return false;
+}
+
+static bool eq_is_hidden(const char *name)
+{
+	char list[512], key[80];
+
+	db_get_str(db_dev(), "muse.eq.hidden", list + 1, sizeof list - 2, "");
+	list[0] = '|';
+	strcat(list, "|");
+	snprintf(key, sizeof key, "|%s|", name);
+	return strstr(list, key) != NULL;
+}
+
+static void eq_set_hidden(const char *name, bool hide)
+{
+	char list[512], out[512] = "", *tok, *save;
+
+	db_get_str(db_dev(), "muse.eq.hidden", list, sizeof list, "");
+	for (tok = strtok_r(list, "|", &save); tok; tok = strtok_r(NULL, "|", &save)) {
+		if (!strcmp(tok, name)) continue;
+		if (strlen(out) + strlen(tok) + 2 >= sizeof out) break;
+		strcat(out, out[0] ? "|" : "");
+		strcat(out, tok);
+	}
+	if (hide && strlen(out) + strlen(name) + 2 < sizeof out) {
+		strcat(out, out[0] ? "|" : "");
+		strcat(out, name);
+	}
+	db_set_str(db_dev(), "muse.eq.hidden", out);
+}
+
+/* plorpOS/EQ's profiles, sorted: the ones to choose from, or with `all` the
+ * hidden ones too (Manage Profiles). */
+static void eq_files_scan(bool all)
 {
 	char dir[256];
 	struct dirent *e;
@@ -12226,14 +12287,20 @@ static void eq_files_scan(void)
 		    strcasecmp(e->d_name + n - 4, ".txt"))
 			continue;
 		memcpy(g_eq_files[g_eq_nfiles], e->d_name, n - 4);
-		g_eq_files[g_eq_nfiles++][n - 4] = '\0';
+		g_eq_files[g_eq_nfiles][n - 4] = '\0';
+		if (all || !eq_is_hidden(g_eq_files[g_eq_nfiles])) g_eq_nfiles++;
 	}
 	closedir(d);
 	qsort(g_eq_files, (size_t)g_eq_nfiles, sizeof g_eq_files[0], eq_cmp);
 }
 
 /* The row after the outputs: AutoEq's profiles by headphone (plorpos-ne0j). */
-#define EQ_DOWNLOAD (AOUT_USB + 1)
+#define EQ_DOWNLOAD (EQ_PREAMP + 1)
+#define EQ_CREATE   (EQ_DOWNLOAD + 1)
+#define EQ_CREATE_PEQ (EQ_CREATE + 1)
+#define EQ_MANAGE   (EQ_CREATE_PEQ + 1)
+static void eq_create_screen(app *a, bool peq);
+static void eq_manage_screen(app *a);
 static void autoeq_screen(app *a);
 
 static int eq_build(void *ctx, menu_row *rows, int max, const char **heading)
@@ -12242,11 +12309,19 @@ static int eq_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	(void)ctx;
 	(void)max;
-	*heading = "Equalizer";
-	for (int d = 0; d <= AOUT_USB; d++)
-		rows[n++] = (menu_row){ EQ_ROW[d], g_eq_name[d][0] ? g_eq_name[d] : "Off",
-		                        g_eq_nfiles > 0 || g_eq_name[d][0] };
+	*heading = g_eq_ui ? "Equalizer (Books & Pods)" : "Equalizer (Music)";
+	static char pre[16];
+
+	for (int d = EQ_ROW0; d <= AOUT_USB; d++)
+		rows[n++] = (menu_row){ EQ_ROW[d], g_eq_name[g_eq_ui][d][0] ? g_eq_name[g_eq_ui][d] : "Off",
+		                        g_eq_nfiles > 0 || g_eq_name[g_eq_ui][d][0] };
+	if (g_eq_pre[g_eq_ui] == EQ_PRE_AUTO) snprintf(pre, sizeof pre, "Auto");
+	else snprintf(pre, sizeof pre, g_eq_pre[g_eq_ui] > 0 ? "+%d dB" : "%d dB", g_eq_pre[g_eq_ui]);
+	rows[n++] = (menu_row){ "Preamp", pre, true };
 	rows[n++] = (menu_row){ "Download Profile...", NULL, true };
+	rows[n++] = (menu_row){ "Create Custom EQ...", NULL, true };
+	rows[n++] = (menu_row){ "Create Custom PEQ...", NULL, true };
+	rows[n++] = (menu_row){ "Manage Profiles...", NULL, true };
 	if (!g_eq_nfiles) {
 		rows[n++] = MENU_RULE;
 		rows[n++] = MENU_NOTE("Put ParametricEQ profiles in plorpOS/EQ");
@@ -12254,33 +12329,486 @@ static int eq_build(void *ctx, menu_row *rows, int max, const char **heading)
 	return n;
 }
 
+static int muse_pick_run(app *a, const char *heading, const char *const *labels, int n);
+static int muse_pick_run_at(app *a, const char *heading, const char *const *labels, int n, int start);
+static void muse_toast(const char *msg);
+
+/* The preamp ladder: Auto, then EQ_PRE_MAX down to EQ_PRE_MIN dB. */
+#define EQ_PRE_N (2 + EQ_PRE_MAX - EQ_PRE_MIN)
+static int eq_pre_at(void) { return g_eq_pre[g_eq_ui] == EQ_PRE_AUTO ? 0 : EQ_PRE_MAX + 1 - g_eq_pre[g_eq_ui]; }
+
+static void eq_changed(void)
+{
+	aout_state s = aout_now();
+
+	g_eq_dirty = true;
+	eq_follow(aout_resolve(&s));
+}
+
+/* Left/right step a row's choices round, A lists them all (a popup, opened on
+ * the current one). Choice 0 is Off / Auto. */
 static menu_result eq_key(app *a, void *ctx, in_button key, int sel)
 {
-	int i, at = -1;
-	aout_state s;
+	const char *labels[EQ_FILES + 1];
+	char pre[EQ_PRE_N][8];
+	int i, at = -1, n;
 
 	(void)ctx;
-	if (sel == EQ_DOWNLOAD && key == IN_ACCEPT) { autoeq_screen(a); return MENU_STAY; }
-	if (sel < 0 || sel > AOUT_USB || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT))
+	if (key == IN_ACCEPT && (sel == EQ_DOWNLOAD || sel == EQ_CREATE || sel == EQ_CREATE_PEQ || sel == EQ_MANAGE)) {
+		if (sel == EQ_DOWNLOAD) autoeq_screen(a);
+		else if (sel == EQ_CREATE || sel == EQ_CREATE_PEQ) eq_create_screen(a, sel == EQ_CREATE_PEQ);
+		else eq_manage_screen(a);
+		eq_files_scan(false);               /* what came, went or was hidden */
 		return MENU_STAY;
+	}
+	if (sel < 0 || sel > EQ_PREAMP || (key != IN_LEFT && key != IN_RIGHT && key != IN_ACCEPT))
+		return MENU_STAY;
+	if (sel == EQ_PREAMP) {
+		n = EQ_PRE_N;
+		at = eq_pre_at();
+		if (key == IN_ACCEPT) {
+			labels[0] = "Auto";
+			for (i = 1; i < n; i++) {
+				snprintf(pre[i], sizeof pre[i], EQ_PRE_MAX + 1 - i > 0 ? "+%d dB" : "%d dB", EQ_PRE_MAX + 1 - i);
+				labels[i] = pre[i];
+			}
+			if ((at = muse_pick_run_at(a, "Preamp", labels, n, at)) < 0) return MENU_STAY;
+		} else {
+			at = (at + (key == IN_LEFT ? n - 1 : 1)) % n;
+		}
+		g_eq_pre[g_eq_ui] = at == 0 ? EQ_PRE_AUTO : EQ_PRE_MAX + 1 - at;
+		db_set_int(db_dev(), EQ_PRE_KEY[g_eq_ui], g_eq_pre[g_eq_ui]);
+		eq_changed();
+		return MENU_STAY;
+	}
+	sel += EQ_ROW0;
+	n = g_eq_nfiles + 1;
 	for (i = 0; i < g_eq_nfiles; i++)
-		if (!strcmp(g_eq_files[i], g_eq_name[sel])) at = i;
-	/* -1 is Off, then the files in order, round. */
-	at = key == IN_LEFT ? (at + 1 + g_eq_nfiles) % (g_eq_nfiles + 1) - 1
-	                    : (at + 2) % (g_eq_nfiles + 1) - 1;
-	snprintf(g_eq_name[sel], sizeof g_eq_name[sel], "%s", at < 0 ? "" : g_eq_files[at]);
-	db_set_str(db_dev(), EQ_KEY[sel], g_eq_name[sel]);
-	g_eq_dirty = true;
-	s = aout_now();
-	eq_follow(aout_resolve(&s));
+		if (!strcmp(g_eq_files[i], g_eq_name[g_eq_ui][sel])) at = i;
+	at++;                                   /* 0 is Off, then the files in order */
+	if (key == IN_ACCEPT) {
+		labels[0] = "Off";
+		for (i = 0; i < g_eq_nfiles; i++) labels[i + 1] = g_eq_files[i];
+		if ((at = muse_pick_run_at(a, EQ_ROW[sel], labels, n, at)) < 0) return MENU_STAY;
+	} else {
+		at = (at + (key == IN_LEFT ? n - 1 : 1)) % n;
+	}
+	snprintf(g_eq_name[g_eq_ui][sel], sizeof g_eq_name[g_eq_ui][sel], "%s", at ? g_eq_files[at - 1] : "");
+	db_set_str(db_dev(), EQ_KEY[g_eq_ui][sel], g_eq_name[g_eq_ui][sel]);
+	eq_changed();
 	return MENU_STAY;
+}
+
+/* Equalizer > Create Custom EQ (graphic: a gain a fixed band) and Create Custom
+ * PEQ (parametric: filters, each a type, frequency, gain and Q). One draft, one
+ * preview, one save between them. The PEQ is: filters, each a type (peak,
+ * low or high shelf), a frequency, a gain and a Q - written out as a
+ * ParametricEQ.txt in plorpOS/EQ, so it is one more profile like any other.
+ * The list is the filters; A on one opens it, A on Add Filter makes one. In a
+ * filter, left/right change the row (hold to run). The draft is heard as it
+ * changes, on the headphone output in use (a draft file under a name the list
+ * skips, one of two in turn so the daemon sees a new path). Start names it on
+ * the keyboard and saves. Its preamp is the biggest boost taken off, so a
+ * boosted band cannot clip; Equalizer > Preamp overrides it as for any profile. */
+#define EQ_MAXF 10
+#define EQ_FHZ_MIN 20
+#define EQ_FHZ_MAX 20000
+#define EQ_GAIN2_MAX 24                      /* half dB: +-12 dB */
+static const char *const EQ_TYPE[3] = { "PK", "LSC", "HSC" };
+static const char *const EQ_TYPE_LABEL[3] = { "Peak", "Low Shelf", "High Shelf" };
+static const double EQ_Q[] = { 0.3, 0.4, 0.5, 0.7, 1.0, 1.4, 2.0, 2.8, 4.0, 5.6, 8.0, 10.0 };
+#define EQ_QN ((int)(sizeof EQ_Q / sizeof EQ_Q[0]))
+
+typedef struct { int type, hz, g2, q; } eq_f;      /* g2 in half dB, q an EQ_Q index */
+typedef struct {
+	eq_f f[EQ_MAXF];
+	int  n, pv;
+	bool peq;                                    /* else the graphic one: fixed bands */
+	char val[EQ_MAXF][48];                       /* the list's values; a filter's own below */
+	char row[4][24];
+} eq_ed;
+
+static void eq_fmt_hz(char *out, size_t n, int hz)
+{
+	if (hz < 1000) snprintf(out, n, "%d Hz", hz);
+	else snprintf(out, n, "%g kHz", hz / 1000.0);
+}
+
+static void eq_fmt_gain(char *out, size_t n, int g2)
+{
+	snprintf(out, n, "%s%d.%d dB", g2 > 0 ? "+" : g2 < 0 ? "-" : "", abs(g2) / 2, abs(g2) % 2 ? 5 : 0);
+}
+
+/* The profile text for a draft; false with no filter that does anything. */
+static bool eq_ed_text(const eq_ed *e, char *out, size_t n)
+{
+	int top = 0, len, k, used = 0;
+
+	for (k = 0; k < e->n; k++)
+		if (e->f[k].g2 > top) top = e->f[k].g2;
+	len = snprintf(out, n, "Preamp: -%d.%d dB\n", top / 2, top % 2 ? 5 : 0);
+	for (k = 0; k < e->n && len > 0 && (size_t)len < n; k++) {
+		if (!e->f[k].g2) continue;
+		len += snprintf(out + len, n - (size_t)len, "Filter %d: ON %s Fc %d Hz Gain %s%d.%d dB Q %.2f\n", ++used,
+		                EQ_TYPE[e->f[k].type], e->f[k].hz, e->f[k].g2 < 0 ? "-" : "", abs(e->f[k].g2) / 2,
+		                abs(e->f[k].g2) % 2 ? 5 : 0, EQ_Q[e->f[k].q]);
+	}
+	return used > 0;
+}
+
+static void eq_ed_preview(eq_ed *e)
+{
+	char text[1536], dir[256], path[300];
+	FILE *f;
+
+	if (!eq_ed_text(e, text, sizeof text)) snprintf(text, sizeof text, "Preamp: 0.0 dB\n");
+	snprintf(dir, sizeof dir, "%s/EQ", P_ROOT);
+	mkdir(dir, 0755);
+	e->pv ^= 1;
+	snprintf(path, sizeof path, "%s/.draft%d.txt", dir, e->pv);
+	if ((f = fopen(path, "w"))) { fputs(text, f); fclose(f); }
+	snprintf(g_eq_preview, sizeof g_eq_preview, "%s", path);
+	g_eq_dirty = true;
+	{ aout_state s = aout_now(); eq_follow(aout_resolve(&s)); }
+}
+
+/* One filter: Type, Frequency, Gain, Q, Delete Filter. */
+enum { EF_TYPE, EF_FREQ, EF_GAIN, EF_Q, EF_DEL, EF_COUNT };
+typedef struct { eq_ed *e; int k; } eq_fctx;
+
+static int eq_f_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	eq_fctx *c = ctx;
+	const eq_f *f = &c->e->f[c->k];
+
+	(void)max;
+	*heading = "Filter";
+	snprintf(c->e->row[0], sizeof c->e->row[0], "%s", EQ_TYPE_LABEL[f->type]);
+	eq_fmt_hz(c->e->row[1], sizeof c->e->row[1], f->hz);
+	eq_fmt_gain(c->e->row[2], sizeof c->e->row[2], f->g2);
+	snprintf(c->e->row[3], sizeof c->e->row[3], "%g", EQ_Q[f->q]);
+	rows[EF_TYPE] = (menu_row){ "Type", c->e->row[0], true };
+	rows[EF_FREQ] = (menu_row){ "Frequency", c->e->row[1], true };
+	rows[EF_GAIN] = (menu_row){ "Gain", c->e->row[2], true };
+	rows[EF_Q]    = (menu_row){ "Q", c->e->row[3], true };
+	rows[EF_DEL]  = (menu_row){ "Delete Filter", NULL, true };
+	return EF_COUNT;
+}
+
+static menu_result eq_f_key(app *a, void *ctx, in_button key, int sel)
+{
+	eq_fctx *c = ctx;
+	eq_f *f = &c->e->f[c->k];
+	const int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : 0;
+
+	(void)a;
+	if (sel == EF_DEL && key == IN_ACCEPT) {
+		memmove(&c->e->f[c->k], &c->e->f[c->k + 1], sizeof(eq_f) * (size_t)(c->e->n - c->k - 1));
+		c->e->n--;
+		eq_ed_preview(c->e);
+		return MENU_DONE;
+	}
+	if (!d && key != IN_ACCEPT) return MENU_STAY;
+	if (sel == EF_TYPE) {
+		f->type = (f->type + (d ? d : 1) + 3) % 3;
+		if (f->type) f->q = 3;                 /* a shelf's usual 0.7 */
+	} else if (sel == EF_FREQ && d) {
+		/* A sixth of an octave a step, then to a round figure. */
+		const int was = f->hz;
+
+		f->hz = (int)(f->hz * (d > 0 ? 1.1225 : 1 / 1.1225) + 0.5);
+		if (f->hz == was) f->hz += d;           /* small values still move */
+		if (f->hz < EQ_FHZ_MIN) f->hz = EQ_FHZ_MIN;
+		if (f->hz > EQ_FHZ_MAX) f->hz = EQ_FHZ_MAX;
+		if (f->hz >= 100) f->hz = (f->hz + 2) / 5 * 5;      /* round figures */
+	} else if (sel == EF_GAIN) {
+		f->g2 = key == IN_ACCEPT ? 0 : f->g2 + d;
+		if (f->g2 < -EQ_GAIN2_MAX) f->g2 = -EQ_GAIN2_MAX;
+		if (f->g2 > EQ_GAIN2_MAX) f->g2 = EQ_GAIN2_MAX;
+	} else if (sel == EF_Q && d) {
+		f->q += d;
+		if (f->q < 0) f->q = 0;
+		if (f->q >= EQ_QN) f->q = EQ_QN - 1;
+	} else {
+		return MENU_STAY;
+	}
+	eq_ed_preview(c->e);
+	return MENU_STAY;
+}
+
+static void eq_filter_screen(app *a, eq_ed *e, int k)
+{
+	eq_fctx c = { e, k };
+
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         eq_f_build, eq_f_key, &c);
+}
+
+static int eq_ed_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	eq_ed *e = ctx;
+	int n = 0;
+
+	(void)max;
+	*heading = "Custom PEQ";
+	for (int k = 0; k < e->n; k++) {
+		char hz[16], g[16];
+
+		eq_fmt_hz(hz, sizeof hz, e->f[k].hz);
+		eq_fmt_gain(g, sizeof g, e->f[k].g2);
+		snprintf(e->val[k], sizeof e->val[k], "%s %s %s", EQ_TYPE[e->f[k].type], hz, g);
+		rows[n++] = (menu_row){ "Filter", e->val[k], true };
+	}
+	if (e->n < EQ_MAXF) rows[n++] = (menu_row){ "Add Filter...", NULL, true };
+	rows[n++] = MENU_RULE;
+	rows[n++] = MENU_NOTE("Start: save");
+	return n;
+}
+
+/* Start: the draft's name, on the keyboard, and the file. MENU_DONE once saved. */
+static menu_result eq_ed_save(app *a, eq_ed *e)
+{
+	char text[1536], name[48] = "", path[300], dir[256], *p, *q;
+	size_t len;
+	kb_result kr;
+	FILE *f;
+	int k;
+
+	if (!eq_ed_text(e, text, sizeof text)) { muse_toast("Nothing to save: every gain is 0"); return MENU_STAY; }
+	kr = kb_prompt(a->r, &a->in, "Profile Name", name, (int)sizeof name, MENU_ACCENT,
+	               wifi_backdrop, power_due_ctx, a);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	if (kr == KB_POWER) { power_off(a); return MENU_DONE; }
+	if (kr != KB_ACCEPT) return MENU_STAY;
+	/* A file name: no path or reserved characters, no leading dots, no edge spaces. */
+	for (q = name; *q; q++)
+		if (strchr("/\\:*?\"<>|", *q)) *q = ' ';
+	p = name + strspn(name, " .");
+	while ((len = strlen(p)) && (p[len - 1] == ' ' || p[len - 1] == '.')) p[len - 1] = '\0';
+	if (!*p) { muse_toast("Needs a name"); return MENU_STAY; }
+	if (eq_is_preset(p)) { muse_toast("That name is a preset"); return MENU_STAY; }
+	snprintf(dir, sizeof dir, "%s/EQ", P_ROOT);
+	snprintf(path, sizeof path, "%s/%s.txt", dir, p);
+	if (access(path, F_OK) == 0) {
+		static const char *const OW[] = { "Replace", "Cancel" };
+
+		if (muse_pick_run(a, "Replace the profile?", OW, 2) != 0) return MENU_STAY;
+	}
+	mkdir(dir, 0755);
+	if (!(f = fopen(path, "w"))) { muse_toast("Could not save"); return MENU_STAY; }
+	k = fputs(text, f);
+	if (fclose(f) || k < 0) { muse_toast("Could not save"); return MENU_STAY; }
+	muse_toast("Profile saved");
+	return MENU_DONE;
+}
+
+static menu_result eq_ed_key(app *a, void *ctx, in_button key, int sel)
+{
+	eq_ed *e = ctx;
+
+	if (key == IN_ACCEPT && sel >= 0 && sel <= e->n && (sel < e->n || e->n < EQ_MAXF)) {
+		if (sel == e->n) e->f[e->n++] = (eq_f){ 0, 1000, 6, 4 };     /* peak, 1 kHz, +3 dB, Q 1 */
+		eq_ed_preview(e);
+		eq_filter_screen(a, e, sel);
+		return MENU_STAY;
+	}
+	return key == IN_START ? eq_ed_save(a, e) : MENU_STAY;
+}
+
+/* The graphic one: seven fixed bands, a shelf at each end. Left/right a dB. */
+static const int         EQG_HZ[] = { 60, 150, 400, 1000, 2400, 6000, 12000 };
+static const char *const EQG_LABEL[] = { "60 Hz", "150 Hz", "400 Hz", "1 kHz", "2.4 kHz", "6 kHz", "12 kHz" };
+#define EQG_N ((int)(sizeof EQG_HZ / sizeof EQG_HZ[0]))
+#define EQG_RESET EQG_N
+
+static int eqg_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	eq_ed *e = ctx;
+	int n = 0;
+
+	(void)max;
+	*heading = "Custom EQ";
+	for (int k = 0; k < EQG_N; k++) {
+		eq_fmt_gain(e->val[k], sizeof e->val[k], e->f[k].g2);
+		rows[n++] = (menu_row){ EQG_LABEL[k], e->val[k], true };
+	}
+	rows[n++] = (menu_row){ "Reset All", NULL, true };
+	rows[n++] = MENU_RULE;
+	rows[n++] = MENU_NOTE("Start: save");
+	return n;
+}
+
+static menu_result eqg_key(app *a, void *ctx, in_button key, int sel)
+{
+	eq_ed *e = ctx;
+
+	if (sel >= 0 && sel < EQG_N && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		int g = key == IN_ACCEPT ? 0 : e->f[sel].g2 + (key == IN_RIGHT ? 2 : -2);
+
+		e->f[sel].g2 = g < -EQ_GAIN2_MAX ? -EQ_GAIN2_MAX : g > EQ_GAIN2_MAX ? EQ_GAIN2_MAX : g;
+		eq_ed_preview(e);
+		return MENU_STAY;
+	}
+	if (sel == EQG_RESET && key == IN_ACCEPT) {
+		for (int k = 0; k < EQG_N; k++) e->f[k].g2 = 0;
+		eq_ed_preview(e);
+		return MENU_STAY;
+	}
+	return key == IN_START ? eq_ed_save(a, e) : MENU_STAY;
+}
+
+static void eq_create_screen(app *a, bool peq)
+{
+	eq_ed *e = calloc(1, sizeof *e);
+	char dir[256], path[300];
+
+	if (!e) return;
+	e->peq = peq;
+	if (!peq) {                                    /* the fixed bands, flat; shelves at the ends */
+		e->n = EQG_N;
+		for (int k = 0; k < EQG_N; k++)
+			e->f[k] = (eq_f){ k == 0 ? 1 : k == EQG_N - 1 ? 2 : 0, EQG_HZ[k], 0, k == 0 || k == EQG_N - 1 ? 3 : 4 };
+	}
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         peq ? eq_ed_build : eqg_build, peq ? eq_ed_key : eqg_key, e);
+	free(e);
+	g_eq_preview[0] = '\0';
+	g_eq_dirty = true;
+	{ aout_state s = aout_now(); eq_follow(aout_resolve(&s)); }
+	snprintf(dir, sizeof dir, "%s/EQ", P_ROOT);
+	for (int i = 0; i < 2; i++) {
+		snprintf(path, sizeof path, "%s/.draft%d.txt", dir, i);
+		unlink(path);
+	}
+}
+
+/* Equalizer > Manage Profiles: every profile in plorpOS/EQ. The presets can be
+ * hidden from the lists (and shown again); a profile of your own, made here or
+ * downloaded, can be deleted - and any output using it goes to Off. */
+static int eq_man_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	int n = 0;
+
+	(void)ctx;
+	(void)max;
+	*heading = "Manage Profiles";
+	for (int i = 0; i < g_eq_nfiles; i++)
+		rows[n++] = (menu_row){ g_eq_files[i],
+		                        eq_is_preset(g_eq_files[i]) ? (eq_is_hidden(g_eq_files[i]) ? "Hidden" : "Shown")
+		                                                    : "Delete", true };
+	if (!n) rows[n++] = MENU_NOTE("No profiles in plorpOS/EQ");
+	else {
+		rows[n++] = MENU_RULE;
+		rows[n++] = MENU_NOTE("Presets hide, your own delete");
+	}
+	return n;
+}
+
+static menu_result eq_man_key(app *a, void *ctx, in_button key, int sel)
+{
+	char name[64], path[300];
+
+	(void)ctx;
+	if (sel < 0 || sel >= g_eq_nfiles || (key != IN_ACCEPT && key != IN_LEFT && key != IN_RIGHT))
+		return MENU_STAY;
+	snprintf(name, sizeof name, "%s", g_eq_files[sel]);
+	if (eq_is_preset(name)) {
+		eq_set_hidden(name, !eq_is_hidden(name));
+		return MENU_STAY;
+	}
+	if (key != IN_ACCEPT) return MENU_STAY;
+	{
+		static const char *const DEL[] = { "Delete", "Cancel" };
+		char q[96];
+
+		snprintf(q, sizeof q, "Delete %s?", name);
+		if (muse_pick_run(a, q, DEL, 2) != 0) return MENU_STAY;
+	}
+	snprintf(path, sizeof path, "%s/EQ/%s.txt", P_ROOT, name);
+	unlink(path);
+	eq_set_hidden(name, false);
+	for (int c = 0; c < 2; c++)
+		for (int d = AOUT_WIRED; d <= AOUT_USB; d++)
+			if (!strcmp(g_eq_name[c][d], name)) {
+				g_eq_name[c][d][0] = '\0';
+				db_set_str(db_dev(), EQ_KEY[c][d], "");
+			}
+	g_eq_dirty = true;
+	{ aout_state s = aout_now(); eq_follow(aout_resolve(&s)); }
+	eq_files_scan(true);
+	return MENU_STAY;
+}
+
+static void eq_manage_screen(app *a)
+{
+	eq_files_scan(true);
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         eq_man_build, eq_man_key, NULL);
+}
+
+/* Which set the shelf's Source plays through: music and the music servers 0,
+ * books and podcasts 1. */
+static int eq_ui_class(void)
+{
+	return muse_src_shown() == MSRC_MUSIC || srv_of(muse_src_shown()) ? 0 : 1;
 }
 
 static void eq_screen(app *a)
 {
-	eq_files_scan();
+	g_eq_ui = eq_ui_class();
+	eq_files_scan(false);
 	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
 	         eq_build, eq_key, NULL);
+}
+
+/* Muse's Audio Settings (owner): the Equalizer, ReplayGain and Gapless
+ * Playback, out of Playback Settings. ReplayGain and gapless are music only;
+ * the Equalizer is the Source's own set, and its row says which. */
+enum { AS_EQ, AS_RG, AS_GAPLESS, AS_COUNT };
+
+static int muse_audio_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	(void)ctx;
+	(void)max;
+	*heading = "Audio Settings";
+	rows[AS_EQ] = (menu_row){ eq_ui_class() ? "Equalizer (Books & Pods)" : "Equalizer (Music)", NULL, true };
+	/* On a book or podcast Source these say so and are not live, as Auto
+	 * Rewind is on music. */
+	if (eq_ui_class() == 0) {
+		rows[AS_RG] = (menu_row){ "ReplayGain", MUSE_RG_LABEL[muse_rg()], true };
+		rows[AS_GAPLESS] = (menu_row){ "Gapless Playback",
+		                               db_get_int(db_dev(), "muse.gapless", 1) ? "On" : "Off", true };
+	} else {
+		rows[AS_RG] = (menu_row){ "ReplayGain", "music only", false };
+		rows[AS_GAPLESS] = (menu_row){ "Gapless Playback", "music only", false };
+	}
+	return AS_COUNT;
+}
+
+static menu_result muse_audio_key(app *a, void *ctx, in_button key, int sel)
+{
+	(void)ctx;
+	if (sel == AS_EQ && key == IN_ACCEPT) eq_screen(a);
+	if (sel == AS_RG && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT) && eq_ui_class() == 0) {
+		const int m = (muse_rg() + (key == IN_LEFT ? 2 : 1)) % 3;
+
+		db_set_int(db_dev(), "muse.rg", m);
+		musec_set_replaygain(m);
+	}
+	if (sel == AS_GAPLESS && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT) && eq_ui_class() == 0) {
+		const int on = !db_get_int(db_dev(), "muse.gapless", 1);
+
+		db_set_int(db_dev(), "muse.gapless", on);
+		musec_set_gapless(on != 0);
+	}
+	return MENU_STAY;
+}
+
+static void muse_audio_screen(app *a)
+{
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         muse_audio_build, muse_audio_key, NULL);
 }
 
 /* Wake is a toggle, so A flips it as well as left/right - as Mute Switch.
@@ -12337,14 +12865,6 @@ static menu_result muse_set_key(app *a, void *ctx, in_button key, int sel)
 		g_auto_rewind = !auto_rewind_on();
 		db_set_int(db_dev(), "muse.autorewind", g_auto_rewind);
 		musec_set_auto_rewind(g_auto_rewind);
-	}
-	if (sel == PS_EQ && key == IN_ACCEPT) eq_screen(a);
-	if (sel == PS_RG && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT) &&
-	    (muse_src_shown() == MSRC_MUSIC || srv_of(muse_src_shown()))) {
-		const int m = (muse_rg() + (key == IN_LEFT ? 2 : 1)) % 3;
-
-		db_set_int(db_dev(), "muse.rg", m);
-		musec_set_replaygain(m);
 	}
 	return MENU_STAY;
 }
@@ -14915,6 +15435,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 			} else {
 				if (key != IN_ACCEPT) return MENU_STAY;
 				if (id == SMM_SETTINGS) { muse_settings_screen(a); return MENU_STAY; }
+				if (id == SMM_AUDIO) { muse_audio_screen(a); return MENU_STAY; }
 				if (id == SMM_UI) { muse_ui_screen(a); return MENU_STAY; }
 				if (id == SMM_LOCAL) return muse_local_screen(a) ? MENU_DONE : MENU_STAY;
 				if (id == SMM_SOURCE)
@@ -17264,7 +17785,7 @@ static void autoeq_screen(app *a)
 		goto out;
 	}
 	fprintf(stderr, "autoeq: saved %s\n", fn);
-	eq_files_scan();
+	eq_files_scan(false);
 	plex_say(a, "Profile saved");
 out:
 	free(h);
@@ -28382,6 +28903,7 @@ int main(int argc, char *argv[])
 			musec_set_gain(muse_gain);
 			musec_set_auto_rewind(db_get_int(db_dev(), "muse.autorewind", 0) != 0);
 			musec_set_replaygain(muse_rg());
+			musec_set_gapless(db_get_int(db_dev(), "muse.gapless", 1) != 0);
 			musec_on_resume(muse_resume_hold);
 			musec_on_play_stopped(muse_play_stopped);   /* a finished book: again (5tm.18) */
 			musec_on_state(muse_on_state);      /* Timeline, Sleep Timer (i8d.5/.6) */

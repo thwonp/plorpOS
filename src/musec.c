@@ -63,13 +63,14 @@ static bool    g_book;              /* the queue is a book: in order, always */
 static int     g_rg;
 static const char *const RG_NAME[] = { "off", "track", "album" };
 /* The Equalizer profile for the output in use (plorpos-3rzo), "" none. */
-static char    g_eq[256];
+static char    g_eq[256], g_eq_pre[16];
 /* Gapless (plorpos-lit6): the next track as NEXT last told the daemon, "" none,
  * and the queue entry it stands for. Music on the card - a server's track
  * too once it is downloaded or pre-fetched (plorpos-4xu6); a stream or a book
  * plays on as before, END then PLAY. g_quiet: the daemon already moved on, so
  * play_current only follows. */
 static char    g_next_said[LIB_PATH * 2 + 8];
+static bool    g_gapless = true;     /* Audio Settings > Gapless Playback */
 static char    g_next_for[LIB_PATH * 2 + 8];
 static bool    g_quiet;
 static bool  (*g_on_card)(const char *rel, char *out, size_t n);
@@ -248,11 +249,12 @@ static void next_say(void);
  * (sendf says nothing while Muse is not connected). */
 /* Said now and again before every PLAY, so a daemon that restarted has it;
  * the daemon ignores the same path twice. */
-void musec_set_eq(const char *path)
+void musec_set_eq(const char *path, const char *pre)
 {
-	if (!strcmp(path, g_eq)) return;
+	if (!strcmp(path, g_eq) && !strcmp(pre, g_eq_pre)) return;
 	snprintf(g_eq, sizeof g_eq, "%s", path);
-	sendf("EQ\tpath=%s", g_eq);
+	snprintf(g_eq_pre, sizeof g_eq_pre, "%s", pre);
+	sendf("EQ\tpath=%s\tpre=%s", g_eq, g_eq_pre);
 }
 
 static bool g_play_remote;           /* the last PLAY was a remote track's */
@@ -265,6 +267,14 @@ static int gain_state(int t, char *out, size_t n)
 }
 
 static bool gain_of(int t, char *out, size_t n) { return gain_state(t, out, n) == 1; }
+
+/* Gapless Playback (owner): off, no NEXT is told, so each track ends and the
+ * next one is started on its own. */
+void musec_set_gapless(bool on)
+{
+	g_gapless = on;
+	next_say();
+}
 
 void musec_set_replaygain(int mode)
 {
@@ -376,7 +386,7 @@ static void play_current(void)
 		g_play_remote = remote;
 		if (!g_quiet) {
 			if (g_before_heard) g_before_heard();
-			sendf("EQ\tpath=%s", g_eq);
+			sendf("EQ\tpath=%s\tpre=%s", g_eq, g_eq_pre);
 			/* Only the queue's first PLAY starts part way: every track after it
 			 * is one the queue moved on to, from its beginning. */
 			if (remote) {
@@ -448,7 +458,7 @@ static void next_say(void)
 
 	char rgf[48] = "";
 
-	if (!g_book && g_qn > 0 && (t = muq_upcoming(&g_order)) >= 0) {
+	if (g_gapless && !g_book && g_qn > 0 && (t = muq_upcoming(&g_order)) >= 0) {
 		if (!g_play_remote)
 			snprintf(want, sizeof want, "%s/%s", g_root, g_q[t]);
 		else if (t == miss_t && plat_now_ms() - miss_ms < 2000)

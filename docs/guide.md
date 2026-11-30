@@ -517,6 +517,7 @@ MENU anywhere in Muse+:
 | **Source** | Local Music, Local Audiobooks, [Plex Music](#plex), [Jellyfin Music](#jellyfin), [Audiobookshelf](#audiobookshelf), [Podcasts](#podcasts) |
 | **Sort By** | artist (or author), album title, or year (newest first) |
 | **Playback Settings** | screen-off, lock and rewind settings (below) |
+| **Audio Settings** | **Equalizer**, **ReplayGain**, **Gapless Playback** (below). Not on the Flip |
 | **UI Settings** | **Tab Settings**, **Now-Playing Layout**, **Ignore Leading Articles**, **Visible Sources** |
 | **Local Music Settings** | **Album Art**, **Rescan Folder** |
 | **Local Books Settings** | **Rescan Folder** |
@@ -649,8 +650,16 @@ Sleep leaves music playing: a POWER tap turns off only the screen.
 | **Sleep Button Lock** | `On`: face and shoulder buttons ignored while music plays with the screen dark |
 | **Games Reset Sleep Timer** | a play/pause restarts the Sleep Timer |
 | **Auto Rewind** | books and podcasts: back 3 s after 10 s paused, 10 s after 1 min, 20 s after 5 min, 30 s after 30 min. Off by default |
-| **Equalizer** | a parametric EQ profile for each output - Speaker, Wired, Bluetooth, USB DAC - or Off. Profiles are Equalizer APO `ParametricEQ.txt` files in `plorpOS/EQ`, named as the menu lists them: on [squig.link](https://squig.link) pick your headphones, then Equalizer > Export, or download one from AutoEQ. Applies to everything Muse plays. Four starting-point presets come with it: `Loudness` (more bass and treble, for quiet listening), `Voice Boost` (brings speech and vocals forward, trims rumble and mud), `Bass Boost` and `Treble Boost` |
+
+**Audio Settings:**
+
+| Row | Does |
+|---|---|
 | **ReplayGain** | music only: plays tracks at the level their ReplayGain tags ask for. `Track` evens out every song, `Album` keeps an album's own quiet and loud songs. Off by default. Tags only (REPLAYGAIN_* or Opus R128_*); untagged files play as they are. Tag your library with foobar2000, Mp3tag or `rsgain` |
+| **Equalizer (Music)** / **Equalizer (Books & Pods)** | a parametric EQ profile for each headphone output - Wired, Bluetooth, USB DAC - or Off (the speaker has none). `Preamp` follows the profile's own (`Auto`) or sets +5 to -10 dB over any profile, or with the EQ off; it applies to those three outputs. Left/right step through a row's choices, A lists them all. Profiles are Equalizer APO `ParametricEQ.txt` files in `plorpOS/EQ`, named as the menu lists them: on [squig.link](https://squig.link) pick your headphones, then Equalizer > Export, or download one from AutoEQ. The row names the set for the Source on the shelf: music and the music servers have one, books and podcasts their own (Voice Boost on audiobooks, Bass Boost on music), each with its own Preamp, and what is playing picks which applies. Under it, **Download Profile** fetches AutoEQ's, **Create Custom EQ** is a seven-band graphic EQ (60 Hz to 12 kHz, 1 dB a step) and **Create Custom PEQ** a parametric one (up to 10 filters, each a peak or low/high shelf with its own frequency, gain and Q). Both play as you edit, on the headphone output in use; Start names and saves the profile, with its preamp set so boosts cannot clip. **Manage Profiles** hides the presets you don't want in the lists and deletes your own and downloaded ones. Four starting-point presets come with it: `Loudness` (more bass and treble, for quiet listening), `Voice Boost` (brings speech and vocals forward, trims rumble and mud), `Bass Boost` and `Treble Boost` |
+| **ReplayGain** | music only: plays tracks at the level their ReplayGain tags ask for. `Track` evens out every song, `Album` keeps an album's own quiet and loud songs. Off by default. Tags only (REPLAYGAIN_* or Opus R128_*); untagged files play as they are. Tag your library with foobar2000, Mp3tag or `rsgain` |
+| **Gapless Playback** | music only: the next track starts with no gap, on by default. Off, each track ends and the next starts on its own |
+| **Equalizer (Music)** / **Equalizer (Books & Pods)** | a parametric EQ profile for each headphone output - Wired, Bluetooth, USB DAC - or Off (the speaker has none). `Preamp` follows the profile's own (`Auto`) or sets +5 to -10 dB over any profile, or with the EQ off; it applies to those three outputs. Left/right step through a row's choices, A lists them all. Profiles are Equalizer APO `ParametricEQ.txt` files in `plorpOS/EQ`, named as the menu lists them: on [squig.link](https://squig.link) pick your headphones, then Equalizer > Export, or download one from AutoEQ. The row names the set for the Source on the shelf: music and the music servers have one, books and podcasts their own (Voice Boost on audiobooks, Bass Boost on music), each with its own Preamp, and what is playing picks which applies. Four starting-point presets come with it: `Loudness` (more bass and treble, for quiet listening), `Voice Boost` (brings speech and vocals forward, trims rumble and mud), `Bass Boost` and `Treble Boost` |
 
 - In the dark, the volume keys and headset buttons work without lighting the
   screen.

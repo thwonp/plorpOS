@@ -42,6 +42,9 @@ int sys_menu_muse_rows(bool books, muse_src src, bool dlq, sm_muse_row *out)
 #if !defined(PLATFORM_MIYOO)   /* all three rows are screen-off behaviour, unused on the Flip (f1p.58) */
 	out[n++] = SMM_SETTINGS;
 #endif
+#if !defined(PLATFORM_MIYOO)   /* the Flip's CPU has nothing to spare for an EQ (owner) */
+	out[n++] = SMM_AUDIO;     /* Equalizer, ReplayGain, Gapless Playback */
+#endif
 	out[n++] = SMM_UI;
 	if (!remote) out[n++] = SMM_LOCAL;    /* Album Art, Rescan Folder; a server's Resync is in its own */
 	if (srv) out[n++] = SMM_SRV;
@@ -94,6 +97,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 					break;
 				case SMM_UI:
 					out[k] = (menu_row){ "UI Settings", NULL, true };
+					break;
+				case SMM_AUDIO:
+					out[k] = (menu_row){ "Audio Settings", NULL, true };
 					break;
 				case SMM_LOCAL:
 					out[k] = (menu_row){ u->muse_src == MSRC_BOOKS ? "Local Books Settings"

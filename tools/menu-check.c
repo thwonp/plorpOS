@@ -677,7 +677,7 @@ static void system_menu(void)
 		m.wifi = WIFI_CONNECTED;     /* the case above left the radio down */
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
 		printf("Muse's shelf menu:\n");
-		ck(mn == 8, "eight rows with only music: Hotkeys, Search last (vq4t) (plorpos-935, bn9.14); Most Played is a smart playlist now (637q)");
+		ck(mn == 9, "nine rows with only music: Audio Settings after Playback Settings (owner); Hotkeys, Search last (vq4t) (plorpos-935, bn9.14); Most Played is a smart playlist now (637q)");
 		ck(!strcmp(mrows[mn - 2].label, "Hotkeys") && mrows[mn - 2].live,
 		   "Hotkeys out of Playback Settings (plorpos-bn9.14)");
 		ck(!strcmp(mrows[mn - 1].label, "Search") && mrows[mn - 1].live, "Search last, below Hotkeys (owner, plorpos-vq4t)");
@@ -696,9 +696,11 @@ static void system_menu(void)
 		sys_menu_build(&m, mrows, &mb, &mhead);
 		ck(!strcmp(mrows[3].label, "Playback Settings") && mrows[3].live,
 		   "then Muse's own settings");
-		ck(!strcmp(mrows[4].label, "UI Settings") && mrows[4].live,
+		ck(!strcmp(mrows[4].label, "Audio Settings") && mrows[4].live,
+		   "Audio Settings: ReplayGain and the Equalizer, between Playback and UI Settings (owner)");
+		ck(!strcmp(mrows[5].label, "UI Settings") && mrows[5].live,
 		   "UI Settings: Tab Settings, Now-Playing Layout, Visible Sources (plorpos-935)");
-		ck(!strcmp(mrows[5].label, "Local Music Settings") && mrows[5].live,
+		ck(!strcmp(mrows[6].label, "Local Music Settings") && mrows[6].live,
 		   "the card's own rows - Album Art, Rescan Folder - behind Local Music Settings");
 		for (k = 0; k < mn; k++)
 			ck(strcmp(mrows[k].label, "Album Art") && strcmp(mrows[k].label, "Rescan Folder") &&
@@ -708,7 +710,7 @@ static void system_menu(void)
 		m.wifi = WIFI_OFF;
 		sys_menu_build(&m, mrows, &mb, &mhead);
 		ck(!strcmp(val(&mrows[2]), "Album"), "the order it is in");
-		ck(mrows[2].live && mrows[5].live,
+		ck(mrows[2].live && mrows[6].live,
 		   "and neither Sort By nor Local Music Settings needs a network");
 		for (k = 0; k < mn; k++) {
 			ck(strcmp(mrows[k].label, "Display") != 0, "no Display: Coverflow is a tab");
@@ -728,7 +730,7 @@ static void system_menu(void)
 		m.muse_src = MSRC_BOOKS;
 		m.game_count = 2;
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		ck(mn == 8, "eight rows on books");
+		ck(mn == 9, "nine rows on books");
 		ck(!strcmp(mrows[0].label, "Books") && !strcmp(val(&mrows[0]), "2"),
 		   "how many books");
 		ck(!strcmp(val(&mrows[2]), "Author"), "by author when nothing says otherwise");
@@ -739,40 +741,40 @@ static void system_menu(void)
 			   "no Album Art on books: MusicBrainz knows records");
 		m.muse_src = MSRC_ABS;
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		ck(mn == 8 && !strcmp(val(&mrows[1]), "Audiobookshelf") &&
+		ck(mn == 9 && !strcmp(val(&mrows[1]), "Audiobookshelf") &&
 		   !strcmp(mrows[mn - 3].label, "Audiobookshelf Settings"),
 		   "Audiobookshelf: its settings after Source");
 		m.muse_src = MSRC_PODCASTS;
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		ck(mn == 7 && !strcmp(mrows[0].label, "Episodes") && !strcmp(val(&mrows[1]), "Podcasts") &&
+		ck(mn == 8 && !strcmp(mrows[0].label, "Episodes") && !strcmp(val(&mrows[1]), "Podcasts") &&
 		   !strcmp(mrows[mn - 3].label, "Podcast Settings"),
 		   "Podcasts: Episodes, its settings after Source");
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
 
-			ck(sys_menu_muse_rows(true, MSRC_BOOKS, false, ids) == 8 && ids[1] == SMM_SOURCE &&
-			   ids[2] == SMM_SORT && ids[3] == SMM_SETTINGS && ids[4] == SMM_UI &&
-			   ids[5] == SMM_LOCAL,
-			   "books alone: the count, Sort By, Source, Playback Settings, UI Settings, Local Books Settings");
-			ck(sys_menu_muse_rows(false, MSRC_PLEX, false, ids) == 8 && ids[1] == SMM_SOURCE &&
-			   ids[3] == SMM_SETTINGS && ids[4] == SMM_UI && ids[5] == SMM_SRV,
+			ck(sys_menu_muse_rows(true, MSRC_BOOKS, false, ids) == 9 && ids[1] == SMM_SOURCE &&
+			   ids[2] == SMM_SORT && ids[3] == SMM_SETTINGS && ids[4] == SMM_AUDIO &&
+			   ids[5] == SMM_UI && ids[6] == SMM_LOCAL,
+			   "books alone: the count, Sort By, Source, Playback, Audio and UI Settings, Local Books Settings");
+			ck(sys_menu_muse_rows(false, MSRC_PLEX, false, ids) == 9 && ids[1] == SMM_SOURCE &&
+			   ids[3] == SMM_SETTINGS && ids[4] == SMM_AUDIO && ids[5] == SMM_UI && ids[6] == SMM_SRV,
 			   "Plex: no local settings, Plex Settings after UI Settings");
-			ck(sys_menu_muse_rows(false, MSRC_JELLYFIN, true, ids) == 9 && ids[1] == SMM_SOURCE &&
-			   ids[4] == SMM_UI && ids[5] == SMM_SRV && ids[6] == SMM_DLQ,
+			ck(sys_menu_muse_rows(false, MSRC_JELLYFIN, true, ids) == 10 && ids[1] == SMM_SOURCE &&
+			   ids[5] == SMM_UI && ids[6] == SMM_SRV && ids[7] == SMM_DLQ,
 			   "Jellyfin: Plex's rows - its Settings, then Download Queue");
-			ck(sys_menu_muse_rows(true, MSRC_ABS, false, ids) == 8 && ids[3] == SMM_SETTINGS &&
-			   ids[4] == SMM_UI && ids[5] == SMM_ABS,
+			ck(sys_menu_muse_rows(true, MSRC_ABS, false, ids) == 9 && ids[3] == SMM_SETTINGS &&
+			   ids[5] == SMM_UI && ids[6] == SMM_ABS,
 			   "Audiobookshelf: Audiobookshelf Settings after UI Settings");
-			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, false, ids) == 7 && ids[0] == SMM_COUNT &&
-			   ids[1] == SMM_SOURCE && ids[2] == SMM_SETTINGS && ids[3] == SMM_UI &&
-			   ids[4] == SMM_POD,
+			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, false, ids) == 8 && ids[0] == SMM_COUNT &&
+			   ids[1] == SMM_SOURCE && ids[2] == SMM_SETTINGS && ids[3] == SMM_AUDIO &&
+			   ids[4] == SMM_UI && ids[5] == SMM_POD,
 			   "Podcasts: no Sort By, Podcast Settings after UI Settings");
-			ck(sys_menu_muse_rows(false, MSRC_PLEX, true, ids) == 9 && ids[5] == SMM_SRV &&
-			   ids[6] == SMM_DLQ,
+			ck(sys_menu_muse_rows(false, MSRC_PLEX, true, ids) == 10 && ids[6] == SMM_SRV &&
+			   ids[7] == SMM_DLQ,
 			   "Plex downloading: Download Queue right after Plex Settings (ps8.8)");
-			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, true, ids) == 8 && ids[5] == SMM_DLQ,
+			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, true, ids) == 9 && ids[6] == SMM_DLQ,
 			   "Podcasts downloading: Download Queue after Podcast Settings");
-			ck(sys_menu_muse_rows(true, MSRC_BOOKS, true, ids) == 8,
+			ck(sys_menu_muse_rows(true, MSRC_BOOKS, true, ids) == 9,
 			   "a card's own books: no Download Queue, whatever is said");
 		}
 	}
