@@ -94,6 +94,9 @@ grep -qs plorpos-nzi "$SD/TortOS/launch.sh" && rm -f "$SD/TortOS/launch.sh" && r
 # runs it - and it holds in /data, so BasedOS's maintenance mode asks for it too.
 BCONF=$SD/baseos.conf
 grep -qs '^[[:space:]]*ssh_password=' "$BCONF" || echo 'ssh_password=plorpos' >> "$BCONF"
+# A BasedOS from before basedos-config leaves root's password empty (and lets it
+# log in so): set it while it still is. Never true on a current one.
+grep -q '^root::' /etc/shadow && echo root:plorpos | chpasswd -c sha512 >> "$LOG" 2>&1
 [ "$SSH" = 1 ] && [ ! -f /run/sshd.pid ] && /etc/init.d/sshd
 
 # Bluetooth as the player left it, off unless asked for (battery), in the
