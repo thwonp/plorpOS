@@ -51,6 +51,42 @@ bt_link_set() {
 	BT_LINKS="$*"
 }
 
+# A USB Wi-Fi adapter across a suspend (plorpos-7ny.46): rtl8xxxu has no
+# suspend support, and suspending with it loaded froze the RG28XX (powered on,
+# dark, 2026-11-30). With the driver unloaded the kernel sleeps and wakes
+# normally; the port loses its power meanwhile, so the dongle enumerates anew
+# and the driver is loaded again after the wake. plat_sleep() calls these.
+USBWIFI_STATE=/tmp/tortos_usbwifi
+
+usbwifi_off() {
+	[ -d /sys/module/rtl8xxxu ] || return 0
+	: > $USBWIFI_STATE
+	# Joined (or joining) when the player slept: rejoin on the wake.
+	pidof wpa_supplicant > /dev/null && echo joined > $USBWIFI_STATE
+	killall wpa_supplicant udhcpc 2> /dev/null
+	ip link set wlan0 down 2> /dev/null
+	rmmod rtl8xxxu
+}
+
+usbwifi_on() {
+	[ -f $USBWIFI_STATE ] || return 0
+	joined=$(cat $USBWIFI_STATE)
+	rm -f $USBWIFI_STATE
+	insmod "$TORTOS_DIR/h700/usb-radio/rtl8xxxu.ko" || return 1
+	[ "$joined" = joined ] || return 0
+	i=0
+	while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done
+	[ -e /sys/class/net/wlan0 ] || return 1
+	ip link set wlan0 up 2> /dev/null
+	wpa_supplicant -B -D nl80211,wext -i wlan0 -C /run/wpa_supplicant -c "$USERDATA_PATH/wpa_supplicant.conf" || return 1
+	i=0
+	until wpa_cli -p /run/wpa_supplicant -i wlan0 status 2> /dev/null | grep -q '^wpa_state=COMPLETED'; do
+		[ $i -ge 25 ] && return 1
+		sleep 1; i=$((i + 1))
+	done
+	udhcpc -i wlan0 -S -t 5 -T 7 -b -q
+}
+
 bt_off() {
 	if [ -f "$BT_RECONNECT_PIDFILE" ]; then
 		kill "$(cat "$BT_RECONNECT_PIDFILE")" 2> /dev/null
