@@ -17985,6 +17985,84 @@ static void speed_label(double x, char *out, size_t n)
 	else snprintf(out, n, "%.2fx", x);
 }
 
+/* More > Go to (plorpos-j30q): from the track playing to where it lives.
+ * Music: a pick of its Artist (their albums, on this one) or its Album (the
+ * tracks, on this one). A book's Author, a podcast's Show: their books or
+ * episodes, on this one; one row, no pick. The Source the track is from is
+ * switched to when it is not the one on show. Opened over Now Playing, so B
+ * lands back on it. */
+static int muse_playing_album(int *row);
+static bool g_np_leave;       /* a screen opened from More ended Muse or rebuilt it */
+static muse_exit g_np_how;
+
+static muse_src np_track_src(const char *t)
+{
+	msrv *m = srv_of_path(t);
+
+	if (m) return srv_src(m);
+	if (abs_is_path(t)) return MSRC_ABS;
+	if (pod_is_path(t)) return MSRC_PODCASTS;
+	return !strncmp(t, "Audiobooks/", 11) ? MSRC_BOOKS : MSRC_MUSIC;
+}
+
+static bool np_goto_source(app *a, muse_src want)
+{
+	bool local_now = !g_srv && !g_muse_abs && !g_muse_pod;
+
+	if (want == muse_src_shown()) return true;
+	if (!muse_src_offered(want)) { plex_say(a, "That Source is hidden"); return false; }
+	muse_src_save(want);
+	if (local_now && (want == MSRC_MUSIC || want == MSRC_BOOKS)) muse_show(&a->view[a->sys_cursor], want == MSRC_BOOKS);
+	else muse_source_reload(a);
+	g_muse_gen++;                /* whatever is under Now Playing holds the old library */
+	return want == muse_src_shown();
+}
+
+static void np_goto_left(muse_exit how)
+{
+	if (how != MUSE_BACK || g_muse_gone) { g_np_leave = true; g_np_how = how; }
+}
+
+static bool np_goto(app *a)
+{
+	char t[LIB_PATH];
+	const char *cur = musec_track(musec_now()->index);
+	bool book = musec_is_book();
+	int al, row, i, k, alb;
+	const ml_artist *ar;
+	lp_rows rows;
+
+	if (!cur) return false;
+	snprintf(t, sizeof t, "%s", cur);
+	if (!np_goto_source(a, np_track_src(t))) return false;
+	if ((al = muse_playing_album(&row)) < 0) { plex_say(a, "Not in the library"); return false; }
+	if (!book) {
+		static const char *const WHERE[] = { "Artist", "Album" };
+
+		if ((k = muse_pick_run(a, "Go to", WHERE, 2)) < 0) return false;
+		if (k == 1) {
+			g_tset_sel0 = row;
+			np_goto_left(muse_tracks(a, al, false));
+			return true;
+		}
+	}
+	ar = &g_muse.artists[muse_artist_of(al)];
+	if (ar->n <= 0) return false;
+	rows = (lp_rows){ calloc((size_t)ar->n, sizeof *rows.title), calloc((size_t)ar->n, sizeof *rows.value) };
+	if (!rows.title || !rows.value) { free(rows.title); free(rows.value); return false; }
+	for (i = 0; i < ar->n; i++) snprintf(rows.title[i], sizeof rows.title[i], "%s", g_muse.albums[ar->first + i].name);
+	k = muse_long_pick(a, ar->name, &rows, ar->n, al >= ar->first && al < ar->first + ar->n ? al - ar->first : 0, "Open");
+	free(rows.title);
+	free(rows.value);
+	if (k < 0) return true;                    /* B on the list: Now Playing */
+	alb = ar->first + k;
+	if (alb == al && book) return true;        /* already on it: Now Playing */
+	if (book) { np_goto_left(muse_book(a, alb)); return true; }
+	g_tset_sel0 = alb == al ? row : -1;
+	np_goto_left(muse_tracks(a, alb, false));
+	return true;
+}
+
 static int np_more_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	static char spd[16], slp[16], chp[32];
@@ -18000,7 +18078,8 @@ static int np_more_build(void *ctx, menu_row *rows, int max, const char **headin
 	if (!musec_is_book()) {
 		rows[0] = (menu_row){ "Sleep Timer", slp, true };
 		rows[1] = (menu_row){ "Lyrics", NULL, true };
-		return 2;
+		rows[2] = (menu_row){ "Go to...", NULL, true };
+		return 3;
 	}
 	speed_label(musec_speed(), spd, sizeof spd);
 	if (musec_chapters() > 1) snprintf(chp, sizeof chp, "%d of %d", musec_chapter_now() + 1, musec_chapters());
@@ -18010,7 +18089,12 @@ static int np_more_build(void *ctx, menu_row *rows, int max, const char **headin
 	rows[2] = (menu_row){ "Chapters", chp, true };
 	rows[3] = (menu_row){ "Timeline", NULL, true };
 	rows[4] = (menu_row){ "Bookmarks", NULL, true };
-	return 5;
+	{
+		const char *t = musec_track(mn->index);
+
+		rows[5] = (menu_row){ t && pod_is_path(t) ? "Go to Show" : "Go to Author", NULL, true };
+	}
+	return 6;
 }
 
 /* Speed and Sleep Timer are ladders: left/right step, A steps on and wraps,
@@ -18023,6 +18107,8 @@ static menu_result np_more_key(app *a, void *ctx, in_button key, int sel)
 	(void)ctx;
 	/* Music: the timer, then Lyrics (plorpos-au1t). */
 	if (!musec_is_book() && sel == 1 && key == IN_ACCEPT) { np_lyrics(a); return MENU_STAY; }
+	if (!musec_is_book() && sel == 2 && key == IN_ACCEPT) return np_goto(a) ? MENU_DONE : MENU_STAY;
+	if (musec_is_book() && sel == 5 && key == IN_ACCEPT) return np_goto(a) ? MENU_DONE : MENU_STAY;
 	if (!musec_is_book()) sel = sel == 0 ? 1 : -1;
 	if (sel == 0 && step) {
 		double x = round(musec_speed() * 10) / 10;
@@ -18072,6 +18158,7 @@ static muse_exit muse_now_screen(app *a)
 	} shown, drawn;
 	unsigned due = 0;
 	muse_exit how = MUSE_BACK;
+	unsigned gen0 = g_muse_gen;
 	void (*was_under)(app *a, void *ctx) = g_shelf_under;
 	void *was_under_ctx = g_shelf_under_ctx;
 
@@ -18124,6 +18211,7 @@ static muse_exit muse_now_screen(app *a)
 		if (a->in.pressed[IN_X]) {
 			np_more(a);
 			memset(&drawn, 0, sizeof drawn);     /* the menu drew over it */
+			if (g_np_leave) { g_np_leave = false; how = g_np_how; break; }
 			continue;
 		}
 		/* The shoulders, the D-pad and the stick: Muse's Hotkeys. */
@@ -18189,6 +18277,7 @@ static muse_exit muse_now_screen(app *a)
 	g_shelf_under = was_under; g_shelf_under_ctx = was_under_ctx;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+	if (how == MUSE_BACK && g_muse_gen != gen0) how = MUSE_REBUILT;   /* a Go to switched the Source */
 	return how;
 }
 
