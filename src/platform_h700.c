@@ -943,10 +943,10 @@ bool plat_sleep(void)
 	 * loaded and rejoined in the background after the wake (radio.sh, which
 	 * does nothing when no dongle is bound). */
 	radio_call("usbwifi_off", false);
-	if (bt_was_up) radio_call("bt_off", false);
+	if (bt_was_up) radio_call("bt_suspend", false);
 	slept = suspend_mem();
 	if (slept) bl_resumed_at = plat_now_ms() | 1;
-	if (bt_was_up) radio_call("bt_on", true);
+	if (bt_was_up) radio_call("bt_resume", true);
 	radio_call("usbwifi_on", true);
 	return slept;
 }

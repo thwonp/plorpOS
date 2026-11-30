@@ -70,6 +70,7 @@ radio_off() { wifi_stop_once; }
 [ -f "$TORTOS_DIR/bt-alsa.sh" ] && . "$TORTOS_DIR/bt-alsa.sh"
 
 BT_RECONNECT_PIDFILE=/tmp/tortos_bt_reconnect.pid
+BT_LAST=${USERDATA_PATH:-/mnt/SDCARD/.userdata/$BOARD}/bt_last   # the headset used last: bt_on dials it (bt_dial)
 BT_WAKE=356     # PL4, the btlpm node's bt_wake
 
 if [ "$BOARD" = zero28 ]; then
@@ -158,6 +159,51 @@ bt_alsa_start() {
 		> /dev/null 2>&1 < /dev/null &
 }
 
+# Dialing like a phone (plorpos-g50z.6). bt_reconnect used to dial every
+# bonded headset every 20 s for as long as none was connected - so a
+# handheld left on pulled a multipoint headset away from a phone, and two
+# handhelds pulled it from each other (2026-11-30, the WF-C510). Now it
+# dials only in a 30 s window that something opened, and only whom that
+# named: bt_on the headset used last (boot, the Bluetooth toggle), bt_resume
+# the one connected when the device went to sleep, if any. Otherwise the
+# headset connects itself - powered on, it reaches for the device it was
+# last with - and the loop only watches. Bluetooth > Connect dials on its own
+# (src/bt.c).
+BT_DIAL=/tmp/tortos_bt_dial       # "<until, epoch s> <mac>...": who may be dialed
+BT_ASLEEP=/tmp/tortos_bt_asleep   # who was connected when sleep took it down
+
+bt_dial() {
+	rm -f "$BT_DIAL"
+	[ -n "$*" ] && echo "$(($(date +%s) + 30)) $*" > "$BT_DIAL"
+	touch /tmp/tortos_btpass      # a pass now, not in up to 20 s
+}
+
+# Whom this pass dials: the window's bonds, while it is open and nothing is
+# connected. A connection, or the time running out, closes it.
+bt_dial_now() {     # bt_dial_now <connected> <bonds>
+	[ -f "$BT_DIAL" ] || return 0
+	read -r t macs < "$BT_DIAL"
+	if [ -n "$1" ] || [ "$(date +%s)" -ge "${t:-0}" ]; then
+		rm -f "$BT_DIAL"
+		return 0
+	fi
+	for m in $macs; do
+		case " $2 " in *" $m "*) echo "$m" ;; esac
+	done
+}
+
+# Sleep's own Bluetooth off and on, unlike the toggle's: the headset
+# connected now is the one a wake gives back, and nobody when none was.
+bt_suspend() {
+	hcitool con 2> /dev/null | awk '/ACL/{print $3}' > "$BT_ASLEEP"
+	bt_off
+}
+bt_resume() {
+	BT_DIAL_ON_START=$(cat "$BT_ASLEEP" 2> /dev/null)
+	rm -f "$BT_ASLEEP"
+	bt_on
+}
+
 bt_player() {
 	[ -x "$TORTOS_DIR/btplayer" ] || return 0
 	pidof btplayer > /dev/null && return 0
@@ -208,6 +254,8 @@ bt_on() {
 	pidof bluealsa > /dev/null || bt_alsa_start
 	sleep 3          # both profiles registered with BlueZ before any connect
 	bt_player
+	# The dial window (bt_dial): the headset used last, or bt_resume's.
+	bt_dial ${BT_DIAL_ON_START-$(cat "$BT_LAST" 2> /dev/null)}
 	setsid /bin/sh -c '. "$0" && bt_reconnect' "$TORTOS_DIR/radio.sh" \
 		> /dev/null 2>&1 < /dev/null &
 	echo $! > "$BT_RECONNECT_PIDFILE"
@@ -227,6 +275,7 @@ bt_reconnect() {
 	latest=
 	prev_links=
 	soon=0
+	last=$(cat "$BT_LAST" 2> /dev/null)
 	while :; do
 		bt_player
 		connected=
@@ -251,7 +300,7 @@ bt_reconnect() {
 		*) set -- $links; connected=${1%%/*} ;;
 		esac
 		[ -n "$connected" ] || rm -f /tmp/tortos_btsink
-		for mac in $bonds; do
+		for mac in $(bt_dial_now "$connected" "$bonds"); do
 			[ -z "$connected" ] || break
 			bluetoothctl connect "$mac" > /dev/null 2>&1
 			sleep 1          # judge by info, never by connect's return
@@ -266,6 +315,10 @@ bt_reconnect() {
 				sed -n "s/.*ACL $connected handle \([0-9]*\).*/\1/p" | head -1)
 			printf '%s\n%s\n' "$(bt_pcm_name "$connected")" "$link" \
 				> /tmp/tortos_btsink.tmp && mv /tmp/tortos_btsink.tmp /tmp/tortos_btsink
+			if [ "$connected" != "$last" ]; then   # once per change, not per pass
+				last=$connected
+				echo "$last" > "$BT_LAST"
+			fi
 		else
 			soon=0
 			rm -f /tmp/tortos_btsink
@@ -273,6 +326,7 @@ bt_reconnect() {
 		n=0
 		wait=20
 		[ $soon -gt 0 ] && [ $soon -le 15 ] && wait=1
+		[ -z "$connected" ] && [ -f "$BT_DIAL" ] && wait=3   # the window's next try
 		bt_link_set
 		was=$BT_LINKS
 		while [ $n -lt $wait ] && [ ! -e /tmp/tortos_btpass ]; do
