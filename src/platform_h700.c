@@ -892,18 +892,18 @@ static bool suspend_mem(void);
  * The built-in Wi-Fi is not touched here, as before. */
 bool plat_sleep(void)
 {
-	bool bt_was_up, usb_wifi, slept;
+	bool bt_was_up, slept;
 
 	if (!plat_sleep_supported()) return false;
 	bt_was_up = access("/sys/class/bluetooth/hci0", F_OK) == 0;
 	/* A USB Wi-Fi adapter's driver cannot suspend: unloaded for the sleep,
-	 * loaded and rejoined in the background after the wake (radio.sh). */
-	usb_wifi = access("/sys/module/rtl8xxxu", F_OK) == 0;
-	if (usb_wifi) radio_call("usbwifi_off", false);
+	 * loaded and rejoined in the background after the wake (radio.sh, which
+	 * does nothing when no dongle is bound). */
+	radio_call("usbwifi_off", false);
 	if (bt_was_up) radio_call("bt_off", false);
 	slept = suspend_mem();
 	if (bt_was_up) radio_call("bt_on", true);
-	if (usb_wifi) radio_call("usbwifi_on", true);
+	radio_call("usbwifi_on", true);
 	return slept;
 }
 

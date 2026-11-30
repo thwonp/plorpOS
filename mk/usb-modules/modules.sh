@@ -2,10 +2,15 @@
 set -eu
 cd /k/linux-4.9.170
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-[ -f /k/.prepared ] || {
+# ath9k_htc selects MAC80211_LEDS, which the vendor's built-in mac80211 lacks: drop the select.
+sed -i '/select MAC80211_LEDS/d' drivers/net/wireless/ath/ath9k/Kconfig
+# Prepared again whenever the config changed (cfg stamp), not just once.
+cfg=$(md5sum .config | cut -d' ' -f1)
+[ "$(cat /k/.prepared 2>/dev/null)" = "$cfg" ] || {
 	make HOSTCFLAGS="-O2 -fcommon" olddefconfig modules_prepare >/k/prepare.log 2>&1 || { tail -20 /k/prepare.log; exit 1; }
-	touch /k/.prepared
+	md5sum .config | cut -d' ' -f1 > /k/.prepared
 }
+grep -E "CONFIG_MAC80211_LEDS|CONFIG_RT2800USB=|CONFIG_MT7601U=|CONFIG_ATH9K_HTC=" .config
 cp /k/Module.symvers Module.symvers
 mkdir -p /k/out
 build() { # build <name> <dir-in-tree> <files...> -- <obj-m list>
@@ -17,6 +22,7 @@ build() { # build <name> <dir-in-tree> <files...> -- <obj-m list>
 	make HOSTCFLAGS="-O2 -fcommon" KCFLAGS="${KCF:-}" M=/k/m-$name modules >/k/m-$name.log 2>&1 || { grep error /k/m-$name.log | head; exit 1; }
 	aarch64-linux-gnu-strip --strip-debug /k/m-$name/*.ko
 	cp /k/m-$name/*.ko /k/out/
+	mkdir -p /k/sym; cp /k/m-$name/Module.symvers /k/sym/$name.symvers 2>/dev/null || true
 }
 build bt drivers/bluetooth btusb.c btintel.c btintel.h btbcm.c btbcm.h btrtl.c btrtl.h -- btusb.o btintel.o btbcm.o btrtl.o
 
@@ -29,3 +35,16 @@ M
 make HOSTCFLAGS="-O2 -fcommon" KCFLAGS="-include /k/m-rtl/compat49.h" M=/k/m-rtl modules >/k/m-rtl.log 2>&1 || { grep error /k/m-rtl.log | head; exit 1; }
 aarch64-linux-gnu-strip --strip-debug /k/m-rtl/rtl8xxxu.ko
 cp /k/m-rtl/rtl8xxxu.ko /k/out/
+
+# In-tree USB Wi-Fi drivers of the 4.9 tree (tier 2): Ralink RT2870/3070/5370..,
+# MediaTek MT7601U, Atheros AR9271. They sit on the built-in mac80211 as they are.
+mkdir -p /k/sym
+for d in drivers/net/wireless/ralink/rt2x00 drivers/net/wireless/mediatek/mt7601u drivers/net/wireless/ath; do
+	n=$(echo $d | tr / _)
+	make HOSTCFLAGS="-O2 -fcommon" M=$d modules >/k/m-$n.log 2>&1 || { grep -E "error|Error" /k/m-$n.log | head; exit 1; }
+	cp $d/Module.symvers /k/sym/$n.symvers 2>/dev/null || true
+	for ko in $(find $d -name '*.ko'); do
+		aarch64-linux-gnu-strip --strip-debug $ko
+		cp $ko /k/out/
+	done
+done

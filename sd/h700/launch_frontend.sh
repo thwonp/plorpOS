@@ -95,9 +95,11 @@ if [ ! -d /sys/module/snd_usb_audio ] && [ "$(uname -r)" = 4.9.170 ]; then
 fi
 
 # USB Wi-Fi and Bluetooth adapters (plorpos-7ny.46): the stock kernel has no
-# driver for any dongle. btusb (+ its helpers) and rtl8xxxu (RTL8188EU/CU/EU/FU,
-# 8192CU/EU/FU, 8723AU/BU, 8710BU) are loaded for whatever is plugged in, now
-# or later; the kernel binds a dongle to its driver when it appears. The
+# driver for any dongle. btusb (+ its helpers) and the USB Wi-Fi drivers -
+# rtl8xxxu (RTL8188EU/CU/FU, 8192CU/EU/FU, 8723AU/BU, 8710BU), rt2800usb
+# (RT2870/3070/3572/5370..), mt7601u, ath9k_htc (AR9271/7010) - are loaded for
+# whatever is plugged in, now or later; the kernel binds a dongle to its
+# driver when it appears (mk/usb-modules builds them). The
 # firmware sits in plorpOS/firmware: the kernel looks there first and then in
 # /lib/firmware, so the system's own firmware still loads. 4.9.170 only: insmod
 # refuses a module built for another kernel. In the background, like the DACs.
@@ -107,7 +109,7 @@ if [ "$(uname -r)" = 4.9.170 ] && [ -d "$DIR/h700/usb-radio" ]; then
 		# printf, not echo: the parameter keeps a raw string, newline and all, and
 		# a path ending in one finds no file (measured 2026-11-30: error -2).
 		[ -z "$(cat $fwp 2> /dev/null)" ] && printf %s "$DIR/firmware/" > $fwp 2> /dev/null
-		for m in btintel btbcm btrtl btusb rtl8xxxu; do
+		for m in btintel btbcm btrtl btusb rtl8xxxu mt7601u rt2x00lib rt2x00usb rt2800lib rt2800usb ath ath9k_hw ath9k_common ath9k_htc; do
 			[ -d /sys/module/$m ] && continue
 			insmod "$DIR/h700/usb-radio/$m.ko" || echo "usb radio: $m did not load"
 		done

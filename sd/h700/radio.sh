@@ -56,24 +56,34 @@ bt_link_set() {
 # dark, 2026-11-30). With the driver unloaded the kernel sleeps and wakes
 # normally; the port loses its power meanwhile, so the dongle enumerates anew
 # and the driver is loaded again after the wake. plat_sleep() calls these.
+# Only a driver with a dongle bound to it is touched: on an H700 with its own
+# radio nothing happens.
 USBWIFI_STATE=/tmp/tortos_usbwifi
+USBWIFI_DRIVERS="rtl8xxxu mt7601u rt2800usb ath9k_htc"
 
 usbwifi_off() {
-	[ -d /sys/module/rtl8xxxu ] || return 0
-	: > $USBWIFI_STATE
+	loaded=
+	for d in $USBWIFI_DRIVERS; do
+		ls /sys/bus/usb/drivers/$d/ 2> /dev/null | grep -q '^[0-9]' && loaded="$loaded $d"
+	done
+	[ -n "$loaded" ] || return 0
+	echo "$loaded" > $USBWIFI_STATE
 	# Joined (or joining) when the player slept: rejoin on the wake.
-	pidof wpa_supplicant > /dev/null && echo joined > $USBWIFI_STATE
+	pidof wpa_supplicant > /dev/null && touch $USBWIFI_STATE.joined
 	killall wpa_supplicant udhcpc 2> /dev/null
 	ip link set wlan0 down 2> /dev/null
-	rmmod rtl8xxxu
+	for d in $loaded; do rmmod $d; done
 }
 
 usbwifi_on() {
 	[ -f $USBWIFI_STATE ] || return 0
-	joined=$(cat $USBWIFI_STATE)
+	loaded=$(cat $USBWIFI_STATE)
 	rm -f $USBWIFI_STATE
-	insmod "$TORTOS_DIR/h700/usb-radio/rtl8xxxu.ko" || return 1
-	[ "$joined" = joined ] || return 0
+	for d in $loaded; do
+		insmod "$TORTOS_DIR/h700/usb-radio/$d.ko" || return 1
+	done
+	[ -f $USBWIFI_STATE.joined ] || return 0
+	rm -f $USBWIFI_STATE.joined
 	i=0
 	while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done
 	[ -e /sys/class/net/wlan0 ] || return 1

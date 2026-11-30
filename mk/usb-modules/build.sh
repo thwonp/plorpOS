@@ -13,8 +13,7 @@ $DOCKER image exists localhost/h700-kmod 2>/dev/null ||
 
 [ -f "$K/Module.symvers" ] || (cd "$K" && python3 -I "$HERE/mksymvers.py" p4.img 8821cs.ko rtl_btlpm.ko mali_kbase.ko)
 [ -d "$K/linux-4.9.170" ] || tar -xJf "$TARBALL" -C "$K"
-cp "$K/kernel.config" "$K/linux-4.9.170/.config"
-cat "$HERE/extra.config" >> "$K/linux-4.9.170/.config"
+cat "$K/kernel.config" "$HERE/extra.config" > "$K/linux-4.9.170/.config"
 cp "$HERE/modules.sh" "$K/modules.sh"
 
 # lwfinger/rtl8xxxu (mac80211, mainline-style) pinned, plus our 4.9 backport.
@@ -31,4 +30,5 @@ if [ ! -f "$K/rtl-work/.done-$RTL_COMMIT" ]; then
 fi
 
 $DOCKER run --rm -v "$K:/k:Z" localhost/h700-kmod sh /k/modules.sh
+python3 -I "$HERE/verify.py" "$K"
 echo "modules in $K/out"

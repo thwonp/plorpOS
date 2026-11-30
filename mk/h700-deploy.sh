@@ -68,10 +68,12 @@ if [ "$MODE" = all ]; then
 	adb shell "mkdir -p $CARD/plorpOS/h700/usb-audio"
 	for k in "$ROOT/sd/h700/usb-audio/"*.ko; do adb push "$k" "$CARD/plorpOS/h700/usb-audio/" > /dev/null; done
 	# USB Wi-Fi/Bluetooth adapters (plorpos-7ny.46): modules + firmware.
-	adb shell "mkdir -p $CARD/plorpOS/h700/usb-radio $CARD/plorpOS/firmware/rtlwifi"
+	adb shell "mkdir -p $CARD/plorpOS/h700/usb-radio"
 	for k in "$ROOT/sd/h700/usb-radio/"*.ko; do adb push "$k" "$CARD/plorpOS/h700/usb-radio/" > /dev/null; done
-	for k in "$ROOT/sd/h700/firmware/rtlwifi/"*.bin; do adb push "$k" "$CARD/plorpOS/firmware/rtlwifi/" > /dev/null; done
-	adb push "$ROOT/sd/h700/firmware/LICENCE.rtlwifi_firmware.txt" "$CARD/plorpOS/firmware/" > /dev/null
+	(cd "$ROOT/sd/h700/firmware" && find . -type f) | while read -r f; do
+		adb shell "mkdir -p $CARD/plorpOS/firmware/$(dirname "$f")"
+		adb push "$ROOT/sd/h700/firmware/$f" "$CARD/plorpOS/firmware/$f" > /dev/null
+	done
 	adb push "$ROOT/sd/h700/radio.sh" "$CARD/plorpOS/radio.sh" > /dev/null
 	adb push "$ROOT/sd/tortos/bt-alsa.sh" "$CARD/plorpOS/bt-alsa.sh" > /dev/null
 	adb shell "mkdir -p $CARD/plorpOS/pico8"
