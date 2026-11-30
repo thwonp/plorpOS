@@ -114,6 +114,22 @@ if [ ! -d /sys/module/snd_usb_audio ] && [ "$(uname -r)" = 4.9.191 ]; then
 	) >> "$LOGS_PATH/tortos.log" 2>&1 &
 fi
 
+# USB Bluetooth on the Zero 28, which has no chip of its own (plorpos-0bko):
+# btusb and its Realtek/Broadcom/Intel helpers, built from the same tree as the
+# USB audio modules (mk/build-zero28-btusb.sh). Realtek dongles' firmware is in
+# plorpOS/firmware: printf, not echo - the path keeps a trailing newline.
+if [ "$BOARD" = zero28 ] && [ "$(uname -r)" = 4.9.191 ] && [ -d "$TORTOS_DIR/usb-bt" ]; then
+	(
+		fwp=/sys/module/firmware_class/parameters/path
+		[ -z "$(cat $fwp 2> /dev/null)" ] && printf %s "$TORTOS_DIR/firmware/" > $fwp
+		for m in btintel btbcm btrtl btusb; do
+			[ -d /sys/module/$m ] && continue
+			insmod "$TORTOS_DIR/usb-bt/$m.ko" || echo "usb bt: $m did not load"
+		done
+		echo "usb bt: modules loaded"
+	) >> "$LOGS_PATH/tortos.log" 2>&1 &
+fi
+
 TZNAME=$TIMEZONE
 if [ -n "$TZNAME" ] && [ -f "/usr/share/zoneinfo/$TZNAME" ]; then
 	ln -sf "/usr/share/zoneinfo/$TZNAME" /tmp/localtime
@@ -128,7 +144,7 @@ if [ "$WIFI" = "1" ] || [ -f "$TORTOS_DIR/.devwifi" ]; then
 	wifi_up=wifi_on
 fi
 # Bluetooth after Wi-Fi in one job, as on the Brick: both radios are the one
-# XR829 (plorpos-pky.11). The Zero 28's bt_on is a no-op.
+# XR829 (plorpos-pky.11). The Zero 28's is a USB dongle, if any (radio.sh).
 if [ "$BLUETOOTH" = "1" ]; then
 	{ $wifi_up; bt_on; } &
 else
