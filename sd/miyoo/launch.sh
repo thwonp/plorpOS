@@ -23,9 +23,7 @@ echo "plorpOS on the Miyoo Mini Flip, uptime $(cut -d' ' -f1 /proc/uptime)" > "$
 # The install folder's rename (plorpos-nzi): what is left of TortOS/ moves in.
 sh "$DIR/folder-move.sh" "$SD" >> "$LOG" 2>&1
 
-# Full clock: ondemand held 1.0 GHz while mGBA fell behind in play
-# (2026-11-04). Until the Flip has a real power policy (plorpos-f1p.7).
-echo performance > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2> /dev/null
+# CPU governor: the launcher sets it, per game (plorpos-4ikp).
 
 # Wi-Fi as the player left it (boot.env, which the launcher writes on every
 # change; plorpos-f1p.21): join the saved networks in the background, so the

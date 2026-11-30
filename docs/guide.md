@@ -271,7 +271,7 @@ MENU on a shelf of games. That system only.
 |---|---|
 | **Sort By** | `Name`, `Play Time`, `Last Played` or `Recently Added` (file date). Per system. Unknown games sort last |
 | **<Shelf> Defaults** | what every game here plays with until it has its own (e.g. "Super NES Defaults") |
-| **Reset Overrides** | on Ports only on the RG35XX family and RG SP, for Governor. **Reset All** on top, then a row per kind with how many games have one. Asks Yes/No. The defaults stay |
+| **Reset Overrides** | on Ports only for Governor. **Reset All** on top, then a row per kind with how many games have one. Asks Yes/No. The defaults stay |
 | **Scrape Shelf** | fetch this system's missing art (needs Wi-Fi) |
 | **Rescan Folder** | read the card again for ROMs copied since boot (Over The Hare does it for you) |
 
@@ -284,7 +284,7 @@ On Favorites the menu is only Sort By.
 | **Core** | a choice on Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS (and some systems on some devices); PICO-8: fake-08 or native. Elsewhere it names the core |
 | **Display Mode** | `Stretch`, `Aspect`, `Integer` (and `Integer Overscale` on square screens). Nintendo DS: **Layout** and **Display** |
 | **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 |
-| **Governor** | RG35XX family and RG SP: the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand`, except `performance` on Nintendo DS, PlayStation, Sega CD, 32X, PICO-8 and Ports |
+| **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
 | **Palette** | Game Boy / Game Boy Color: the starting palette |
 
@@ -299,13 +299,13 @@ X on a game:
 |---|---|
 | **Synopsis**, **Year**, **Genre** | once scraped; A opens the synopsis |
 | **Achievements** | earned / total; A opens the list |
-| **Game Overrides** | this game's own settings. On Ports, Splore and native PICO-8 only Governor, and only on the RG35XX family and RG SP |
+| **Game Overrides** | this game's own settings. On Ports, Splore and native PICO-8 only Governor |
 | **Rename** | the shown name, on the keyboard. The file keeps its name; a rescrape never undoes it. Empty restores the old name |
 | **Get Box Art** / **Replace Box Art** | a cover for this game (needs Wi-Fi). The old one stays unless a new one is found |
 | **Delete Game** | asked first. Removes the file; saves stay. On Ports, PortMaster's uninstall, saves included |
 
 **Game Overrides** lists Core, Display Mode (Layout and Display on the DS),
-Shader, Governor (RG35XX family and RG SP), Hotkeys and Palette.
+Shader, Governor, Hotkeys and Palette.
 
 - Each reads **Shelf Default** until the game has its own. Left/Right/A cycle;
   picking Shelf Default drops the game's own.
@@ -655,7 +655,7 @@ Seek Backward, Next Track, Previous Track.
 
 Sleep leaves music playing: a POWER tap turns off only the screen.
 
-On the RG35XX family and RG SP, the CPU is held at its lowest clock while music plays outside a game, to save battery. A game plays at its [Governor](#shelf-defaults); the shelf uses `ondemand`.
+The CPU is held at its lowest clock while music plays outside a game, to save battery. A game plays at its [Governor](#shelf-defaults); the shelf uses `ondemand`.
 
 **Playback Settings:**
 

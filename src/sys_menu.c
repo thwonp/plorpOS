@@ -387,8 +387,23 @@ const char *const GOV_NAME[GOV_COUNT] = { "ondemand", "performance", "powersave"
 
 cpu_gov gov_builtin(const char *tag)
 {
+	/* Full speed on tuned ondemand, measured per device (plorpos-6u0z on the
+	 * RG SP, plorpos-4ikp.3 on the rest). The rest stays on performance. */
 	static const char *const LIGHT[] = {
-		"NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD", "PCE", "NGP", "NGPC", "NEOGEO", "ARCADE"
+		"NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD", "PCE", "NGP", "NGPC",
+#ifndef PLATFORM_MIYOO          /* the Flip's 1.2 GHz: arcade sits at max anyway */
+		"NEOGEO",
+#endif
+#if !(defined(PLATFORM_GKD) && !defined(PLATFORM_RGDS)) && !defined(PLATFORM_MIYOO)
+		"ARCADE",               /* the GKD: CPS2 fell behind (the big cluster stayed low) */
+#endif
+#if defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS) || defined(PLATFORM_GKD) || \
+    defined(PLATFORM_ROTATE) || defined(PLATFORM_MIYOO)
+		"PS",                   /* all but the H700's 1.5 GHz, where Crash ran 0.5 % slow */
+#endif
+#if defined(PLATFORM_RGDS) || defined(PLATFORM_ROTATE)
+		"NDS",                  /* RK3568 / T618: 3D DS clean; the A133P and the GKD sit at max */
+#endif
 	};
 	size_t i;
 

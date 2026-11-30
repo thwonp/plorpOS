@@ -299,8 +299,7 @@ else
 	$wifi_up &
 fi
 
-# CPU: interactive scaling
-echo interactive > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2> /dev/null
+# CPU governor: the launcher sets it, per game (plorpos-4ikp).
 
 # EVERY button and the d-pad arrive through the stock GPIO input daemon's
 # virtual joystick at /dev/input/event3. Without this daemon there is no d-pad

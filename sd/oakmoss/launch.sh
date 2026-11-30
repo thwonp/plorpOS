@@ -151,9 +151,7 @@ else
 	$wifi_up &
 fi
 
-# oakMOSS boots on performance; interactive as on the Brick. Diatom pins it
-# for a vsync-locked game and gives it back.
-echo interactive > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2> /dev/null
+# CPU governor: the launcher sets it, per game (plorpos-4ikp).
 
 LOG=$LOGS_PATH/tortos.log
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.prev"
