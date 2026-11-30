@@ -382,6 +382,8 @@ own; none are set for you.
   question.
 - Pick an action, **A**, then press its trigger: a button alone or under a
   modifier. **X** clears. A lone MENU tap cancels.
+- START works only under a modifier (MENU+START, SELECT+START); alone it
+  stays the game's.
 - Rewind is greyed ("off in settings") while **Rewind Speed** is Off.
 - Modifiers and triggers per device: the README's
   [FAQ](../README.md#faq).

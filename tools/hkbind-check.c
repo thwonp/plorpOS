@@ -99,10 +99,10 @@ int main(void)
 		int in;
 		for (in = 0; in < HK_IN_COUNT; in++) {
 			int m = hk_trig_from(in, 1), d = hk_trig_from(in, 0);
-			int alone = in < HK_IN_UP || in >= HK_IN_RSUP;
+			int alone = (in < HK_IN_UP || in >= HK_IN_RSUP) && in != HK_IN_START;
 			ck(m > 0 && hk_trig_mod(m), "every input makes a modifier trigger");
 			ck(alone ? d > 0 && !hk_trig_mod(d) && d != m : d == 0,
-			   "buttons and the right stick alone are direct; other directions alone are nothing");
+			   "buttons and the right stick alone are direct; other directions and START alone are nothing");
 			ck(!hk_trig_stick(m) == (in < HK_IN_SUP || in >= HK_IN_RSUP),
 			   "only the left stick makes (left) stick triggers");
 		}
@@ -170,6 +170,20 @@ int main(void)
 	   && hk_trig_stickdir(hk_trig_from(HK_IN_RSDOWN, 1)), "stick directions, either stick, are stick directions");
 	ck(!hk_trig_stickdir(hk_trig_from(HK_IN_UP, 1)) && !hk_trig_stickdir(hk_trig_from(HK_IN_R3, 0))
 	   && !hk_trig_stickdir(hk_trig_from(HK_IN_FN1, 0)), "the d-pad, R3 and Fn are not");
+
+	printf("START, with a modifier only (plorpos-f9jd):\n");
+	ck(hk_trig_from(HK_IN_START, 0) == 0, "START alone is no trigger");
+	{
+		int t = hk_trig_from(HK_IN_START, 1), m[HK_ROW_COUNT];
+
+		ck(t && hk_trig_mod(t) && !strcmp(HK_TRIG_NAME[t], "Start"), "Mod + START is Start, needs the modifier");
+		hk_parse("menu+start:savestate,select+start:loadstate,d.start:ff", b, m);
+		ck(b[3] == t && m[3] == hk_mod_from_wire("menu"), "menu+start kept");
+		ck(b[4] == t && m[4] == hk_mod_from_wire("select"), "select+start kept");
+		ck(!b[0], "d.start (START alone) dropped");
+		hk_serialize(b, m, out, sizeof out);
+		ck(!strcmp(out, "menu+start:savestate,select+start:loadstate"), "round trip");
+	}
 
 	printf("empty spec means every row is None:\n");
 	hk_parse("", b, NULL);

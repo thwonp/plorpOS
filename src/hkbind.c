@@ -20,6 +20,7 @@ const char *const HK_TRIG_NAME[] = {
 	"R Stick Up", "R Stick Down", "R Stick Left", "R Stick Right",
 	"Fn1", "Fn2", "Fn1", "Fn2",   /* the Bricks' function keys (plorpos-reo.22) */
 	"R Stick Click", "R Stick Click",  /* R3, no longer a modifier (plorpos-6ei.6) */
+	"Start",                           /* with the modifier only (plorpos-f9jd) */
 };
 static const char *const HK_TRIG_WIRE[] = {
 	NULL,
@@ -31,16 +32,19 @@ static const char *const HK_TRIG_WIRE[] = {
 	"d.rsup", "d.rsdown", "d.rsleft", "d.rsright",
 	"fn1", "fn2", "d.fn1", "d.fn2",
 	"r3", "d.r3",
+	"start",
 };
 enum { HK_FIRST_DIRECT = 9, HK_FIRST_DPAD = 17, HK_FIRST_STICK = 21,
        HK_FIRST_RSTICK = 25, HK_FIRST_RSTICK_DIRECT = 29,
-       HK_FIRST_FN = 33, HK_FIRST_FN_DIRECT = 35, HK_R3 = 37, HK_R3_DIRECT = 38 };
+       HK_FIRST_FN = 33, HK_FIRST_FN_DIRECT = 35, HK_R3 = 37, HK_R3_DIRECT = 38,
+       HK_START = 39 };
 
 int hk_trig_mod(int t)
 {
 	return t > 0 && (t < HK_FIRST_DIRECT
 	                 || (t >= HK_FIRST_DPAD && t < HK_FIRST_RSTICK_DIRECT)
-	                 || (t >= HK_FIRST_FN && t < HK_FIRST_FN_DIRECT) || t == HK_R3);
+	                 || (t >= HK_FIRST_FN && t < HK_FIRST_FN_DIRECT) || t == HK_R3
+	                 || t == HK_START);
 }
 int hk_trig_stick(int t) { return t >= HK_FIRST_STICK && t < HK_FIRST_RSTICK; }
 int hk_trig_stickdir(int t) { return t >= HK_FIRST_STICK && t < HK_FIRST_FN; }
@@ -61,6 +65,8 @@ int hk_trig_from(int input, int mod)
 	if (input < 0 || input >= HK_IN_COUNT) return 0;
 	if (input < HK_IN_UP) return (mod ? 1 : HK_FIRST_DIRECT) + input;
 	if (input == HK_IN_R3) return mod ? HK_R3 : HK_R3_DIRECT;
+	/* START alone is the game's own pause: never a trigger (plorpos-f9jd). */
+	if (input == HK_IN_START) return mod ? HK_START : 0;
 	if (input >= HK_IN_FN1)
 		return (mod ? HK_FIRST_FN : HK_FIRST_FN_DIRECT) + (input - HK_IN_FN1);
 	if (input >= HK_IN_RSUP)

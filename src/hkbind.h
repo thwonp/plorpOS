@@ -10,8 +10,9 @@
  * Diatom's hotkeys_set accepts (its ADR-0035 and ADR-0039), so a binding made
  * here can never be one Diatom would refuse. A trigger is a face button or
  * shoulder with the modifier held (`x`) or alone (`d.x`), a d-pad or stick
- * direction with the modifier held (`up`, `sright`), or a direction of the
- * Brick Pro's right stick on either layer (`rsup`, `d.rsup`; ADR-0044). */
+ * direction with the modifier held (`up`, `sright`), START with the modifier
+ * held (`start`), or a direction of the Brick Pro's right stick on either
+ * layer (`rsup`, `d.rsup`; ADR-0044). */
 #ifndef TORTOS_HKBIND_H
 #define TORTOS_HKBIND_H
 
@@ -20,7 +21,7 @@
 /* Trigger 0 is None. The name is the input alone ("X", "Stick Up"); the
  * screen puts the modifier's own label in front where hk_trig_mod says so. */
 extern const char *const HK_TRIG_NAME[];
-#define HK_TRIG_COUNT 39
+#define HK_TRIG_COUNT 40
 int hk_trig_mod(int t);     /* needs the modifier held */
 int hk_trig_stick(int t);   /* the (left) stick's direction - "L Stick" on the Pro */
 int hk_trig_stickdir(int t); /* either stick's direction: never a DS hotkey (plorpos-6ei.6) */
@@ -42,6 +43,7 @@ enum {
 	HK_IN_RSUP, HK_IN_RSDOWN, HK_IN_RSLEFT, HK_IN_RSRIGHT,
 	HK_IN_FN1, HK_IN_FN2,   /* the Bricks' function keys (plorpos-reo.22) */
 	HK_IN_R3,               /* the right stick's click (plorpos-6ei.6) */
+	HK_IN_START,            /* with the modifier only (plorpos-f9jd) */
 	HK_IN_COUNT
 };
 int hk_trig_from(int input, int mod);
