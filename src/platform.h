@@ -438,7 +438,8 @@ void plat_adb_set(bool on);
 #if defined(PLATFORM_OAKMOSS)
 bool plat_adb_restart(void);
 #endif
-#if defined(PLATFORM_H700) || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS)
+#if (defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)) \
+    || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS)
 /* The Bluetooth stack started or stopped now, from the menu's toggle (radio.sh
  * bt_on in the background, bt_off waited for), so turning it on never waits
  * for a reboot (plorpos-7ny.46.7, plorpos-399o) - and on an H700 with no
