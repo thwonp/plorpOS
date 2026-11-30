@@ -13082,6 +13082,7 @@ enum { PDX_OFFLINE, PDX_CHECK, PDX_SEARCH, PDX_IMPORT, PDX_AUTODEL, PDX_ROWS };
 /* The search's results, in Muse's long list (defined with it). */
 static int pod_pick_hits(app *a, const char *header, char (*title)[128], char (*value)[48], int n);
 static bool muse_search_screen(app *a);
+static muse_exit muse_book(app *a, int al);
 /* A row's word for a few seconds - "Up to date", "Added 16" - since a toast is
  * a list's and is never seen over this menu (plorpos-i8d.7). */
 typedef struct {
@@ -17299,11 +17300,11 @@ static bool muse_search_screen(app *a)
 	int *kind = NULL, *idx = NULL, n = 0, nar = 0, nal = 0, i, j, k;
 	bool books = muse_books_shown(), opened = false;
 	unsigned t0;
-	const char *w_ar = books ? "Author" : "Artist";
+	const char *w_ar = g_muse_pod ? "Podcast" : books ? "Author" : "Artist";
 	lp_rows rows;
 	kb_result kr;
 
-	kr = kb_prompt_hint(a->r, &a->in, "Search", books ? "a title or an author" : "an artist, album or song",
+	kr = kb_prompt_hint(a->r, &a->in, "Search", g_muse_pod ? "a podcast or an episode" : books ? "a title or an author" : "an artist, album or song",
 	                    term, (int)sizeof term, MUSE_ACCENT, abs_kb_backdrop, power_due_ctx, a);
 	if (kr == KB_POWER) { power_off(a); return false; }
 	if (kr != KB_ACCEPT || !term[0]) return false;
@@ -17324,7 +17325,7 @@ static bool muse_search_screen(app *a)
 		if (al->n <= 0 || al->book != books || !has_words(al->name, term)) continue;
 		snprintf(title[n], sizeof title[n], "%s", al->name);
 		/* Told from a track of the same name by the word. */
-		snprintf(value[n], sizeof value[n], "%s \xc2\xb7 %s", books ? "Book" : "Album",
+		snprintf(value[n], sizeof value[n], "%s \xc2\xb7 %s", g_muse_pod ? "Episode" : books ? "Book" : "Album",
 		         g_muse.artists[muse_artist_of(i)].name);
 		kind[n] = 1; idx[n++] = i; nal++;
 	}
@@ -17363,9 +17364,11 @@ static bool muse_search_screen(app *a)
 			if ((i = muse_long_pick(a, head, &rows, ar->n < MS_HITS ? ar->n : MS_HITS, 0, "Open")) < 0) goto out;
 			al += i;
 		}
-		muse_tracks(a, al, false);
+		if (g_muse_pod) muse_book(a, al);   /* plays where it was left */
+		else muse_tracks(a, al, false);
 	} else if (kind[k] == 1) {
-		muse_tracks(a, idx[k], false);
+		if (g_muse_pod) muse_book(a, idx[k]);
+		else muse_tracks(a, idx[k], false);
 	} else {
 		int al = ml_album_of(&g_muse, g_muse.tracks[idx[k]].path);
 

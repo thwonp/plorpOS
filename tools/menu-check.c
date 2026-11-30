@@ -744,8 +744,8 @@ static void system_menu(void)
 		   "Audiobookshelf: its settings after Source");
 		m.muse_src = MSRC_PODCASTS;
 		mn = sys_menu_build(&m, mrows, &mb, &mhead);
-		ck(mn == 6 && !strcmp(mrows[0].label, "Episodes") && !strcmp(val(&mrows[1]), "Podcasts") &&
-		   !strcmp(mrows[mn - 2].label, "Podcast Settings"),
+		ck(mn == 7 && !strcmp(mrows[0].label, "Episodes") && !strcmp(val(&mrows[1]), "Podcasts") &&
+		   !strcmp(mrows[mn - 3].label, "Podcast Settings"),
 		   "Podcasts: Episodes, its settings after Source");
 		{
 			sm_muse_row ids[SM_MUSE_ROWS];
@@ -763,14 +763,14 @@ static void system_menu(void)
 			ck(sys_menu_muse_rows(true, MSRC_ABS, false, ids) == 8 && ids[3] == SMM_SETTINGS &&
 			   ids[4] == SMM_UI && ids[5] == SMM_ABS,
 			   "Audiobookshelf: Audiobookshelf Settings after UI Settings");
-			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, false, ids) == 6 && ids[0] == SMM_COUNT &&
+			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, false, ids) == 7 && ids[0] == SMM_COUNT &&
 			   ids[1] == SMM_SOURCE && ids[2] == SMM_SETTINGS && ids[3] == SMM_UI &&
 			   ids[4] == SMM_POD,
 			   "Podcasts: no Sort By, Podcast Settings after UI Settings");
 			ck(sys_menu_muse_rows(false, MSRC_PLEX, true, ids) == 9 && ids[5] == SMM_SRV &&
 			   ids[6] == SMM_DLQ,
 			   "Plex downloading: Download Queue right after Plex Settings (ps8.8)");
-			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, true, ids) == 7 && ids[5] == SMM_DLQ,
+			ck(sys_menu_muse_rows(true, MSRC_PODCASTS, true, ids) == 8 && ids[5] == SMM_DLQ,
 			   "Podcasts downloading: Download Queue after Podcast Settings");
 			ck(sys_menu_muse_rows(true, MSRC_BOOKS, true, ids) == 8,
 			   "a card's own books: no Download Queue, whatever is said");
