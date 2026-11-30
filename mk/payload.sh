@@ -254,7 +254,7 @@ elif [ "$PLATFORM" = h700 ]; then
 	# USB Wi-Fi and Bluetooth adapters (plorpos-7ny.46): modules built by mk/usb-modules,
 	# firmware from linux-firmware; both loaded/found by launch_frontend.sh.
 	mkdir -p "$P/h700/usb-radio" "$P/firmware"
-	cp "$ROOT/sd/h700/usb-radio/"*.ko "$P/h700/usb-radio/"
+	cp "$ROOT/sd/h700/usb-radio/"*.ko "$ROOT/sd/h700/usb-radio/ondemand.ids" "$ROOT/sd/h700/usb-radio/hotplug.sh" "$P/h700/usb-radio/"
 	cp -r "$ROOT/sd/h700/firmware/." "$P/firmware/"
 	# By soname, as the binaries ask for them; FFmpeg's LGPL text beside it
 	# (THIRD-PARTY-LICENSES.md).

@@ -36,6 +36,15 @@ make HOSTCFLAGS="-O2 -fcommon" KCFLAGS="-include /k/m-rtl/compat49.h" M=/k/m-rtl
 aarch64-linux-gnu-strip --strip-debug /k/m-rtl/rtl8xxxu.ko
 cp /k/m-rtl/rtl8xxxu.ko /k/out/
 
+# Tier 3: morrownr's Realtek drivers (build.sh fetched them). cfg80211, no WEXT
+# (this kernel has none; verify.py would catch an import of it).
+for r in 8821au-20210708 8812au-20210820 8821cu-20210916 88x2bu-20210702; do
+	make -C /k/t3/$r ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KSRC=/k/linux-4.9.170 KVER=4.9.170 \
+		HOSTCFLAGS="-O2 -fcommon" -j"$(nproc)" modules > /k/m-$r.log 2>&1 || { grep error /k/m-$r.log | head; exit 1; }
+	aarch64-linux-gnu-strip --strip-debug /k/t3/$r/*.ko
+	cp /k/t3/$r/*.ko /k/out/
+done
+
 # In-tree USB Wi-Fi drivers of the 4.9 tree (tier 2): Ralink RT2870/3070/5370..,
 # MediaTek MT7601U, Atheros AR9271. They sit on the built-in mac80211 as they are.
 mkdir -p /k/sym

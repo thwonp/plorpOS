@@ -59,12 +59,13 @@ bt_link_set() {
 # Only a driver with a dongle bound to it is touched: on an H700 with its own
 # radio nothing happens.
 USBWIFI_STATE=/tmp/tortos_usbwifi
-USBWIFI_DRIVERS="rtl8xxxu mt7601u rt2800usb ath9k_htc"
+# USB driver[:module] - the Realtek vendor drivers' module names differ.
+USBWIFI_DRIVERS="rtl8xxxu mt7601u rt2800usb ath9k_htc rtl8821au:8821au rtl8812au:8812au rtl8821cu:8821cu rtl88x2bu:88x2bu"
 
 usbwifi_off() {
 	loaded=
-	for d in $USBWIFI_DRIVERS; do
-		ls /sys/bus/usb/drivers/$d/ 2> /dev/null | grep -q '^[0-9]' && loaded="$loaded $d"
+	for p in $USBWIFI_DRIVERS; do
+		ls /sys/bus/usb/drivers/${p%%:*}/ 2> /dev/null | grep -q '^[0-9]' && loaded="$loaded ${p#*:}"
 	done
 	[ -n "$loaded" ] || return 0
 	echo "$loaded" > $USBWIFI_STATE
@@ -79,8 +80,11 @@ usbwifi_on() {
 	[ -f $USBWIFI_STATE ] || return 0
 	loaded=$(cat $USBWIFI_STATE)
 	rm -f $USBWIFI_STATE
+	# The dongle comes back with the wake and hotplug.sh may load its driver
+	# first: loaded is what counts, not who loaded it.
 	for d in $loaded; do
-		insmod "$TORTOS_DIR/h700/usb-radio/$d.ko" || return 1
+		[ -d /sys/module/$d ] || insmod "$TORTOS_DIR/h700/usb-radio/$d.ko" 2> /dev/null
+		[ -d /sys/module/$d ] || return 1
 	done
 	[ -f $USBWIFI_STATE.joined ] || return 0
 	rm -f $USBWIFI_STATE.joined

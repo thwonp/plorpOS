@@ -29,6 +29,29 @@ if [ ! -f "$K/rtl-work/.done-$RTL_COMMIT" ]; then
 	touch "$K/rtl-work/.done-$RTL_COMMIT"
 fi
 
+# Tier 3 (plorpos-7ny.46.5): morrownr's Realtek drivers, pinned. Each is a full
+# vendor stack with its firmware inside (~4-6 MB): loaded only when a dongle
+# for it is present (ondemand.ids, hotplug.sh), not at boot.
+for rc in 8821au-20210708:1a819991f5b75e64dfcf922b96a6681f367cbba0 \
+          8812au-20210820:4722250273e4316daf9d8688e9916ea94c36a5ff \
+          8821cu-20210916:bda65aac150d2cde0df9603206eec23a6f3b77c4 \
+          88x2bu-20210702:418d71cc00cd18b4a671f8c49ecce9b19cbfd3c9; do
+	r=${rc%%:*}; c=${rc#*:}
+	[ "$(git -C "$K/t3/$r" rev-parse HEAD 2> /dev/null)" = "$c" ] && continue
+	rm -rf "$K/t3/$r"; mkdir -p "$K/t3/$r"
+	git -C "$K/t3/$r" init -q
+	git -C "$K/t3/$r" fetch -q --depth 1 "https://github.com/morrownr/$r.git" "$c"
+	git -C "$K/t3/$r" checkout -q FETCH_HEAD
+done
+
 $DOCKER run --rm -v "$K:/k:Z" localhost/h700-kmod sh /k/modules.sh
 python3 -I "$HERE/verify.py" "$K"
+# vid:pid -> module for the on-demand drivers, from their own USB aliases.
+python3 -I - "$K/out" > "$K/out/ondemand.ids" <<'PY'
+import re, sys
+for m in ('8821au', '8812au', '8821cu', '88x2bu'):
+    ids = set(re.findall(rb'alias=usb:v([0-9A-F]{4})p([0-9A-F]{4})', open(f'{sys.argv[1]}/{m}.ko', 'rb').read()))
+    for v, p in sorted(ids):
+        print(f'{v.decode().lower()}:{p.decode().lower()} {m}')
+PY
 echo "modules in $K/out"

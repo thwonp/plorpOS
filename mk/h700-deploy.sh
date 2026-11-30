@@ -69,7 +69,7 @@ if [ "$MODE" = all ]; then
 	for k in "$ROOT/sd/h700/usb-audio/"*.ko; do adb push "$k" "$CARD/plorpOS/h700/usb-audio/" > /dev/null; done
 	# USB Wi-Fi/Bluetooth adapters (plorpos-7ny.46): modules + firmware.
 	adb shell "mkdir -p $CARD/plorpOS/h700/usb-radio"
-	for k in "$ROOT/sd/h700/usb-radio/"*.ko; do adb push "$k" "$CARD/plorpOS/h700/usb-radio/" > /dev/null; done
+	for k in "$ROOT/sd/h700/usb-radio/"*.ko "$ROOT/sd/h700/usb-radio/ondemand.ids" "$ROOT/sd/h700/usb-radio/hotplug.sh"; do adb push "$k" "$CARD/plorpOS/h700/usb-radio/" > /dev/null; done
 	(cd "$ROOT/sd/h700/firmware" && find . -type f) | while read -r f; do
 		adb shell "mkdir -p $CARD/plorpOS/firmware/$(dirname "$f")"
 		adb push "$ROOT/sd/h700/firmware/$f" "$CARD/plorpOS/firmware/$f" > /dev/null

@@ -108,6 +108,17 @@ if [ "$(uname -r)" = 4.9.170 ] && [ -d "$DIR/h700/usb-radio" ]; then
 			[ -d /sys/module/$m ] && continue
 			insmod "$DIR/h700/usb-radio/$m.ko" || echo "usb radio: $m did not load"
 		done
+		# The big Realtek drivers on demand (usb-radio/hotplug.sh): the kernel's
+		# helper path is unused on BaseOS (it names a /sbin/hotplug that is not
+		# there), so it is ours until the next boot; printf, as above. Then one
+		# pass for a dongle that is already in.
+		hp=$(cat /proc/sys/kernel/hotplug 2> /dev/null)
+		if [ -z "$hp" ] || [ ! -e "$hp" ]; then
+			printf %s "$DIR/h700/usb-radio/hotplug.sh" > /proc/sys/kernel/hotplug
+			for f in /sys/bus/usb/devices/*/modalias; do
+				ACTION=add MODALIAS=$(cat "$f") sh "$DIR/h700/usb-radio/hotplug.sh"
+			done
+		fi
 		echo "usb radio: modules loaded"
 	) >> "$LOG" 2>&1 &
 fi
