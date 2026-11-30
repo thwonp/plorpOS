@@ -132,6 +132,37 @@ bt_off() {
 	rm -f /tmp/.init_bt
 }
 
+# bluealsa as the settings ask (plorpos-g50z). --keep-alive holds the link
+# 30 s after the last player lets go, so a pause and play, or Muse handing
+# the headset to a game, reuse it instead of setting the stream up again.
+# --sbc-quality is Muse's Bluetooth Quality row (boot.env BT_QUALITY: 0 High,
+# bluealsa's default, 1 Balanced, 2 Most Stable): fewer bits per packet leave
+# a weak or busy link more room to resend. v4's names, not v3's numbers.
+bt_alsa_start() {
+	case $(. "$USERDATA_PATH/boot.env" 2> /dev/null; echo "$BT_QUALITY") in
+	1) q=--sbc-quality=medium ;;
+	2) q=--sbc-quality=low ;;
+	*) q= ;;
+	esac
+	setsid bluealsa -p a2dp-source --a2dp-volume --keep-alive=30 $q > /dev/null 2>&1 < /dev/null &
+}
+
+# A new Bluetooth Quality: the headset is let go first (bt_off says why the
+# order matters), bluealsa restarts with it, and bt_reconnect brings the
+# headset back - its stream is set up again at the new quality.
+bt_alsa_restart() {
+	pidof bluealsa > /dev/null || return 0
+	for mac in $(timeout 5 bluetoothctl devices Connected 2> /dev/null | awk '/^Device/{print $2}'); do
+		timeout 5 bluetoothctl disconnect "$mac" > /dev/null 2>&1
+	done
+	i=0
+	while bt_any_link && [ $i -lt 30 ]; do
+		sleep 0.1; i=$((i + 1))
+	done
+	bt_stop_proc bluealsa
+	bt_alsa_start
+}
+
 bt_player() {
 	[ -x "$TORTOS_DIR/btplayer" ] || return 0
 	pidof btplayer > /dev/null && return 0
@@ -198,8 +229,7 @@ bt_on() {
 	setsid systemctl start bluetooth > /dev/null 2>&1 < /dev/null
 	# --a2dp-volume leaves volume with the headset, as on the Brick. Its
 	# debug build logs every step, so not to the card.
-	pidof bluealsa > /dev/null ||
-		setsid bluealsa -p a2dp-source --a2dp-volume > /dev/null 2>&1 < /dev/null &
+	pidof bluealsa > /dev/null || bt_alsa_start
 	sleep 2          # registered with BlueZ before any connect
 	bt_player
 	# Its own session too, so it outlives the shell that started it. One only:

@@ -1875,6 +1875,15 @@ void plat_bt_stop(void)
 #endif
 }
 
+#if defined(PLAT_BT_QUALITY)
+void plat_bt_quality_apply(void)
+{
+#ifdef __linux__
+	radio_sh_call("bt_alsa_restart", true);
+#endif
+}
+#endif
+
 #define INPUTD_SUSPEND_FLAG "/tmp/system_suspend"
 
 bool plat_sleep(void)

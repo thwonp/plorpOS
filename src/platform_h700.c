@@ -924,6 +924,7 @@ static bool suspend_mem(void);
 
 void plat_bt_start(void) { radio_call("bt_on", true); }
 void plat_bt_stop(void) { radio_call("bt_off", false); }
+void plat_bt_quality_apply(void) { radio_call("bt_alsa_restart", true); }
 
 /* Bluetooth down for the sleep and back after it, as on the Brick: the links
  * closed while bluetoothd still owns them, before the kernel suspends under

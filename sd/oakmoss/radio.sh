@@ -11,7 +11,7 @@
 # Bluetooth (plorpos-auv.6): the Zero 40's XR829, the Brick's chip, brought up
 # the Brick's way (sd/tortos/radio.sh has the reasoning for every step) on the
 # same BlueZ 5.54, but bluealsa 4.0 (the Brick's is 3.1). Two differences.
-# bluealsa runs with --keep-alive=5: without it, Muse taking the headset back
+# bluealsa runs with --keep-alive (5 s then, 30 now: bt_alsa_start): without it, Muse taking the headset back
 # from Diatom at a resume sometimes found the transport released under it and
 # its write never returned (2 hangs in 10 pause/resume cycles; 0 in 30 with it;
 # plorpos-auv.6.1). And this kernel has no driver for the device tree's
@@ -126,6 +126,38 @@ bt_off() {
 	bt_wake 0
 }
 
+# bluealsa as the settings ask (plorpos-g50z): see sd/h700/radio.sh's
+# bt_alsa_start. BT_QUALITY in boot.env: 0 High (bluealsa's default),
+# 1 Balanced, 2 Most Stable; bluealsa 4.0 takes names.
+bt_alsa_quality() {
+	case $(. "$USERDATA_PATH/boot.env" 2> /dev/null; echo "$BT_QUALITY") in
+	1) echo --sbc-quality=medium ;;
+	2) echo --sbc-quality=low ;;
+	esac
+}
+
+# A new Bluetooth Quality: the headset let go first (bt_off's order), bluealsa
+# restarted with it, and bt_reconnect brings the headset back at it.
+bt_alsa_restart() {
+	pidof bluealsa > /dev/null || return 0
+	for mac in $(hcitool con 2> /dev/null | awk '/ACL/{print $3}'); do
+		bluetoothctl disconnect "$mac" > /dev/null 2>&1
+	done
+	i=0
+	while hcitool con 2> /dev/null | grep -q ACL && [ $i -lt 30 ]; do
+		sleep 0.1; i=$((i + 1))
+	done
+	bt_stop_proc bluealsa
+	bt_alsa_start
+}
+
+# --keep-alive: 5 s fixed Diatom's hung writes at a resume (plorpos-auv.6.1,
+# above); 30 also keeps a pause and play on the same stream.
+bt_alsa_start() {
+	setsid bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume --keep-alive=30 $(bt_alsa_quality) \
+		> /dev/null 2>&1 < /dev/null &
+}
+
 bt_player() {
 	[ -x "$TORTOS_DIR/btplayer" ] || return 0
 	pidof btplayer > /dev/null && return 0
@@ -173,9 +205,7 @@ bt_on() {
 	# in /etc/lib/bluetooth, on the overlay, as on the Brick.
 	pidof bluetoothd > /dev/null ||
 		setsid /usr/bin/bluetoothd -n > /dev/null 2>&1 < /dev/null &
-	pidof bluealsa > /dev/null ||
-		setsid bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume --keep-alive=5 \
-			> /dev/null 2>&1 < /dev/null &
+	pidof bluealsa > /dev/null || bt_alsa_start
 	sleep 3          # both profiles registered with BlueZ before any connect
 	bt_player
 	setsid /bin/sh -c '. "$0" && bt_reconnect' "$TORTOS_DIR/radio.sh" \

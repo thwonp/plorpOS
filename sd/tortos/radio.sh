@@ -155,6 +155,36 @@ bt_off() {
 
 # Not start-stop-daemon, which would lose its log line: this is launch.sh and
 # not an adb session, so `&` outlives nothing it should not.
+# bluealsa as the settings ask (plorpos-g50z): see sd/h700/radio.sh's
+# bt_alsa_start. BT_QUALITY in boot.env: 0 High (bluealsa's default),
+# 1 Balanced, 2 Most Stable; bluealsa 3.1 takes numbers (0 low, 1 medium, 2 high).
+bt_alsa_quality() {
+	case $(. "$USERDATA_PATH/boot.env" 2> /dev/null; echo "$BT_QUALITY") in
+	1) echo --sbc-quality=1 ;;
+	2) echo --sbc-quality=0 ;;
+	esac
+}
+
+# A new Bluetooth Quality: the headset let go first (bt_off's order), bluealsa
+# restarted with it, and bt_reconnect brings the headset back at it.
+bt_alsa_restart() {
+	pidof bluealsa > /dev/null || return 0
+	for mac in $(hcitool con 2> /dev/null | awk '/ACL/{print $3}'); do
+		bluetoothctl disconnect "$mac" > /dev/null 2>&1
+	done
+	i=0
+	while hcitool con 2> /dev/null | grep -q ACL && [ $i -lt 30 ]; do
+		sleep 0.1; i=$((i + 1))
+	done
+	bt_stop_proc bluealsa
+	bt_alsa_start
+}
+
+bt_alsa_start() {
+	start-stop-daemon -S -b -x /usr/bin/bluealsa -- \
+		-S -p a2dp-source -p hfp-ag --a2dp-volume --keep-alive=30 $(bt_alsa_quality) > /dev/null 2>&1
+}
+
 bt_player() {
 	pidof btplayer > /dev/null && return 0
 	"$TORTOS_DIR/btplayer" >> "$LOGS_PATH/tortos.log" 2>&1 &
@@ -247,8 +277,7 @@ bt_on() {
 
 	hciconfig hci0 up 2> /dev/null
 	/etc/bluetooth/bluetoothd start > /dev/null 2>&1
-	start-stop-daemon -S -b -x /usr/bin/bluealsa -- \
-		-S -p a2dp-source -p hfp-ag --a2dp-volume > /dev/null 2>&1
+	bt_alsa_start
 	sleep 3          # let both profiles register with BlueZ before any connect
 
 	# A media player registered with BlueZ, which does nothing else: without
