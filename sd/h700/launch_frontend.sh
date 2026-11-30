@@ -104,7 +104,9 @@ fi
 if [ "$(uname -r)" = 4.9.170 ] && [ -d "$DIR/h700/usb-radio" ]; then
 	(
 		fwp=/sys/module/firmware_class/parameters/path
-		[ -z "$(cat $fwp 2> /dev/null)" ] && echo "$DIR/firmware/" > $fwp 2> /dev/null
+		# printf, not echo: the parameter keeps a raw string, newline and all, and
+		# a path ending in one finds no file (measured 2026-11-30: error -2).
+		[ -z "$(cat $fwp 2> /dev/null)" ] && printf %s "$DIR/firmware/" > $fwp 2> /dev/null
 		for m in btintel btbcm btrtl btusb rtl8xxxu; do
 			[ -d /sys/module/$m ] && continue
 			insmod "$DIR/h700/usb-radio/$m.ko" || echo "usb radio: $m did not load"
