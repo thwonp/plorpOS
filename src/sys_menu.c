@@ -52,8 +52,8 @@ int sys_menu_muse_rows(bool books, muse_src src, bool dlq, sm_muse_row *out)
 	 * Settings, where the row was, is not (plorpos-bn9.14). */
 	out[n++] = SMM_HOTKEYS;
 	/* Search (plorpos-vq4t), at the bottom below Hotkeys (owner): the
-	 * library on show; Podcasts has its own. */
-	if (src != MSRC_PODCASTS) out[n++] = SMM_SEARCH;
+	 * library on show; on Podcasts, shows and episodes (plorpos-fybd). */
+	out[n++] = SMM_SEARCH;
 	return n;
 }
 
