@@ -143,7 +143,7 @@ stage_package() {
 		while read -r d; do mkdir -p "$R/Roms/$d"; done
 	mkdir -p "$R/Bios" "$R/Saves"
 	cp "$ROOT/docs/install-flip.md" "$R/INSTALL-FLIP.md"
-	( cd "$R" && find . -type f ! -name MD5SUMS | sort | xargs md5sum > MD5SUMS )
+	( cd "$R" && find . -type f ! -name MD5SUMS -print0 | sort -z | xargs -0 md5sum > MD5SUMS )
 	mkdir -p "$OUT"; Z=$OUT/plorpOS-v$VER-miyoominiflip.zip; rm -f "$Z"
 	( cd "$R" && zip -qr "$Z" . -x '.DS_Store' '._*' )
 	echo "package: $Z ($(du -h "$Z" | cut -f1), $(wc -l < "$R/MD5SUMS") files)"
