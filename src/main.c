@@ -104,6 +104,7 @@
 #include <unistd.h>
 
 #define BATT_LOW_PCT   10   /* show the low-battery dot at or below this */
+#define BATT_WARN_MS 5000   /* the low-battery warning shows this long (plorpos-gmsm) */
 #define TEX_KEEP_NEAR   8   /* card textures kept around the cursor, in view  */
 #define TEX_KEEP_FAR    4   /* ...and around the cursor of a system you left  */
 
@@ -5097,6 +5098,8 @@ static void aout_retry_in_game(void)
 }
 
 
+static bool battery_warn_tick(void);
+
 static void on_game_tick(void)
 {
 #if defined(PLATFORM_RGDS)
@@ -5119,6 +5122,14 @@ static void on_game_tick(void)
 	g_poll_in_game = false;
 	plat_resident_quiet(musec_playing());
 	music_keys();
+	/* The low-battery warning over the game, as an unlock is (plorpos-gmsm). */
+	if (battery_warn_tick()) {
+		char p[CFG_STR * 2];
+
+		snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
+		if (notice_render("Battery 10%", "Plug in soon: powers off at 5%", p))
+			plat_resident_line("OVERLAY\tpath=%s\tms=%d", p, BATT_WARN_MS);
+	}
 
 	/* Play time. Writes at most one unsynced row and usually nothing, and
 	 * never an fsync: measured on the card, an fsync is 1.56 ms median but
@@ -5632,6 +5643,28 @@ static bool battery_low(void)
 	return g_batt_ok && !g_batt_charging && g_batt_pct <= BATT_LOW_PCT;
 }
 
+/* The low-battery warning (plorpos-gmsm): once, at 10% or under and not
+ * charging, that it powers off at 5% (plat_power_tap_or_hold does that). Said
+ * again only after a charge. Over every launcher screen for a few seconds
+ * (draw_chrome), or over the game (on_game_tick). */
+static const char BATT_WARN_MSG[] = "Battery 10%. Plug in soon: powers off at 5%";
+static bool   g_batt_warned;
+static Uint32 g_batt_warn_until;
+
+/* True the moment it fires, for the caller to show it where it can. */
+static bool battery_warn_tick(void)
+{
+	battery_poll();
+	if (!g_batt_ok) return false;
+	if (g_batt_charging) { g_batt_warned = false; return false; }
+	if (g_batt_warned || g_batt_pct > BATT_LOW_PCT) return false;
+	g_batt_warned = true;
+	g_batt_warn_until = SDL_GetTicks() + BATT_WARN_MS;
+	fprintf(stderr, "power: battery %d%%, warned\n", g_batt_pct);
+	ui_redraw_now();
+	return true;
+}
+
 /* BEGIN PolyForm-Noncommercial-1.0.0 - NextUI-derived: keep-awake on a USB host, NextUI's PWR_preventAutosleep. See NOTICE. */
 /* Charging, or attached to a computer (plat_usb_host) - cached. Both halves of Auto Off ask this - the shelf every
  * frame, the in-game tick ten times a second - and every call is two sysfs
@@ -5894,9 +5927,17 @@ static void draw_battery(SDL_Renderer *r)
 
 /* What goes over every launcher screen, last: the battery, then the volume or
  * brightness bar, which covers it while it shows. */
+static void toast_draw_r(SDL_Renderer *r, const char *msg, unsigned accent);
+
 static void draw_chrome(SDL_Renderer *r)
 {
 	draw_battery(r);
+	if (g_batt_warn_until && SDL_TICKS_PASSED(SDL_GetTicks(), g_batt_warn_until))
+		g_batt_warn_until = 0;
+	if (g_batt_warn_until) {
+		toast_draw_r(r, BATT_WARN_MSG, 0xE04848);
+		ui_redraw_at(g_batt_warn_until);
+	}
 	plat_draw_osd(r);
 }
 
@@ -6786,6 +6827,11 @@ static const char *muse_toast_now(void);
 
 static void toast_draw(app *a, const char *msg, unsigned accent)
 {
+	toast_draw_r(a->r, msg, accent);
+}
+
+static void toast_draw_r(SDL_Renderer *r, const char *msg, unsigned accent)
+{
 	TTF_Font *f = ui_font(UI_F_LIST);
 	SDL_Color ac = { (Uint8)(accent >> 16), (Uint8)(accent >> 8), (Uint8)accent, 255 };
 	char buf[160];
@@ -6797,10 +6843,10 @@ static void toast_draw(app *a, const char *msg, unsigned accent)
 	box = (SDL_Rect){ (TORTOS_SCREEN_W - w) / 2,
 	                  TORTOS_SCREEN_H - ui_font_line(UI_F_META) - GL_PAD * 3 - h, w, h };
 	in = (SDL_Rect){ box.x + 2, box.y + 2, box.w - 4, box.h - 4 };
-	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-	ui_round_rect(a->r, &box, h / 2, ac);
-	ui_round_rect(a->r, &in, h / 2 - 2, (SDL_Color){ 16, 18, 24, 240 });
-	ui_text(a->r, f, buf, TORTOS_SCREEN_W / 2, box.y + (h - line) / 2, 0, UI_TEXT);
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	ui_round_rect(r, &box, h / 2, ac);
+	ui_round_rect(r, &in, h / 2 - 2, (SDL_Color){ 16, 18, 24, 240 });
+	ui_text(r, f, buf, TORTOS_SCREEN_W / 2, box.y + (h - line) / 2, 0, UI_TEXT);
 }
 
 static void gl_draw(app *a, const gl_list *L)
@@ -23712,6 +23758,7 @@ static bool swivel_check(app *a)
 
 static pwr_action power_check(app *a)
 {
+	(void)battery_warn_tick();      /* drawn by draw_chrome */
 	pwr_action pa = plat_power_tap_or_hold(a->in.down[IN_POWER]);
 
 #if defined(PLATFORM_ROTATE)

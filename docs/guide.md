@@ -77,6 +77,13 @@ Charging or on a computer, the device never sleeps, suspends or powers off by
 itself. Auto Off, Auto Sleep and suspend wait until it is unplugged. Muse+'s
 Auto Screen Off still goes dark on time.
 
+### Low battery
+
+- At 10% a message says so, once per charge.
+- At 5% (for a minute, not charging) the device powers off cleanly: the game
+  is saved and resumes at the next start, as with Auto Off.
+- Only while awake. A device left asleep can still run flat.
+
 # The plorpOS menu
 
 MENU on the systems row: Play Time, Wi-Fi, Bluetooth ([Audio](#bluetooth)),
