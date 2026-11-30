@@ -1,17 +1,29 @@
-# Installing plorpOS on an Anbernic H700 (RG SP, RG34xxSP, RG35XX H, RG35XX SP)
+# Installing plorpOS on an Anbernic H700 (RG SP, RG34xxSP, RG35XX H, RG35XX SP, RG28XX)
 
-One zip runs on the **RG SP**, **RG34xxSP**, **RG35XX H** and **RG35XX SP**. You
-need the device, two microSD cards and a computer.
+One zip runs on the **RG SP**, **RG34xxSP**, **RG35XX H**, **RG35XX SP** and
+**RG28XX**. You need the device, one or two microSD cards and a computer.
+
+One card is simplest: plorpOS goes on BaseOS's own storage partition. With two
+cards, games and plorpOS live on the second card and BaseOS stays alone on the
+first.
 
 ### 1. BaseOS on the first card (TF1)
 
 Write the latest stable [BaseOS](https://github.com/pvaibhav/BaseOS/releases)
 for your model to a card, as BaseOS's instructions say. Latest stable BaseOS
 should work; this release was only tested against
-[1.4.0](https://github.com/pvaibhav/BaseOS/releases/tag/v1.4.0).
+[1.4.0](https://github.com/pvaibhav/BaseOS/releases/tag/v1.4.0) (the RG28XX
+against 1.5.4).
 
 Put it in the slot marked **TF1** and turn the device on once. It grows its
 storage, then says there is no frontend. Turn it off.
+
+### One card
+
+Put the TF1 card back in the computer. It shows a drive named **BASEOS**: unzip
+`plorpOS-v<version>-h700.zip` and copy everything inside it to the root of
+that drive. `System/` must be at the top level. Put the card back in TF1 and
+turn the device on. Skip steps 2-4.
 
 ### 2. Format the second card (TF2)
 
@@ -35,8 +47,9 @@ plorpOS in a few seconds.
 ### Base system
 
 plorpOS is the frontend for [BaseOS](https://github.com/pvaibhav/BaseOS), by
-Prashant Vaibhav. BaseOS lives on TF1 and starts the frontend it finds on TF2.
-plorpOS does not include or change BaseOS.
+Prashant Vaibhav. BaseOS lives on TF1 and starts the frontend it finds on TF2,
+or on its own BASEOS partition with one card. plorpOS does not include or
+change BaseOS.
 
 ### Models
 
@@ -46,10 +59,15 @@ plorpOS does not include or change BaseOS.
 | RG34xxSP | 720x480 | two | yes | `rg34xx` |
 | RG35XX H | 640x480 | two | no | `rg35xx` |
 | RG35XX SP | 640x480 | none | yes | `rg35xx` |
+| RG28XX | 640x480 (portrait panel, turned) | none | no | `rg28xx` |
 
 Saved Wi-Fi networks (with passwords) are in
-`.userdata/<device>/wpa_supplicant.conf` on TF2, logs in
+`.userdata/<device>/wpa_supplicant.conf` on the plorpOS card, logs in
 `.userdata/<device>/logs/`.
+
+The RG28XX has no Wi-Fi or Bluetooth, so the network features (downloads,
+scraping, sync, updates over Wi-Fi) are not available on it. plorpOS sets its
+panel to 60 Hz (from 57.7), so games run at full speed.
 
 ### Controls
 
@@ -104,8 +122,8 @@ PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 - 32-bit (box86) ports such as Shovel Knight run.
 - Ports built for a 720 px panel crop on the 640 px models. Apotris: switch its
   screen shape from 3:2 to 4:3 in its settings.
-- Ports that need a stick (Mindustry) can't be played on the RG SP or RG35XX
-  SP. On the RG35XX H the sticks and L3/R3 reach ports as a gamepad's.
+- Ports that need a stick (Mindustry) can't be played on the RG SP, RG35XX SP or
+  RG28XX. On the RG35XX H the sticks and L3/R3 reach ports as a gamepad's.
 
 ### Native PICO-8
 
@@ -137,7 +155,7 @@ nothing.
 
 ### Copy them to the card
 
-Put the TF2 card in a computer and copy into the folders above.
+Put the plorpOS card (TF2, or TF1 with one card) in a computer and copy into the folders above.
 
 ### Over Wi-Fi
 
@@ -162,26 +180,27 @@ Details: [guide](guide.md#check-for-update).
 ### By hand
 
 1. Unzip `plorpOS-v<version>-h700.zip`.
-2. Copy its contents onto the TF2 card, replacing what is there.
+2. Copy its contents onto the plorpOS card, replacing what is there.
 
 ### BaseOS
 
-BaseOS updates (`.bosupd` files) go on the root of the TF2 card. BaseOS
+BaseOS updates (`.bosupd` files) go on the root of the plorpOS card. BaseOS
 installs them on the next start. plorpOS leaves them alone.
 
 # Removing plorpOS
 
 ### Steps
 
-Delete `System/` and `plorpOS/` from the TF2 card. BaseOS then says there is no
+Delete `System/` and `plorpOS/` from the plorpOS card. BaseOS then says there is no
 frontend, as before.
 
 # FAQ
 
 ### It says ADD FRONTEND TO SD CARD
 
-BaseOS did not find `System/` on TF2. Check that the card is Master Boot Record
-(not GPT) and that `System/` is at the root, not inside a folder.
+BaseOS did not find `System/`. Check that `System/` is at the root of the card
+(or the BASEOS drive), not inside a folder, and that a second card is Master
+Boot Record (not GPT).
 
 ### I have a 1.9.x card (`TortOS/`). How do I update?
 

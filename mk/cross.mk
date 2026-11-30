@@ -199,6 +199,16 @@ $(BUILD)/portcompat.so: tools/portcompat.c
 	$(CC) -O2 $(CPU) -Wall -Wextra -std=gnu11 -shared -fPIC \
 		-o $@ $< -ldl
 
+# Preloaded into ports on a turned panel (RG28XX): raw-GL frames drawn turned.
+# Linked against GLES and EGL (stand-ins with their sonames: the blob is on
+# the device) so gl4es, pointed at it, finds every other name through it.
+$(BUILD)/glrot.so: tools/glrot.c
+	mkdir -p $(BUILD)/glrot-stub
+	echo | $(CC) -shared -x c - -o $(BUILD)/glrot-stub/libGLESv2.so -Wl,-soname,libGLESv2.so.2
+	echo | $(CC) -shared -x c - -o $(BUILD)/glrot-stub/libEGL.so -Wl,-soname,libEGL.so.1
+	$(CC) -O2 $(CPU) -Wall -Wextra -std=gnu11 -shared -fPIC \
+		-o $@ $< -ldl -Wl,--no-as-needed -L$(BUILD)/glrot-stub -lGLESv2 -lEGL
+
 $(BUILD)/setbright: tools/setbright.c
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(CPU) -Wall -std=gnu11 -o $@ $<

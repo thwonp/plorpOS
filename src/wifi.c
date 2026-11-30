@@ -255,6 +255,22 @@ static void net_time(bool on)
 }
 #endif
 
+#if defined(PLATFORM_H700)
+/* BaseOS's word on a built-in radio: BASEOS_WIFI=0 on the RG28XX. */
+static bool baseos_no_radio(void)
+{
+	char line[64];
+	bool no = false;
+	FILE *f = fopen("/etc/baseos-release", "r");
+
+	if (!f) return false;
+	while (fgets(line, sizeof line, f))
+		if (strncmp(line, "BASEOS_WIFI=0", 13) == 0) no = true;
+	fclose(f);
+	return no;
+}
+#endif
+
 bool wifi_up(void)
 {
 	char out[128];
@@ -262,6 +278,11 @@ bool wifi_up(void)
 
 	if (wpa(out, sizeof out, "ping", NULL, NULL, NULL) == 0 &&
 	    strstr(out, "PONG")) return true;
+#if defined(PLATFORM_H700)
+	/* No built-in radio and no USB adapter's wlan0: say so now, not after
+	 * the ~1 min of waits below for a radio that never comes (plorpos-7ny.44.5). */
+	if (access("/sys/class/net/" WLAN, F_OK) != 0 && baseos_no_radio()) return false;
+#endif
 
 #if defined(WIFI_OWN_DAEMON)
 	/* Our own daemon, on the card's config so saved networks survive a

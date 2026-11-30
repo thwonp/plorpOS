@@ -74,10 +74,20 @@ fi
 
 cd "$(dirname "$1")" || exit 1
 if [ -n "${PLORPOS_PM_GUI:-}" ]; then
+	# Its splash is LOVE, raw GL: turned like a port's on a turned panel.
+	[ "${SDL_PANEL_CCW:-0}" = 90 ] && export LD_PRELOAD=libglrot.so${LD_PRELOAD:+:$LD_PRELOAD}
 	bash "$@" plorpos
 else
 	# What BaseOS lacks that a port takes for granted (tools/portcompat.c).
 	export LD_PRELOAD=$HERE/portcompat.so${LD_PRELOAD:+:$LD_PRELOAD}
+	# A portrait panel shown landscape (RG28XX): raw-GL ports drawn turned
+	# (tools/glrot.c). Our SDL turns what its own renderer draws.
+	# libglrot.so is in lib/ and lib32/: each process finds its own. gl4es
+	# takes it as its GLES and EGL, which it passes through.
+	if [ "${SDL_PANEL_CCW:-0}" = 90 ]; then
+		LD_PRELOAD=libglrot.so:$LD_PRELOAD
+		export LIBGL_GLES=libglrot.so LIBGL_EGL=libglrot.so
+	fi
 	# Older port scripts source device_info.txt again after control.txt, and
 	# its probe names the system anew: the script is sourced with a RETURN
 	# trap that names ROCKNIX again each time a file it sources finishes

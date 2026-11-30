@@ -25,7 +25,7 @@ has grown into its own project.
 | Handheld | How plorpOS runs | Guide |
 |---|---|---|
 | TrimUI Brick, Brick Hammer, Brick Pro | From the card, on modified stock (for faster boot). One card works in all three | [Brick](docs/install-brick.md) |
-| Anbernic RG SP, RG34xxSP, RG35XX H, RG35XX SP | As the front end for [BaseOS](https://github.com/pvaibhav/BaseOS), on a second card | [H700](docs/install-h700.md) |
+| Anbernic RG SP, RG34xxSP, RG35XX H, RG35XX SP, RG28XX | As the front end for [BaseOS](https://github.com/pvaibhav/BaseOS), on its card or a second one | [H700](docs/install-h700.md) |
 | Anbernic RG DS | A card image (trimmed ROCKNIX). The internal system is never touched | [RG DS](docs/install-rgds.md) |
 | Anbernic RG Rotate | A card image ([base618](https://github.com/thwonp/base618), Linux). Android stays on the device | [RG Rotate](docs/install-rotate.md) |
 | GKD 350H Ultra | On [BasedOS](https://github.com/thwonp/BasedOS), installed beside the stock ROCKNIX | [GKD](docs/install-gkd350based.md) |
@@ -226,7 +226,7 @@ set for you. Actions: [the guide](docs/guide.md#hotkeys).
 
 | Device | Modifiers |
 |---|---|
-| Brick, RG SP, RG35XX SP, RG Rotate, Zero 40, Mini Flip | Menu, Select |
+| Brick, RG SP, RG35XX SP, RG28XX, RG Rotate, Zero 40, Mini Flip | Menu, Select |
 | Brick Pro, RG34xxSP, RG35XX H, Zero 28 | Menu, Select, L Stick Click |
 | GKD, RG DS | Menu, Home, Stick Click, Select |
 

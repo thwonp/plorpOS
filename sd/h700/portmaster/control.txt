@@ -51,6 +51,13 @@ get_controls() {
 }
 
 source $controlfolder/device_info.txt
+# The RG28XX's portrait panel is shown landscape (plorpos-7ny.44): our SDL
+# makes every window 640x480 and turns it, so ports size for that, not for
+# what fb0 says.
+if [ "${SDL_PANEL_CCW:-0}" = 90 ] && [ "${DISPLAY_HEIGHT:-0}" -gt "${DISPLAY_WIDTH:-0}" ]; then
+  export DISPLAY_WIDTH=$DISPLAY_HEIGHT DISPLAY_HEIGHT=$DISPLAY_WIDTH
+  export ASPECT_X=4 ASPECT_Y=3
+fi
 source $controlfolder/funcs.txt
 
 # Ports run bare on the framebuffer's GL, as they do on ROCKNIX's Panfrost,

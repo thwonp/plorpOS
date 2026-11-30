@@ -118,8 +118,49 @@ SDL_Renderer *plat_renderer(void) { return ren; }
 
 /* ---- video ----------------------------------------------------------- */
 
+/* A portrait panel shown landscape (the RG28XX, plorpos-7ny.44): launch_frontend.sh
+ * sets SDL_PANEL_CCW=90 from BaseOS's BASEOS_PANEL_ROTATION_CCW. The GL window's
+ * turn is our SDL's (mk/patches/sdl2-h700.patch); this surface is ours to turn. */
+static bool panel_ccw90(void)
+{
+	const char *e = getenv("SDL_PANEL_CCW");
+	return e && atoi(e) == 90;
+}
+
+/* 60 Hz on the RG28XX (plorpos-7ny.44.11): its vendor timing, 606x686 at
+ * 24 MHz, refreshes at 57.73 Hz, so 60 fps games ran ~4% slow paced to the
+ * panel. BaseOS PR #42 (spruceUI) shortens only the front porches, to 584x685
+ * = 59.994 Hz, in the boot package's device tree; until a BaseOS with it is
+ * on the card, the same two totals go into TCON LCD0 here, at start and after
+ * every wake (a resume programs the device tree's again). Only while the
+ * registers hold exactly that stock 480x640 timing, so every other panel - and
+ * a BaseOS that already sets 60 Hz - is left alone. Diatom reads the rate
+ * back from these registers. */
+#define TCON0_BASE   0x06511000UL
+#define TCON0_BASIC0 (0x48 / 4)   /* (x-1)<<16 | (y-1) */
+#define TCON0_BASIC1 (0x4c / 4)   /* (ht-1)<<16 | (hbp-1) */
+#define TCON0_BASIC2 (0x50 / 4)   /* (vt*2)<<16 | (vbp-1) */
+static void panel_60hz(void)
+{
+	int fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+	volatile uint32_t *t;
+
+	if (fd < 0) return;
+	t = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, TCON0_BASE);
+	close(fd);
+	if (t == MAP_FAILED) return;
+	if (t[TCON0_BASIC0] == ((479u << 16) | 639u) &&
+	    (t[TCON0_BASIC1] >> 16) == 605u && (t[TCON0_BASIC2] >> 16) == 1372u) {
+		t[TCON0_BASIC1] = (583u << 16) | (t[TCON0_BASIC1] & 0xfffu);
+		t[TCON0_BASIC2] = (1370u << 16) | (t[TCON0_BASIC2] & 0xfffu);
+		fprintf(stderr, "panel: 606x686 -> 584x685, 57.73 -> 59.99 Hz\n");
+	}
+	munmap((void *)t, 0x1000);
+}
+
 bool plat_video_init(void)
 {
+	panel_60hz();
 	/* The window is the panel's size, read off fb0: 720x480 on the RG SP,
 	 * 640x480 on the RG35XX H. Asked for 720 on a 640 panel, the launcher
 	 * laid out for 720 and the right 80 px were cropped. */
@@ -159,6 +200,12 @@ bool plat_video_init(void)
 		if (fd >= 0 && ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && v.xres > 0 && v.yres > 0) {
 			panel_w = (int)v.xres;
 			panel_h = (int)v.yres;
+			/* A portrait panel turned to landscape (RG28XX): SDL's GLES2
+			 * renderer turns each frame, so we draw landscape. */
+			if (panel_ccw90() && panel_h > panel_w) {
+				panel_w = (int)v.yres;
+				panel_h = (int)v.xres;
+			}
 		}
 		if (fd >= 0 && ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && v.yres_virtual > 2 * v.yres) {
 			two = v;
@@ -230,8 +277,9 @@ bool plat_video_init_over_child(void)
 	}
 	ov_fb = mmap(NULL, ov_fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, ov_fd, 0);
 	if (ov_fb == MAP_FAILED) ov_fb = NULL;
-	ov_surf = SDL_CreateRGBSurfaceWithFormat(0, (int)v.xres, (int)v.yres, 32,
-	                                         SDL_PIXELFORMAT_ARGB8888);
+	ov_surf = panel_ccw90()
+		? SDL_CreateRGBSurfaceWithFormat(0, (int)v.yres, (int)v.xres, 32, SDL_PIXELFORMAT_ARGB8888)
+		: SDL_CreateRGBSurfaceWithFormat(0, (int)v.xres, (int)v.yres, 32, SDL_PIXELFORMAT_ARGB8888);
 	ren = ov_surf ? SDL_CreateSoftwareRenderer(ov_surf) : NULL;
 	if (!ov_fb || !ren) {
 		fprintf(stderr, "overlay: %s\n", ov_fb ? SDL_GetError() : "mmap fb0 failed");
@@ -296,8 +344,18 @@ void plat_present(SDL_Renderer *r)
 		int y;
 
 		if (ioctl(ov_fd, FBIOGET_VSCREENINFO, &v) != 0 ||
-		    ((size_t)v.yoffset + (size_t)ov_surf->h) * ov_fix.line_length > ov_fix.smem_len)
+		    ((size_t)v.yoffset + v.yres) * ov_fix.line_length > ov_fix.smem_len)
 			return;
+		if ((int)v.yres == ov_surf->w && (int)v.xres == ov_surf->h && v.xres != v.yres) {
+			/* Turned: logical (x, y) is panel (y, yres - 1 - x). */
+			uint8_t *base = ov_fb + (size_t)v.yoffset * ov_fix.line_length + (size_t)v.xoffset * 4;
+			for (y = 0; y < ov_surf->h; y++) {
+				const uint32_t *s = (const uint32_t *)((uint8_t *)ov_surf->pixels + (size_t)y * (size_t)ov_surf->pitch);
+				for (int x = 0; x < ov_surf->w; x++)
+					*(uint32_t *)(base + (size_t)(ov_surf->w - 1 - x) * ov_fix.line_length + (size_t)y * 4) = s[x];
+			}
+			return;
+		}
 		for (y = 0; y < ov_surf->h; y++)
 			memcpy(ov_fb + ((size_t)v.yoffset + (size_t)y) * ov_fix.line_length +
 			       (size_t)v.xoffset * 4,
@@ -866,6 +924,7 @@ static bool suspend_mem(void)
 		if (fd >= 0) close(fd);
 		if (n == 3) {
 			fprintf(stderr, "sleep: resumed\n");
+			panel_60hz();
 			return true;
 		}
 		fprintf(stderr, "sleep: suspend refused: %s\n", strerror(errno));
