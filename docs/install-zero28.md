@@ -55,7 +55,7 @@ the 640x480 screen looks like the RG35XX H's.
 - The host key is made on first start and kept in `plorpOS/ssh/`.
 - No sftp, so `scp` fails. Use `ssh root@<zero28> 'cat > /path' < file`.
 
-### USB and DACs
+### USB, DACs and Bluetooth
 
 - **System Settings > USB Debugging** keeps the USB port in device mode for adb
   (from the next boot). Off on a fresh card. Without it, a computer's cable can
@@ -65,6 +65,11 @@ the 640x480 screen looks like the RG35XX H's.
   changing it). With a DAC in, adb is gone.
 - After sleep the DAC takes about 5 s to come back; sound before then plays on
   the speaker.
+- **Bluetooth** needs a USB dongle: the Zero 28 has none of its own. Plug it
+  into the OTG port (USB Debugging off), at boot or later, and turn it on under
+  **MENU > Bluetooth**. Tested with a CSR8510 dongle; Realtek USB dongles
+  (RTL8761B and others) are untested. A bulky OTG adapter that doesn't seat
+  fully in the port leaves the dongle undetected.
 
 ### Ports
 
@@ -79,7 +84,7 @@ not the PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 
 ### Limitations
 
-- No Bluetooth (no antenna), touch screen or rumble.
+- No built-in Bluetooth (use a USB dongle), touch screen or rumble.
 - Native PICO-8 needs your own `pico8_64` and `pico8.dat` in `Bios/`. Without
   them, PICO-8 carts play on fake08.
 - Plex downloads each track before playing it.

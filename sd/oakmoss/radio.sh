@@ -16,8 +16,14 @@
 # its write never returned (2 hangs in 10 pause/resume cycles; 0 in 30 with it;
 # plorpos-auv.6.1). And this kernel has no driver for the device tree's
 # btlpm node, so nothing raises bt_wake (PL4, gpio 356) and the chip never
-# answers the attach; bt_on raises it by hand. The Zero 28 has
-# no antenna: bt_on/bt_off are no-ops there.
+# answers the attach; bt_on raises it by hand.
+#
+# The Zero 28 has no Bluetooth chip, only USB dongles (plorpos-0bko): btusb,
+# which launch.sh loads. bt_on starts the stack whether or not one is plugged
+# in, with AutoEnable on (bt_stack: oakMOSS's main.conf leaves it off) so
+# BlueZ powers a dongle up when it appears. Not hciconfig: bringing hci0 up
+# behind BlueZ's back left it unlisted to bluetoothd for good ("No default
+# controller", 2026-11-30). No rail, GPIO or UART there.
 
 WPA_SOCK=/var/run/wpa_supplicant
 BOARD=$(cat /usr/magicx/device)
@@ -72,11 +78,6 @@ radio_off() { wifi_stop_once; }
 BT_RECONNECT_PIDFILE=/tmp/tortos_bt_reconnect.pid
 BT_WAKE=356     # PL4, the btlpm node's bt_wake
 
-if [ "$BOARD" = zero28 ]; then
-bt_on() { :; }
-bt_off() { :; }
-else
-
 bt_stop_proc() {
 	killall -q "$1" 2> /dev/null
 	n=0
@@ -120,6 +121,7 @@ bt_off() {
 	bt_stop_proc bluealsa
 	bt_stop_proc bluetoothd
 	hciconfig hci0 down 2> /dev/null
+	[ "$BOARD" = zero28 ] && return 0
 	bt_stop_proc hciattach
 	rfkill block bluetooth 2> /dev/null
 	bt_rail 0
@@ -139,6 +141,13 @@ bt_a2dp_ready() {
 }
 
 bt_on() {
+	if [ "$BOARD" = zero28 ]; then
+		rfkill unblock bluetooth 2> /dev/null
+		[ -d /sys/class/bluetooth/hci0 ] ||
+			echo "bt: no adapter yet, waiting for a USB one" >> "$LOGS_PATH/tortos.log"
+		bt_stack
+		return
+	fi
 	bt_wake 1
 	bt_rail 0; sleep 1; bt_rail 1; sleep 1
 	rfkill unblock bluetooth 2> /dev/null
@@ -163,6 +172,12 @@ bt_on() {
 		return 1
 	fi
 	hciconfig hci0 up 2> /dev/null
+	bt_stack
+}
+
+# The daemons and the reconnect loop, once an adapter is up (or, on the
+# Zero 28, before one is plugged in).
+bt_stack() {
 	# A headset's buttons: BlueZ presses them on a uinput keyboard, and the
 	# Zero 40's kernel has no uinput (plorpos-auv.6). uinput.ko is the oakMOSS
 	# 4.9.191 tree's drivers/input/misc/uinput.c built as an external module
@@ -171,16 +186,32 @@ bt_on() {
 		insmod "$TORTOS_DIR/uinput.ko" 2>> "$LOGS_PATH/tortos.log"
 	# oakMOSS's dbus is up from boot (S10dbus). Bonds: BlueZ 5.54 keeps them
 	# in /etc/lib/bluetooth, on the overlay, as on the Brick.
+	btconf=
+	if [ "$BOARD" = zero28 ]; then
+		printf '[Policy]\nAutoEnable=true\n' > /tmp/tortos-bt-main.conf
+		btconf="-f /tmp/tortos-bt-main.conf"
+	fi
 	pidof bluetoothd > /dev/null ||
-		setsid /usr/bin/bluetoothd -n > /dev/null 2>&1 < /dev/null &
+		setsid /usr/bin/bluetoothd -n $btconf > /dev/null 2>&1 < /dev/null &
 	pidof bluealsa > /dev/null ||
 		setsid bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume --keep-alive=5 \
 			> /dev/null 2>&1 < /dev/null &
 	sleep 3          # both profiles registered with BlueZ before any connect
 	bt_player
+	# One loop only: the menu can start the stack while it is up and waiting
+	# for a dongle. (BusyBox's `kill -0 ""` succeeds: empty pid ruled out.)
+	p=$(cat "$BT_RECONNECT_PIDFILE" 2> /dev/null)
+	[ -n "$p" ] && kill -0 "$p" 2> /dev/null && return 0
 	setsid /bin/sh -c '. "$0" && bt_reconnect' "$TORTOS_DIR/radio.sh" \
 		> /dev/null 2>&1 < /dev/null &
 	echo $! > "$BT_RECONNECT_PIDFILE"
+}
+
+# BlueZ has hci0 and its media interface (what A2DP and btplayer need).
+bt_adapter_ready() {
+	timeout -t 5 bluetoothctl list 2> /dev/null | grep -q '^Controller' &&
+		dbus-send --system --print-reply --dest=org.bluez /org/bluez/hci0 \
+			org.freedesktop.DBus.Introspectable.Introspect 2> /dev/null | grep -q 'org.bluez.Media1'
 }
 
 bt_link_set() {
@@ -192,12 +223,41 @@ bt_link_set() {
 # (/tmp/tortos_btsink). The Brick's bt_reconnect, line for line: its comments
 # say why each rule is there.
 bt_reconnect() {
-	adapter=$(hciconfig hci0 2> /dev/null | sed -n 's/.*BD Address: \([0-9A-F:]*\).*/\1/p')
-	[ -n "$adapter" ] || return 0
 	latest=
 	prev_links=
 	soon=0
 	while :; do
+		# Every pass: a USB adapter (the Zero 28's) comes and goes, and a
+		# different dongle has its own address and so its own bonds.
+		adapter=$(hciconfig hci0 2> /dev/null | sed -n 's/.*BD Address: \([0-9A-F:]*\).*/\1/p')
+		if [ -z "$adapter" ]; then
+			rm -f /tmp/tortos_btsink
+			hidden=0; rebinds=0
+			sleep 2
+			continue
+		fi
+		# A USB dongle freshly enumerated (plugged in, or back from a sleep)
+		# can fail the kernel's first power-on silently: hci0 is there but
+		# never offered to bluetoothd ("No default controller"), up or down -
+		# or offered without its Media1, so no A2DP and btplayer fails every
+		# pass. Re-binding btusb registers it again, and that one works (Zero
+		# 28 + CSR8510, 4 of 12 enumerations, 2026-11-30). Twice at most per
+		# plug-in; nothing else until it is ready.
+		if pidof bluetoothd > /dev/null && ! bt_adapter_ready; then
+			hidden=$((${hidden:-0} + 1))
+			intf=$(basename "$(readlink -f /sys/class/bluetooth/hci0/device)")
+			if [ $hidden -ge 3 ] && [ "${rebinds:-0}" -lt 2 ] &&
+			   [ -e "/sys/bus/usb/drivers/btusb/$intf" ]; then
+				echo "bt: $intf not offered to bluetoothd, rebinding btusb" >> "$LOGS_PATH/tortos.log"
+				echo "$intf" > /sys/bus/usb/drivers/btusb/unbind
+				sleep 1
+				echo "$intf" > /sys/bus/usb/drivers/btusb/bind
+				hidden=0; rebinds=$((${rebinds:-0} + 1))
+			fi
+			sleep 2
+			continue
+		fi
+		hidden=0
 		bt_player
 		connected=
 		bonds=
@@ -250,9 +310,8 @@ bt_reconnect() {
 			n=$((n + 1))
 			bt_link_set
 			[ "$BT_LINKS" = "$was" ] || break
+			[ -d /sys/class/bluetooth/hci0 ] || break   # unplugged
 		done
 		rm -f /tmp/tortos_btpass
 	done
 }
-
-fi

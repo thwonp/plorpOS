@@ -149,10 +149,15 @@ elif [ "$PLATFORM" = zero40 ] || [ "$PLATFORM" = zero28 ]; then
 	cp "$OB/dropbearmulti" "$P/"          # ssh: oakMOSS has no server (sd/oakmoss/ssh.sh)
 	[ -f "$OB/curl" ] || { echo "no $OB/curl; run mk/build-curl-zero40.sh" >&2; exit 1; }
 	cp "$OB/curl" "$P/"                   # oakMOSS has no curl: net.c finds this one beside cacert.pem
-	if [ "$PLATFORM" = zero40 ]; then     # Bluetooth (plorpos-auv.6); the Zero 28 has no antenna
-		cp "$B/btplayer" "$P/"            # a headset's volume reports and buttons (tools/btplayer.c)
-		cp "$ROOT/sd/tortos/bt-alsa.sh" "$P/" # one ALSA PCM per bonded headset, as on the Brick
+	cp "$B/btplayer" "$P/"                # Bluetooth: a headset's volume reports and buttons (tools/btplayer.c)
+	cp "$ROOT/sd/tortos/bt-alsa.sh" "$P/" # one ALSA PCM per bonded headset, as on the Brick
+	if [ "$PLATFORM" = zero40 ]; then     # the XR829 (plorpos-auv.6)
 		cp "$ROOT/sd/oakmoss/uinput.ko" "$P/" # headset buttons: the kernel has no uinput (radio.sh)
+	else                                  # the Zero 28: USB dongles only (plorpos-0bko)
+		mkdir -p "$P/usb-bt" "$P/firmware/licenses"
+		cp "$ROOT/sd/oakmoss/usb-bt/"*.ko "$P/usb-bt/"
+		cp -r "$ROOT/sd/h700/firmware/rtl_bt" "$P/firmware/"   # Realtek USB Bluetooth (btrtl)
+		cp "$ROOT/sd/h700/firmware/licenses/LICENCE.rtlwifi_firmware.txt" "$P/firmware/licenses/"
 	fi
 	mkdir -p "$P/usb-audio"               # USB DACs: oakMOSS ships no USB audio modules, launch.sh loads these (plorpos-czp)
 	cp "$ROOT/sd/oakmoss/usb-audio/"*.ko "$P/usb-audio/"

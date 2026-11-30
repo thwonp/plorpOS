@@ -24,8 +24,9 @@
 #include "wifi.h"
 #include "audioout.h"
 
-/* Bluetooth: none on the Flip (f1p.57) or the Zero 28 (no antenna, plorpos-08c). */
-#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ZERO28)
+/* Bluetooth: none on the Flip (f1p.57). The Zero 28 has no chip of its own but
+ * takes a USB dongle (plorpos-0bko). */
+#if !defined(PLATFORM_MIYOO)
 #define SYS_HAS_BT 1
 #else
 #define SYS_HAS_BT 0
