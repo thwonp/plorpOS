@@ -6326,9 +6326,16 @@ enum { GL_KEY_ARTISTS = -1, GL_KEY_PLAYLISTS = -2, GL_KEY_TRACKS = -3,
  * (plorpos-auv.3); 0 where the art is beside it. */
 typedef struct { int top, bottom, row_h, rows, col_w, pane_x, pane_w, art_top, art_h; } gl_geom;
 
+/* Moving a playlist on the Playlists tab (plorpos-nrw4): the highlight goes
+ * purple and the footer is the help for the move. */
+static bool g_pl_move;
+static int g_pl_move_from;           /* the row it was lifted from */
+#define PL_MOVE_HELP "Up/Down: move   A: place   B: cancel"
+static bool gl_moving(const gl_list *L) { return g_pl_move && L->key == GL_KEY_PLAYLISTS; }
+
 static int gl_footer_h(const gl_list *L)
 {
-	return L->ntabs > 0 || L->nhelp > 0 || L->npbar ? ui_font_line(UI_F_META) + GL_PAD / 2 : 0;
+	return gl_moving(L) || L->ntabs > 0 || L->nhelp > 0 || L->npbar ? ui_font_line(UI_F_META) + GL_PAD / 2 : 0;
 }
 
 /* Where the battery's corner starts (draw_battery's disc), for a header that
@@ -6709,7 +6716,7 @@ static void gl_draw(app *a, const gl_list *L)
 		int tw = g.col_w - (tx - GL_PAD);
 
 		if (i == cur) {
-			SDL_Color hc = ac;
+			SDL_Color hc = gl_moving(L) ? (SDL_Color){ 142, 84, 204, 255 } : ac;   /* purple while it moves */
 
 			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 			hc.a = 210;
@@ -6801,7 +6808,10 @@ static void gl_draw(app *a, const gl_list *L)
 			if (done.w > 0) ui_round_rect(a->r, &done, 0, ac);
 		}
 	}
-	if (L->ntabs > 0) gl_draw_footer(a, L);
+	if (gl_moving(L))
+		ui_text(a->r, ui_font(UI_F_META), PL_MOVE_HELP, TORTOS_SCREEN_W / 2,
+		        TORTOS_SCREEN_H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
+	else if (L->ntabs > 0) gl_draw_footer(a, L);
 	else if (L->npbar) gl_draw_npbar(a, L);
 	else if (L->nhelp > 0) {
 		int y = TORTOS_SCREEN_H - GL_PAD - ui_font_line(UI_F_META), total = 0, x;
@@ -18274,11 +18284,11 @@ static void muse_pl_dir(char *out, size_t n)
 }
 
 /* Most Played, the smart playlist (plorpos-637q): row 0 of Local Music's,
- * Plex's and Jellyfin's Playlists tab unless hidden there; `g_pl_most` says
- * the row is there. A server's own smart playlists hide the same way: X says
+ * Plex's and Jellyfin's Playlists tab unless hidden there; `g_pl_most_at` says
+ * where the row is. A server's own smart playlists hide the same way: X says
  * Hide, UI Settings > Hidden Playlists shows them again. The names hidden on
  * a Source, one a line, in "muse.hidepl.<source>" on the device. */
-static bool g_pl_most;
+static int g_pl_most_at = -1;     /* the row Most Played is on, or -1 */
 static void muse_hidepl_key(muse_src s, char *key, size_t n) { snprintf(key, n, "muse.hidepl.%s", MSRC_KEY[s]); }
 
 static bool muse_pl_hidden(muse_src s, const char *name)
@@ -18325,7 +18335,64 @@ static int muse_most_src(void)
 	if (g_muse_abs || g_muse_pod || muse_books_shown() || muse_local_none()) return -1;
 	return srv_of(muse_src_saved()) ? -1 : (int)MSRC_MUSIC;
 }
-static bool muse_pl_is_most(int i) { return g_pl_most && i == 0; }
+/* The Playlists tab in the owner's order (plorpos-nrw4): the names in
+ * "muse.plorder.<source>", a line each. Those not in it - a new playlist -
+ * follow, by name; Most Played, never moved, leads. Stable. */
+#define PL_ORDER_BUF 4096
+static void muse_pl_order(muse_src s)
+{
+	char key[40], v[PL_ORDER_BUF];
+	int rank[PL_SHOW_MAX];
+	pl_info tmp[PL_SHOW_MAX];
+	int idx[PL_SHOW_MAX], n = g_npls;
+
+	snprintf(key, sizeof key, "muse.plorder.%s", MSRC_KEY[s]);
+	db_get_str(db_dev(), key, v, sizeof v, "");
+	for (int i = 0; i < n; i++) {
+		char *p = v;
+		int r = 0;
+
+		rank[i] = !strcmp(g_pls[i].name, MOST_NAME) ? -1 : 1 << 20;
+		for (; *p; r++) {
+			char *nl = strchr(p, '\n');
+			size_t l = nl ? (size_t)(nl - p) : strlen(p);
+
+			if (l == strlen(g_pls[i].name) && !strncmp(p, g_pls[i].name, l)) { rank[i] = r; break; }
+			if (!nl) break;
+			p = nl + 1;
+		}
+		idx[i] = i;
+	}
+	for (int i = 1; i < n; i++) {                    /* insertion sort: stable */
+		int k = idx[i], j = i - 1;
+
+		while (j >= 0 && rank[idx[j]] > rank[k]) { idx[j + 1] = idx[j]; j--; }
+		idx[j + 1] = k;
+	}
+	for (int i = 0; i < n; i++) tmp[i] = g_pls[idx[i]];
+	memcpy(g_pls, tmp, sizeof g_pls[0] * (size_t)n);
+}
+
+/* The order as it stands on screen, kept. */
+static void muse_pl_order_save(muse_src s)
+{
+	char key[40], out[PL_ORDER_BUF];
+	size_t o = 0;
+
+	snprintf(key, sizeof key, "muse.plorder.%s", MSRC_KEY[s]);
+	out[0] = '\0';
+	for (int i = 0; i < g_npls; i++) {
+		size_t l = strlen(g_pls[i].name);
+
+		if (o + l + 2 >= sizeof out) break;      /* the rest follow by name */
+		memcpy(out + o, g_pls[i].name, l);
+		o += l;
+		out[o++] = '\n';
+		out[o] = '\0';
+	}
+	db_set_str(db_dev(), key, out);
+}
+static bool muse_pl_is_most(int i) { return i >= 0 && i == g_pl_most_at; }
 
 static void muse_playlists_load(void)
 {
@@ -18345,7 +18412,7 @@ static void muse_playlists_load(void)
 			if (msrv_pl_downloaded(g_srv, g_pls[i].name)) g_pls[kept++] = g_pls[i];
 		g_npls = kept;
 	}
-	g_pl_most = false;
+	g_pl_most_at = -1;
 	{
 		int ms = muse_most_src();
 
@@ -18360,12 +18427,16 @@ static void muse_playlists_load(void)
 			memmove(&g_pls[1], &g_pls[0], sizeof g_pls[0] * (size_t)g_npls);
 			g_pls[0] = (pl_info){ MOST_NAME, 0 };
 			g_npls++;
-			g_pl_most = true;
+		}
+		if (ms >= 0) muse_pl_order((muse_src)ms);        /* the owner's order, else Most Played first */
+	}
+	for (int i = 0; i < g_npls; i++) {
+		snprintf(g_pl_val[i], sizeof g_pl_val[i], "%d", g_pls[i].n);
+		if (!strcmp(g_pls[i].name, MOST_NAME) && g_pls[i].n == 0 && muse_most_src() >= 0) {
+			g_pl_val[i][0] = '\0';                       /* no count: it is built when opened */
+			g_pl_most_at = i;
 		}
 	}
-	for (int i = 0; i < g_npls; i++)
-		snprintf(g_pl_val[i], sizeof g_pl_val[i], "%d", g_pls[i].n);
-	if (g_pl_most) g_pl_val[0][0] = '\0';      /* no count: it is built when opened */
 }
 
 /* A word for two seconds, on whatever list is up. */
@@ -21040,6 +21111,47 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 			pwr_action pa = power_check(a);
 			if (pa == PWR_POWEROFF) { muse_power(a); break; }
 		}
+		/* A playlist being moved (plorpos-nrw4): Up and Down carry it, A places
+		 * it, B puts it back where it was; nothing else is heard until then. */
+		if (g_pl_move) {
+			if (!lists || books || n < 2) g_pl_move = false;
+			else {
+				int p = g_mls_psel;
+
+				if (in_repeat(&a->in, IN_UP) && p > 0) {
+					pl_info t = g_pls[p]; char tv[sizeof g_pl_val[0]];
+
+					g_pls[p] = g_pls[p - 1]; g_pls[p - 1] = t;
+					memcpy(tv, g_pl_val[p], sizeof tv);
+					memcpy(g_pl_val[p], g_pl_val[p - 1], sizeof tv);
+					memcpy(g_pl_val[p - 1], tv, sizeof tv);
+					if (g_pl_most_at == p) g_pl_most_at = p - 1; else if (g_pl_most_at == p - 1) g_pl_most_at = p;
+					g_mls_psel = p - 1;
+				}
+				if (in_repeat(&a->in, IN_DOWN) && p < n - 1) {
+					pl_info t = g_pls[p]; char tv[sizeof g_pl_val[0]];
+
+					g_pls[p] = g_pls[p + 1]; g_pls[p + 1] = t;
+					memcpy(tv, g_pl_val[p], sizeof tv);
+					memcpy(g_pl_val[p], g_pl_val[p + 1], sizeof tv);
+					memcpy(g_pl_val[p + 1], tv, sizeof tv);
+					if (g_pl_most_at == p) g_pl_most_at = p + 1; else if (g_pl_most_at == p + 1) g_pl_most_at = p;
+					g_mls_psel = p + 1;
+				}
+				if (a->in.pressed[IN_ACCEPT]) {
+					if (muse_most_src() >= 0) muse_pl_order_save((muse_src)muse_most_src());
+					g_pl_move = false;
+					muse_toast("Moved");
+				} else if (a->in.pressed[IN_BACK]) {
+					g_pl_move = false;
+					g_npls = -1;
+					muse_playlists_load();
+					g_mls_psel = g_pl_move_from < g_npls ? g_pl_move_from : 0;
+				}
+				ui_redraw_now();
+				goto move_draw;
+			}
+		}
 		if (a->in.pressed[IN_SWITCHER] && muse_hold_acts()) {
 			if (muse_switch_unwind(a)) break;
 			continue;
@@ -21206,10 +21318,12 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 #else
 		if (a->in.pressed[IN_X] && lists && !books && n > 0) {
 #endif
-			const char *opts[3] = { "Delete", "Rename", NULL };
+			enum { PO_DELETE, PO_RENAME, PO_DOWNLOAD, PO_HIDE, PO_MOVE };
+			const char *opts[4];
+			int ids[4];
 			char d[CFG_STR * 2 + 32], name[PL_NAME_MAX], to[PL_NAME_MAX], msg[200];
 			bool dled, most, smart;
-			int k, nopt;
+			int k, nopt = 0;
 
 			muse_pl_dir(d, sizeof d);
 			snprintf(name, sizeof name, "%s", g_pls[g_mls_psel].name);
@@ -21218,19 +21332,26 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 			 * change: Hide, not Delete; UI Settings > Hidden Playlists brings
 			 * them back. */
 			smart = most || (g_srv && msrv_pl_smart(g_srv, name));
-			/* On a server a third: its tracks copied to the card, and kept
+			/* On a server a download: its tracks copied to the card, and kept
 			 * in step (plorpos-5eq.7). */
 			dled = g_srv && !most && msrv_pl_downloaded(g_srv, name);
-			if (smart) {
-				opts[0] = "Hide";
-				opts[1] = g_srv && !most ? (dled ? "Remove Download" : "Download Playlist") : NULL;
-				nopt = opts[1] ? 2 : 1;
-			} else {
-				if (g_srv) opts[2] = dled ? "Remove Download" : "Download Playlist";
-				nopt = g_srv ? 3 : 2;
+			if (smart) { opts[nopt] = "Hide"; ids[nopt++] = PO_HIDE; }
+			else {
+				opts[nopt] = "Delete"; ids[nopt++] = PO_DELETE;
+				opts[nopt] = "Rename"; ids[nopt++] = PO_RENAME;
 			}
+			if (muse_most_src() >= 0 && g_npls > 1) { opts[nopt] = "Move"; ids[nopt++] = PO_MOVE; }
+			if (g_srv && !most) { opts[nopt] = dled ? "Remove Download" : "Download Playlist"; ids[nopt++] = PO_DOWNLOAD; }
 			k = muse_pick_run(a, name, opts, nopt);
-			if (smart && k == 0) {
+			k = k >= 0 && k < nopt ? ids[k] : -1;
+			if (k == PO_MOVE) {
+				/* Up and Down carry the row, A places it, B puts it back. */
+				g_pl_move = true;
+				g_pl_move_from = g_mls_psel;
+				ui_redraw_now();
+				continue;
+			}
+			if (k == PO_HIDE) {
 				int ms = muse_most_src();
 
 				if (ms >= 0) {
@@ -21243,15 +21364,14 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 				ui_redraw_now();
 				continue;
 			}
-			if (smart && k == 1) k = 2;
-			if (k == 2) {
+			if (k == PO_DOWNLOAD) {
 				if (!dled && muse_net_why()) muse_toast(muse_net_why());
 				else if (!dled && g_srv_src == MSRC_PLEX && plex_allow_sync() == 0) muse_toast(PLEX_NO_SYNC);
 				else {
 					msrv_pl_download(g_srv, name, !dled);
 					muse_toast(dled ? "Download removed" : "Downloading");
 				}
-			} else if ((k == 0 || k == 1) && g_srv && msrv_favs_on(g_srv) && !strcmp(name, msrv_favs_name(g_srv))) {
+			} else if ((k == PO_DELETE || k == PO_RENAME) && g_srv && msrv_favs_on(g_srv) && !strcmp(name, msrv_favs_name(g_srv))) {
 				/* The server's favorites: deleting it would unfavorite them all */
 				char fm[64];
 
@@ -21259,7 +21379,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 				muse_toast(fm);
 			} else if (k >= 0 && !muse_pl_editable(name)) {
 				/* said why */
-			} else if (k == 0) {
+			} else if (k == PO_DELETE) {
 				snprintf(msg, sizeof msg, "Delete \"%s\"?", name);
 				if (confirm_panel(a, "Delete Playlist", msg, "Delete")) {
 					bool ok = pl_delete(d, name);
@@ -21270,10 +21390,12 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 					muse_playlists_load();
 					if (g_mls_psel >= g_npls) g_mls_psel = g_npls > 0 ? g_npls - 1 : 0;
 				}
-			} else if (k == 1) {
+			} else if (k == PO_RENAME) {
 				snprintf(to, sizeof to, "%s", name);
 				if (muse_name_prompt(a, "Rename Playlist", to, (int)sizeof to) && strcmp(to, name)) {
 					if (pl_rename(d, name, to)) {
+						snprintf(g_pls[g_mls_psel].name, sizeof g_pls[0].name, "%s", to);
+						if (muse_most_src() >= 0) muse_pl_order_save((muse_src)muse_most_src());   /* keeps its place */
 						snprintf(msg, sizeof msg, "Renamed to %s", to);
 						if (g_srv) msrv_pl_renamed(g_srv, name, to);
 					}
@@ -21297,6 +21419,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 			continue;
 		}
 
+move_draw:
 		if (screen_draw_due(a, &pace, (Uint32)(tab * 7919 + *cur * 31 + drilled * 3 +
 		                                      g_muse_favs + n * 131 + (muse_toast_now() != NULL)))) {
 			ft1 = g_ft ? ft_us() : 0;
