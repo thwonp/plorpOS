@@ -12849,7 +12849,7 @@ static const char *const BT_QUALITY_LABEL[] = { "High", "Balanced", "Most Stable
 
 static int bt_quality(void)
 {
-	int q = db_get_int(db_dev(), "bt.quality", 0);
+	int q = db_get_int(db_dev(), "bt.quality", 1);
 
 	return q >= 0 && q < BT_QUALITY_COUNT ? q : 0;
 }

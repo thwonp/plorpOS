@@ -129,16 +129,17 @@ bt_off() {
 
 # bluealsa as the settings ask (plorpos-g50z): see sd/h700/radio.sh's
 # bt_alsa_start. BT_QUALITY in boot.env: 0 High (bluealsa's default),
-# 1 Balanced, 2 Most Stable; bluealsa 4.0 takes names.
+# 1 Balanced (the default, also when unset), 2 Most Stable; bluealsa 4.0 takes names.
 bt_alsa_quality() {
 	case $(. "$USERDATA_PATH/boot.env" 2> /dev/null; echo "$BT_QUALITY") in
-	1) echo --sbc-quality=medium ;;
+	0) ;;
 	2) echo --sbc-quality=low ;;
+	*) echo --sbc-quality=medium ;;
 	esac
 }
 
 # A new Bluetooth Quality: the headset let go first (bt_off's order), bluealsa
-# restarted with it, and bt_reconnect brings the headset back at it.
+# restarted with it, and bt_dial brings the headset back at it.
 bt_alsa_restart() {
 	pidof bluealsa > /dev/null || return 0
 	macs=$(hcitool con 2> /dev/null | awk '/ACL/{print $3}')

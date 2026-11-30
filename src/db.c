@@ -720,7 +720,7 @@ bool db_write_boot_env(void)
 	 * default" by seeding, which is why this is four lines and launch.sh no
 	 * longer needs a fallback for each one. */
 	db_get_str(g_lib, "timezone", tz, sizeof tz, "America/New_York");
-	btq = db_get_int(g_dev, "bt.quality", 0);
+	btq = db_get_int(g_dev, "bt.quality", 1);
 	n = snprintf(body, sizeof body,
 	             "# Written by TortOS from the settings database. Derived, not\n"
 	             "# authoritative: delete it and the next settings change\n"

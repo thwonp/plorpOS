@@ -136,19 +136,19 @@ bt_off() {
 # 30 s after the last player lets go, so a pause and play, or Muse handing
 # the headset to a game, reuse it instead of setting the stream up again.
 # --sbc-quality is Muse's Bluetooth Quality row (boot.env BT_QUALITY: 0 High,
-# bluealsa's default, 1 Balanced, 2 Most Stable): fewer bits per packet leave
+# bluealsa's default, 1 Balanced (the default, also when unset), 2 Most Stable): fewer bits per packet leave
 # a weak or busy link more room to resend. v4's names, not v3's numbers.
 bt_alsa_start() {
 	case $(. "$USERDATA_PATH/boot.env" 2> /dev/null; echo "$BT_QUALITY") in
-	1) q=--sbc-quality=medium ;;
+	0) q= ;;
 	2) q=--sbc-quality=low ;;
-	*) q= ;;
+	*) q=--sbc-quality=medium ;;
 	esac
 	setsid bluealsa -p a2dp-source --a2dp-volume --keep-alive=30 $q > /dev/null 2>&1 < /dev/null &
 }
 
 # A new Bluetooth Quality: the headset is let go first (bt_off says why the
-# order matters), bluealsa restarts with it, and bt_reconnect brings the
+# order matters), bluealsa restarts with it, and bt_dial brings the
 # headset back - its stream is set up again at the new quality.
 bt_alsa_restart() {
 	pidof bluealsa > /dev/null || return 0
