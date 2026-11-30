@@ -630,6 +630,8 @@ bool plat_lid_opened(void)
 	return was;
 }
 
+static void bl_resume_retry(void);
+
 void plat_input_poll(in_state *st)
 {
 	SDL_Event e;
@@ -643,6 +645,7 @@ void plat_input_poll(in_state *st)
 		if (e.type == SDL_QUIT) st->quit_requested = true;
 	pad_read(st);
 	power_read(st);
+	bl_resume_retry();
 }
 
 /* No LEDs to darken. */
@@ -780,6 +783,33 @@ void mute_forget(void) { }
 void plat_mute_switch_lock(bool lock) { (void)lock; }
 bool plat_hold_switch(void) { return false; }
 
+/* The display driver ignores a write of the value it already holds, so the
+ * first write after dark goes through a neighbouring value. And for a
+ * moment after a deep sleep it drops brightness writes while saying they
+ * took (the panel stays dark, its sysfs says lit), so the level is written
+ * again every 30 ms for the first 2 s: the screen comes on as soon as
+ * the panel can (plorpos-584o, RG34XXSP 2026-11-30: the write at +3 ms
+ * was lost, one by +500 ms lit). */
+static bool bl_dark = true;
+static unsigned bl_resumed_at;           /* 0: no resume to follow up */
+#define BL_RESUME_MS  2000
+#define BL_RETRY_MS   30
+
+static void bl_resume_retry(void)
+{
+	static unsigned next;
+	unsigned now;
+
+	if (!bl_resumed_at) return;
+	now = plat_now_ms();
+	if (now - bl_resumed_at >= BL_RESUME_MS) { bl_resumed_at = 0; return; }
+	if ((int)(now - next) < 0) return;
+	next = now + BL_RETRY_MS;
+	if (bl_dark || cur_bright < 0) return;   /* meant to be dark: leave it */
+	bl_dark = true;
+	apply_brightness(cur_bright);
+}
+
 void apply_brightness(int b)
 {
 	unsigned long a[4] = { 0, 0, 0, 0 };
@@ -787,6 +817,12 @@ void apply_brightness(int b)
 	cur_bright = b;
 	if (disp_fd < 0) return;
 	a[1] = bright_ladder[b];
+	if (bl_dark) {
+		unsigned long k[4] = { 0, a[1] < 255 ? a[1] + 1 : a[1] - 1, 0, 0 };
+
+		ioctl(disp_fd, DISP_LCD_SET_BRIGHTNESS, k);
+		bl_dark = false;
+	}
 	ioctl(disp_fd, DISP_LCD_SET_BRIGHTNESS, a);
 }
 
@@ -796,6 +832,7 @@ void backlight_off(void)
 	unsigned long a[4] = { 0, 0, 0, 0 };
 
 	if (disp_fd >= 0) ioctl(disp_fd, DISP_LCD_SET_BRIGHTNESS, a);
+	bl_dark = true;
 }
 
 void plat_settings_init(void)
@@ -907,6 +944,7 @@ bool plat_sleep(void)
 	radio_call("usbwifi_off", false);
 	if (bt_was_up) radio_call("bt_off", false);
 	slept = suspend_mem();
+	if (slept) bl_resumed_at = plat_now_ms() | 1;
 	if (bt_was_up) radio_call("bt_on", true);
 	radio_call("usbwifi_on", true);
 	return slept;
