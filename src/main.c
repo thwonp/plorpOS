@@ -16655,6 +16655,7 @@ static void mmss(char *out, size_t n, double sec)
 #define NP_TX   (UI_PORTRAIT ? NP_X : NP_X + NP_SIDE + 56)   /* the words beside it, or under */
 #define NP_TW   (UI_PORTRAIT ? NP_SIDE : TORTOS_SCREEN_W - NP_TX - 64)
 #define NP_HELP_Y (TORTOS_SCREEN_H - 72)         /* the buttons' line */
+#define NP_HELP_DROP 14                          /* how far two lines of it drop */
 
 #define NP_SRC_GAP 18                            /* cover foot to the Source line */
 
@@ -16739,8 +16740,10 @@ static void np_help(SDL_Renderer *r, TTF_Font *fs, const char *help)
 	}
 	p = gaps[(ng - 1) / 2];
 	snprintf(a1, sizeof a1, "%.*s", (int)(p - help), help);
-	ui_text(r, fs, a1, TORTOS_SCREEN_W / 2, NP_HELP_Y - ui_font_line(UI_F_META) - 4, 0, UI_TEXT_DIM);
-	ui_text(r, fs, p + 4, TORTOS_SCREEN_W / 2, NP_HELP_Y, 0, UI_TEXT_DIM);
+	/* Two lines sit lower than one, into the margin under the buttons' line:
+	 * from the same place the first rode up into the cover's foot. */
+	ui_text(r, fs, a1, TORTOS_SCREEN_W / 2, NP_HELP_Y - ui_font_line(UI_F_META) - 4 + NP_HELP_DROP, 0, UI_TEXT_DIM);
+	ui_text(r, fs, p + 4, TORTOS_SCREEN_W / 2, NP_HELP_Y + NP_HELP_DROP, 0, UI_TEXT_DIM);
 }
 
 static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
