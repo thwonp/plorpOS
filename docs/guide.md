@@ -464,6 +464,9 @@ Any USB audio device the kernel knows: dongle DAC, USB headset, desktop DAC.
   the row reads `auto (USB DAC)`.
 - The volume buttons set the DAC's own volume. A DAC with no volume control
   plays at full volume.
+- A DAC's or USB headset's own buttons control Muse+: play/pause, next and
+  previous (a FiiO KA13: hold + or -). Volume buttons that report to the
+  handheld step its volume, outside games.
 - Unplugged, sound falls back to the jack or speaker; Muse+ pauses first.
 - Which port: your install guide (Brick: the top port; Zero 28 / Zero 40: the
   OTG port with USB Debugging off).
