@@ -178,7 +178,7 @@ start_resident() {
 		--save "$SDCARD/Saves" --system "$SDCARD/Bios" >> "$LOG" 2>&1 &
 }
 # Before the resident's first PCM open, which caches ALSA's config (the Brick's
-# order). No bt-alsa.sh on the Zero 28.
+# order).
 command -v bt_write_asoundrc > /dev/null && bt_write_asoundrc
 start_resident
 

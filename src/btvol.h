@@ -10,10 +10,16 @@
  * when there is no such control: not connected, or not a headset name.
  *
  * Or a USB DAC's, when `sink` is the plughw:CARD=<id> string aout_usb_card
- * makes: 0..127 onto the range of the card's own volume control. True for a
- * DAC that has none, since there is nothing to retry.
+ * makes: 0..127 onto the range of the card's own volume control - or of the
+ * software one, for dacvol:CARD=<id>. True for a plughw DAC that has none,
+ * since there is nothing to retry.
  *
  * One mixer open per call, so it is for changes, not for every frame. */
 bool btvol_set(const char *sink, int level);
+
+/* A USB DAC (its plughw:CARD=<id> name) with no volume control of its own,
+ * so the launcher plays to it through dacvol:CARD=<id>, a software volume
+ * (bt-alsa.sh, plorpos-j0b5). One mixer open: once per plug. */
+bool btvol_usb_mixerless(const char *sink);
 
 #endif

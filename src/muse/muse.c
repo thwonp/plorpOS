@@ -588,7 +588,7 @@ static void *player(void *arg)
 			 * pause to the launcher put half a second of the album out of the
 			 * speaker first - its look comes every 500 ms (Brick Pro,
 			 * 2026-10-07; Sonos Ace on plain Brick, 2026-10-28). */
-			bool dac = !strncmp(g_dev, "plughw:CARD=", 12);
+			bool dac = !strncmp(g_dev, "plughw:CARD=", 12) || !strncmp(g_dev, "dacvol:CARD=", 12);
 
 			say("%s; the %s went, falling back to %s, paused", pcm_error(),
 			    dac ? "USB DAC" : "headset", g_codec);

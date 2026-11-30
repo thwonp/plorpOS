@@ -25,6 +25,8 @@ static int  (*m_set_all)(void *, long);
 static int  (*m_range)(void *, long *, long *);
 static int  (*m_has_switch)(void *);
 static int  (*m_switch_all)(void *, int);
+static int  (*m_pcm_open)(void **, const char *, int, int);
+static int  (*m_pcm_close)(void *);
 
 static bool bind(void)
 {
@@ -48,55 +50,109 @@ static bool bind(void)
 	SYM(m_range,      "snd_mixer_selem_get_playback_volume_range");
 	SYM(m_has_switch, "snd_mixer_selem_has_playback_switch");
 	SYM(m_switch_all, "snd_mixer_selem_set_playback_switch_all");
+	SYM(m_pcm_open,   "snd_pcm_open");
+	SYM(m_pcm_close,  "snd_pcm_close");
 #undef SYM
 	state = 1;
 	return true;
 }
 
-/* A USB DAC's own volume: the first control on its card that has one, by
- * whatever name the DAC gives it (the KA13's is PCM; others say Master, or
- * Speaker, or the product name), mapped straight onto that control's range.
- * Raw steps are usually decibels on a DAC, so straight is already a curve.
- *
- * A DAC with no volume control at all has nothing to set: true, logged once,
- * so the caller does not retry a mixer open every two seconds forever. It
- * plays at full scale - the one case that needs a software gain, if one turns
- * up. Level 0 also turns the switch off where there is one, because the
- * bottom of a range is often only very quiet. */
-static bool usbvol_set(const char *sink, int level)
+/* The software volume bt-alsa.sh puts in front of a DAC that has none
+ * (dacvol:CARD=<id>, plorpos-j0b5): its control is "plorpOS Volume", which
+ * the simple mixer calls this. */
+#define SOFTVOL "plorpOS"
+
+static void *usb_mixer(const char *sink)
 {
-	static char warned[48];
 	char card[48];
 	const char *id = sink + 12, *end = strchr(id, ',');
-	void *mixer = NULL, *e;
-	bool done = false, found = false;
+	void *mixer = NULL;
 
 	snprintf(card, sizeof card, "hw:CARD=%.*s", end ? (int)(end - id) : (int)strlen(id), id);
-	if (!bind() || m_open(&mixer, 0) < 0) return false;
+	if (!bind() || m_open(&mixer, 0) < 0) return NULL;
 	if (m_attach(mixer, card) < 0 || m_register(mixer, NULL, NULL) < 0 ||
 	    m_load(mixer) < 0) {
 		m_close(mixer);
-		return false;
+		return NULL;
 	}
+	return mixer;
+}
+
+bool btvol_usb_mixerless(const char *sink)
+{
+	void *mixer = usb_mixer(sink), *e;
+	bool none = true;
+
+	if (!mixer) return false;
+	for (e = m_first(mixer); e && none; e = m_next(e)) {
+		const char *name = m_name(e);
+
+		if (m_has_volume(e) && !(name && !strcmp(name, SOFTVOL))) none = false;
+	}
+	m_close(mixer);
+	return none;
+}
+
+/* One pass over the card's controls: the DAC's own - the first that has a
+ * volume, by whatever name the DAC gives it (the KA13's is PCM; others say
+ * Master, or Speaker, or the product name) - or, for dacvol, the software
+ * one. Mapped straight onto the range: a DAC's raw steps are usually
+ * decibels, and the software one's are (-51 to 0 dB), so straight is already
+ * a curve. Level 0 also turns the switch off where there is one, because the
+ * bottom of a range is often only very quiet; the software one is silent at
+ * 0. -1: no such control. */
+static int usb_set_once(const char *sink, int level, bool soft)
+{
+	void *mixer = usb_mixer(sink), *e;
+	int done = -1;
+
+	if (!mixer) return 0;
 	for (e = m_first(mixer); e; e = m_next(e)) {
+		const char *name = m_name(e);
+		bool ours = name && !strcmp(name, SOFTVOL);
 		long lo = 0, hi = 0;
 
-		if (!m_has_volume(e) || m_range(e, &lo, &hi) < 0 || hi <= lo) continue;
-		found = true;
+		if (ours != soft || !m_has_volume(e) || m_range(e, &lo, &hi) < 0 || hi <= lo)
+			continue;
 		done = m_set_all(e, lo + ((hi - lo) * level + 63) / 127) >= 0;
 		if (m_has_switch(e)) m_switch_all(e, level > 0);
 		break;
 	}
 	m_close(mixer);
-	if (!found) {
-		if (strcmp(warned, card)) {
-			fprintf(stderr, "audio: %s has no volume control; it plays at full scale\n", card);
-			snprintf(warned, sizeof warned, "%s", card);
-		}
-		return true;
-	}
 	return done;
 }
+
+/* A USB DAC's volume, its own or the software one. That one exists only once
+ * its PCM has been opened, and a player opening it first would play its
+ * first frames at the full 0 dB it starts at - so it is made here, by an
+ * open and close of the PCM, before the level goes to it. The caller sets the
+ * level before telling any player where to play (aout_apply).
+ *
+ * A DAC with no volume control that is still named plughw (an .asoundrc
+ * older than dacvol) has nothing to set: true, logged once, so the caller
+ * does not retry a mixer open every two seconds forever. */
+static bool usbvol_set(const char *sink, int level)
+{
+	static char warned[48];
+	bool soft = !strncmp(sink, "dacvol:", 7);
+	int r = usb_set_once(sink, level, soft);
+
+	if (r < 0 && soft) {
+		void *pcm = NULL;
+
+		if (m_pcm_open(&pcm, sink, 0 /* playback */, 1 /* nonblock */) >= 0) m_pcm_close(pcm);
+		r = usb_set_once(sink, level, soft);
+	}
+	if (r < 0) {
+		if (strcmp(warned, sink)) {
+			fprintf(stderr, "audio: %s has no volume control; it plays at full scale\n", sink);
+			snprintf(warned, sizeof warned, "%s", sink);
+		}
+		return !soft;
+	}
+	return r > 0;
+}
+
 
 bool btvol_set(const char *sink, int level)
 {
@@ -107,7 +163,8 @@ bool btvol_set(const char *sink, int level)
 
 	if (level < 0) level = 0;
 	if (level > 127) level = 127;
-	if (sink && !strncmp(sink, "plughw:CARD=", 12)) return usbvol_set(sink, level);
+	if (sink && (!strncmp(sink, "plughw:CARD=", 12) || !strncmp(sink, "dacvol:CARD=", 12)))
+		return usbvol_set(sink, level);
 	/* bt_C0_86_B3_A7_48_7F back to C0:86:B3:A7:48:7F. */
 	if (!sink || strncmp(sink, "bt_", 3) || strlen(sink) != 3 + 17) return false;
 	snprintf(card, sizeof card, "bluealsa:DEV=%s", sink + 3);
@@ -136,5 +193,6 @@ bool btvol_set(const char *sink, int level)
 #else   /* not __linux__ */
 
 bool btvol_set(const char *sink, int level) { (void)sink; (void)level; return false; }
+bool btvol_usb_mixerless(const char *sink) { (void)sink; return false; }
 
 #endif

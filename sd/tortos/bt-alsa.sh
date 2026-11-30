@@ -95,6 +95,23 @@ bt_write_asoundrc() {
 		}
 		EOF
 	done
+	# A USB DAC with no volume control of its own (plorpos-j0b5): the launcher
+	# names it dacvol:CARD=<id>, and this puts a software volume in front of
+	# it - the control "plorpOS Volume" on the DAC's card, made at the first
+	# open, which the volume keys then move (src/btvol.c). Here, not later:
+	# alsa-lib reads its config at a process's first open.
+	cat >> "$rc.tmp" <<-'EOF'
+	pcm.dacvol {
+	    @args [ CARD ]
+	    @args.CARD { type string }
+	    type softvol
+	    slave.pcm { type plug slave.pcm { type hw card $CARD } }
+	    control { name "plorpOS Volume" card $CARD }
+	    min_dB -51.0
+	    max_dB 0.0
+	    resolution 128
+	}
+	EOF
 	# `default` is deliberately not redefined: ALSA reads this in addition to
 	# /etc/asound.conf, and the speaker path must stay exactly as it was.
 	mv "$rc.tmp" "$rc"
