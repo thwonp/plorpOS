@@ -12836,7 +12836,24 @@ static void eq_screen(app *a)
 /* Muse's Audio Settings (owner): the Equalizer, ReplayGain and Gapless
  * Playback, out of Playback Settings. ReplayGain and gapless are music only;
  * the Equalizer is the Source's own set, and its row says which. */
-enum { AS_EQ, AS_RG, AS_GAPLESS, AS_COUNT };
+enum { AS_EQ, AS_RG, AS_GAPLESS, AS_BTQ, AS_COUNT };
+
+#if defined(PLAT_BT_QUALITY)
+/* Bluetooth Quality (owner, plorpos-g50z): the headset's SBC bitrate. Lower
+ * leaves a weak or busy link more room to resend - the RG34XXSP's radio
+ * shares one antenna with Wi-Fi. The device's, for every Source, so it is
+ * live on a book too. Applied once on leaving the screen: each change
+ * restarts Bluetooth audio and the headset reconnects. */
+static const char *const BT_QUALITY_LABEL[] = { "High", "Balanced", "Most Stable" };
+#define BT_QUALITY_COUNT 3
+
+static int bt_quality(void)
+{
+	int q = db_get_int(db_dev(), "bt.quality", 1);
+
+	return q >= 0 && q < BT_QUALITY_COUNT ? q : 0;
+}
+#endif
 
 static int muse_audio_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
@@ -12854,7 +12871,12 @@ static int muse_audio_build(void *ctx, menu_row *rows, int max, const char **hea
 		rows[AS_RG] = (menu_row){ "ReplayGain", "music only", false };
 		rows[AS_GAPLESS] = (menu_row){ "Gapless Playback", "music only", false };
 	}
+#if defined(PLAT_BT_QUALITY)
+	rows[AS_BTQ] = (menu_row){ "Bluetooth Quality", BT_QUALITY_LABEL[bt_quality()], true };
 	return AS_COUNT;
+#else
+	return AS_BTQ;
+#endif
 }
 
 static menu_result muse_audio_key(app *a, void *ctx, in_button key, int sel)
@@ -12873,13 +12895,35 @@ static menu_result muse_audio_key(app *a, void *ctx, in_button key, int sel)
 		db_set_int(db_dev(), "muse.gapless", on);
 		musec_set_gapless(on != 0);
 	}
+#if defined(PLAT_BT_QUALITY)
+	/* A ladder, as Screen Off: left/right step along it, A wraps. */
+	if (sel == AS_BTQ && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		int q = bt_quality();
+
+		if (key == IN_ACCEPT)     q = (q + 1) % BT_QUALITY_COUNT;
+		else if (key == IN_LEFT)  q = q > 0 ? q - 1 : 0;
+		else if (q < BT_QUALITY_COUNT - 1) q++;
+		db_set_int(db_dev(), "bt.quality", q);
+	}
+#endif
 	return MENU_STAY;
 }
 
 static void muse_audio_screen(app *a)
 {
+#if defined(PLAT_BT_QUALITY)
+	int btq = bt_quality();
+#endif
+
 	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
 	         muse_audio_build, muse_audio_key, NULL);
+#if defined(PLAT_BT_QUALITY)
+	if (bt_quality() != btq) {
+		fprintf(stderr, "bt: quality -> %s\n", BT_QUALITY_LABEL[bt_quality()]);
+		db_write_boot_env();              /* radio.sh reads it from there */
+		plat_bt_quality_apply();
+	}
+#endif
 }
 
 /* Wake is a toggle, so A flips it as well as left/right - as Mute Switch.

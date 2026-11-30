@@ -711,7 +711,7 @@ bool db_write_boot_env(void)
 	char body[512], tz[64];
 	char tmp[1100];
 	FILE *f;
-	int n;
+	int n, btq;
 
 	if (!g_dev || !g_lib || !g_boot_env[0]) return false;
 
@@ -720,6 +720,7 @@ bool db_write_boot_env(void)
 	 * default" by seeding, which is why this is four lines and launch.sh no
 	 * longer needs a fallback for each one. */
 	db_get_str(g_lib, "timezone", tz, sizeof tz, "America/New_York");
+	btq = db_get_int(g_dev, "bt.quality", 1);
 	n = snprintf(body, sizeof body,
 	             "# Written by TortOS from the settings database. Derived, not\n"
 	             "# authoritative: delete it and the next settings change\n"
@@ -727,6 +728,10 @@ bool db_write_boot_env(void)
 	             "BRIGHTNESS='%d'\n"
 	             "WIFI='%d'\n"
 	             "BLUETOOTH='%d'\n"
+	             /* Muse's Bluetooth Quality (plorpos-g50z): radio.sh starts
+	              * the Bluetooth audio daemon with it. 0 High, 1 Balanced,
+	              * 2 Most Stable. */
+	             "BT_QUALITY='%d'\n"
 	             /* A single quote in a timezone name would break the shell that
 	              * sources this. None exist, and a value that could is dropped
 	              * rather than escaped: a wrong TZ is cheaper than an
@@ -735,6 +740,7 @@ bool db_write_boot_env(void)
 	             db_get_int(g_dev, "brightness", 7),
 	             db_get_int(g_dev, "wifi", 0) ? 1 : 0,
 	             db_get_int(g_dev, "bluetooth", 0) ? 1 : 0,
+	             btq >= 0 && btq <= 2 ? btq : 0,
 	             strchr(tz, '\'') ? "UTC" : tz);
 	if (n < 0 || n >= (int)sizeof body) return false;
 #if defined(PLATFORM_MIYOO) || defined(PLATFORM_OAKMOSS) || defined(PLATFORM_BASEDOS)

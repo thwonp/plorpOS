@@ -454,6 +454,15 @@ bool plat_adb_restart(void);
 void plat_bt_start(void);
 void plat_bt_stop(void);
 #endif
+/* Muse's Bluetooth Quality row (plorpos-g50z): the devices whose Bluetooth
+ * audio is bluealsa, whose SBC quality radio.sh sets from boot.env.
+ * plat_bt_quality_apply restarts it with the saved one, in the background;
+ * the headset reconnects at it. */
+#if (defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)) \
+    || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS)
+#define PLAT_BT_QUALITY 1
+void plat_bt_quality_apply(void);
+#endif
 #if defined(PLATFORM_RGDS)
 /* The bottom panel (DSI-1, plorpos-rgds.18), a second window of the launcher's
  * own. plat_bottom_begin: its renderer to draw a frame into, the panel on and

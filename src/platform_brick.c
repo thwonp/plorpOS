@@ -1875,6 +1875,15 @@ void plat_bt_stop(void)
 #endif
 }
 
+#if defined(PLAT_BT_QUALITY)
+void plat_bt_quality_apply(void)
+{
+#ifdef __linux__
+	radio_sh_call("bt_alsa_restart", true);
+#endif
+}
+#endif
+
 #define INPUTD_SUSPEND_FLAG "/tmp/system_suspend"
 
 bool plat_sleep(void)
@@ -1922,7 +1931,7 @@ bool plat_sleep(void)
 	wifi_was_up = proc_running("wpa_supplicant");
 	sh_c("mkdir -p /tmp/asound-suspend && "
 	     "alsactl --file /tmp/asound-suspend/asound.state.pre store");
-	if (bt_was_up) radio_sh_call("bt_off", false);
+	if (bt_was_up) radio_sh_call("bt_suspend", false);
 	if (wifi_was_up) radio_sh_call("wifi_stop_once", false);
 
 	/* The write itself, wrapped in NextUI's exact 5-attempt retry loop:
@@ -1994,8 +2003,8 @@ bool plat_sleep(void)
 	 * a headset: both at once 1 freeze in 5, Bluetooth first 1 in 9, Wi-Fi
 	 * first 0 in 23. The price: a headset is back ~18 s after wake instead
 	 * of ~13 s, and ~30 s when Wi-Fi cannot associate (wifi_on's 15 s). */
-	if (bt_was_up && wifi_was_up) radio_sh_call("wifi_on; bt_on", true);
-	else if (bt_was_up) radio_sh_call("bt_on", true);
+	if (bt_was_up && wifi_was_up) radio_sh_call("wifi_on; bt_resume", true);
+	else if (bt_was_up) radio_sh_call("bt_resume", true);
 	else if (wifi_was_up) radio_sh_call("wifi_on", true);
 
 	apply_brightness(cur_bright);

@@ -11,7 +11,7 @@
 # Bluetooth (plorpos-auv.6): the Zero 40's XR829, the Brick's chip, brought up
 # the Brick's way (sd/tortos/radio.sh has the reasoning for every step) on the
 # same BlueZ 5.54, but bluealsa 4.0 (the Brick's is 3.1). Two differences.
-# bluealsa runs with --keep-alive=5: without it, Muse taking the headset back
+# bluealsa runs with --keep-alive (5 s then, 30 now: bt_alsa_start): without it, Muse taking the headset back
 # from Diatom at a resume sometimes found the transport released under it and
 # its write never returned (2 hangs in 10 pause/resume cycles; 0 in 30 with it;
 # plorpos-auv.6.1). And this kernel has no driver for the device tree's
@@ -76,6 +76,7 @@ radio_off() { wifi_stop_once; }
 [ -f "$TORTOS_DIR/bt-alsa.sh" ] && . "$TORTOS_DIR/bt-alsa.sh"
 
 BT_RECONNECT_PIDFILE=/tmp/tortos_bt_reconnect.pid
+BT_LAST=${USERDATA_PATH:-/mnt/SDCARD/.userdata/$BOARD}/bt_last   # the headset used last: bt_on dials it (bt_dial)
 BT_WAKE=356     # PL4, the btlpm node's bt_wake
 
 bt_stop_proc() {
@@ -126,6 +127,86 @@ bt_off() {
 	rfkill block bluetooth 2> /dev/null
 	bt_rail 0
 	bt_wake 0
+}
+
+# bluealsa as the settings ask (plorpos-g50z): see sd/h700/radio.sh's
+# bt_alsa_start. BT_QUALITY in boot.env: 0 High (bluealsa's default),
+# 1 Balanced (the default, also when unset), 2 Most Stable; bluealsa 4.0 takes names.
+bt_alsa_quality() {
+	case $(. "$USERDATA_PATH/boot.env" 2> /dev/null; echo "$BT_QUALITY") in
+	0) ;;
+	2) echo --sbc-quality=low ;;
+	*) echo --sbc-quality=medium ;;
+	esac
+}
+
+# A new Bluetooth Quality: the headset let go first (bt_off's order), bluealsa
+# restarted with it, and bt_dial brings the headset back at it.
+bt_alsa_restart() {
+	pidof bluealsa > /dev/null || return 0
+	macs=$(hcitool con 2> /dev/null | awk '/ACL/{print $3}')
+	for mac in $macs; do
+		bluetoothctl disconnect "$mac" > /dev/null 2>&1
+	done
+	i=0
+	while hcitool con 2> /dev/null | grep -q ACL && [ $i -lt 30 ]; do
+		sleep 0.1; i=$((i + 1))
+	done
+	bt_stop_proc bluealsa
+	bt_alsa_start
+	bt_dial $macs        # back again: nothing else dials them now
+}
+
+# --keep-alive: 5 s fixed Diatom's hung writes at a resume (plorpos-auv.6.1,
+# above); 30 also keeps a pause and play on the same stream.
+bt_alsa_start() {
+	setsid bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume --keep-alive=30 $(bt_alsa_quality) \
+		> /dev/null 2>&1 < /dev/null &
+}
+
+# Dialing like a phone (plorpos-g50z.6). bt_reconnect used to dial every
+# bonded headset every 20 s for as long as none was connected - so a
+# handheld left on pulled a multipoint headset away from a phone, and two
+# handhelds pulled it from each other (2026-11-30, the WF-C510). Now it
+# dials only in a 30 s window that something opened, and only whom that
+# named: bt_on the headset used last (boot, the Bluetooth toggle), bt_resume
+# the one connected when the device went to sleep, if any. Otherwise the
+# headset connects itself - powered on, it reaches for the device it was
+# last with - and the loop only watches. Bluetooth > Connect dials on its own
+# (src/bt.c).
+BT_DIAL=/tmp/tortos_bt_dial       # "<until, epoch s> <mac>...": who may be dialed
+BT_ASLEEP=/tmp/tortos_bt_asleep   # who was connected when sleep took it down
+
+bt_dial() {
+	rm -f "$BT_DIAL"
+	[ -n "$*" ] && echo "$(($(date +%s) + 30)) $*" > "$BT_DIAL"
+	touch /tmp/tortos_btpass      # a pass now, not in up to 20 s
+}
+
+# Whom this pass dials: the window's bonds, while it is open and nothing is
+# connected. A connection, or the time running out, closes it.
+bt_dial_now() {     # bt_dial_now <connected> <bonds>
+	[ -f "$BT_DIAL" ] || return 0
+	read -r t macs < "$BT_DIAL"
+	if [ -n "$1" ] || [ "$(date +%s)" -ge "${t:-0}" ]; then
+		rm -f "$BT_DIAL"
+		return 0
+	fi
+	for m in $macs; do
+		case " $2 " in *" $m "*) echo "$m" ;; esac
+	done
+}
+
+# Sleep's own Bluetooth off and on, unlike the toggle's: the headset
+# connected now is the one a wake gives back, and nobody when none was.
+bt_suspend() {
+	hcitool con 2> /dev/null | awk '/ACL/{print $3}' > "$BT_ASLEEP"
+	bt_off
+}
+bt_resume() {
+	BT_DIAL_ON_START=$(cat "$BT_ASLEEP" 2> /dev/null)
+	rm -f "$BT_ASLEEP"
+	bt_on
 }
 
 bt_player() {
@@ -193,11 +274,11 @@ bt_stack() {
 	fi
 	pidof bluetoothd > /dev/null ||
 		setsid /usr/bin/bluetoothd -n $btconf > /dev/null 2>&1 < /dev/null &
-	pidof bluealsa > /dev/null ||
-		setsid bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume --keep-alive=5 \
-			> /dev/null 2>&1 < /dev/null &
+	pidof bluealsa > /dev/null || bt_alsa_start
 	sleep 3          # both profiles registered with BlueZ before any connect
 	bt_player
+	# The dial window (bt_dial): the headset used last, or bt_resume's.
+	bt_dial ${BT_DIAL_ON_START-$(cat "$BT_LAST" 2> /dev/null)}
 	# One loop only: the menu can start the stack while it is up and waiting
 	# for a dongle. (BusyBox's `kill -0 ""` succeeds: empty pid ruled out.)
 	p=$(cat "$BT_RECONNECT_PIDFILE" 2> /dev/null)
@@ -226,6 +307,7 @@ bt_reconnect() {
 	latest=
 	prev_links=
 	soon=0
+	last=$(cat "$BT_LAST" 2> /dev/null)
 	while :; do
 		# Every pass: a USB adapter (the Zero 28's) comes and goes, and a
 		# different dongle has its own address and so its own bonds.
@@ -281,7 +363,7 @@ bt_reconnect() {
 		*) set -- $links; connected=${1%%/*} ;;
 		esac
 		[ -n "$connected" ] || rm -f /tmp/tortos_btsink
-		for mac in $bonds; do
+		for mac in $(bt_dial_now "$connected" "$bonds"); do
 			[ -z "$connected" ] || break
 			bluetoothctl connect "$mac" > /dev/null 2>&1
 			sleep 1          # judge by info, never by connect's return
@@ -296,6 +378,10 @@ bt_reconnect() {
 				sed -n "s/.*ACL $connected handle \([0-9]*\).*/\1/p" | head -1)
 			printf '%s\n%s\n' "$(bt_pcm_name "$connected")" "$link" \
 				> /tmp/tortos_btsink.tmp && mv /tmp/tortos_btsink.tmp /tmp/tortos_btsink
+			if [ "$connected" != "$last" ]; then   # once per change, not per pass
+				last=$connected
+				echo "$last" > "$BT_LAST"
+			fi
 		else
 			soon=0
 			rm -f /tmp/tortos_btsink
@@ -303,6 +389,7 @@ bt_reconnect() {
 		n=0
 		wait=20
 		[ $soon -gt 0 ] && [ $soon -le 15 ] && wait=1
+		[ -z "$connected" ] && [ -f "$BT_DIAL" ] && wait=3   # the window's next try
 		bt_link_set
 		was=$BT_LINKS
 		while [ $n -lt $wait ] && [ ! -e /tmp/tortos_btpass ]; do
