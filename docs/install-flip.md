@@ -138,7 +138,7 @@ card; the setting survives a reboot).
 
 - No Bluetooth, Tailscale, Syncthing or Volume Limiter.
 - Muse+: no Plex or Jellyfin (a big library doesn't fit in memory), and no
-  Playback Settings (no Sleep Button Lock or Paused Sleep Delay).
+  Playback Settings (no Sleep Button Lock or Paused Sleep Delay); nor Audio Settings (Equalizer, ReplayGain, Gapless Playback).
 - No Auto Off: Sleep Poweroff takes its place.
 - Achievements are off by default (they can cost a heavy game full speed). RetroAchievements sign-in is untested end to end.
 - **PlayStation** is experimental: full speed in testing, but only Ace Combat 2

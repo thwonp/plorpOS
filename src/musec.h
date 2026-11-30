@@ -50,9 +50,13 @@ void musec_poll(void);
 /* Playback Settings > ReplayGain (plorpos-rhfw): 0 Off, 1 Track, 2 Album;
  * music only. */
 void musec_set_replaygain(int mode);
+/* Audio Settings > Gapless Playback: on by default; off tells the daemon no
+ * next track, so each one ends and the next starts as a new play. */
+void musec_set_gapless(bool on);
 /* Playback Settings > Equalizer (plorpos-3rzo): the profile file for the
- * output in use, "" for none. */
-void musec_set_eq(const char *path);
+ * output in use, "" for none, and the preamp in dB that replaces the
+ * profile's own ("" keeps it; with no profile it is a plain gain). */
+void musec_set_eq(const char *path, const char *pre);
 
 void musec_play(const char *const *paths, int n, int start, double at, bool book,
                 double speed, const char *artist, const char *album);

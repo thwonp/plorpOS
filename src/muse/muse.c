@@ -138,7 +138,7 @@ static struct {
  * So repeats of the SAME verb still merge, where the newest is the only one
  * that means anything - SEEK, SPEED, SINK - and everything else waits its turn. */
 #define QCAP 16
-typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; char proxy[64]; double at, speed; int rg; char rgf[64]; bool rgw; } qcmd;
+typedef struct { cmd c; char path[PATH_MAX_]; char pre[16]; char dev[128]; char proxy[64]; double at, speed; int rg; char rgf[64]; bool rgw; } qcmd;
 static qcmd Q[QCAP];
 static int  q_head, q_len;               /* under S.mu */
 
@@ -162,7 +162,7 @@ static dec  *g_dec;                    /* player thread only */
 static char  g_dev[128] = "default";   /* player thread only */
 static int   g_rg_q = RG_UNITY;        /* player thread only: ReplayGain, Q16 */
 static eq_live g_eq;                   /* player thread only: the EQ (plorpos-3rzo) */
-static char  g_eq_path[PATH_MAX_];     /* player thread only: its file, "" none */
+static char  g_eq_path[PATH_MAX_ + 20];     /* player thread only: its file, "" none */
 static char  g_next[PATH_MAX_];        /* player thread only: NEXT's file, "" none */
 static int   g_next_rg;                /* player thread only: NEXT's ReplayGain */
 static char  g_rgf[64], g_next_rgf[64]; /* player thread only: the server's figures (rgf=) */
@@ -296,16 +296,25 @@ static void rg_set(int mode)
 /* The EQ the launcher picked for this output (plorpos-3rzo). It comes before
  * every PLAY, so a daemon that restarted gets it back; the same file again is
  * nothing, and a change is logged once. Swapped at the next chunk, faded. */
-static void eq_load(const char *path)
+static void eq_load(const char *path, const char *pre)
 {
-	char text[16384];
+	char text[16384], key[PATH_MAX_ + 20];
 	size_t n = 0;
 	FILE *f;
 	eq *e;
 
-	if (!strcmp(path, g_eq_path)) return;
-	snprintf(g_eq_path, sizeof g_eq_path, "%s", path);
-	if (!path[0]) { eq_live_set(&g_eq, NULL); say("eq off"); return; }
+	/* `pre`: the preamp in dB the player set over the profile's own, "" to
+	 * keep the profile's. With no profile it is a plain gain. */
+	snprintf(key, sizeof key, "%s|%s", path, pre);
+	if (!strcmp(key, g_eq_path)) return;
+	snprintf(g_eq_path, sizeof g_eq_path, "%s", key);
+	if (!path[0]) {
+		if (!pre[0] || !(e = calloc(1, sizeof *e))) { eq_live_set(&g_eq, NULL); say("eq off"); return; }
+		e->pre = (float)pow(10.0, strtod(pre, NULL) / 20.0);
+		say("eq off, preamp %s dB", pre);
+		eq_live_set(&g_eq, e);
+		return;
+	}
 	if ((f = fopen(path, "r"))) { n = fread(text, 1, sizeof text - 1, f); fclose(f); }
 	text[n] = '\0';
 	if (!(e = malloc(sizeof *e))) return;
@@ -315,7 +324,8 @@ static void eq_load(const char *path)
 		eq_live_set(&g_eq, NULL);
 		return;
 	}
-	say("eq %s, %d band%s", path, e->n, e->n == 1 ? "" : "s");
+	if (pre[0]) e->pre = (float)pow(10.0, strtod(pre, NULL) / 20.0);
+	say("eq %s, %d band%s%s%s", path, e->n, e->n == 1 ? "" : "s", pre[0] ? ", preamp " : "", pre);
 	eq_live_set(&g_eq, e);
 }
 
@@ -438,7 +448,7 @@ static void handle(const qcmd *q)
 		break;
 	}
 	case C_EQ:
-		eq_load(q->path);
+		eq_load(q->path, q->pre);
 		break;
 	case C_NEXT:
 		snprintf(g_next, sizeof g_next, "%s", q->path);
@@ -835,6 +845,7 @@ static void command(int fd, const char *line)
 		q.c = C_NEXT;
 	} else if (!strncmp(line, "EQ", 2)) {
 		arg(line, "path", q.path, sizeof q.path);
+		arg(line, "pre", q.pre, sizeof q.pre);
 		q.c = C_EQ;
 	} else if (!strncmp(line, "RG", 2)) {
 		arg(line, "mode", v, sizeof v);

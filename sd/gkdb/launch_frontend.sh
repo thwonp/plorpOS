@@ -5,10 +5,11 @@
 # The GKD's counterpart of sd/h700/launch_frontend.sh.
 #
 # A launcher that cannot start ends on BasedOS's own screen: frontend-session
-# stops restarting a frontend that exits within 15 s five times running, says
-# so on the panel and brings up its own Wi-Fi and SSH. So after five failed
-# starts this script leaves a mark and exits, and exits at once while the mark
-# is there. /run is tmpfs: the next boot tries plorpOS again.
+# stops restarting a frontend that exits within 15 s five times running, stops
+# what it left running and says so on the panel (no Wi-Fi or SSH: Select there
+# restarts into maintenance mode, which has both). So after five failed starts
+# this script leaves a mark and exits, and exits at once while the mark is
+# there. /run is tmpfs: the next boot tries plorpOS again.
 GAVE_UP=/run/plorpos-gave-up
 [ -e $GAVE_UP ] && exit 1
 
@@ -84,9 +85,17 @@ fi
 grep -qs plorpos-nzi "$SD/TortOS/launch.sh" && rm -f "$SD/TortOS/launch.sh" && rmdir "$SD/TortOS" 2> /dev/null
 [ -f "$DIR/launch.sh" ] && rm -f "$DIR/launch.sh" && echo "removed the ROCKNIX build's plorpOS/launch.sh" >> "$LOG"
 # SSH is the frontend's too, off unless switched on in Network Settings. It
-# signs in as root / plorpos, as on the Rotate (plorpos-gkd.94.22): BasedOS
-# leaves root's password empty, so it is set while it still is - one changed
-# with passwd stays. In /data, so BasedOS's maintenance mode asks for it too.
+# signs in as root / plorpos, as on the Rotate (plorpos-gkd.94.22). BasedOS
+# (basedos-config, run before every frontend and by its sshd) sets root's
+# password from ssh_password in the card's baseos.conf, "root" without one, so
+# plorpOS puts "plorpos" there unless the card already names a password: a
+# card that set one keeps it, and SSH stays root / plorpos for everyone else
+# (plorpos-gkd.94.33). The next basedos-config applies it - the sshd below
+# runs it - and it holds in /data, so BasedOS's maintenance mode asks for it too.
+BCONF=$SD/baseos.conf
+grep -qs '^[[:space:]]*ssh_password=' "$BCONF" || echo 'ssh_password=plorpos' >> "$BCONF"
+# A BasedOS from before basedos-config leaves root's password empty (and lets it
+# log in so): set it while it still is. Never true on a current one.
 grep -q '^root::' /etc/shadow && echo root:plorpos | chpasswd -c sha512 >> "$LOG" 2>&1
 [ "$SSH" = 1 ] && [ ! -f /run/sshd.pid ] && /etc/init.d/sshd
 
