@@ -1,6 +1,6 @@
-diff -ru '--exclude=.git' '--exclude=compat49.h' '--exclude=dkms' '--exclude=firmware' '--exclude=README.md' a/rtl8xxxu_core.c b/rtl8xxxu_core.c
+diff -ru '--exclude=.git' '--exclude=compat49.h' '--exclude=dkms' '--exclude=firmware' '--exclude=README.md' '--exclude=.done-*' a/rtl8xxxu_core.c b/rtl8xxxu_core.c
 --- a/rtl8xxxu_core.c	2026-11-29 22:53:23.971279753 -0500
-+++ b/rtl8xxxu_core.c	2026-11-29 22:54:24.138854868 -0500
++++ b/rtl8xxxu_core.c	2026-11-29 23:41:52.533184631 -0500
 @@ -5644,7 +5644,7 @@
  
  	queue = rtl8xxxu_queue_select(hdr, skb);
@@ -45,16 +45,20 @@ diff -ru '--exclude=.git' '--exclude=compat49.h' '--exclude=dkms' '--exclude=fir
  				rx_status->rate_idx = rx_desc->rxmcs - DESC_RATE_MCS0;
  			} else {
  				rx_status->rate_idx = rx_desc->rxmcs;
-@@ -7313,7 +7313,7 @@
+@@ -7313,7 +7313,11 @@
  		dev_dbg(dev,
  			"Changed HT: ampdu_factor %02x, ampdu_density %02x\n",
  			ampdu_factor, ampdu_density);
 -		return IEEE80211_AMPDU_TX_START_IMMEDIATE;
++		/* 4.9: no START_IMMEDIATE. Returning 0 means the driver says when the
++		 * session may carry frames, and until it does mac80211 holds back
++		 * every frame of that TID - no DHCP, no data (2026-11-30). */
++		ieee80211_start_tx_ba_cb_irqsafe(vif, sta->addr, tid);
 +		return 0;
  	case IEEE80211_AMPDU_TX_STOP_CONT:
  	case IEEE80211_AMPDU_TX_STOP_FLUSH:
  	case IEEE80211_AMPDU_TX_STOP_FLUSH_CONT:
-@@ -8178,7 +8178,6 @@
+@@ -8178,7 +8182,6 @@
  	ieee80211_hw_set(hw, SUPPORT_FAST_XMIT);
  	ieee80211_hw_set(hw, AMPDU_AGGREGATION);
  
@@ -62,7 +66,7 @@ diff -ru '--exclude=.git' '--exclude=compat49.h' '--exclude=dkms' '--exclude=fir
  
  	ret = ieee80211_register_hw(priv->hw);
  	if (ret) {
-diff -ru '--exclude=.git' '--exclude=compat49.h' '--exclude=dkms' '--exclude=firmware' '--exclude=README.md' a/rtl8xxxu.h b/rtl8xxxu.h
+diff -ru '--exclude=.git' '--exclude=compat49.h' '--exclude=dkms' '--exclude=firmware' '--exclude=README.md' '--exclude=.done-*' a/rtl8xxxu.h b/rtl8xxxu.h
 --- a/rtl8xxxu.h	2026-11-29 22:53:23.961279658 -0500
 +++ b/rtl8xxxu.h	2026-11-29 22:54:44.194046582 -0500
 @@ -1919,7 +1919,7 @@
