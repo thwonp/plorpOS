@@ -4420,8 +4420,46 @@ static void eq_follow(aout_dest d)
 	musec_set_eq(path, pre);
 }
 
+/* CPU governor while Muse plays (plorpos-vpt2, owner). BaseOS leaves the H700
+ * on `performance`, 1512 MHz on every core, in the shelf, in Muse and in games.
+ * Decoding with a 10-filter EQ and a gapless switch takes under 10 % of a core
+ * at the 480 MHz floor (measured on the RG SP: local Opus and AAC, Plex and
+ * Audiobookshelf streams, a Bluetooth headset, no underruns), so while music
+ * plays, outside a game, the clock is pinned there: `powersave`. A game - or
+ * nothing playing - gets back the governor found at the first look.
+ * Asked every frame by aout_apply, which a running game also drives, and once
+ * before a launch so a core loads at full speed. Written only on a change. */
+#if defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)
+static void cpu_gov_follow(bool game)
+{
+	static const char GOV[] = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor";
+	static char rest[32], now[32];
+	static bool init;
+	const char *want;
+	FILE *f;
+
+	if (!init) {
+		init = true;
+		if ((f = fopen(GOV, "r"))) {
+			if (fgets(rest, sizeof rest, f)) rest[strcspn(rest, "\r\n")] = '\0';
+			fclose(f);
+		}
+		/* A launcher restarted while music played finds powersave there. */
+		if (!strcmp(rest, "powersave")) snprintf(rest, sizeof rest, "performance");
+	}
+	if (!rest[0]) return;                       /* no cpufreq here */
+	want = !game && musec_playing() ? "powersave" : rest;
+	if (!strcmp(want, now)) return;
+	snprintf(now, sizeof now, "%s", want);
+	if ((f = fopen(GOV, "w"))) { fputs(want, f); fclose(f); }
+}
+#else
+static void cpu_gov_follow(bool game) { (void)game; }
+#endif
+
 static void aout_apply(bool force)
 {
+	cpu_gov_follow(g_game_ticking);
 #if defined(PLAT_PIPEWIRE)
 	/* No hand-over: PipeWire mixes, and platform_gkd.c picks the sink. */
 	aout_state s = aout_now();
@@ -4932,6 +4970,7 @@ static bool aout_fell_back(void)
  * the sink is still broken, the stall is spent inside the launch. */
 static void aout_before_launch(void)
 {
+	cpu_gov_follow(true);
 	g_aout_retries = 0;
 	g_aout_fallen = false;
 	g_aout_retry_at = plat_now_ms() + 5000;

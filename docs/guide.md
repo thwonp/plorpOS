@@ -640,6 +640,8 @@ Seek Backward, Next Track, Previous Track.
 
 Sleep leaves music playing: a POWER tap turns off only the screen.
 
+On the RG35XX family and RG SP, the CPU is held at its lowest clock while music plays outside a game, to save battery; a game, or nothing playing, gets full speed back.
+
 **Playback Settings:**
 
 | Row | Does |
