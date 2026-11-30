@@ -2735,6 +2735,36 @@ void plat_screen(bool on)
 /* ---- power: sleep and the button. The Brick's, shared unchanged - only
  * plat_sleep() and plat_sleep_supported() are the device file's. */
 
+/* The low-battery safety net (plorpos-gmsm): 5% or under, not charging, for a
+ * minute - a game loading can dip the gauge for a moment, and that must not
+ * end anything. Left alone, the device ran to the power chip's cutoff: no save
+ * of the game, a write to the card cut short, and a cell sitting at empty.
+ * NextUI and PakUI do the same as that, so this is plorpOS's own. Read every
+ * 5 s: two sysfs files. Awake only; asleep, nothing runs to look. */
+#define BATT_OFF_PCT     5
+#define BATT_OFF_HOLD_MS 60000
+
+static bool batt_critical(void)
+{
+	static unsigned last, low_since;
+	static bool primed, crit;
+	unsigned now = plat_now_ms();
+	int  pct = 100;
+	bool charging = false;
+
+	if (primed && now - last < 5000) return crit;
+	primed = true;
+	last = now;
+	if (!plat_battery(&pct, &charging) || charging || pct > BATT_OFF_PCT) {
+		low_since = 0;
+		return crit = false;
+	}
+	if (!low_since) low_since = now ? now : 1;
+	if (!crit && now - low_since >= BATT_OFF_HOLD_MS)
+		fprintf(stderr, "power: battery %d%% -> power off\n", pct);
+	return crit = now - low_since >= BATT_OFF_HOLD_MS;
+}
+
 /* BEGIN PolyForm-Noncommercial-1.0.0 - NextUI-derived: light sleep, NextUI's PWR_sleep, PLAT_shouldWake, resume_tick and PLAT_isUSBConnected. See NOTICE. */
 #ifdef __linux__
 /* Blocks up to ms for a POWER event with this value - 1 a press, 0 a
@@ -3066,6 +3096,11 @@ pwr_action plat_power_tap_or_hold(bool down)
 {
 	static bool spurious;             /* this press began just after a wake */
 	unsigned now = plat_now_ms();
+
+	/* Before anything a key does: every screen, the music dark, a child and a
+	 * resident game ask here, and each already knows how to power off -
+	 * saving the game and resuming it at the next start. */
+	if (batt_critical()) return PWR_POWEROFF;
 
 #if defined(PLATFORM_MIYOO)
 	/* A closed lid is a tap that needs no release (f1p.55). */
