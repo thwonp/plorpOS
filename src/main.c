@@ -11161,6 +11161,9 @@ __attribute__((unused))   /* no Bluetooth row (the Flip f1p.57, the Zero 28) */
 static void bt_screen(app *a)
 {
 	bt_ui u = { 0 };
+#if defined(PLAT_BT_LIVE_START)
+	u.live_start = true;
+#endif
 	menu_row rows[BT_VISIBLE + 4];
 	unsigned next_refresh = 0, scan_until = 0, note_until = 0;
 	int sel = 0;                  /* ROW space: 0 is the toggle, then devices */
@@ -11173,7 +11176,15 @@ static void bt_screen(app *a)
 		int nrows, i;
 
 		if (next_refresh == 0 || now >= next_refresh) {
+			bt_state was = u.state;
+
 			u.state = bt_status();
+			u.pref = db_get_int(db_dev(), "bluetooth", 0) != 0;
+			/* "Turning on..." is done when the stack is up, not on a timer. */
+			if (was == BT_NO_ADAPTER && u.state != BT_NO_ADAPTER && note_until) {
+				u.note[0] = '\0';
+				note_until = 0;
+			}
 			u.n = u.state == BT_READY ? bt_visible(u.dev, BT_MAX) : 0;
 			for (i = 0; i < u.n; i++)
 				bt_label(&u.dev[i], u.vals[i], sizeof u.vals[0]);
@@ -11236,13 +11247,34 @@ static void bt_screen(app *a)
 			char err[64];
 
 			if (u.cursor < 0) {
-				bool want = u.state != BT_READY;
+				/* With no adapter and a live start, "off" and "on, waiting
+				 * for a dongle" look alike to bt_status: the preference
+				 * says which, so A turns that over. */
+				bool want = u.state == BT_NO_ADAPTER && u.live_start
+				            ? !u.pref : u.state != BT_READY;
 
 				/* The preference either way: launch.sh reads it at boot and
 				 * that is what starts or stops the stack. */
 				db_set_int(db_dev(), "bluetooth", want ? 1 : 0);
 				db_write_boot_env();
 
+#if defined(PLAT_BT_LIVE_START)
+				/* Started in the background, so the screen goes on
+				 * drawing; the refresh clears the note once it is up.
+				 * Off stops the whole stack, not just the radio: a USB
+				 * dongle left powered by bluetoothd would come back on
+				 * by itself (AutoEnable) after a replug or a sleep. */
+				if (want && u.state == BT_NO_ADAPTER) {
+					plat_bt_start();
+					snprintf(u.note, sizeof u.note, "Turning on...");
+					note_until = now + PLAT_BT_LIVE_START;
+				} else if (!want) {
+					wait_panel(a, "Bluetooth", "Turning off...");
+					plat_bt_stop();
+					snprintf(u.note, sizeof u.note, "Off");
+					note_until = now + 4000;
+				} else
+#endif
 				if (u.state == BT_NO_ADAPTER) {
 					/* Nothing to power. hciattach, bluetoothd and bluealsa
 					 * are launch.sh's to start, and on a card that booted

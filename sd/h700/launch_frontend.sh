@@ -76,11 +76,6 @@ if [ "$WIFI" = 1 ] && [ -f "$WPA_CONF" ] && [ -z "$PLORPOS_RESTART" ]; then
 	) > /dev/null 2>&1 &
 fi
 
-# Bluetooth as the player left it, off unless asked for (battery), in the
-# background: the attach and bluetoothd take seconds. radio.sh says the rest.
-[ -f "$DIR/radio.sh" ] && . "$DIR/radio.sh"
-[ "$BLUETOOTH" = 1 ] && [ -z "$PLORPOS_RESTART" ] && bt_on > /dev/null 2>&1 &
-
 # USB DACs on the RG35XX H and RG35XX SP (plorpos-2wl.15): their stock kernels
 # have no USB audio; the RG SP's has it built in (so /sys/module has it). The
 # modules match only this 4.9.170 build, and insmod refuses any other. In the
@@ -93,6 +88,47 @@ if [ ! -d /sys/module/snd_usb_audio ] && [ "$(uname -r)" = 4.9.170 ]; then
 		echo "usb audio: modules loaded"
 	) >> "$LOG" 2>&1 &
 fi
+
+# USB Wi-Fi and Bluetooth adapters (plorpos-7ny.46): the stock kernel has no
+# driver for any dongle. btusb (+ its helpers) and the USB Wi-Fi drivers -
+# rtl8xxxu (RTL8188EU/CU/FU, 8192CU/EU/FU, 8723AU/BU, 8710BU), rt2800usb
+# (RT2870/3070/3572/5370..), mt7601u, ath9k_htc (AR9271/7010) - are loaded for
+# whatever is plugged in, now or later; the kernel binds a dongle to its
+# driver when it appears (mk/usb-modules builds them). The
+# firmware sits in plorpOS/firmware: the kernel looks there first and then in
+# /lib/firmware, so the system's own firmware still loads. 4.9.170 only: insmod
+# refuses a module built for another kernel. In the background, like the DACs.
+if [ "$(uname -r)" = 4.9.170 ] && [ -d "$DIR/h700/usb-radio" ]; then
+	(
+		fwp=/sys/module/firmware_class/parameters/path
+		# printf, not echo: the parameter keeps a raw string, newline and all, and
+		# a path ending in one finds no file (measured 2026-11-30: error -2).
+		[ -z "$(cat $fwp 2> /dev/null)" ] && printf %s "$DIR/firmware/" > $fwp 2> /dev/null
+		for m in btintel btbcm btrtl btusb rtl8xxxu mt7601u rt2x00lib rt2x00usb rt2800lib rt2800usb ath ath9k_hw ath9k_common ath9k_htc; do
+			[ -d /sys/module/$m ] && continue
+			insmod "$DIR/h700/usb-radio/$m.ko" || echo "usb radio: $m did not load"
+		done
+		# The big Realtek drivers on demand (usb-radio/hotplug.sh): the kernel's
+		# helper path is unused on BaseOS (it names a /sbin/hotplug that is not
+		# there), so it is ours until the next boot; printf, as above. Then one
+		# pass for a dongle that is already in.
+		hp=$(cat /proc/sys/kernel/hotplug 2> /dev/null)
+		if [ -z "$hp" ] || [ ! -e "$hp" ]; then
+			printf %s "$DIR/h700/usb-radio/hotplug.sh" > /proc/sys/kernel/hotplug
+			for f in /sys/bus/usb/devices/*/modalias; do
+				ACTION=add MODALIAS=$(cat "$f") sh "$DIR/h700/usb-radio/hotplug.sh"
+			done
+		fi
+		echo "usb radio: modules loaded"
+	) >> "$LOG" 2>&1 &
+fi
+
+# Bluetooth as the player left it, off unless asked for (battery), in the
+# background: the attach and bluetoothd take seconds. radio.sh says the rest.
+# After the USB radio modules start loading, so a Bluetooth dongle plugged in
+# at boot has btusb by the time bt_on looks for it.
+[ -f "$DIR/radio.sh" ] && . "$DIR/radio.sh"
+[ "$BLUETOOTH" = 1 ] && [ -z "$PLORPOS_RESTART" ] && bt_on > /dev/null 2>&1 &
 
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
 start_resident() {

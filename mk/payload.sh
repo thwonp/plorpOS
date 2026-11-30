@@ -251,6 +251,11 @@ elif [ "$PLATFORM" = h700 ]; then
 	cp "$B/lib32/glrot.so" "$P/lib32/libglrot.so"
 	mkdir -p "$P/h700/usb-audio"   # USB DACs on the RG35XX H / SP, loaded by launch_frontend.sh (plorpos-2wl.15)
 	cp "$ROOT/sd/h700/usb-audio/"*.ko "$P/h700/usb-audio/"
+	# USB Wi-Fi and Bluetooth adapters (plorpos-7ny.46): modules built by mk/usb-modules,
+	# firmware from linux-firmware; both loaded/found by launch_frontend.sh.
+	mkdir -p "$P/h700/usb-radio" "$P/firmware"
+	cp "$ROOT/sd/h700/usb-radio/"*.ko "$ROOT/sd/h700/usb-radio/ondemand.ids" "$ROOT/sd/h700/usb-radio/hotplug.sh" "$P/h700/usb-radio/"
+	cp -r "$ROOT/sd/h700/firmware/." "$P/firmware/"
 	# By soname, as the binaries ask for them; FFmpeg's LGPL text beside it
 	# (THIRD-PARTY-LICENSES.md).
 	L=$ROOT/sysroot-h700/usr/lib

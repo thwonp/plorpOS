@@ -65,9 +65,8 @@ Saved Wi-Fi networks (with passwords) are in
 `.userdata/<device>/wpa_supplicant.conf` on the plorpOS card, logs in
 `.userdata/<device>/logs/`.
 
-The RG28XX has no Wi-Fi or Bluetooth, so the network features (downloads,
-scraping, sync, updates over Wi-Fi) are not available on it. plorpOS sets its
-panel to 60 Hz (from 57.7), so games run at full speed.
+The RG28XX has no Wi-Fi or Bluetooth of its own: plug in a USB dongle (below).
+plorpOS sets its panel to 60 Hz (from 57.7), so games run at full speed.
 
 ### Controls
 
@@ -87,6 +86,25 @@ downloads (Splore's carts, for one) fail.
 
 Work on every model. BaseOS on the RG35XX H and RG35XX SP has no USB audio
 driver, so plorpOS loads its own at start.
+
+### USB Wi-Fi and Bluetooth dongles
+
+Plug one in with a USB-C OTG adapter, at boot or later. Set it up under
+**MENU > Wi-Fi** or **MENU > Bluetooth**. It reconnects after sleep and after a
+replug. Models with built-in radios keep using those.
+
+| Chip | Known dongles | Tested |
+|---|---|---|
+| Realtek RTL8188EUS (Wi-Fi, 2.4 GHz) | TP-Link TL-WN725N | yes |
+| CSR8510 A10 (Bluetooth) | generic "CSR 4.0" dongles | yes |
+| Realtek RTL8188CU/FU, 8192CU/EU/FU, 8723AU/BU, 8710BU | | no |
+| Realtek RTL8811AU/8821AU, 8812AU, 8811CU/8821CU, 8812BU/8822BU | TP-Link Archer T2U Nano, T3U | no |
+| Ralink RT2870/3070/3572/5370, MediaTek MT7601U | | no |
+| Atheros AR9271 | TP-Link TL-WN722N v1 | no |
+| Realtek USB Bluetooth (RTL8761B and others) | | no |
+
+The RG28XX has one USB-C port: with a dongle in, `adb` is off. Unplug it and
+reboot to get `adb` back.
 
 ### Nintendo DS
 

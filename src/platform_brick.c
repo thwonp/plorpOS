@@ -1860,6 +1860,21 @@ static bool radio_sh_call(const char *fn, bool background)
 }
 #endif
 
+/* The menu's toggle (plorpos-399o); platform.h. */
+void plat_bt_start(void)
+{
+#ifdef __linux__
+	radio_sh_call("bt_on", true);
+#endif
+}
+
+void plat_bt_stop(void)
+{
+#ifdef __linux__
+	radio_sh_call("bt_off", false);
+#endif
+}
+
 #define INPUTD_SUSPEND_FLAG "/tmp/system_suspend"
 
 bool plat_sleep(void)

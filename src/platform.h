@@ -438,6 +438,21 @@ void plat_adb_set(bool on);
 #if defined(PLATFORM_OAKMOSS)
 bool plat_adb_restart(void);
 #endif
+#if defined(PLATFORM_H700) || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS)
+/* The Bluetooth stack started or stopped now, from the menu's toggle (radio.sh
+ * bt_on in the background, bt_off waited for), so turning it on never waits
+ * for a reboot (plorpos-7ny.46.7, plorpos-399o) - and on an H700 with no
+ * built-in chip, a dongle plugged in later comes up on its own.
+ * PLAT_BT_LIVE_START is about how long "Turning on..." may honestly show: the
+ * Brick's and Zero 40's bt_on cycle the chip's rail before the attach. */
+#if defined(PLATFORM_H700)
+#define PLAT_BT_LIVE_START 10000
+#else
+#define PLAT_BT_LIVE_START 20000
+#endif
+void plat_bt_start(void);
+void plat_bt_stop(void);
+#endif
 #if defined(PLATFORM_RGDS)
 /* The bottom panel (DSI-1, plorpos-rgds.18), a second window of the launcher's
  * own. plat_bottom_begin: its renderer to draw a frame into, the panel on and

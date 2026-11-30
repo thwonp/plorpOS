@@ -24,6 +24,10 @@ typedef struct {
 	bool      scanning;
 	char      note[96];    /* what just happened; empty for the key legend */
 	char      vals[BT_MAX][32];
+	/* The toggle can start the stack now (plat_bt_start) rather than at the
+	 * next boot; then, with no adapter, A turns the saved preference over. */
+	bool      live_start;
+	bool      pref;        /* the saved preference, read with the state */
 } bt_ui;
 
 /* Rows are: the on/off toggle, the devices, a rule, then a footer. `max` is

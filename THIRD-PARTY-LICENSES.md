@@ -25,7 +25,7 @@ copied onto the card as `plorpOS/THIRD-PARTY-LICENSES.md` by `mk/payload.sh`.
 - plorpOS's launcher runs it as a resident process and talks to it over a Unix
   socket; it does not link against it. Diatom ships no cores of its own.
 
-## No third-party firmware components
+## No third-party launcher components
 
 plorpOS ships no launcher, emulator or settings library from another project.
 Volume and brightness are plorpOS's own code against the device's ALSA control
@@ -219,6 +219,24 @@ by rebuilding them.
   its two helpers, from vanilla linux-4.9.170 (`sound/usb/`, `sound/core/hwdep*.c`, unmodified), built by
   this project as modules for the RG35XX H / RG35XX SP stock kernels, which lack them. **GPL-2.0**.
   Source: linux-4.9.170 from kernel.org; the build script and notes are in `sd/h700/usb-audio/`.
+
+### USB Wi-Fi and Bluetooth modules on the H700 (`plorpOS/h700/usb-radio/`, `plorpOS/firmware/`)
+
+Kernel modules for USB dongles, built by this project for the H700's BaseOS 4.9.170 kernel
+(`mk/usb-modules/`). All **GPL-2.0**.
+
+- `btusb.ko`, `btintel.ko`, `btbcm.ko`, `btrtl.ko`, `rt2x00lib.ko`, `rt2x00usb.ko`, `rt2800lib.ko`,
+  `rt2800usb.ko`, `mt7601u.ko`, `ath.ko`, `ath9k_hw.ko`, `ath9k_common.ko`, `ath9k_htc.ko` - **Linux kernel**
+  drivers from vanilla linux-4.9.170 (kernel.org), unmodified.
+- `rtl8xxxu.ko` - https://github.com/lwfinger/rtl8xxxu at commit `b6411d673759740b5cf94f150937383dc2efeda6`,
+  with this project's 4.9 backport (`mk/usb-modules/rtl8xxxu/`).
+- `8821au.ko`, `8812au.ko`, `8821cu.ko`, `88x2bu.ko` - Realtek's drivers as kept by morrownr
+  (https://github.com/morrownr/8821au-20210708, `8812au-20210820`, `8821cu-20210916`, `88x2bu-20210702`), at the
+  commits pinned in `mk/usb-modules/build.sh`, unmodified. Their firmware is compiled into the modules.
+
+`plorpOS/firmware/` holds unmodified firmware from linux-firmware (git.kernel.org) at commit
+`45a6ea8a2bf17b5e02fb13c5e0e4ba975e21f5da`, redistributable under the licences beside it
+(`plorpOS/firmware/licenses/`); `plorpOS/firmware/SOURCES.md` says which file is under which.
 
 ### adb on the Anbernic RG DS (`plorpOS/rgds/adb/`)
 

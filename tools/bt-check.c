@@ -236,6 +236,23 @@ static void rows_are_shaped_like_the_others(void)
 	ck(!strcmp(r[0].value, "off"), "the toggle says off");
 	ck(!strcmp(bt_menu_footer(&u), "A: turn on"),
 	   "and the footer says how to fix it");
+
+	printf("no adapter, without and with a live start (plorpos-7ny.46.7):\n");
+	u.state = BT_NO_ADAPTER;
+	n = bt_menu_build(&u, r, 16, 7);
+	ck(!strcmp(r[0].value, "no adapter") &&
+	   !strcmp(bt_menu_footer(&u), "A: turn on at the next boot"),
+	   "where only a boot starts the stack, it says so");
+	u.live_start = true;
+	u.pref = false;
+	n = bt_menu_build(&u, r, 16, 7);
+	ck(!strcmp(r[0].value, "off") && !strcmp(bt_menu_footer(&u), "A: turn on"),
+	   "a live start turned off is plainly off, and turns on now");
+	u.pref = true;
+	n = bt_menu_build(&u, r, 16, 7);
+	ck(!strcmp(r[0].value, "on · no adapter") &&
+	   !strcmp(bt_menu_footer(&u), "A: turn off"),
+	   "on and waiting for a dongle can still be turned off");
 }
 
 /* The sweep DELETES FILES, so it is checked against a tree built here rather

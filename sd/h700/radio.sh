@@ -51,6 +51,56 @@ bt_link_set() {
 	BT_LINKS="$*"
 }
 
+# A USB Wi-Fi adapter across a suspend (plorpos-7ny.46): rtl8xxxu has no
+# suspend support, and suspending with it loaded froze the RG28XX (powered on,
+# dark, 2026-11-30). With the driver unloaded the kernel sleeps and wakes
+# normally; the port loses its power meanwhile, so the dongle enumerates anew
+# and the driver is loaded again after the wake. plat_sleep() calls these.
+# Only a driver with a dongle bound to it is touched: on an H700 with its own
+# radio nothing happens.
+USBWIFI_STATE=/tmp/tortos_usbwifi
+# USB driver[:module] - the Realtek vendor drivers' module names differ.
+USBWIFI_DRIVERS="rtl8xxxu mt7601u rt2800usb ath9k_htc rtl8821au:8821au rtl8812au:8812au rtl8821cu:8821cu rtl88x2bu:88x2bu"
+
+usbwifi_off() {
+	loaded=
+	for p in $USBWIFI_DRIVERS; do
+		ls /sys/bus/usb/drivers/${p%%:*}/ 2> /dev/null | grep -q '^[0-9]' && loaded="$loaded ${p#*:}"
+	done
+	[ -n "$loaded" ] || return 0
+	echo "$loaded" > $USBWIFI_STATE
+	# Joined (or joining) when the player slept: rejoin on the wake.
+	pidof wpa_supplicant > /dev/null && touch $USBWIFI_STATE.joined
+	killall wpa_supplicant udhcpc 2> /dev/null
+	ip link set wlan0 down 2> /dev/null
+	for d in $loaded; do rmmod $d; done
+}
+
+usbwifi_on() {
+	[ -f $USBWIFI_STATE ] || return 0
+	loaded=$(cat $USBWIFI_STATE)
+	rm -f $USBWIFI_STATE
+	# The dongle comes back with the wake and hotplug.sh may load its driver
+	# first: loaded is what counts, not who loaded it.
+	for d in $loaded; do
+		[ -d /sys/module/$d ] || insmod "$TORTOS_DIR/h700/usb-radio/$d.ko" 2> /dev/null
+		[ -d /sys/module/$d ] || return 1
+	done
+	[ -f $USBWIFI_STATE.joined ] || return 0
+	rm -f $USBWIFI_STATE.joined
+	i=0
+	while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done
+	[ -e /sys/class/net/wlan0 ] || return 1
+	ip link set wlan0 up 2> /dev/null
+	wpa_supplicant -B -D nl80211,wext -i wlan0 -C /run/wpa_supplicant -c "$USERDATA_PATH/wpa_supplicant.conf" || return 1
+	i=0
+	until wpa_cli -p /run/wpa_supplicant -i wlan0 status 2> /dev/null | grep -q '^wpa_state=COMPLETED'; do
+		[ $i -ge 25 ] && return 1
+		sleep 1; i=$((i + 1))
+	done
+	udhcpc -i wlan0 -S -t 5 -T 7 -b -q
+}
+
 bt_off() {
 	if [ -f "$BT_RECONNECT_PIDFILE" ]; then
 		kill "$(cat "$BT_RECONNECT_PIDFILE")" 2> /dev/null
@@ -113,9 +163,17 @@ bt_stream_of() {
 
 bt_on() {
 	rfkill unblock bluetooth 2> /dev/null
+	# A USB adapter (plorpos-7ny.46) is hci0 as soon as btusb binds it, and the
+	# UART attach below is for the built-in chip. With no built-in chip
+	# (BASEOS_BLUETOOTH=0, the RG28XX) there is nothing to attach: the stack
+	# starts anyway and waits for a dongle, which bluetoothd powers on when it
+	# appears (AutoEnable=true) and bt_reconnect then dials (plorpos-7ny.46.7).
+	usb_only=
+	grep -q '^BASEOS_BLUETOOTH=0' /etc/baseos-release 2> /dev/null && usb_only=1
+	try=0
+	[ -d /sys/class/bluetooth/hci0 ] || [ -n "$usb_only" ] && try=2    # skip the attach
 	# Twice at most. The attach logged an H5 sync timeout once and then came
 	# up; one that does not gets a clean second go.
-	try=0
 	while [ $try -lt 2 ]; do
 		setsid /mnt/vendor/ctrl/setBluetooth.sh all > /dev/null 2>&1 < /dev/null
 		i=0
@@ -128,7 +186,9 @@ bt_on() {
 		bt_stop_proc rtk_hciattach
 		rm -f /tmp/.init_bt
 	done
-	if [ ! -d /sys/class/bluetooth/hci0 ]; then
+	[ -d /sys/class/bluetooth/hci0 ] || [ -z "$usb_only" ] ||
+		echo "bt: no adapter yet, waiting for a USB one" >> "$LOGS_PATH/tortos.log"
+	if [ ! -d /sys/class/bluetooth/hci0 ] && [ -z "$usb_only" ]; then
 		echo "bt: gave up after $try attach attempts" >> "$LOGS_PATH/tortos.log"
 		return 1
 	fi
@@ -142,7 +202,11 @@ bt_on() {
 		setsid bluealsa -p a2dp-source --a2dp-volume > /dev/null 2>&1 < /dev/null &
 	sleep 2          # registered with BlueZ before any connect
 	bt_player
-	# Its own session too, so it outlives the shell that started it.
+	# Its own session too, so it outlives the shell that started it. One only:
+	# the menu can start the stack while it is already up, waiting for a dongle.
+	# (BusyBox's `kill -0 ""` succeeds, so an empty pid is ruled out first.)
+	p=$(cat "$BT_RECONNECT_PIDFILE" 2> /dev/null)
+	[ -n "$p" ] && kill -0 "$p" 2> /dev/null && return 0
 	setsid /bin/sh -c '. "$0" && bt_reconnect' "$TORTOS_DIR/radio.sh" \
 		> /dev/null 2>&1 < /dev/null &
 	echo $! > "$BT_RECONNECT_PIDFILE"
@@ -151,13 +215,19 @@ bt_on() {
 # The Brick's bt_reconnect (radio.sh has the reasoning for every rule here);
 # only how a link is seen differs, see the header.
 bt_reconnect() {
-	adapter=$(hciconfig hci0 2> /dev/null | sed -n 's/.*BD Address: \([0-9A-F:]*\).*/\1/p')
-	[ -n "$adapter" ] || return 0
 	latest=
 	prev_links=
 	soon=0
 	last=$(cat "$BT_LAST" 2> /dev/null)
 	while :; do
+		# Every pass: a USB adapter comes and goes, and a different dongle has
+		# its own address and so its own bonds (plorpos-7ny.46.7).
+		adapter=$(hciconfig hci0 2> /dev/null | sed -n 's/.*BD Address: \([0-9A-F:]*\).*/\1/p')
+		if [ -z "$adapter" ]; then
+			rm -f /tmp/tortos_btsink
+			sleep 2
+			continue
+		fi
 		bt_player
 		connected=
 		bonds=

@@ -12,6 +12,8 @@ const char *bt_menu_footer(const bt_ui *u)
 	/* No adapter means the stack was never started, which only launch.sh can
 	 * do and only at boot. A toggle is still worth offering - it saves the
 	 * preference - but it must not promise anything for right now. */
+	if (u->state == BT_NO_ADAPTER && u->live_start)
+		return u->pref ? "A: turn off" : "A: turn on";
 	if (u->state == BT_NO_ADAPTER)  return "A: turn on at the next boot";
 	if (u->state == BT_POWERED_OFF) return "A: turn on";
 	if (u->scanning)                return "Searching...";
@@ -41,8 +43,12 @@ int bt_menu_build(const bt_ui *u, menu_row *out, int max, int visible)
 	 * saves the preference launch.sh reads at the next boot, which is the
 	 * only thing that can start the stack. Drawn quiet while the footer said
 	 * to press it would have been the screen contradicting itself. */
+	/* With a live start, "no adapter" is either off, or on and waiting for
+	 * one (a dongle not yet plugged in, or the stack still coming up). */
 	out[nrows++] = (menu_row){ "Bluetooth",
-	                           u->state == BT_NO_ADAPTER ? "no adapter"
+	                           u->state == BT_NO_ADAPTER
+	                               ? (!u->live_start ? "no adapter"
+	                                  : u->pref ? "on · no adapter" : "off")
 	                           : u->state == BT_READY ? "on" : "off",
 	                           true };
 
