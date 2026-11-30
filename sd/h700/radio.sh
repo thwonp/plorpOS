@@ -113,9 +113,21 @@ bt_stream_of() {
 
 bt_on() {
 	rfkill unblock bluetooth 2> /dev/null
+	# A USB adapter (plorpos-7ny.46) is hci0 as soon as btusb binds it, and the
+	# UART attach below is for the built-in chip. With no built-in chip
+	# (BASEOS_BLUETOOTH=0, the RG28XX) the attach cannot work: give a dongle
+	# just plugged in a few seconds to enumerate, then say so.
+	if [ ! -d /sys/class/bluetooth/hci0 ] && grep -q '^BASEOS_BLUETOOTH=0' /etc/baseos-release 2> /dev/null; then
+		i=0
+		while [ ! -d /sys/class/bluetooth/hci0 ] && [ $i -lt 5 ]; do
+			sleep 1; i=$((i + 1))
+		done
+		[ -d /sys/class/bluetooth/hci0 ] || { echo "bt: no adapter" >> "$LOGS_PATH/tortos.log"; return 1; }
+	fi
+	try=0
+	[ -d /sys/class/bluetooth/hci0 ] && try=2    # skip the attach
 	# Twice at most. The attach logged an H5 sync timeout once and then came
 	# up; one that does not gets a clean second go.
-	try=0
 	while [ $try -lt 2 ]; do
 		setsid /mnt/vendor/ctrl/setBluetooth.sh all > /dev/null 2>&1 < /dev/null
 		i=0

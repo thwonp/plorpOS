@@ -94,6 +94,25 @@ if [ ! -d /sys/module/snd_usb_audio ] && [ "$(uname -r)" = 4.9.170 ]; then
 	) >> "$LOG" 2>&1 &
 fi
 
+# USB Wi-Fi and Bluetooth adapters (plorpos-7ny.46): the stock kernel has no
+# driver for any dongle. btusb (+ its helpers) and rtl8xxxu (RTL8188EU/CU/EU/FU,
+# 8192CU/EU/FU, 8723AU/BU, 8710BU) are loaded for whatever is plugged in, now
+# or later; the kernel binds a dongle to its driver when it appears. The
+# firmware sits in plorpOS/firmware: the kernel looks there first and then in
+# /lib/firmware, so the system's own firmware still loads. 4.9.170 only: insmod
+# refuses a module built for another kernel. In the background, like the DACs.
+if [ "$(uname -r)" = 4.9.170 ] && [ -d "$DIR/h700/usb-radio" ]; then
+	(
+		fwp=/sys/module/firmware_class/parameters/path
+		[ -z "$(cat $fwp 2> /dev/null)" ] && echo "$DIR/firmware/" > $fwp 2> /dev/null
+		for m in btintel btbcm btrtl btusb rtl8xxxu; do
+			[ -d /sys/module/$m ] && continue
+			insmod "$DIR/h700/usb-radio/$m.ko" || echo "usb radio: $m did not load"
+		done
+		echo "usb radio: modules loaded"
+	) >> "$LOG" 2>&1 &
+fi
+
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
 start_resident() {
 	pidof diatom > /dev/null && return

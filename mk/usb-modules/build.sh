@@ -17,5 +17,18 @@ cp "$K/kernel.config" "$K/linux-4.9.170/.config"
 cat "$HERE/extra.config" >> "$K/linux-4.9.170/.config"
 cp "$HERE/modules.sh" "$K/modules.sh"
 
+# lwfinger/rtl8xxxu (mac80211, mainline-style) pinned, plus our 4.9 backport.
+RTL_COMMIT=b6411d673759740b5cf94f150937383dc2efeda6
+if [ ! -f "$K/rtl-work/.done-$RTL_COMMIT" ]; then
+	rm -rf "$K/rtl-src" "$K/rtl-work"
+	git clone -q https://github.com/lwfinger/rtl8xxxu.git "$K/rtl-src"
+	git -C "$K/rtl-src" checkout -q "$RTL_COMMIT"
+	mkdir "$K/rtl-work"
+	cp "$K"/rtl-src/*.c "$K"/rtl-src/*.h "$K/rtl-work/"
+	(cd "$K/rtl-work" && git apply "$HERE/rtl8xxxu/4.9.patch")
+	cp "$HERE/rtl8xxxu/compat49.h" "$K/rtl-work/"
+	touch "$K/rtl-work/.done-$RTL_COMMIT"
+fi
+
 $DOCKER run --rm -v "$K:/k:Z" localhost/h700-kmod sh /k/modules.sh
 echo "modules in $K/out"
