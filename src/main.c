@@ -13731,46 +13731,64 @@ static menu_result muse_vis_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_STAY;
 }
 
-/* Hidden Playlists (plorpos-637q): the Most Played of each music Source that
- * was hidden, A shows it again. */
+/* Hidden Playlists (plorpos-637q): what was hidden on each music Source - its
+ * Most Played, a server's smart playlists - A shows one again. */
 #define MOST_NAME "Most Played"
-static bool muse_most_hidden(muse_src s);
-static void muse_most_set_hidden(muse_src s, bool on);
+static void muse_pl_set_hidden(muse_src s, const char *name, bool on);
+#define HID_MAX 32
+typedef struct { muse_src src[HID_MAX]; char name[HID_MAX][PL_NAME_MAX]; char lab[HID_MAX][PL_NAME_MAX + 40]; int n; } muse_hid;
+
+static void muse_hid_load(muse_hid *h)
+{
+	h->n = 0;
+	for (int k = 0; k < MSRC_COUNT; k++) {
+		char key[40], v[2048], *p, *nl;
+
+		if (!(k == MSRC_MUSIC || k == MSRC_PLEX || k == MSRC_JELLYFIN) || !muse_src_built((muse_src)k)) continue;
+		snprintf(key, sizeof key, "muse.hidepl.%s", MSRC_KEY[k]);
+		db_get_str(db_dev(), key, v, sizeof v, "");
+		for (p = v; *p && h->n < HID_MAX; p = nl ? nl + 1 : p + strlen(p)) {
+			size_t l;
+
+			nl = strchr(p, '\n');
+			l = nl ? (size_t)(nl - p) : strlen(p);
+			if (l && l < PL_NAME_MAX) {
+				h->src[h->n] = (muse_src)k;
+				snprintf(h->name[h->n], sizeof h->name[0], "%.*s", (int)l, p);
+				snprintf(h->lab[h->n], sizeof h->lab[0], "%s: %s", sys_menu_src_label((muse_src)k), h->name[h->n]);
+				h->n++;
+			}
+			if (!nl) break;
+		}
+	}
+}
+
 static int muse_hidden_n(void)
 {
-	int n = 0;
+	muse_hid h;
 
-	for (int k = 0; k < MSRC_COUNT; k++)
-		if ((k == MSRC_MUSIC || k == MSRC_PLEX || k == MSRC_JELLYFIN) &&
-		    muse_src_built((muse_src)k) && muse_most_hidden((muse_src)k)) n++;
-	return n;
+	muse_hid_load(&h);
+	return h.n;
 }
 
 static int muse_hid_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
-	muse_src *map = ctx;
-	int n = 0;
+	muse_hid *h = ctx;
+	int n;
 
 	*heading = "Hidden Playlists";
-	for (int k = 0; k < MSRC_COUNT && n < max; k++) {
-		static char lab[MSRC_COUNT][64];
-
-		if (!((k == MSRC_MUSIC || k == MSRC_PLEX || k == MSRC_JELLYFIN) &&
-		      muse_src_built((muse_src)k) && muse_most_hidden((muse_src)k))) continue;
-		snprintf(lab[k], sizeof lab[k], "%s: " MOST_NAME, sys_menu_src_label((muse_src)k));
-		map[n] = (muse_src)k;
-		rows[n++] = (menu_row){ lab[k], "Show", true };
-	}
+	muse_hid_load(h);
+	for (n = 0; n < h->n && n < max; n++) rows[n] = (menu_row){ h->lab[n], "Show", true };
 	return n;
 }
 
 static menu_result muse_hid_key(app *a, void *ctx, in_button key, int sel)
 {
-	muse_src *map = ctx;
+	muse_hid *h = ctx;
 
 	(void)a;
-	if (key != IN_ACCEPT || sel < 0 || sel >= MSRC_COUNT) return MENU_STAY;
-	muse_most_set_hidden(map[sel], false);
+	if (key != IN_ACCEPT || sel < 0 || sel >= h->n) return MENU_STAY;
+	muse_pl_set_hidden(h->src[sel], h->name[sel], false);
 	muse_playlists_forget();
 	return muse_hidden_n() > 0 ? MENU_STAY : MENU_DONE;
 }
@@ -13820,10 +13838,10 @@ static menu_result muse_ui_key(app *a, void *ctx, in_button key, int sel)
 	if (key != IN_ACCEPT) return MENU_STAY;
 	if (sel == MU_TABS) muse_tabs_screen(a);
 	if (sel == MU_ROWS && muse_hidden_n() > 0) {
-		muse_src map[MSRC_COUNT];
+		static muse_hid hid;
 
 		menu_run(a, &(menu_style){ .accent = MUSE_ACCENT, .fixed_w = menu_std_width(a) },
-		         muse_hid_build, muse_hid_key, map);
+		         muse_hid_build, muse_hid_key, &hid);
 	}
 	if (sel == MU_SOURCES) {
 		muse_src map[MSRC_COUNT];
@@ -18257,23 +18275,50 @@ static void muse_pl_dir(char *out, size_t n)
 
 /* Most Played, the smart playlist (plorpos-637q): row 0 of Local Music's,
  * Plex's and Jellyfin's Playlists tab unless hidden there; `g_pl_most` says
- * the row is there. Hidden per Source, "muse.hide.most.<source>" on the device. */
+ * the row is there. A server's own smart playlists hide the same way: X says
+ * Hide, UI Settings > Hidden Playlists shows them again. The names hidden on
+ * a Source, one a line, in "muse.hidepl.<source>" on the device. */
 static bool g_pl_most;
-static bool muse_most_hidden(muse_src s)
-{
-	char key[40];
+static void muse_hidepl_key(muse_src s, char *key, size_t n) { snprintf(key, n, "muse.hidepl.%s", MSRC_KEY[s]); }
 
-	snprintf(key, sizeof key, "muse.hide.most.%s", MSRC_KEY[s]);
-	return db_get_int(db_dev(), key, 0) != 0;
-}
-static void muse_most_set_hidden(muse_src s, bool on)
+static bool muse_pl_hidden(muse_src s, const char *name)
 {
-	char key[40];
+	char key[40], v[2048], *p, *nl;
 
-	snprintf(key, sizeof key, "muse.hide.most.%s", MSRC_KEY[s]);
-	db_set_int(db_dev(), key, on);
+	muse_hidepl_key(s, key, sizeof key);
+	db_get_str(db_dev(), key, v, sizeof v, "");
+	for (p = v; *p; p = nl ? nl + 1 : p + strlen(p)) {
+		nl = strchr(p, '\n');
+		if ((size_t)(nl ? nl - p : (long)strlen(p)) == strlen(name) && !strncmp(p, name, strlen(name))) return true;
+		if (!nl) break;
+	}
+	return false;
 }
-/* The Source whose Playlists tab is up when it has a Most Played (music), else -1. */
+
+static void muse_pl_set_hidden(muse_src s, const char *name, bool on)
+{
+	char key[40], v[2048], out[2048] = "", *p, *nl;
+	size_t o = 0;
+
+	muse_hidepl_key(s, key, sizeof key);
+	db_get_str(db_dev(), key, v, sizeof v, "");
+	for (p = v; *p; p = nl ? nl + 1 : p + strlen(p)) {
+		size_t l;
+
+		nl = strchr(p, '\n');
+		l = nl ? (size_t)(nl - p) : strlen(p);
+		if (l && !(l == strlen(name) && !strncmp(p, name, l)) && o + l + 2 < sizeof out) {
+			memcpy(out + o, p, l);
+			o += l;
+			out[o++] = '\n';
+			out[o] = '\0';
+		}
+		if (!nl) break;
+	}
+	if (on && o + strlen(name) + 2 < sizeof out) { memcpy(out + o, name, strlen(name)); o += strlen(name); out[o++] = '\n'; out[o] = '\0'; }
+	db_set_str(db_dev(), key, out);
+}
+/* The Source whose Playlists tab is up when it has playlists to hide (music), else -1. */
 static int muse_most_src(void)
 {
 	if (g_srv) return (int)g_srv_src;
@@ -18304,7 +18349,14 @@ static void muse_playlists_load(void)
 	{
 		int ms = muse_most_src();
 
-		if (ms >= 0 && !muse_most_hidden((muse_src)ms) && g_npls < PL_SHOW_MAX) {
+		if (ms >= 0) {                                   /* the hidden ones, a server's smart ones too */
+			int kept = 0;
+
+			for (int i = 0; i < g_npls; i++)
+				if (!muse_pl_hidden((muse_src)ms, g_pls[i].name)) g_pls[kept++] = g_pls[i];
+			g_npls = kept;
+		}
+		if (ms >= 0 && !muse_pl_hidden((muse_src)ms, MOST_NAME) && g_npls < PL_SHOW_MAX) {
 			memmove(&g_pls[1], &g_pls[0], sizeof g_pls[0] * (size_t)g_npls);
 			g_pls[0] = (pl_info){ MOST_NAME, 0 };
 			g_npls++;
@@ -21156,19 +21208,33 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 #endif
 			const char *opts[3] = { "Delete", "Rename", NULL };
 			char d[CFG_STR * 2 + 32], name[PL_NAME_MAX], to[PL_NAME_MAX], msg[200];
-			bool dled;
-			int k;
+			bool dled, most, smart;
+			int k, nopt;
 
 			muse_pl_dir(d, sizeof d);
 			snprintf(name, sizeof name, "%s", g_pls[g_mls_psel].name);
-			if (muse_pl_is_most(g_mls_psel)) {
-				/* Most Played: built from the plays, so it is hidden, not
-				 * deleted; UI Settings > Hidden Playlists brings it back. */
-				const char *ho[2] = { "Hide", NULL };
+			most = muse_pl_is_most(g_mls_psel);
+			/* Most Played and a server's own smart playlists are not ours to
+			 * change: Hide, not Delete; UI Settings > Hidden Playlists brings
+			 * them back. */
+			smart = most || (g_srv && msrv_pl_smart(g_srv, name));
+			/* On a server a third: its tracks copied to the card, and kept
+			 * in step (plorpos-5eq.7). */
+			dled = g_srv && !most && msrv_pl_downloaded(g_srv, name);
+			if (smart) {
+				opts[0] = "Hide";
+				opts[1] = g_srv && !most ? (dled ? "Remove Download" : "Download Playlist") : NULL;
+				nopt = opts[1] ? 2 : 1;
+			} else {
+				if (g_srv) opts[2] = dled ? "Remove Download" : "Download Playlist";
+				nopt = g_srv ? 3 : 2;
+			}
+			k = muse_pick_run(a, name, opts, nopt);
+			if (smart && k == 0) {
 				int ms = muse_most_src();
 
-				if (muse_pick_run(a, name, ho, 1) == 0 && ms >= 0) {
-					muse_most_set_hidden((muse_src)ms, true);
+				if (ms >= 0) {
+					muse_pl_set_hidden((muse_src)ms, name, true);
 					g_npls = -1;
 					muse_playlists_load();
 					if (g_mls_psel >= g_npls) g_mls_psel = g_npls > 0 ? g_npls - 1 : 0;
@@ -21177,11 +21243,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 				ui_redraw_now();
 				continue;
 			}
-			/* On a server a third: its tracks copied to the card, and kept
-			 * in step (plorpos-5eq.7). */
-			dled = g_srv && msrv_pl_downloaded(g_srv, name);
-			if (g_srv) opts[2] = dled ? "Remove Download" : "Download Playlist";
-			k = muse_pick_run(a, name, opts, g_srv ? 3 : 2);
+			if (smart && k == 1) k = 2;
 			if (k == 2) {
 				if (!dled && muse_net_why()) muse_toast(muse_net_why());
 				else if (!dled && g_srv_src == MSRC_PLEX && plex_allow_sync() == 0) muse_toast(PLEX_NO_SYNC);
