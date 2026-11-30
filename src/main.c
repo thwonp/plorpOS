@@ -22819,6 +22819,7 @@ static const struct { in_button b; int hk; } HK_CAPTURE[] = {
 	{ IN_LEFT, HK_IN_LEFT }, { IN_RIGHT, HK_IN_RIGHT },
 	{ IN_FN1, HK_IN_FN1 }, { IN_FN2, HK_IN_FN2 },
 	{ IN_R3, HK_IN_R3 },
+	{ IN_START, HK_IN_START },   /* with a modifier only (plorpos-f9jd) */
 };
 
 /* The launcher key behind a modifier's wire name (plat_hotkey_modifiers). */
