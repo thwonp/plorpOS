@@ -464,7 +464,8 @@ Any USB audio device the kernel knows: dongle DAC, USB headset, desktop DAC.
 - Plugged in, game sound, Muse+ and native PICO-8 move to it within a second;
   the row reads `auto (USB DAC)`.
 - The volume buttons set the DAC's own volume. A DAC with no volume control
-  plays at full volume.
+  of its own gets one from the handheld instead (not on the GKD, RG DS or
+  Rotate, where the system does this itself).
 - A DAC's or USB headset's own buttons control Muse+: play/pause, next and
   previous (a FiiO KA13: hold + or -). Volume buttons that report to the
   handheld step its volume, outside games.

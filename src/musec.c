@@ -141,7 +141,8 @@ static unsigned g_retry_at;
 /* A DAC or a headset: what btvol_set can set, and what needs the arrival cap. */
 static bool sink_named(const char *s)
 {
-	return !strncmp(s, "plughw:CARD=", 12) || !strncmp(s, "bt_", 3);
+	return !strncmp(s, "plughw:CARD=", 12) || !strncmp(s, "dacvol:CARD=", 12) ||
+	       !strncmp(s, "bt_", 3);
 }
 
 static void seek_to(double t);

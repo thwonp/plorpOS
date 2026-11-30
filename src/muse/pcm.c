@@ -137,7 +137,8 @@ static bool alsa_bind(void)
  * felt there, and the heard position already subtracts what is queued. */
 static unsigned pcm_latency_us(const char *device)
 {
-	return strncmp(device, "plughw:CARD=", 12) ? 200000 : 500000;
+	/* A USB DAC, straight or through dacvol (plorpos-j0b5). */
+	return strncmp(device, "plughw:CARD=", 12) && strncmp(device, "dacvol:CARD=", 12) ? 200000 : 500000;
 }
 
 bool pcm_open(const char *device)

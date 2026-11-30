@@ -4127,6 +4127,24 @@ static const char *aout_usb_sink(void)
 	}
 	n = strlen(g_usb_link);
 	snprintf(g_usb_link + n, sizeof g_usb_link - n, "#%u", plugs);
+	/* A DAC with no volume control of its own plays through a software one
+	 * (plorpos-j0b5): decided once per plug, a mixer open. */
+	{
+		static char looked[32];
+		static bool soft;
+
+		if (strcmp(looked, g_usb_link)) {
+			snprintf(looked, sizeof looked, "%s", g_usb_link);
+			soft = btvol_usb_mixerless(sink);
+			if (soft) fprintf(stderr, "audio: %s has no volume control; a software one\n", sink);
+		}
+		if (soft) {
+			char id[48];
+
+			snprintf(id, sizeof id, "%.*s", (int)strcspn(sink + 12, ","), sink + 12);
+			snprintf(sink, sizeof sink, "dacvol:CARD=%s", id);
+		}
+	}
 	return sink;
 #endif
 }
