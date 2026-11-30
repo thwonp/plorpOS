@@ -141,7 +141,8 @@ bt_alsa_quality() {
 # restarted with it, and bt_reconnect brings the headset back at it.
 bt_alsa_restart() {
 	pidof bluealsa > /dev/null || return 0
-	for mac in $(hcitool con 2> /dev/null | awk '/ACL/{print $3}'); do
+	macs=$(hcitool con 2> /dev/null | awk '/ACL/{print $3}')
+	for mac in $macs; do
 		bluetoothctl disconnect "$mac" > /dev/null 2>&1
 	done
 	i=0
@@ -150,6 +151,7 @@ bt_alsa_restart() {
 	done
 	bt_stop_proc bluealsa
 	bt_alsa_start
+	bt_dial $macs        # back again: nothing else dials them now
 }
 
 # --keep-alive: 5 s fixed Diatom's hung writes at a resume (plorpos-auv.6.1,

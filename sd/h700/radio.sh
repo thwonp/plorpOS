@@ -152,7 +152,8 @@ bt_alsa_start() {
 # headset back - its stream is set up again at the new quality.
 bt_alsa_restart() {
 	pidof bluealsa > /dev/null || return 0
-	for mac in $(timeout 5 bluetoothctl devices Connected 2> /dev/null | awk '/^Device/{print $2}'); do
+	macs=$(timeout 5 bluetoothctl devices Connected 2> /dev/null | awk '/^Device/{print $2}')
+	for mac in $macs; do
 		timeout 5 bluetoothctl disconnect "$mac" > /dev/null 2>&1
 	done
 	i=0
@@ -161,6 +162,7 @@ bt_alsa_restart() {
 	done
 	bt_stop_proc bluealsa
 	bt_alsa_start
+	bt_dial $macs        # back again: nothing else dials them now
 }
 
 # Dialing like a phone (plorpos-g50z.6). bt_reconnect used to dial every
