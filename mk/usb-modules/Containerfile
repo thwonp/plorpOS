@@ -1,0 +1,2 @@
+FROM localhost/basedos-build
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq flex bison libssl-dev libelf-dev bc xz-utils >/dev/null
