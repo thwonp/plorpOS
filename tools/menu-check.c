@@ -549,6 +549,33 @@ static void system_menu(void)
 	   !strcmp(rows[sm_index(false, SM_RESCAN)].label, "Rescan Folder") &&
 	   sm_row_at(false, SM_RESET) == SM_BOXART,
 	   "a shelf diatom does not play (Ports) has no Reset row");
+	u.governor = "performance";
+	ck(sys_menu_build(&u, rows, &b, &heading) == SM_ROWS && !strcmp(rows[SM_RESET].label, "Reset Overrides"),
+	   "unless the launcher sets the governor: Reset for its games' governors (plorpos-6u0z.5)");
+	{
+		sr_row ids[SR_MENU_ROWS];
+		int cnt[SR_ROWS] = { 0 };
+
+		cnt[SR_GOVERNOR] = 1;
+		u.shader_live = true;
+		int rn = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(rn == 2 && ids[0] == SR_ALL && ids[1] == SR_GOVERNOR && rows[1].live,
+		   "Ports' Reset Overrides: Reset All and Governor only");
+	}
+	{
+		sd_row ids[SD_ROWS];
+		int dn;
+
+		u.ports = true;
+		dn = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(dn == 2 && ids[0] == SD_CORE && ids[1] == SD_GOVERNOR,
+		   "Ports Defaults: Core and Governor - no Display Mode or Shader, which never reach a port");
+		u.governor = NULL;
+		dn = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(dn == 1 && ids[0] == SD_CORE, "and Core alone where no governor is set");
+		u.ports = false;
+	}
+	u.governor = NULL;
 	u.overrides = true;
 
 	/* The same menu with the radio down. Only Scrape Shelf changes. */
@@ -604,6 +631,33 @@ static void system_menu(void)
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		ck(n == 4 && ids[2] == SD_SHADER, "DS on a 4:3 panel: no Display row");
 		u.nds = false; u.dmode = "Sharp";
+
+		/* Governor (plorpos-6u0z): under Shader, above Hotkeys, where the
+		 * launcher sets one; the value is the kernel's name. */
+		u.governor = "ondemand";
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(n == 5 && ids[2] == SD_SHADER && ids[3] == SD_GOVERNOR && ids[4] == SD_HOTKEYS &&
+		   !strcmp(rows[3].label, "Governor") && !strcmp(val(&rows[3]), "ondemand") && rows[3].live,
+		   "Governor between Shader and Hotkeys");
+		u.governor = NULL;
+	}
+
+	/* The governor table (plorpos-6u0z): ondemand where every core measured
+	 * clean, performance for the DS, PlayStation and anything not measured. */
+	{
+		static const char *const on[] = { "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD",
+		                                  "PCE", "NGP", "NGPC", "NEOGEO", "ARCADE" };
+		static const char *const perf[] = { "NDS", "PS", "SEGACD", "32X", "PORTS", "PICO8", "N64", "" };
+		bool ok = true;
+
+		printf("governor defaults:\n");
+		for (size_t i = 0; i < sizeof on / sizeof on[0]; i++) ok = ok && gov_builtin(on[i]) == GOV_ONDEMAND;
+		ck(ok, "light systems: ondemand");
+		ok = true;
+		for (size_t i = 0; i < sizeof perf / sizeof perf[0]; i++) ok = ok && gov_builtin(perf[i]) == GOV_PERFORMANCE;
+		ck(ok && gov_builtin(NULL) == GOV_PERFORMANCE, "DS, PlayStation and the unmeasured: performance");
+		ck(gov_find("powersave") == GOV_POWERSAVE && gov_find("Performance") == -1 && gov_find(NULL) == -1,
+		   "names are the kernel's, exactly");
 	}
 
 	/* Reset Overrides. */
@@ -618,7 +672,7 @@ static void system_menu(void)
 		ck(n == 5 && ids[0] == SR_ALL && !strcmp(rows[0].label, "Reset All") && rows[0].live,
 		   "Reset All on top, live while anything is set (plorpos-bn9.24)");
 		ck(ids[1] == SR_DISPLAY && ids[2] == SR_SHADER && ids[3] == SR_HOTKEYS && ids[4] == SR_TURBO,
-		   "no Core on one core, no Palette off the Game Boy");
+		   "no Core on one core, no Palette off the Game Boy, no Governor where none is set");
 		ck(!strcmp(val(&rows[1]), "3") && rows[1].live, "a count, live");
 		ck(!strcmp(val(&rows[2]), "0") && !rows[2].live, "0 is greyed");
 		cnt[SR_PALETTE] = 1;
@@ -630,6 +684,12 @@ static void system_menu(void)
 		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
 		ck(ids[0] == SR_ALL && !rows[0].live, "Reset All greyed with nothing to reset");
 		u.core_game = false;
+		u.governor = "performance"; cnt[SR_GOVERNOR] = 2;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(n == 6 && ids[3] == SR_GOVERNOR && !strcmp(rows[3].label, "Governor") &&
+		   !strcmp(val(&rows[3]), "2") && rows[3].live && rows[0].live,
+		   "Governor after Shader, counted; Reset All covers it");
+		u.governor = NULL; memset(cnt, 0, sizeof cnt);
 	}
 
 	/* Favorites, which is not a system: no core and no folder, so four of the
@@ -1123,6 +1183,21 @@ static void game_overrides(void)
 	n = go_rows(&u, rows, ids);
 	printf("game overrides, a game with its own turbo only:\n");
 	ck(ids[2] == GO_HOTKEYS && !strcmp(rows[2].value, "custom"), "Hotkeys says custom (turbo is inside it)");
+
+	memset(&u, 0, sizeof u);
+	u.shaders = true; u.governors = true;
+	n = go_rows(&u, rows, ids);
+	printf("game overrides, where the launcher sets the governor:\n");
+	ck(n == 5 && ids[2] == GO_SHADER && ids[3] == GO_GOVERNOR && ids[4] == GO_HOTKEYS &&
+	   !strcmp(rows[3].label, "Governor") && !strcmp(rows[3].value, GO_DEFAULT),
+	   "Governor under Shader, the shelf's until the game has its own");
+	u.governor = "powersave";
+	go_rows(&u, rows, ids);
+	ck(!strcmp(rows[3].value, "powersave"), "the game's own, by name");
+	u.gov_only = true;
+	n = go_rows(&u, rows, ids);
+	ck(n == 1 && ids[0] == GO_GOVERNOR && !strcmp(rows[0].value, "powersave"),
+	   "a game diatom does not play (Ports, Splore, native PICO-8): Governor alone");
 }
 
 

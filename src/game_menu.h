@@ -107,7 +107,7 @@ int gi_rows(menu_row *out, const game_info *gi, bool net);
  * its own, else that one. Core is greyed where the shelf has one core (and on
  * PICO-8); Display (the DS's fill), Shader and Palette are there only where
  * they mean something, as in the in-game menu. */
-typedef enum { GO_CORE, GO_DISPLAY, GO_FILL, GO_SHADER, GO_HOTKEYS, GO_PALETTE,
+typedef enum { GO_CORE, GO_DISPLAY, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE,
                GO_ROWS } go_row;
 
 /* Each value NULL for the shelf's default, else the game's own label. */
@@ -116,6 +116,8 @@ typedef struct {
 	const char *dmode;    bool nds;         /* the DS: the mode row is Layout */
 	const char *fill;     bool fill_shown;  /* the DS's Display, where the panel has more than one */
 	const char *shader;   bool shaders;     /* a list to pick from */
+	const char *governor; bool governors;   /* the launcher sets one (H700 family, plorpos-6u0z) */
+	bool        gov_only;                   /* a game diatom does not play: Governor is the only row */
 	const char *palette;  bool palette_shown; /* a Game Boy game with no colour of its own */
 	bool        hotkeys, turbo;             /* the game has its own */
 } go_ui;

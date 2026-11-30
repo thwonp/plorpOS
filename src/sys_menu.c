@@ -151,7 +151,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * is the one you came here to refresh, so the name still describes
 		 * what you asked for. */
 		out[SM_RESCAN]  = (menu_row){ "Rescan Folder", NULL,        true  };
-		if (!u->overrides) {   /* no game here plays in diatom: nothing to reset */
+		if (!u->overrides && !u->governor) {   /* no game here plays in diatom, no governor: nothing to reset */
 			out[SM_RESET]  = out[SM_BOXART];
 			out[SM_BOXART] = out[SM_RESCAN];
 			return SM_ROWS - 1;
@@ -363,7 +363,8 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	/* A fact on a shelf with one core; PICO-8's engine, or the default of a
 	 * shelf with more, where there is a choice. */
 	ids[n] = SD_CORE;    out[n++] = (menu_row){ "Core", u->engine ? u->engine : b->b, u->engine != NULL };
-	ids[n] = SD_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", u->dmode, true };
+	/* A port draws itself: no mode or shader of the launcher's ever reaches it. */
+	if (!u->ports) { ids[n] = SD_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", u->dmode, true }; }
 	/* The DS's Display, only where the panel has more than one. */
 	if (u->fill) { ids[n] = SD_FILL; out[n++] = (menu_row){ "Display", u->fill, true }; }
 #if defined(PLATFORM_RGDS)
@@ -374,23 +375,49 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 		if (u->fill) out[2] = (menu_row){ "Display", "full panel", false };
 	}
 #endif
-	ids[n] = SD_SHADER;  out[n++] = (menu_row){ SHADER_LABEL, SHADER_VALUE(u->shader ? u->shader : "None"),
-	                                            u->shader_live };
+	if (!u->ports) { ids[n] = SD_SHADER;  out[n++] = (menu_row){ SHADER_LABEL, SHADER_VALUE(u->shader ? u->shader : "None"),
+	                                                             u->shader_live }; }
+	if (u->governor) { ids[n] = SD_GOVERNOR; out[n++] = (menu_row){ "Governor", u->governor, true }; }
 	if (u->overrides) { ids[n] = SD_HOTKEYS; out[n++] = (menu_row){ "Hotkeys", NULL, true }; }
 	if (u->palette)   { ids[n] = SD_PALETTE; out[n++] = (menu_row){ "Palette", u->palette, true }; }
 	return n;
+}
+
+const char *const GOV_NAME[GOV_COUNT] = { "ondemand", "performance", "powersave" };
+
+cpu_gov gov_builtin(const char *tag)
+{
+	static const char *const LIGHT[] = {
+		"NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD", "PCE", "NGP", "NGPC", "NEOGEO", "ARCADE"
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof LIGHT / sizeof LIGHT[0]; i++)
+		if (tag && !strcmp(tag, LIGHT[i])) return GOV_ONDEMAND;
+	return GOV_PERFORMANCE;
+}
+
+int gov_find(const char *name)
+{
+	int i;
+
+	for (i = 0; name && i < GOV_COUNT; i++) if (!strcmp(name, GOV_NAME[i])) return i;
+	return -1;
 }
 
 int sys_menu_reset_build(const sys_ui *u, const int *count, menu_row *out, sr_row *ids,
                          menu_bufs *b, const char **heading)
 {
 	static const char *const L[SR_ROWS] = {
-		"Core", "Display Mode", SHADER_LABEL, "Hotkeys", "Palette", "Turbo Assignments"
+		"Core", "Display Mode", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments"
 	};
 	/* A kind that can never be set here is left out, unless a card from
 	 * another build or an older one left rows of it behind. */
-	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, true, u->palette != NULL, true };
+	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, u->governor != NULL, true, u->palette != NULL, true };
 	int n = 0, k;
+
+	/* A shelf diatom does not play (Ports) resets its games' governors only. */
+	if (!u->overrides) for (k = 0; k < SR_ROWS; k++) can[k] = can[k] && k == SR_GOVERNOR;
 
 	bool any = false;
 

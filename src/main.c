@@ -63,6 +63,14 @@
 #include "controls.h"
 #include "cards.h"
 #include "game_menu.h"
+
+/* The launcher sets the CPU governor (plorpos-6u0z, plorpos-vpt2): the H700
+ * family, where BaseOS leaves it pinned at performance. */
+#if defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)
+#define HAVE_CPU_GOV 1
+#else
+#define HAVE_CPU_GOV 0
+#endif
 #include "hkbind.h"
 #include "btnmap.h"
 #include "shaderlist.h"
@@ -746,6 +754,44 @@ static void game_shader_save(app *a, int sys, const game_entry *g, int i)
 	ovr_key(key, sizeof key, "shader", a, sys, g);
 	db_set_str(db_dev(), key, a->shaders.e[i].name);
 }
+
+#if HAVE_CPU_GOV
+/* The CPU governor (plorpos-6u0z): the game's own, else the shelf's
+ * governor.<TAG>, else gov_builtin. An unknown name in a row counts as none. */
+static cpu_gov sys_gov(app *a, int sys)
+{
+	char key[CFG_STR + 16], name[32];
+	int g = -1;
+
+	snprintf(key, sizeof key, "governor.%s", a->sys.systems[sys].tag);
+	if (db_get_str(db_dev(), key, name, sizeof name, NULL)) g = gov_find(name);
+	return g >= 0 ? (cpu_gov)g : gov_builtin(a->sys.systems[sys].tag);
+}
+
+static void sys_gov_save(app *a, int sys, cpu_gov g)
+{
+	char key[CFG_STR + 16];
+
+	snprintf(key, sizeof key, "governor.%s", a->sys.systems[sys].tag);
+	db_set_str(db_dev(), key, GOV_NAME[g]);
+}
+
+/* -1 when the game has none of its own. */
+static int game_gov_own(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 48], name[32];
+
+	ovr_key(key, sizeof key, "governor", a, sys, g);
+	return db_get_str(db_dev(), key, name, sizeof name, NULL) ? gov_find(name) : -1;
+}
+
+static cpu_gov game_gov(app *a, int sys, const game_entry *g)
+{
+	int v = game_gov_own(a, sys, g);
+
+	return v >= 0 ? (cpu_gov)v : sys_gov(a, sys);
+}
+#endif
 
 /* The DS's Display: the game's when this panel offers it, else the shelf's. */
 static int game_fill(app *a, int sys, const game_entry *g)
@@ -4420,38 +4466,56 @@ static void eq_follow(aout_dest d)
 	musec_set_eq(path, pre);
 }
 
-/* CPU governor while Muse plays (plorpos-vpt2, owner). BaseOS leaves the H700
- * on `performance`, 1512 MHz on every core, in the shelf, in Muse and in games.
- * Decoding with a 10-filter EQ and a gapless switch takes under 10 % of a core
- * at the 480 MHz floor (measured on the RG SP: local Opus and AAC, Plex and
- * Audiobookshelf streams, a Bluetooth headset, no underruns), so while music
- * plays, outside a game, the clock is pinned there: `powersave`. A game - or
- * nothing playing - gets back the governor found at the first look.
- * Asked every frame by aout_apply, which a running game also drives, and once
- * before a launch so a core loads at full speed. Written only on a change. */
-#if defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)
+/* The CPU governor (plorpos-vpt2, plorpos-6u0z, owner). BaseOS leaves the H700
+ * on `performance`, 1512 MHz on every core, always. Now:
+ *  - a game: its own (Game Overrides), else its shelf's (<System> Defaults),
+ *    else gov_builtin - set by launch_one before it loads;
+ *  - Muse playing outside a game: `powersave`. Decoding with a 10-filter EQ
+ *    and a gapless switch takes under 10 % of a core at the 480 MHz floor
+ *    (RG SP: Opus, AAC, Plex and Audiobookshelf streams, Bluetooth);
+ *  - the shelf otherwise: `ondemand` - 480 MHz idle, up within a sample for
+ *    cover decoding and scrolling, which `powersave` would slow threefold.
+ * Asked every frame by aout_apply, which a running game also drives. Written
+ * only on a change. */
+#if HAVE_CPU_GOV
+static cpu_gov g_game_gov = GOV_PERFORMANCE;   /* the running game's, set by launch_one */
+
+static void sysfs_put(const char *path, const char *v)
+{
+	FILE *f = fopen(path, "w");
+
+	if (f) { fputs(v, f); fclose(f); }
+}
+
 static void cpu_gov_follow(bool game)
 {
-	static const char GOV[] = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor";
-	static char rest[32], now[32];
-	static bool init;
-	const char *want;
-	FILE *f;
+	static const char DIR_[] = "/sys/devices/system/cpu/cpufreq/ondemand";
+	static int now = -1;
+	int want = game ? (int)g_game_gov : musec_playing() ? GOV_POWERSAVE : GOV_ONDEMAND;
 
-	if (!init) {
-		init = true;
-		if ((f = fopen(GOV, "r"))) {
-			if (fgets(rest, sizeof rest, f)) rest[strcspn(rest, "\r\n")] = '\0';
+	if (want == now) return;
+	now = want;
+	sysfs_put("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", GOV_NAME[want]);
+	/* Stock ondemand looks every 1.28 s here (the 4.9 default, 1000x the
+	 * transition latency): too late for a DS game in 3D, 276-332 frames late
+	 * a minute on the RG SP. As often as it may (min_sampling_rate, 25.7 ms)
+	 * and up at 80 % load, every measured core was clean. A switch resets
+	 * them, so they follow each one. */
+	if (want == GOV_ONDEMAND) {
+		char path[96], v[24] = "";
+		FILE *f;
+
+		snprintf(path, sizeof path, "%s/min_sampling_rate", DIR_);
+		if ((f = fopen(path, "r"))) {
+			if (!fgets(v, sizeof v, f)) v[0] = '\0';
 			fclose(f);
 		}
-		/* A launcher restarted while music played finds powersave there. */
-		if (!strcmp(rest, "powersave")) snprintf(rest, sizeof rest, "performance");
+		v[strcspn(v, "\r\n")] = '\0';
+		snprintf(path, sizeof path, "%s/sampling_rate", DIR_);
+		if (v[0]) sysfs_put(path, v);
+		snprintf(path, sizeof path, "%s/up_threshold", DIR_);
+		sysfs_put(path, "80");
 	}
-	if (!rest[0]) return;                       /* no cpufreq here */
-	want = !game && musec_playing() ? "powersave" : rest;
-	if (!strcmp(want, now)) return;
-	snprintf(now, sizeof now, "%s", want);
-	if ((f = fopen(GOV, "w"))) { fputs(want, f); fclose(f); }
 }
 #else
 static void cpu_gov_follow(bool game) { (void)game; }
@@ -8554,10 +8618,14 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.fill       = ds_fill_shown(sc->tag) ? ds_fill_label() : NULL;
 		u.palette    = gb_palette_tag(sc->tag) ? gbpal_label(palette_default_of(sc->tag)) : NULL;
 		u.overrides  = !is_ports(sc);
+		u.ports      = is_ports(sc);
 		u.core_game  = alt_core(sc) >= 0;
 		u.engine     = engine_label(a, sys);
 		u.shader     = a->shaders.e[a->view[sys].shader].name;
 		u.shader_live = a->shaders.count > 1 && !(is_pico8(sc) && a->view[sys].native);
+#if HAVE_CPU_GOV
+		u.governor   = u.muse || u.fav ? NULL : GOV_NAME[sys_gov(a, sys)];
+#endif
 		u.muse_books = u.muse && muse_books_shown();
 		u.muse_list = u.muse && muse_tab() == MT_ARTISTS && muse_artist_filter() < 0;
 		u.muse_src   = u.muse ? muse_src_shown() : MSRC_MUSIC;
@@ -8775,6 +8843,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_CORE]    = { { "engine" }, '/', false },
 	[SR_DISPLAY] = { { "display", "dsfill", "dsswap" }, '.', false },
 	[SR_SHADER]  = { { "shader" }, '.', false },
+	[SR_GOVERNOR] = { { "governor" }, '.', false },
 	[SR_HOTKEYS] = { { "ghotkey", "gbtnmap" }, '/', true },
 	[SR_PALETTE] = { { "palette" }, '.', true },
 	[SR_TURBO]   = { { "turbomap" }, '/', true },
@@ -10171,6 +10240,8 @@ static void gi_gather(app *a, int owner, const game_entry *g, game_info *gi)
 	gi->deletable = !is_splore(s, g->file) && !is_portmaster(s, g->file);
 	/* What diatom plays (plorpos-bn9.5): not Ports, not Splore, not PICO-8 on the owner's pico8_64. */
 	gi->overrides = !is_ports(s) && !is_splore(s, g->file) && !(is_pico8(s) && a->view[owner].native);
+	/* Every game has a governor (plorpos-6u0z.5): elsewhere Game Overrides is that row alone. */
+	gi->overrides = gi->overrides || HAVE_CPU_GOV;
 
 	/* The save slots are not read here any more. The row that showed them went
 	 * on 2026-09-17 - the carousel shows them when you load, with the frames
@@ -10822,7 +10893,7 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, fill, shader, pal;
+	int core, dmode, fill, shader, gov, pal;
 	bool hotkeys, turbo, pal_shown;
 	go_row ids[GO_ROWS];
 } go_ctx;
@@ -10854,6 +10925,11 @@ static void go_refresh(go_ctx *c)
 	c->fill = v >= 0 ? game_fill(a, c->owner, g) : -1;
 	ovr_key(key, sizeof key, "shader", a, c->owner, g);
 	c->shader = db_has(db_dev(), key) ? game_shader(a, c->owner, g) : -1;
+#if HAVE_CPU_GOV
+	c->gov = game_gov_own(a, c->owner, g);
+#else
+	c->gov = -1;
+#endif
 	c->pal = palette_of(a, c->owner, g);
 	c->pal_shown = c->pal >= 0;
 	snprintf(key, sizeof key, "palette.%s.%s", s->tag, b ? b + 1 : g->file);
@@ -10881,6 +10957,12 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
 	u.shaders = a->shaders.count > 1;
 	u.shader = c->shader >= 0 ? a->shaders.e[c->shader].name : NULL;
+#if HAVE_CPU_GOV
+	u.governors = true;
+	u.governor = c->gov >= 0 ? GOV_NAME[c->gov] : NULL;
+	/* Not played in diatom (Ports, Splore, native PICO-8): the governor is all there is. */
+	u.gov_only = is_ports(s) || is_splore(s, c->g->file) || (is_pico8(s) && a->view[c->owner].native);
+#endif
 	u.palette_shown = c->pal_shown;
 	u.palette = c->pal >= 0 ? gbpal_label(c->pal) : NULL;
 	u.hotkeys = c->hotkeys;
@@ -10947,6 +11029,13 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		v = go_step(opts, n, c->shader, d);
 		if (v >= 0) game_shader_save(a, c->owner, g, v);
 		else { ovr_key(key_, sizeof key_, "shader", a, c->owner, g); db_del(db_dev(), key_); }
+		break;
+	case GO_GOVERNOR:
+		for (n = 0; n < GOV_COUNT; n++) opts[n] = n;
+		v = go_step(opts, n, c->gov, d);
+		ovr_key(key_, sizeof key_, "governor", a, c->owner, g);
+		if (v >= 0) db_set_str(db_dev(), key_, GOV_NAME[v]);
+		else db_del(db_dev(), key_);
 		break;
 	case GO_PALETTE: {
 		const char *b = strrchr(g->file, '/');
@@ -11903,6 +11992,7 @@ static int menu_shelf_width(app *a)
 			if (mw > w) w = mw;
 			for (j = 0; j < dn; j++) {
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
+				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
 				      : ids[j] == SD_PALETTE ? GBPAL_COUNT : ids[j] == SD_FILL ? 3
 				      : ids[j] == SD_CORE ? (c >= 0 ? alt_n(c) : is_pico8(&a->sys.systems[i]) ? 2 : 0) : 0;
 				const char *keep = d[j].value;
@@ -11910,6 +12000,7 @@ static int menu_shelf_width(app *a)
 				for (k = 0; d[j].live && k < m; k++) {
 					d[j].value = ids[j] == SD_DISPLAY ? DMODES[k].label
 					           : ids[j] == SD_SHADER ? a->shaders.e[k].name
+					           : ids[j] == SD_GOVERNOR ? GOV_NAME[k]
 					           : ids[j] == SD_PALETTE ? gbpal_label(k)
 					           : ids[j] == SD_FILL ? FILL_LABEL[k]
 					           : c >= 0 ? alt_core_label(c, k) : ENGINE_LABEL(k);
@@ -15436,6 +15527,17 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 #endif
 		}
 		break;
+#if HAVE_CPU_GOV
+	case SD_GOVERNOR: {
+		/* Left and right step, A opens the list - as Shader. */
+		int g = sys_gov(a, sys);
+
+		if (d) g = (g + d + GOV_COUNT) % GOV_COUNT;
+		else if ((g = muse_pick_run_at(a, "Governor", GOV_NAME, GOV_COUNT, g)) < 0) break;
+		sys_gov_save(a, sys, (cpu_gov)g);
+		break;
+	}
+#endif
 	case SD_PALETTE:
 		/* Left and right step the list, A opens it. */
 		if (d) palette_default_save(sc->tag, (palette_default_of(sc->tag) + d + GBPAL_COUNT) % GBPAL_COUNT);
@@ -15568,7 +15670,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		 * SM_FAV_ROWS - so its Sort By is row 0 and not SM_SORT. */
 		if (a->view[a->sys_cursor].owner) sel = SM_SORT;
 		else if (!is_muse(&a->sys.systems[a->sys_cursor]))
-			sel = sm_row_at(!is_ports(&a->sys.systems[a->sys_cursor]), sel);
+			sel = sm_row_at(!is_ports(&a->sys.systems[a->sys_cursor]) || HAVE_CPU_GOV, sel);
 		/* Sort order, on the same left/right idiom.
 		 *
 		 * The cursor follows the GAME, not its index. Re-sorting under a
@@ -25303,6 +25405,12 @@ static void launch_one(app *a)
 	const system_cfg *s = &a->sys.systems[o];
 	char core[CFG_STR * 2], elf[CFG_STR * 2], rom[LIB_PATH * 2];
 	char st[LIB_PATH * 2], pv[LIB_PATH * 2], apv[LIB_PATH * 2];
+#if HAVE_CPU_GOV
+	/* Every launch, native ones too (PICO-8, Ports), which never reach
+	 * aout_before_launch: the game loads at its own governor. */
+	g_game_gov = game_gov(a, o, &v->list.items[v->cursor]);
+	cpu_gov_follow(true);
+#endif
 	char save[CFG_STR * 2], bios[CFG_STR * 2];
 	char active[LIB_PATH * 2] = "";
 	char set[LIB_PATH * 2];

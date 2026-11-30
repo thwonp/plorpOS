@@ -105,6 +105,10 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 #define V(x) ((x) ? (x) : GO_DEFAULT)
 	int n = 0;
 
+	if (u->gov_only) {
+		if (u->governors) { ids[n] = GO_GOVERNOR; out[n++] = (menu_row){ "Governor", V(u->governor), true }; }
+		return n;
+	}
 	ids[n] = GO_CORE;    out[n++] = (menu_row){ "Core", V(u->core), u->core_live };
 	ids[n] = GO_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", V(u->dmode), true };
 	if (u->fill_shown) { ids[n] = GO_FILL; out[n++] = (menu_row){ "Display", V(u->fill), true }; }
@@ -113,6 +117,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 	if (u->nds) for (int i = 1; i < n; i++) out[i].live = false;
 #endif
 	if (u->shaders) { ids[n] = GO_SHADER; out[n++] = (menu_row){ SHADER_LABEL, u->shader ? SHADER_VALUE(u->shader) : GO_DEFAULT, true }; }
+	if (u->governors) { ids[n] = GO_GOVERNOR; out[n++] = (menu_row){ "Governor", V(u->governor), true }; }
 	/* Turbo Assignments is a row inside Hotkeys (plorpos-5tm.26). */
 	ids[n] = GO_HOTKEYS; out[n++] = (menu_row){ "Hotkeys", u->hotkeys || u->turbo ? "custom" : GO_DEFAULT, true };
 	if (u->palette_shown) { ids[n] = GO_PALETTE; out[n++] = (menu_row){ "Palette", V(u->palette), true }; }
