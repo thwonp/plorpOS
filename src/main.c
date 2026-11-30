@@ -78,6 +78,7 @@
 #include "gbpal.h"
 #include "ui.h"
 #include "wifi_menu.h"
+#include "usbkeys.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -2407,10 +2408,15 @@ static void plays_tick(void)
 	}
 }
 
+/* True while on_game_tick runs muse_poll: a game holds the volume then, so a
+ * USB device's volume keys wait (plorpos-j0b5.1). */
+static bool g_poll_in_game;
+
 static void muse_poll(void)
 {
 	const mu_now *mn;
 
+	usbkeys_poll(!g_poll_in_game);     /* first: its track keys are musec_poll's */
 	musec_poll();
 	sleep_timer_tick();
 	plays_tick();
@@ -5090,7 +5096,9 @@ static void on_game_tick(void)
 	 * here at ten a second, which is how pausing the music or the album
 	 * ending brings the game's sound back within a tenth of a second. Only a
 	 * change is sent. */
+	g_poll_in_game = true;
 	muse_poll();
+	g_poll_in_game = false;
 	plat_resident_quiet(musec_playing());
 	music_keys();
 
