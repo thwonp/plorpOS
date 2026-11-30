@@ -438,6 +438,15 @@ void plat_adb_set(bool on);
 #if defined(PLATFORM_OAKMOSS)
 bool plat_adb_restart(void);
 #endif
+#if defined(PLATFORM_H700)
+#define PLAT_BT_LIVE_START 1
+/* The Bluetooth stack started or stopped now, from the menu's toggle (radio.sh
+ * bt_on in the background, bt_off waited for), so turning it on never waits
+ * for a reboot - and with no built-in chip, a dongle plugged in later comes up
+ * on its own (plorpos-7ny.46.7). */
+void plat_bt_start(void);
+void plat_bt_stop(void);
+#endif
 #if defined(PLATFORM_RGDS)
 /* The bottom panel (DSI-1, plorpos-rgds.18), a second window of the launcher's
  * own. plat_bottom_begin: its renderer to draw a frame into, the panel on and

@@ -76,11 +76,6 @@ if [ "$WIFI" = 1 ] && [ -f "$WPA_CONF" ] && [ -z "$PLORPOS_RESTART" ]; then
 	) > /dev/null 2>&1 &
 fi
 
-# Bluetooth as the player left it, off unless asked for (battery), in the
-# background: the attach and bluetoothd take seconds. radio.sh says the rest.
-[ -f "$DIR/radio.sh" ] && . "$DIR/radio.sh"
-[ "$BLUETOOTH" = 1 ] && [ -z "$PLORPOS_RESTART" ] && bt_on > /dev/null 2>&1 &
-
 # USB DACs on the RG35XX H and RG35XX SP (plorpos-2wl.15): their stock kernels
 # have no USB audio; the RG SP's has it built in (so /sys/module has it). The
 # modules match only this 4.9.170 build, and insmod refuses any other. In the
@@ -116,6 +111,13 @@ if [ "$(uname -r)" = 4.9.170 ] && [ -d "$DIR/h700/usb-radio" ]; then
 		echo "usb radio: modules loaded"
 	) >> "$LOG" 2>&1 &
 fi
+
+# Bluetooth as the player left it, off unless asked for (battery), in the
+# background: the attach and bluetoothd take seconds. radio.sh says the rest.
+# After the USB radio modules start loading, so a Bluetooth dongle plugged in
+# at boot has btusb by the time bt_on looks for it.
+[ -f "$DIR/radio.sh" ] && . "$DIR/radio.sh"
+[ "$BLUETOOTH" = 1 ] && [ -z "$PLORPOS_RESTART" ] && bt_on > /dev/null 2>&1 &
 
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
 start_resident() {

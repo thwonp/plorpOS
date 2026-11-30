@@ -350,7 +350,9 @@ static bool rocknix_bt(const char *verb)
 #endif
 	return run(argv, out, sizeof out, BT_ACT_S) == 0;
 }
+#endif
 
+#if defined(PLATFORM_GKD) || defined(PLATFORM_H700)
 /* Off on the GKD means no bluetoothd, and bluetoothctl then waits for one
  * rather than failing - so ask /proc first, which forks nothing. */
 static bool bluetoothd_running(void)
@@ -418,6 +420,12 @@ bt_state bt_status(void)
 	 * while bluetoothd is down is simply off, and turning it on works now
 	 * rather than at the next boot (plorpos-gkd.94.18). */
 	if (!bluetoothd_running()) return BT_POWERED_OFF;
+#elif defined(PLATFORM_H700)
+	/* No bluetoothd is the stack not running, which the menu starts now
+	 * (plat_bt_start). A USB dongle is hci0 whether or not it is: asking
+	 * bluetoothctl then would wait BT_ASK_S for a daemon that is not coming,
+	 * every refresh (plorpos-7ny.46.7). */
+	if (!bluetoothd_running()) return BT_NO_ADAPTER;
 #endif
 	if (access("/sys/class/bluetooth/hci0", F_OK) != 0) return BT_NO_ADAPTER;
 #if defined(PLATFORM_GKD)

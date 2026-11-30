@@ -885,6 +885,9 @@ static void radio_call(const char *fn, bool background)
 
 static bool suspend_mem(void);
 
+void plat_bt_start(void) { radio_call("bt_on", true); }
+void plat_bt_stop(void) { radio_call("bt_off", false); }
+
 /* Bluetooth down for the sleep and back after it, as on the Brick: the links
  * closed while bluetoothd still owns them, before the kernel suspends under
  * them (radio.sh's bt_off says why the order matters). hci0 exists exactly
@@ -895,7 +898,9 @@ bool plat_sleep(void)
 	bool bt_was_up, slept;
 
 	if (!plat_sleep_supported()) return false;
-	bt_was_up = access("/sys/class/bluetooth/hci0", F_OK) == 0;
+	/* bt_on's reconnect loop, not hci0: a USB dongle is hci0 with Bluetooth
+	 * off too, and bringing the stack up after the wake would turn it on. */
+	bt_was_up = access("/tmp/tortos_bt_reconnect.pid", F_OK) == 0;
 	/* A USB Wi-Fi adapter's driver cannot suspend: unloaded for the sleep,
 	 * loaded and rejoined in the background after the wake (radio.sh, which
 	 * does nothing when no dongle is bound). */
