@@ -295,7 +295,7 @@ On Favorites the menu is only Sort By.
 | **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
-| **Palette** | Game Boy / Game Boy Color: the starting palette |
+| **Palette** | Game Boy / Game Boy Color / NES: the starting palette |
 | **Resolution**, **Edge Coverage** | under Display Mode: Dreamcast, PSP, Nintendo 64 and, on the RG DS and GKD, PlayStation (Edge Coverage: N64 only) - [below](#render-settings) |
 
 Changes save at once. A game with its own value keeps it whatever the default
@@ -366,7 +366,7 @@ MENU in a game:
 | **Save**, **Load** | save state slots. Load opens on the newest one |
 | **Display Mode** | Stretch, Aspect, Integer... DS: **Layout** and **Display** |
 | **Shader** | the game's shader |
-| **Palette** | Game Boy |
+| **Palette** | Game Boy, NES |
 | **Disc** | multi-disc games |
 | **Achievements** | the game's list |
 | **Hotkeys** | below |
