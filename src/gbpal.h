@@ -43,4 +43,9 @@ int nespal_value(const char *value);
  * does not fit. */
 int nespal_opt(int i, char *opt, size_t cap);
 
+/* Writes the option that makes entry i on `core`, the core's name as the shelf
+ * has it ("gambatte", "gpsp"): 0 colour corrected, 1 uncorrected. False, with
+ * `opt` empty, for a core that is not listed or an option that does not fit. */
+int ccpal_opt(int i, const char *core, char *opt, size_t cap);
+
 #endif

@@ -37,6 +37,18 @@ static const char *const FCEUMM[] = {
 	"digital-prime-fbx", "magnum-fbx", "smooth-v2-fbx", "nes-classic-fbx", "royaltea", "mugicha",
 };
 
+/* Each core's colour correction option and its on/off values. Gambatte and
+ * gpSP are the Flip's builds (libretro-gambatte at 2817f5f, libretro-gpsp at
+ * 5819380), armGBA's is v1.6 as its core declares it, and mGBA's is 0.11.0. */
+static const struct { const char *core, *on, *off; } CC[] = {
+	{ "gambatte",      "gambatte_gbc_color_correction=GBC only", "gambatte_gbc_color_correction=disabled" },
+	{ "gpsp",          "gpsp_color_correction=enabled",          "gpsp_color_correction=disabled" },
+	{ "armgba",        "armgba_color_correction=enabled",        "armgba_color_correction=disabled" },
+	{ "pokedaisy_gba", "armgba_color_correction=enabled",        "armgba_color_correction=disabled" },
+	{ "mgba",          "mgba_color_correction=Auto",             "mgba_color_correction=OFF" },
+	{ "pokedaisy_gbc", "mgba_color_correction=Auto",             "mgba_color_correction=OFF" },
+};
+
 static int declared(const char *v)
 {
 	size_t i;
@@ -109,6 +121,14 @@ int main(void)
 			if (!strcmp(nespal_label(i), nespal_label(j))) dup++;
 	}
 	ck(dup == 0, "no two labels alike");
+
+	printf("colour correction:\n");
+	for (i = 0; i < (int)(sizeof CC / sizeof CC[0]); i++) {
+		ck(ccpal_opt(0, CC[i].core, p, sizeof p) && !strcmp(p, CC[i].on), CC[i].on);
+		ck(ccpal_opt(1, CC[i].core, p, sizeof p) && !strcmp(p, CC[i].off), CC[i].off);
+	}
+	ck(!ccpal_opt(0, "fceumm", p, sizeof p) && !p[0], "a core with no correction gets no option");
+	ck(!ccpal_opt(0, "gambatte", p, 8) && !p[0], "too small does not fit");
 
 	printf(fails ? "%d FAILED\n" : "ALL PASS\n", fails);
 	return fails != 0;
