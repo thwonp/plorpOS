@@ -347,7 +347,7 @@ elif [ "$PLATFORM" = brick ] || [ "$PLATFORM" = zero40 ] || [ "$PLATFORM" = zero
 		{ echo "run mk/build-dsperate-brick.sh first" >&2; exit 1; }
 	plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba"
 else
-	# The H700 loads the Brick's DSperate: GCC 10, glibc 2.17 symbols, BaseOS has 2.35.
+	# The H700 loads the Brick's DSperate: GCC 10, glibc 2.29 symbols since DSperate 4.x (pow), BaseOS has 2.35.
 	[ "$PLATFORM" != h700 ] || [ -f "$ROOT/vendor/cores-brick/dsperate_libretro.so" ] ||
 		{ echo "run mk/build-dsperate-brick.sh first" >&2; exit 1; }
 	if [ "$PLATFORM" = h700 ]; then plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba"
