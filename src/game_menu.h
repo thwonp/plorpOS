@@ -107,7 +107,7 @@ int gi_rows(menu_row *out, const game_info *gi, bool net);
  * its own, else that one. Core is greyed where the shelf has one core (and on
  * PICO-8); Display (the DS's fill), Shader and Palette are there only where
  * they mean something, as in the in-game menu. */
-typedef enum { GO_CORE, GO_DISPLAY, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE,
+typedef enum { GO_CORE, GO_DISPLAY, GO_FILL, GO_BEZEL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE,
                GO_ROWS } go_row;
 
 /* Each value NULL for the shelf's default, else the game's own label. */
@@ -115,6 +115,7 @@ typedef struct {
 	const char *core;     bool core_live;   /* a shelf with more than one core */
 	const char *dmode;    bool nds;         /* the DS: the mode row is Layout */
 	const char *fill;     bool fill_shown;  /* the DS's Display, where the panel has more than one */
+	const char *bezel;    bool bezels, bezel_live;
 	const char *shader;   bool shaders;     /* a list to pick from */
 	const char *governor; bool governors;   /* the launcher sets one (H700 family, plorpos-6u0z) */
 	bool        gov_only;                   /* a game diatom does not play: Governor is the only row */
@@ -134,7 +135,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids);
  * without opening a menu to get there. */
 
 typedef enum {
-	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_DISC,
+	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_BEZEL, GM_SHADER, GM_PALETTE, GM_DISC,
 	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_QUIT,
 	GM_ROWS
 } gm_row;
@@ -144,6 +145,8 @@ typedef struct {
 	const char *dmode;    /* the display mode's label */
 	bool        nds;      /* a DS game: the mode row is Layout (plorpos-6ei.13) */
 	const char *fill;     /* the DS's Display, "Aspect"|"Stretch"|"Integer"; NULL: no row (not a DS, or a panel where they all draw the same) */
+	const char *bezel;    /* NULL hides; otherwise selected style or Aspect only */
+	bool        bezel_live; /* only selectable for supported content in Aspect */
 	const char *shader;   /* the shader's name (plorpos-gkd.72.4) */
 	bool        shaders;  /* a list to pick from - the GKD's, never a Brick's */
 	const char *palette;  /* this game's palette; NULL: not a Game Boy game (plorpos-gkd.76) */

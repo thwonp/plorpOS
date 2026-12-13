@@ -63,7 +63,21 @@ CHECKS = check-jellyfin check-cheevos check-hare check-httpd check-idle check-ra
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics
+         check-libscan check-autoeq check-lyrics check-bezel
+
+.PHONY: check-bezel
+check-bezel: build-native/bezel-list-check build-native/bezel-settings-check
+	./build-native/bezel-list-check
+	python3 tools/prepare-bezel-check.py
+	./build-native/bezel-settings-check
+
+build-native/bezel-settings-check: tools/bezel-settings-check.c src/bezel_settings.c src/bezel_settings.h src/bezel.c src/bezel.h src/db.c src/db.h src/atomic.c
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/bezel-settings-check.c src/bezel_settings.c src/bezel.c src/db.c src/atomic.c -ldl
+
+build-native/bezel-list-check: tools/bezel-list-check.c src/bezel.c src/bezel.h
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/bezel-list-check.c src/bezel.c
 
 check:
 	@fail=0; for c in $(CHECKS); do \

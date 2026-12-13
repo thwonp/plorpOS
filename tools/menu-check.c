@@ -568,6 +568,20 @@ static void system_menu(void)
 
 		u.ports = true;
 		dn = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		{
+			sys_ui gba = { .sys_name = "Game Boy Advance", .dmode = "Aspect",
+			               .bezel = "Classic SP", .bezel_live = true };
+			menu_row br[SD_ROWS]; sd_row bi[SD_ROWS];
+			int bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
+			ck(bn == 4 && bi[1] == SD_DISPLAY && bi[2] == SD_BEZEL && bi[3] == SD_SHADER &&
+			   br[2].live && !strcmp(br[2].value, "Classic SP"), "GBA defaults: Bezel between Display Mode and Shader");
+			gba.bezel = "Aspect only"; gba.bezel_live = false;
+			sys_menu_defaults_build(&gba, br, bi, &b, &heading);
+			ck(!br[2].live && !strcmp(br[2].value, "Aspect only"), "defaults bezel disabled outside Aspect");
+			gba.bezel = NULL;
+			bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
+			ck(bn == 3 && bi[2] == SD_SHADER, "unsupported console defaults omit Bezel");
+		}
 		ck(dn == 2 && ids[0] == SD_CORE && ids[1] == SD_GOVERNOR,
 		   "Ports Defaults: Core and Governor - no Display Mode or Shader, which never reach a port");
 		u.governor = NULL;
@@ -690,6 +704,16 @@ static void system_menu(void)
 		   !strcmp(val(&rows[3]), "2") && rows[3].live && rows[0].live,
 		   "Governor after Shader, counted; Reset All covers it");
 		u.governor = NULL; memset(cnt, 0, sizeof cnt);
+		u.bezel = "Classic"; cnt[SR_BEZEL] = 2;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(ids[2] == SR_BEZEL && !strcmp(rows[2].label, "Bezel") &&
+		   !strcmp(val(&rows[2]), "2") && rows[2].live && rows[0].live,
+		   "Reset Overrides counts bezels and enables Reset All");
+		u.bezel = NULL;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(ids[2] == SR_BEZEL && rows[2].live, "leftover bezel overrides can be cleared on unsupported core");
+		memset(cnt, 0, sizeof cnt);
+
 	}
 
 	/* Favorites, which is not a system: no core and no folder, so four of the
@@ -1161,6 +1185,21 @@ static void game_overrides(void)
 	ck(!rows[0].live && !strcmp(rows[0].value, GO_DEFAULT), "one core: greyed");
 	for (int i = 0; i < n; i++) ck(!strcmp(rows[i].value, GO_DEFAULT), "every row the shelf's default");
 
+	u.bezels = u.bezel_live = true; u.shaders = true;
+	n = go_rows(&u, rows, ids);
+	ck(n == 5 && ids[2] == GO_BEZEL && ids[3] == GO_SHADER && rows[2].live &&
+	   !strcmp(rows[2].value, GO_DEFAULT), "GBA bezel inherits shelf default beside Shader");
+	u.bezel = "Off";
+	go_rows(&u, rows, ids);
+	ck(!strcmp(rows[2].value, "Off"), "explicit Off differs from Shelf Default");
+	u.bezel = "Classic SP";
+	go_rows(&u, rows, ids);
+	ck(!strcmp(rows[2].value, "Classic SP"), "per-game bezel style by name");
+	u.bezel_live = false;
+	go_rows(&u, rows, ids);
+	ck(!rows[2].live && !strcmp(rows[2].value, "Aspect only"), "bezel override dormant outside Aspect");
+	memset(&u, 0, sizeof u);
+
 	u.core_live = true; u.core = "PokeDaisy"; u.shaders = true; u.shader = "Scanlines";
 	u.palette_shown = true; u.hotkeys = true; u.dmode = "Aspect";
 	n = go_rows(&u, rows, ids);
@@ -1211,7 +1250,7 @@ static void game_overrides(void)
  * Everything else is always something A does. */
 static void ingame_rows(void)
 {
-	gm_ui u;
+	gm_ui u = {0};
 	gm_bufs b;
 	menu_row rows[GM_ROWS];
 	int got[GM_ROWS], n, k;
@@ -1233,7 +1272,7 @@ static void ingame_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(rows[GM_CONTINUE].label, "Continue"), "Continue leads");
 	ck(!strcmp(val(&rows[GM_DISPLAY]), "Native"), "Display carries the mode");
-	ck(GM_FILL == GM_DISPLAY + 1 && GM_SHADER == GM_FILL + 1 && !strcmp(rows[GM_SHADER].label, "Shader"),
+	ck(GM_FILL == GM_DISPLAY + 1 && GM_BEZEL == GM_FILL + 1 && GM_SHADER == GM_BEZEL + 1 && !strcmp(rows[GM_SHADER].label, "Shader"),
 	   "Shader is under Display (plorpos-gkd.72.4), the DS's Display between them");
 	ck(!rows[GM_FILL].live && !strcmp(rows[GM_DISPLAY].label, "Display Mode"),
 	   "not a DS: Display is the mode, no second Display row");
@@ -1267,7 +1306,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[GM_HOTKEYS].label, "Hotkeys"), "Hotkeys is there");
 	ck(rows[GM_HOTKEYS].live, "and is reachable");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 2, "every row but Stylus Stick and the DS's Display (not a DS game) is a stop");
+	ck(k == GM_ROWS - 3, "every row but Stylus Stick and the DS's Display (not a DS game) is a stop");
 
 	u.earned = 0; u.total = 0;
 	n = gm_rows(&u, rows, &b);
@@ -1275,7 +1314,7 @@ static void ingame_rows(void)
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "none"), "Achievements says none");
 	ck(!rows[GM_CHEEVOS].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 3, "so the cursor steps over it");
+	ck(k == GM_ROWS - 4, "so the cursor steps over it");
 	ck(!holds(got, k, GM_CHEEVOS), "and never rests on it");
 	ck(holds(got, k, GM_QUIT) && holds(got, k, GM_CONTINUE),
 	   "the rows either side of it still work");
@@ -1307,7 +1346,7 @@ static void ingame_rows(void)
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 5, "Display (the DS's), Shader, Palette, Disc and Stylus Stick are not drawn at all");
+		ck(m == GM_ROWS - 6, "Display (the DS's), Shader, Palette, Disc and Stylus Stick are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1324,17 +1363,32 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 3 && ids[GM_PALETTE - 1] == GM_PALETTE &&
-		   ids[GM_DISC - 1] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 4 && ids[GM_PALETTE - 2] == GM_PALETTE &&
+		   ids[GM_DISC - 2] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Disc");
 
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 3 && ids[GM_PALETTE - 1] == GM_DISC &&
-		   !strcmp(rows[GM_PALETTE - 1].label, "Disc"),
+		ck(m == GM_ROWS - 4 && ids[GM_PALETTE - 2] == GM_DISC &&
+		   !strcmp(rows[GM_PALETTE - 2].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
 	}
+	/* GBA decorations stay visible as an explanation outside Aspect. */
+	u.bezel = "Aspect only"; u.bezel_live = false;
+	gm_rows(&u, rows, &b);
+	{
+		int ids[GM_ROWS], m = gm_compact(rows, GM_ROWS, ids), found = -1;
+		for (int i = 0; i < m; i++) if (ids[i] == GM_BEZEL) found = i;
+		ck(found >= 0 && !rows[found].live && !strcmp(val(&rows[found]), "Aspect only"),
+		   "Bezel stays visible but disabled outside Aspect");
+	}
+	u.bezel = "LCD Grid"; u.bezel_live = true;
+	gm_rows(&u, rows, &b);
+	ck(rows[GM_BEZEL].live && !strcmp(val(&rows[GM_BEZEL]), "LCD Grid"),
+	   "Aspect makes Bezel selectable with the chosen style");
+	ck(GM_BEZEL < GM_SHADER && GM_BEZEL > GM_DISPLAY, "Bezel sits between Display Mode and Shader");
+
 }
 
 /* Native PICO-8's: the in-game menu's order, less what a frozen process
