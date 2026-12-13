@@ -126,6 +126,9 @@ without anyone noticing.
 `check-paused` skips without host SDL2/SDL_ttf headers; `check-titles` needs
 sqlite3.
 
+`check-bezel` checks catalog/settings behavior and synthetic pack conversion;
+the converter tests need Python 3 with Pillow. See [bezels](bezels.md).
+
 ## Host build
 
 `make native` builds the launcher for the host (`build-native/tortos`). It

@@ -67,6 +67,7 @@
 #include "hkbind.h"
 #include "btnmap.h"
 #include "shaderlist.h"
+#include "bezel_settings.h"
 #include "clock.h"
 #include "gbpal.h"
 #include "ui.h"
@@ -414,6 +415,7 @@ typedef struct {
 	/* plorpOS/shaders/shaders.cfg; None alone where there is no such file,
 	 * which is every Brick - and then nothing about shaders is ever sent. */
 	sl_list shaders;
+	bz_catalog *bezels; /* independent of shelf indices; owned until reload/shutdown */
 
 	SDL_Texture *sys_tex[CFG_MAX_SYSTEMS];
 	int sys_w[CFG_MAX_SYSTEMS], sys_h[CFG_MAX_SYSTEMS];
@@ -634,17 +636,30 @@ static void display_save(app *a)
 	}
 }
 
+/* Packs are cached by system tag, never by the mutable shelf index. */
+static const bz_list *bezel_list(app *a, int sys)
+{
+	return bz_catalog_get(&a->bezels, P_ROOT, a->sys.systems[sys].tag);
+}
+
+static int bezel_selected(app *a, int sys)
+{
+	return bz_setting(bezel_list(a, sys), db_dev(), a->sys.systems[sys].tag, NULL);
+}
+
 /* shader.<TAG>, beside display.<TAG> and keyed the same way. The list is read
  * here too: its names are what the rows hold, so the two belong together. A
  * name the list no longer has is None (sl_find) - an entry renamed or dropped
  * from shaders.cfg sends its systems back to the plain picture. */
-static void shader_load(app *a)
+static void display_assets_load(app *a)
 {
 	char path[CFG_STR * 2], key[CFG_STR + 16], name[SL_NAME];
 	int i;
 
 	snprintf(path, sizeof path, "%s/shaders/shaders.cfg", P_ROOT);
 	sl_load(&a->shaders, path);
+	bz_catalog_free(a->bezels);
+	a->bezels = NULL;
 	for (i = 0; i < a->sys.count; i++) {
 		snprintf(key, sizeof key, "shader.%s", a->sys.systems[i].tag);
 		a->view[i].shader = db_get_str(db_dev(), key, name, sizeof name, NULL)
@@ -731,6 +746,16 @@ static void game_dmode_save(app *a, int sys, const game_entry *g, int k)
 
 	ovr_key(key, sizeof key, "display", a, sys, g);
 	db_set_str(db_dev(), key, DMODES[k].name);
+}
+
+static int game_bezel(app *a, int sys, const game_entry *g)
+{
+	return bz_setting(bezel_list(a, sys), db_dev(), a->sys.systems[sys].tag, g->file);
+}
+
+static void game_bezel_save(app *a, int sys, const game_entry *g, int i)
+{
+	bz_save(bezel_list(a, sys), db_dev(), a->sys.systems[sys].tag, g->file, i);
 }
 
 static int game_shader(app *a, int sys, const game_entry *g)
@@ -8696,6 +8721,12 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.ports      = is_ports(sc);
 		u.core_game  = alt_core(sc) >= 0;
 		u.engine     = engine_label(a, sys);
+#if defined(PLATFORM_ROTATE)
+		if (bezel_list(a, sys)->count > 1 && !strstr(shelf_core(a, sys, NULL), "pokedaisy")) {
+			u.bezel_live = !strcmp(DMODES[a->view[sys].dmode].name, "aspect");
+			u.bezel = u.bezel_live ? bezel_list(a, sys)->e[bezel_selected(a, sys)].name : "Aspect only";
+		}
+#endif
 		u.shader     = a->shaders.e[a->view[sys].shader].name;
 		u.shader_live = a->shaders.count > 1 && !(is_pico8(sc) && a->view[sys].native);
 		u.governor   = u.muse || u.fav ? NULL : GOV_NAME[sys_gov(a, sys)];
@@ -8915,6 +8946,7 @@ static int pick_panel(app *a, const char *heading, const char *msg,
 static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_ROWS] = {
 	[SR_CORE]    = { { "engine" }, '/', false },
 	[SR_DISPLAY] = { { "display", "dsfill", "dsswap" }, '.', false },
+	[SR_BEZEL]   = { { "bezel" }, '.', false },
 	[SR_SHADER]  = { { "shader" }, '.', false },
 	[SR_GOVERNOR] = { { "governor" }, '.', false },
 	[SR_HOTKEYS] = { { "ghotkey", "gbtnmap" }, '/', true },
@@ -10851,6 +10883,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
                            unsigned accent);
 static void game_settings_screen(app *a);
 static void shelf_shader_screen(app *a, int sys);
+static bool bezel_supported(app *a, int sys, const game_entry *g);
 static void default_palette_screen(app *a, int sys);
 static void turbo_screen(app *a, SDL_Texture *bg, const char *tag, const char *file, bool live,
                          unsigned accent);
@@ -10965,7 +10998,7 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, fill, shader, gov, pal;
+	int core, dmode, fill, bezel, shader, gov, pal;
 	bool hotkeys, turbo, pal_shown;
 	go_row ids[GO_ROWS];
 } go_ctx;
@@ -10997,6 +11030,8 @@ static void go_refresh(go_ctx *c)
 	c->fill = v >= 0 ? game_fill(a, c->owner, g) : -1;
 	ovr_key(key, sizeof key, "shader", a, c->owner, g);
 	c->shader = db_has(db_dev(), key) ? game_shader(a, c->owner, g) : -1;
+	ovr_key(key, sizeof key, "bezel", a, c->owner, g);
+	c->bezel = db_has(db_dev(), key) ? game_bezel(a, c->owner, g) : -1;
 	c->gov = game_gov_own(a, c->owner, g);
 	c->pal = palette_of(a, c->owner, g);
 	c->pal_shown = c->pal >= 0;
@@ -11023,6 +11058,9 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.dmode = c->dmode >= 0 ? DMODES[c->dmode].label : NULL;
 	u.fill_shown = ds_fill_shown(s->tag);
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
+	u.bezels = bezel_supported(a, c->owner, c->g);
+	u.bezel_live = !strcmp(DMODES[game_dmode(a, c->owner, c->g)].name, "aspect");
+	u.bezel = c->bezel >= 0 ? bezel_list(a, c->owner)->e[c->bezel].name : NULL;
 	u.shaders = a->shaders.count > 1;
 	u.shader = c->shader >= 0 ? a->shaders.e[c->shader].name : NULL;
 	u.governors = true;
@@ -11052,7 +11090,7 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 	const system_cfg *s = &a->sys.systems[c->owner];
 	const game_entry *g = c->g;
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : key == IN_ACCEPT ? 1 : 0;
-	int opts[DMODE_COUNT + GBPAL_COUNT + SL_MAX], n = 0, v, k;
+	int opts[DMODE_COUNT + GBPAL_COUNT + SL_MAX + BZ_MAX], n = 0, v, k;
 	char key_[LIB_PATH + 48];
 
 	if (!d || sel < 0 || sel >= GO_ROWS) return MENU_STAY;
@@ -11090,6 +11128,13 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		else { ovr_key(key_, sizeof key_, "dsfill", a, c->owner, g); db_del(db_dev(), key_); }
 		break;
 	}
+	case GO_BEZEL:
+		if (!bezel_supported(a, c->owner, g) || strcmp(DMODES[game_dmode(a, c->owner, g)].name, "aspect")) break;
+		for (n = 0; n < bezel_list(a, c->owner)->count; n++) opts[n] = n;
+		v = go_step(opts, n, c->bezel, d);
+		if (v >= 0) game_bezel_save(a, c->owner, g, v);
+		else game_bezel_save(a, c->owner, g, -1);
+		break;
 	case GO_SHADER:
 		for (n = 0; n < a->shaders.count && n < SL_MAX; n++) opts[n] = n;
 		v = go_step(opts, n, c->shader, d);
@@ -12058,6 +12103,7 @@ static int menu_shelf_width(app *a)
 			if (mw > w) w = mw;
 			for (j = 0; j < dn; j++) {
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
+				      : ids[j] == SD_BEZEL ? bezel_list(a, i)->count
 				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
 				      : ids[j] == SD_PALETTE ? GBPAL_COUNT : ids[j] == SD_FILL ? 3
 				      : ids[j] == SD_CORE ? (c >= 0 ? alt_n(c) : is_pico8(&a->sys.systems[i]) ? 2 : 0) : 0;
@@ -12066,6 +12112,7 @@ static int menu_shelf_width(app *a)
 				for (k = 0; d[j].live && k < m; k++) {
 					d[j].value = ids[j] == SD_DISPLAY ? DMODES[k].label
 					           : ids[j] == SD_SHADER ? a->shaders.e[k].name
+					           : ids[j] == SD_BEZEL ? bezel_list(a, i)->e[k].name
 					           : ids[j] == SD_GOVERNOR ? GOV_NAME[k]
 					           : ids[j] == SD_PALETTE ? gbpal_label(k)
 					           : ids[j] == SD_FILL ? FILL_LABEL[k]
@@ -15577,6 +15624,20 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 	case SD_FILL:
 		ds_fill_step(d ? d : 1);
 		break;
+	case SD_BEZEL: {
+		const char *names[BZ_MAX];
+		int selected;
+		if (strcmp(DMODES[v->dmode].name, "aspect")) break;
+		const bz_list *list = bezel_list(a, sys);
+		selected = bezel_selected(a, sys);
+		if (d) selected = (selected + d + list->count) % list->count;
+		else {
+			for (int i = 0; i < list->count; i++) names[i] = list->e[i].name;
+			selected = muse_pick_run_at(a, "Bezel", names, list->count, selected);
+		}
+		if (selected >= 0) bz_save(list, db_dev(), sc->tag, NULL, selected);
+		break;
+	}
 	case SD_SHADER:
 		/* Shader (plorpos-8xu): left and right step through the list; A
 		 * opens it, as the in-game row does. */
@@ -15854,6 +15915,17 @@ static void build_child_env(void)
 /* Display sits with the things you do to the game rather than the things you do
  * to a save, because it is the one row whose effect you judge by looking at the
  * game behind the menu. */
+static bool bezel_supported(app *a, int sys, const game_entry *g)
+{
+#if defined(PLATFORM_ROTATE)
+	return g && bezel_list(a, sys)->count > 1 &&
+	       !strstr(shelf_core(a, sys, g->file), "pokedaisy");
+#else
+	(void)a; (void)sys; (void)g;
+	return false;
+#endif
+}
+
 /* gm_row, gm_ui and gm_rows: src/game_menu.h */
 
 /* The paused frame, drawn where the game actually is.
@@ -16641,7 +16713,7 @@ static void game_switch(app *a)
 /* What the in-game menu changed in this session but did not keep, with Save
  * Per-Game Overrides off (plorpos-bn9.4): -1 = nothing, the saved one shows.
  * Emptied at every launch. The display mode needs no slot: diatom says it. */
-static struct { int fill, shader, pal; } g_sess = { -1, -1, -1 };
+static struct { int fill, shader, pal, bezel; } g_sess = { -1, -1, -1, -1 };
 
 /* Change the mode, keep it, tell the running game, and take back the rect so
  * the backdrop behind the menu redraws where the game is about to be. */
@@ -16694,7 +16766,7 @@ static void gm_fill_step(app *a, int d)
  * Same split as everywhere else - see ADR-0001. */
 static int gm_build(app *a, menu_row *out, gm_bufs *b)
 {
-	gm_ui u;
+	gm_ui u = {0};
 
 	/* The owner's, the mode gm_cycle_display changes: on Favorites the
 	 * shelf's own is never set, so the label read Stretch whatever the
@@ -16704,6 +16776,11 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		const game_entry *g = playing(a, &sys);
 
 		u.dmode  = DMODES[gm_dmode_now(a)].label;
+		if (bezel_supported(a, sys, g)) {
+			u.bezel_live = !strcmp(DMODES[gm_dmode_now(a)].name, "aspect");
+			u.bezel = u.bezel_live ? bezel_list(a, sys)->e[bz_current(bezel_list(a, sys), db_dev(),
+			             a->sys.systems[sys].tag, g->file, g_sess.bezel)].name : "Aspect only";
+		}
 		u.nds    = is_nds_tag(a->sys.systems[sys].tag);
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
 		           ? FILL_LABEL[g_sess.fill >= 0 ? g_sess.fill : game_fill(a, sys, g)] : NULL;
@@ -23384,7 +23461,8 @@ static int gm_width(app *a)
 {
 	menu_row rows[GM_ROWS];
 	gm_bufs b;
-	int w = 0, k;
+	int w = 0, k, sys;
+	(void)playing(a, &sys);
 
 	gm_build(a, rows, &b);
 	for (k = 0; k < DMODE_COUNT; k++) {
@@ -23411,6 +23489,11 @@ static int gm_width(app *a)
 		int mw;
 		rows[GM_SHADER].value = a->shaders.e[k].name;
 		mw = gm_measure(rows);
+		if (mw > w) w = mw;
+	}
+	for (k = 0; k < bezel_list(a, sys)->count && rows[GM_BEZEL].value; k++) {
+		rows[GM_BEZEL].value = bezel_list(a, sys)->e[k].name;
+		int mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
 	for (k = 0; k < GBPAL_COUNT && rows[GM_PALETTE].live; k++) {
@@ -23870,6 +23953,42 @@ static menu_result shs_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_DONE;
 }
 
+static int bezel_current(app *a, const sh_ctx *c)
+{
+	return bz_current(bezel_list(a, c->sys), db_dev(), a->sys.systems[c->sys].tag,
+	                  c->g->file, g_sess.bezel);
+}
+
+static int bezel_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	sh_ctx *c = ctx;
+	const bz_list *list = bezel_list(c->a, c->sys);
+	int n = list->count < max ? list->count : max;
+	for (int i = 0; i < n; i++)
+		rows[i] = (menu_row){list->e[i].name, i == bezel_current(c->a, c) ? "Current" : NULL, true};
+	*heading = "Bezel";
+	return n;
+}
+static menu_result bezel_key(app *a, void *ctx, in_button key, int sel)
+{
+	sh_ctx *c = ctx;
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (strcmp(DMODES[gm_dmode_now(a)].name, "aspect")) return MENU_DONE;
+	if (sel >= 0 && sel < bezel_list(a, c->sys)->count && plat_resident_bezel(bezel_list(a, c->sys)->e[sel].path, 2000)) {
+		bz_commit(bezel_list(a, c->sys), db_dev(), a->sys.systems[c->sys].tag,
+		          c->g->file, sel, plat_save_overrides(), &g_sess.bezel);
+	}
+	return MENU_DONE;
+}
+static void bezel_screen(app *a, gm_ctx *gm)
+{
+	sh_ctx c = sh_game(a, gm);
+	menu_style st = gm->st;
+	st.fixed_w = 0; st.backdrop = sh_backdrop; st.on_power = sh_power;
+	st.start = bezel_current(a, &c);
+	menu_run(a, &st, bezel_build, bezel_key, &c);
+}
+
 static void shelf_shader_screen(app *a, int sys)
 {
 	sh_ctx c = { a, NULL, sys, NULL };
@@ -24142,6 +24261,9 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * was a row that looked broken. */
 	case GM_DISPLAY:
 		gm_cycle_display(a, +1);
+		break;
+	case GM_BEZEL:
+		bezel_screen(a, c);
 		break;
 	case GM_SHADER:
 #if defined(PLATFORM_MIYOO)
@@ -25494,7 +25616,7 @@ static void launch_one(app *a)
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
 	if (v->list.count == 0) return;
-	g_sess.fill = g_sess.shader = g_sess.pal = -1;   /* a new session (plorpos-bn9.4) */
+	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.bezel = -1;   /* a new session (plorpos-bn9.4) */
 
 	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, shelf_core(a, o, v->list.items[v->cursor].file));
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
@@ -25715,6 +25837,8 @@ static void launch_one(app *a)
 			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
+			.bezel = bezel_supported(a, o, &v->list.items[v->cursor])
+			         ? bezel_list(a, o)->e[game_bezel(a, o, &v->list.items[v->cursor])].path : NULL,
 			/* The mode is Diatom's own global and survives from the last
 			 * game, so a system never set would otherwise inherit whatever
 			 * the previous one chose; on RUN so the first frame has it. */
@@ -27399,7 +27523,7 @@ static void rescan_all(app *a)
 
 	scan_all(a, false);
 	display_load(a);     /* indexes by tag, so it is safe to run again */
-	shader_load(a);
+	display_assets_load(a);
 	engine_load(a);
 	sort_load(a);
 	sort_all(a);
@@ -27465,7 +27589,7 @@ static void muse_refresh(app *a)
 			card = NULL;
 		}
 		display_load(a);
-		shader_load(a);
+		display_assets_load(a);
 		engine_load(a);
 		sort_load(a);
 		sort_shelf(a, m);
@@ -29239,7 +29363,7 @@ int main(int argc, char *argv[])
 	/* After the scan, because it indexes by system, and before anything can
 	 * launch, because the mode has to reach Diatom with the first RUN. */
 	display_load(&a);
-	shader_load(&a);
+	display_assets_load(&a);
 	engine_load(&a);
 	sort_load(&a);
 	sort_all(&a);
@@ -29669,6 +29793,7 @@ done:
 	 * here leaves a complete file behind on every clean exit.
 	 *
 	 * A battery pull still leaves a WAL, which is what WAL recovery is for. */
+	bz_catalog_free(a.bezels);
 	db_shutdown();
 	return 0;
 }

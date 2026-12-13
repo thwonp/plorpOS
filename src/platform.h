@@ -241,6 +241,7 @@ typedef struct {
 	const char *cheevos;
 	const char *opts[2];
 	int         disc;   /* an .m3u's disc to start on, 1-based; 0 = the core's choice (plorpos-gkd.47) */
+	const char *bezel;  /* selected prepared pack; NULL/empty clears per RUN */
 	const char *shader; /* SETDISPLAY fields for the chain, "" for None, NULL with no shader list */
 	const char *mode;   /* Diatom display mode for the first frame, e.g. "aspect"; NULL = its own */
 	const char *fill;   /* the DS's "aspect"|"stretch" for the first frame (plorpos-6ei.13); NULL: not sent */
@@ -394,6 +395,8 @@ void plat_draw_paused(SDL_Renderer *r, SDL_Texture *bg);
  * game is about to be, rather than on the next wait after resuming. A missed
  * reply costs a stale backdrop, never a hang. */
 bool plat_resident_sync_rect(int timeout_ms);
+/* Paused only: consume DISPLAY and wait for the bezel acknowledgement. */
+bool plat_resident_bezel(const char *path, int timeout_ms);
 /* Wait up to timeout_ms for Diatom to say it is on `want`, "" the default
  * (Brick, plorpos-cdd). */
 bool plat_resident_audio_wait(const char *want, int timeout_ms);

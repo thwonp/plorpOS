@@ -1712,13 +1712,13 @@ bool plat_resident_send(const plat_game *g)
 		 * flash above over again). */
 		if (!dsend("RUN\tcore=%s\trom=%s\ttag=%s\tmode=%s"
 		           "\tresume=%s\texit_state=%s\tpreview=%s\tsave=%s"
-		           "\tconsole=%d\tcheevos=%s%s%s\tshots=%s/Screenshots\texit_preview=%s",
+		           "\tconsole=%d\tcheevos=%s%s%s\tshots=%s/Screenshots\texit_preview=%s\tbezel=%s",
 		           g->core, g->rom, tag, mode,
 		           g->resume ? g->resume : "",
 		           g->exit_state ? g->exit_state : "",
 		           g->preview ? g->preview : "", g->save ? g->save : "",
 		           g->console, g->cheevos ? g->cheevos : "", disc, fill, P_CARD,
-		           g->exit_preview ? g->exit_preview : ""))
+		           g->exit_preview ? g->exit_preview : "", g->bezel ? g->bezel : ""))
 			return false;
 
 		/* Turbo Assign's map (plorpos-tkh), empty at every RUN.
@@ -2242,6 +2242,22 @@ void plat_draw_paused(SDL_Renderer *r, SDL_Texture *bg)
 /* Only safe while Diatom is paused, which is the only place it is called from:
  * a game that is running can send EXIT, and this would eat it. Paused, the only
  * traffic is what our own SETDISPLAY provoked. */
+bool plat_resident_bezel(const char *path, int timeout_ms)
+{
+	unsigned t0 = SDL_GetTicks();
+	char *l;
+	if (!path || strpbrk(path, "\t\r\n") || !dsend("SETBEZEL\tpath=%s", path)) return false;
+	for (;;) {
+		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
+		if (left <= 0 || !(l = dline(left))) return false;
+		if (!strncmp(l, "DISPLAY\t", 8)) d_note_display(l);
+		else if (!strncmp(l, "BEZEL\ton=", 9)) return atoi(l + 9) == (*path != 0);
+		else if (!strncmp(l, "ERROR\t", 6)) { fprintf(stderr, "bezel: %s\n", l); return false; }
+		else if (!strncmp(l, "LEVEL\t", 6)) d_note_level(l);
+		else if (!strncmp(l, "AUDIO\t", 6)) d_note_audio(l);
+	}
+}
+
 bool plat_resident_sync_rect(int timeout_ms)
 {
 	unsigned t0 = SDL_GetTicks();
