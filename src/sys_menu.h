@@ -169,7 +169,7 @@ static inline sm_row sm_row_at(bool reset, int i) { return (sm_row)(!reset && i 
  * than one; Palette a Game Boy or NES shelf's, Color a Game Boy or Advance one's; Hotkeys (Turbo Assignments inside it,
  * plorpos-5tm.26) only where diatom plays. sys_menu_defaults_build says which
  * rows are there. */
-typedef enum { SD_CORE, SD_DISPLAY, SD_RES, SD_EDGE, SD_SKIP, SD_FILL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE, SD_COLOR,
+typedef enum { SD_CORE, SD_DISPLAY, SD_RES, SD_EDGE, SD_SKIP, SD_FILL, SD_BEZEL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE, SD_COLOR,
                SD_ROWS } sd_row;
 
 /* The CPU governor a game plays at (plorpos-6u0z): the H700 family pinned
@@ -187,7 +187,7 @@ int     gov_find(const char *name);   /* -1 for a name not in GOV_NAME */
 /* Reset Overrides (plorpos-bn9.3): one row per kind of per-game setting,
  * each with how many games on the shelf have one. Display covers the DS's
  * fill and swap too, Hotkeys the Button Mapping. */
-typedef enum { SR_CORE, SR_DISPLAY, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES, SR_COLOR, SR_SKIP, SR_PAD,
+typedef enum { SR_CORE, SR_DISPLAY, SR_BEZEL, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES, SR_COLOR, SR_SKIP, SR_PAD,
                SR_ROWS,
                SR_ALL = SR_ROWS   /* Reset All, the top row (plorpos-bn9.24): every kind at once */
 } sr_row;
@@ -360,6 +360,9 @@ typedef struct {
 	bool        ports;       /* Ports: run natively, so no Display Mode or Shader in its Defaults */
 	bool        core_game;   /* a game here can pick its own core (main.c ALT_CORES; not PICO-8) */
 	const char *fill;
+	/* NULL without installed packs; dormant outside Aspect. */
+	const char *bezel;
+	bool        bezel_live;
 	/* The system's shader name (plorpos-8xu), the in-game Shader row's choice,
 	 * and whether choosing one means anything: not without a list, and not
 	 * on PICO-8's shelf running native, which never goes through Diatom. */
