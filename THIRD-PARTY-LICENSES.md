@@ -78,14 +78,14 @@ A libretro core, loaded by Diatom and never linked into the launcher: Gambatte b
 `mk/flip-cores/build-gambatte.sh` (the Flip). The Game Boy and Game Boy Color shelves' default core (plorpos-ssa). The
 source is at that commit.
 
-## armGBA (`armgba_libretro.so`, `vendor/cores-brick/`)
+## arqGBA, formerly armGBA (`armgba_libretro.so`, `vendor/cores-brick/`)
 
-A libretro core, loaded by Diatom and never linked into the launcher: armGBA, https://github.com/MagnominusGit/armGBA,
-release v1.6 (tag v1.6, commit de50d047507468b1041d85cfcc9051088901a3a2), upstream's own aarch64 build, unmodified and
-hash-pinned by `mk/fetch-armgba-core.sh`. Its own code is MPL-2.0 (with Jeffrey Pfau's and mGBA contributors' MPL-2.0
-notices where it follows mGBA's); the release build also contains its Game Boy side, Gambatte (GPL-2.0-only), so the
-binary as distributed is under **GPL-2.0** (upstream's `armgba_libretro.info`: `license = "GPLv2"`). The Game Boy
-Advance shelf's default core (plorpos-9i7). The source is at that tag.
+A libretro core, loaded by Diatom and never linked into the launcher: arqGBA, https://github.com/Arqulation/arqGBA
+(armGBA renamed; https://github.com/MagnominusGit/armGBA redirects there), release v2.4 (tag v2.4, commit
+57068b11427f6853af44c013e96106e15f68880c), upstream's own aarch64 build (`arq_gba_libretro.so`), unmodified, installed
+under the old file name and hash-pinned by `mk/fetch-armgba-core.sh`. **GPL-2.0** (the repository's licence, and
+upstream's `arq_gba_libretro.info`: `license = "GPLv2"`). The Game Boy Advance shelf's default core (plorpos-9i7,
+plorpos-lxzb.1). The source is at that tag.
 
 ## PokeDaisy for Game Boy and Game Boy Color (`pokedaisy_gbc_libretro.so`, `vendor/cores-brick/`)
 

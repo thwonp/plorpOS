@@ -40,7 +40,7 @@ by Eric Reinsmidt) starts at boot on a Unix socket and stays up all session.
   maps a core on first use.
 - Six mapped + one running: 15.0 MB of the Brick's 975 MB. The nine cores of
   the time cost 31 MB free at boot; least free in any game was 604 MB. The DS,
-  Gambatte, armGBA and PokeDaisy cores came later and are not in these figures.
+  Gambatte, arqGBA (armGBA) and PokeDaisy cores came later and are not in these figures.
 - Mapping replaced `cat` into the page cache (480 ms cold, I/O only);
   `dlopen` is 382 ms and is paid in idle seconds at boot (2026-09-08).
 
@@ -241,7 +241,7 @@ makers|Arcade|Nintendo|Sega|...
   `mgba_gb_colors_preset`/`mgba_gb_colors` after the core options. Auto = what
   a GBC does: boot-ROM colours, else Dark Green. Save states don't carry it.
 - **Core per game:** GB, GBC, GBA and DS shelves (and the Flip's SNES and Neo
-  Geo Pocket) have several: Gambatte (GB/GBC) or armGBA (GBA) by default,
+  Geo Pocket) have several: Gambatte (GB/GBC) or arqGBA (GBA) by default,
   PokeDaisy, mGBA. `.srm` is shared by every core; states are per core (load
   on the old core, save in-game, switch back).
 - **Multi-disc:** a folder with the discs and an `.m3u` (one name per line)
