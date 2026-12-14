@@ -350,7 +350,8 @@ else
 	# The H700 loads the Brick's DSperate: GCC 10, glibc 2.29 symbols since DSperate 4.x (pow), BaseOS has 2.35.
 	[ "$PLATFORM" != h700 ] || [ -f "$ROOT/vendor/cores-brick/dsperate_libretro.so" ] ||
 		{ echo "run mk/build-dsperate-brick.sh first" >&2; exit 1; }
-	if [ "$PLATFORM" = h700 ]; then plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba"
+	# arq_snes: the SNES shelf's second core, H700 only (plorpos-lxzb.2; mk/fetch-arqsnes-core.sh).
+	if [ "$PLATFORM" = h700 ]; then plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
 	else plorpos_files "$P" "$ROOT/vendor/cores"; fi
 fi
 plorpos_tailscale "$P" "${OB:-$B}" || exit 1
