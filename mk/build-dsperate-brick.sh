@@ -19,7 +19,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-dsperate-brick}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
-LR=${LR:-741e2fc0229f56b33d40c9bea6cbf69bc853f7e8} # DSperate v4.2.0, dsperate_timing classic (plorpos-me11); the GKD/Rotate pin (mk/build-dsperate.sh) is still v3.3.0
+LR=${LR:-aaa949075c23bd361302c24b1e6da1981579f6d8} # v4.6.0-lr.1: DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic (plorpos-me11.7); the GKD/Rotate pin (mk/build-dsperate.sh) is still v3.3.0
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 TUNE=${TUNE--mcpu=cortex-a53}
 
