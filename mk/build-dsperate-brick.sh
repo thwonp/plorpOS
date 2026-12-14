@@ -2,8 +2,8 @@
 # Build the Nintendo DS core, DSperate, for the plain Brick (plorpos-reo.21).
 # Same dsperate-lr wrapper as mk/build-dsperate.sh, a different toolchain: the
 # Brick's firmware glibc is 2.33, and the GCC13/Ubuntu 24.04 build that serves
-# the GKD and Rotate needs 2.38. Our own tortos-toolchain (Debian, GCC 10,
-# glibc 2.17 symbols) loads. GCC 10 cannot use DSperate's committed PGO
+# the GKD and Rotate needs 2.38. Our own tortos-toolchain (Debian, GCC 10)
+# loads: DSperate 4.x needs glibc 2.29 (pow), 3.x needed 2.17. GCC 10 cannot use DSperate's committed PGO
 # profile (made with GCC 13), so this core is built without it. DSperate's
 # profile for GCC 10.5.0 does apply to our 10.2.1 (0 functions lost theirs, with
 # its fingerprint re-stamped), and was measured on the Brick against this
@@ -19,7 +19,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-dsperate-brick}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
-LR=${LR:-801a2dc2bd9ddc6ec66eefd7b8f621d1d4b8adb6} # DSperate v3.3.0 + slot 2, rumble, analog, frame skip; the same pin as the GKD's
+LR=${LR:-aaa949075c23bd361302c24b1e6da1981579f6d8} # v4.6.0-lr.1: DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic (plorpos-me11.7); the GKD/Rotate pin (mk/build-dsperate.sh) is still v3.3.0
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 TUNE=${TUNE--mcpu=cortex-a53}
 

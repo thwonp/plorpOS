@@ -258,13 +258,15 @@ makers|Arcade|Nintendo|Sega|...
 
 ### Nintendo DS options
 
-DSperate (dsperate-lr v3.3.0-lr.1,
+DSperate (dsperate-lr v4.6.0-lr.1 on H700 and Brick, v3.3.0-lr.1 on GKD and Rotate,
 [README](https://github.com/thwonp/dsperate-lr#core-options)). No menu yet
 (plorpos-l07.6): set `coreopt.NDS.<option>` rows, which apply to every DS game.
 Default first.
 
 | option | values | notes |
 |---|---|---|
+| `dsperate_timing` | **classic**, fast, exact, turbo | H700 and Brick (4.6.0 core). CPU timing: `classic` = DSperate 3.x costs; 4.x's `fast` costs up to 9 % more CPU a frame on H700 (Golden Sun: Dark Dawn) |
+| `dsperate_threads` | **layout**, free | H700 and Brick (4.6.0 core). `layout` gives emulation and DSperate's 2D/3D workers a core each; free threads cost MKDS races ~500 of 2650 frames on H700 (~48 fps on screen) |
 | `dsperate_frameskip` | **auto**, slotplus, disabled | skips 3D only when a frame will be late; never audio. Brick and H700 only |
 | `dsperate_slot2` | **empty**, rumble pak | rumble costs CPU in slot-polling games (Golden Sun: Dark Dawn, Brick: 0 vs 456 skips). Needs a motor |
 | `dsperate_gba_game` | **none**, GBA name (no `.gba`) | dual-slot games, from `Roms/Game Boy Advance`; refused names stay `none`. Save `<name>.sav` |
