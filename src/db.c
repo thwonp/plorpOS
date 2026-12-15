@@ -144,6 +144,10 @@ static const db_default library_defaults[] = {
 	 * A game with no BIOS dipswitch keeps its own default BIOS - FBNeo hides
 	 * the option for it. */
 	{ "coreopt.NEOGEO.fbneo-neogeo-mode", "AES_EUR" },
+	/* Saturn (plorpos-0spp.16): no 6Player. Yabanjin's Auto plugs one in for a disc that lists it (the 240p Test
+	 * Suite, the party games), and with it in no button reached the game under Diatom (Zero 28, 2026-12-15). One
+	 * player holds a handheld. */
+	{ "coreopt.SATURN.yabanjin_multitap_port1", "disabled" },
 #if defined(PLATFORM_MIYOO)
 	/* The Flip's FBNeo runs the 68000 on Cyclone (ARM assembly; the core's default is its C emulator): CPS-1 and
 	 * CPS-2 hold full speed with it and not without. On from the first FBNeo release there, because a state made

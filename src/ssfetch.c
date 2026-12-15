@@ -34,6 +34,7 @@ static const struct { const char *folder; int id; } SYS[] = {
 	{ "Game Gear",            21 },
 	{ "Neo Geo",             142 },
 	{ "SNES",                  4 },
+	{ "Saturn",               22 },   /* Skyscraper's idmap, 2026-12-15 (plorpos-0spp.16) */
 	{ "PlayStation",          57 },
 	{ "Neo Geo Pocket",       25 },
 	{ "Game Boy Color",       10 },

@@ -104,6 +104,7 @@ is in the [main guide](docs/guide.md).
 | Sega Genesis | `Roms/Genesis` | `.md` `.gen` `.bin` `.smd` `.32x` `.zip` | PicoDrive | - |
 | Sega 32X | `Roms/Genesis` or `Roms/32X` | `.32x` `.zip` | PicoDrive | - |
 | Sega CD | `Roms/Genesis` or `Roms/Sega CD` | `.chd` `.cue` `.m3u` | PicoDrive | `bios_CD_U.bin`, `bios_CD_E.bin`, `bios_CD_J.bin` |
+| Sega Saturn | `Roms/Saturn` | `.chd` `.cue` `.iso` `.ccd` `.mds` `.m3u` | Yabanjin (not on the Miyoo Flip or RG Nano) | `sega_101.bin` (Japan) or `mpr-17933.bin` (USA/Europe), required; the core picks by the disc's region and falls back to the other |
 | Sega Master System | `Roms/Master System` | `.sms` `.zip` | PicoDrive | - |
 | Sega Game Gear | `Roms/Game Gear` | `.gg` `.zip` | PicoDrive | - |
 | TurboGrafx-16 and CD | `Roms/TurboGrafx-16` | `.pce` `.sgx` `.cue` `.ccd` `.chd` `.toc` `.m3u` `.zip` | Beetle PCE Fast | `syscard3.pce` for CD games |

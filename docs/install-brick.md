@@ -101,7 +101,7 @@ No save states or rewind.
 ### Limitations
 
 - No touch screen.
-- No rewind on the DS.
+- No rewind on the DS or the Saturn.
 
 # Adding Content
 

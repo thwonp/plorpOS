@@ -131,6 +131,23 @@ A libretro core, loaded by Diatom and never linked into the launcher: the same P
 (https://github.com/beebono/DSperate, GPL-3.0) in our libretro wrapper https://github.com/thwonp/dsperate-lr,
 at the commits the fork pins, built by `mk/build-pokedaisy-ds-core.sh`. The DS shelf's Core row offers it per game.
 
+## Yabanjin (`yabanjin_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip and RG Nano)
+
+A Sega Saturn libretro core, loaded by Diatom and never linked into the launcher: Yabanjin, https://github.com/PitiBatou/yabanjin,
+release v0.6.0 (tag v0.6.0, commit 6fde7e932199e813399218fe0170fd1828ae8389), a fork of Yabause / Yabadabadoo. Built from that
+tag by `mk/build-yabanjin-core.sh` with one build change: the Makefile's `arcs` target tuned `-mcpu=cortex-a53` instead of
+`-mcpu=cortex-a55`. **GPL-2.0-or-later.** The repository has no top-level LICENSE file; its README (at that commit, section
+"License") states:
+
+> Yabanjin is free software, licensed under the GNU General Public License version 2 or (at your
+> option) any later version, like Yabause. See `yabause/COPYING`.
+
+`yabause/COPYING` at that tag is the GPL-2.0 text; every card with the Saturn shelf ships it as
+`LICENSE-yabanjin.txt`. Bundled code keeps its own licence, as the README lists and the
+repository's `THIRD-PARTY-NOTICES.txt` collects: libchdr (with miniz, Zstandard, the LZMA SDK and dr_flac), Musashi,
+JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later). The Saturn shelf's core
+(plorpos-0spp.15, plorpos-0spp.16). The source is at that tag.
+
 ---
 
 ## Runtime libraries

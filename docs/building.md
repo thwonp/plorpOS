@@ -33,9 +33,37 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/fetch-armgba16-core.sh` | Game Boy Advance, armGBA 1.6 (deprecated, for old save states) | `vendor/cores-brick` |
 | `mk/fetch-arqsnes-core.sh` | SNES, second core (all but the Flip) | `vendor/cores-brick` |
 | `mk/build-pokedaisy-gba-core.sh`, `-gbc-core.sh`, `-ds-core.sh` | PokeDaisy | `vendor/cores-brick` |
+| `mk/build-yabanjin-core.sh` | Saturn (Yabanjin) | `vendor/cores-brick` |
 
 The buildbot versions of pcsx_rearmed, fbneo and fake08 need a newer glibc
 than the Brick's 2.33; that is why they are built.
+
+### Yabanjin PGO (not trained yet)
+
+`mk/build-yabanjin-core.sh` installs the plain build. A profile pays upstream
+4-11 % a frame in heavy 3D games; ours must come from our GCC on our device.
+On an H700 (RG28XX; the Brick's A53 is the same core):
+
+1. `mk/build-yabanjin-core.sh --instrument` -> `~/.cache/tortos-yabanjin/out/yabanjin_libretro.gen.so`.
+2. Push it with `lrbench` (the 0spp.14 spike's `harness/lrbench2`), the BIOS
+   (`sega_101.bin`, `mpr-17933.bin`) and the games. STOP the launcher and the
+   resident, `mkdir -p /tmp/yabanjin-pgo`.
+3. Run each game headless from boot, ~3600 frames: heavy 3D (Burning Rangers,
+   Panzer Dragoon, Virtua Fighter 2, Fighting Vipers) and 2D (Darius Gaiden,
+   Bust-A-Move 3). Hold Dark Savior and SOTN out for the measurement. The
+   profile is written when lrbench exits: a killed run adds nothing; runs add up.
+4. `adb exec-out "tar cf - -C /tmp/yabanjin-pgo ." | gzip -9n > mk/pgo/yabanjin.tgz`
+   (63 `.gcda` files).
+5. `mk/build-yabanjin-core.sh --pgo` -> `out/yabanjin_libretro.pgo.so` (+LTO, as
+   upstream). It fails if the profile does not fit the source.
+6. Measure plain vs PGO with lrbench from the 0spp.14 scene states, 900 frames
+   after 120 warm-up, 3 alternating reps, performance governor, the first run
+   after a push discarded. Compare CPU ms a frame (wall x cpu/wall), and the
+   frames' pixels. Then the held-out games in Diatom.
+
+Keep it only if it is faster in every scene: commit `mk/pgo/yabanjin.tgz`, make
+`--pgo` the installing mode and pin its sha256. A new source pin needs a new
+profile.
 
 ## Per device
 

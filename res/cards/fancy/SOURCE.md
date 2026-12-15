@@ -42,6 +42,13 @@ slot), both public domain, own work. An add-on alone does not read as a
 console, so these are the sets, the way they were sold and used. Trimmed to
 their alpha, width 369. The originals are kept outside the repository.
 
+SATURN.png joined on 2026-12-15 (plorpos-0spp.16): Evan Amos's first-model
+North American Saturn, `File:Sega-Saturn-Console-NA-Mk-I-FL.jpg` (public
+domain), as Commons' cut-out `File:Sega-Saturn-Console-NA-Mk-I-FL.png`
+(background removed by Sacamol, CC0). Trimmed to its alpha, longest side 369.
+The classic SATURN.png is drawn by `tools/gensatcard.py` (the pad's six face
+buttons) and labelled by `tools/relabel-cards.py`.
+
 The classic SEGACD.png is drawn in the house style (plorpos-vz3). The classic
 32X.png's mark is the 32X logo itself, chosen by the user: a seeklogo.com PNG
 (red EC1D25 lettering with a black drop shadow on white), unmixed per pixel
