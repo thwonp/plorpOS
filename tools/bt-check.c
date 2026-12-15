@@ -250,7 +250,7 @@ static void rows_are_shaped_like_the_others(void)
 	   "a live start turned off is plainly off, and turns on now");
 	u.pref = true;
 	n = bt_menu_build(&u, r, 16, 7);
-	ck(!strcmp(r[0].value, "on · no adapter") &&
+	ck(!strcmp(r[0].value, "on · waiting") &&
 	   !strcmp(bt_menu_footer(&u), "A: turn off"),
 	   "on and waiting for a dongle can still be turned off");
 }

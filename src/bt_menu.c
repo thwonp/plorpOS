@@ -44,11 +44,14 @@ int bt_menu_build(const bt_ui *u, menu_row *out, int max, int visible)
 	 * only thing that can start the stack. Drawn quiet while the footer said
 	 * to press it would have been the screen contradicting itself. */
 	/* With a live start, "no adapter" is either off, or on and waiting for
-	 * one (a dongle not yet plugged in, or the stack still coming up). */
+	 * one (a dongle not yet plugged in, or the stack still coming up). Said
+	 * as "on · waiting": "on · no adapter" did not fit beside the label on
+	 * the Zero 40's 480 px screen and sat cut at "no adapte" while the stack
+	 * came up (plorpos-ryxz). */
 	out[nrows++] = (menu_row){ "Bluetooth",
 	                           u->state == BT_NO_ADAPTER
 	                               ? (!u->live_start ? "no adapter"
-	                                  : u->pref ? "on · no adapter" : "off")
+	                                  : u->pref ? "on · waiting" : "off")
 	                           : u->state == BT_READY ? "on" : "off",
 	                           true };
 
