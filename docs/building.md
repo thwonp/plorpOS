@@ -38,32 +38,40 @@ not have, and names the script to run. Each script pins its own hashes:
 The buildbot versions of pcsx_rearmed, fbneo and fake08 need a newer glibc
 than the Brick's 2.33; that is why they are built.
 
-### Yabanjin PGO (not trained yet)
+### Yabanjin PGO
 
-`mk/build-yabanjin-core.sh` installs the plain build. A profile pays upstream
-4-11 % a frame in heavy 3D games; ours must come from our GCC on our device.
-On an H700 (RG28XX; the Brick's A53 is the same core):
+`mk/build-yabanjin-core.sh` installs the PGO build: the committed profile
+`mk/pgo/yabanjin.tgz` (63 `.gcda`, sha256 `7d9daab9...`) + LTO, as upstream
+builds its own. `--plain` installs the build without it.
+
+Trained on the RG28XX (plorpos-0spp.15, 2026-12-15), instrumented core under
+lrbench from boot, no input, 6000 frames a game: Burning Rangers, Panzer
+Dragoon, Virtua Fighter 2, Fighters Megamix (for Fighting Vipers), Darius
+Gaiden, Bust-A-Move 3, Shining Force III, Grandia (disc 1), Sega Rally, NiGHTS.
+Held out: Dark Savior, SOTN.
+
+CPU a frame against the plain build (lrbench from scene states, 3 alternating
+reps): Burning Rangers movie -14 %, Panzer Dragoon -13 %, Fighters Megamix
+-12 %, Virtua Fighter 2 -7.5 %, Darius -6.5 %, Bust-A-Move 3 -6 %; held out,
+SOTN -5.6 %, Dark Savior -2.2 %. Last frames pixel-identical. Both hold 60 fps
+in Diatom, PGO at equal or lower CPU. Known: the Burning Rangers intro movie
+drops audio with both builds, twice as much with PGO.
+
+To train again (a new source pin needs a new profile):
 
 1. `mk/build-yabanjin-core.sh --instrument` -> `~/.cache/tortos-yabanjin/out/yabanjin_libretro.gen.so`.
-2. Push it with `lrbench` (the 0spp.14 spike's `harness/lrbench2`), the BIOS
-   (`sega_101.bin`, `mpr-17933.bin`) and the games. STOP the launcher and the
-   resident, `mkdir -p /tmp/yabanjin-pgo`.
-3. Run each game headless from boot, ~3600 frames: heavy 3D (Burning Rangers,
-   Panzer Dragoon, Virtua Fighter 2, Fighting Vipers) and 2D (Darius Gaiden,
-   Bust-A-Move 3). Hold Dark Savior and SOTN out for the measurement. The
-   profile is written when lrbench exits: a killed run adds nothing; runs add up.
-4. `adb exec-out "tar cf - -C /tmp/yabanjin-pgo ." | gzip -9n > mk/pgo/yabanjin.tgz`
-   (63 `.gcda` files).
-5. `mk/build-yabanjin-core.sh --pgo` -> `out/yabanjin_libretro.pgo.so` (+LTO, as
-   upstream). It fails if the profile does not fit the source.
-6. Measure plain vs PGO with lrbench from the 0spp.14 scene states, 900 frames
-   after 120 warm-up, 3 alternating reps, performance governor, the first run
-   after a push discarded. Compare CPU ms a frame (wall x cpu/wall), and the
-   frames' pixels. Then the held-out games in Diatom.
-
-Keep it only if it is faster in every scene: commit `mk/pgo/yabanjin.tgz`, make
-`--pgo` the installing mode and pin its sha256. A new source pin needs a new
-profile.
+2. Push it with `lrbench`, the BIOS (`sega_101.bin`, `mpr-17933.bin`) and the
+   games. STOP the launcher and the resident, `mkdir -p /tmp/yabanjin-pgo`.
+3. Run each game above headless from boot. The profile is written when lrbench
+   exits: a killed run adds nothing; runs add up.
+4. `adb exec-out "tar cf - -C /tmp/yabanjin-pgo ." | gzip -9n > new.tgz`.
+5. `mk/build-yabanjin-core.sh --pgo new.tgz` -> `out/yabanjin_libretro.pgo.so`.
+   It fails if the profile does not fit the source.
+6. A/B it against the current core (lrbench from scene states, 900 frames after
+   120 warm-up, 3 alternating reps, performance governor, first run after a
+   push discarded; CPU ms = wall x cpu/wall; compare frames' pixels), then the
+   held-out games in Diatom. Keep it only if it is faster in every scene: copy
+   it to `mk/pgo/yabanjin.tgz` and re-pin `SHA_PGO`.
 
 ## Per device
 

@@ -136,7 +136,8 @@ at the commits the fork pins, built by `mk/build-pokedaisy-ds-core.sh`. The DS s
 A Sega Saturn libretro core, loaded by Diatom and never linked into the launcher: Yabanjin, https://github.com/PitiBatou/yabanjin,
 release v0.6.0 (tag v0.6.0, commit 6fde7e932199e813399218fe0170fd1828ae8389), a fork of Yabause / Yabadabadoo. Built from that
 tag by `mk/build-yabanjin-core.sh` with one build change: the Makefile's `arcs` target tuned `-mcpu=cortex-a53` instead of
-`-mcpu=cortex-a55`. **GPL-2.0-or-later.** The repository has no top-level LICENSE file; its README (at that commit, section
+`-mcpu=cortex-a55`, and optimised with a GCC profile trained on our device (`mk/pgo/yabanjin.tgz`, data about
+how the code ran, not code). **GPL-2.0-or-later.** The repository has no top-level LICENSE file; its README (at that commit, section
 "License") states:
 
 > Yabanjin is free software, licensed under the GNU General Public License version 2 or (at your
