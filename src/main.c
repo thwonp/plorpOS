@@ -25258,9 +25258,8 @@ static void portmaster_notice(app *a)
 static void whats_new(app *a)
 {
 	static const char *const TEXT =
-		"Game Boy Advance now runs arqGBA, armGBA's new version. Save states made with armGBA 1.6 do not load in it; "
-		"in-game saves are fine. To load an old state: X on the game > Game Overrides > Core > armGBA 1.6 (old). "
-		"armGBA 1.6 will be removed in a later update.";
+		"GBA now runs arqGBA. Save states from armGBA 1.6 don't load in it; in-game saves are fine. "
+		"For an old state, set X > Game Overrides > Core to armGBA 1.6 (old). It will be removed in a later update.";
 	char lines[CHV_WRAP_LINES][CHV_WRAP_COLS], d[LIB_PATH * 2];
 	menu_row rows[CHV_WRAP_LINES + 2];
 	bool old = false;
