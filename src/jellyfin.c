@@ -528,6 +528,56 @@ static long stamp(msrv *m, long old, long since, long total_then)
 	return saved > 0 ? now : old;
 }
 
+/* The tracks of one /Items reply into `out`, ids made keys: how many items
+ * it had, -1 when keys.tsv could not be written or memory ran out. */
+static int items_put(jsv root, msrv_set *out)
+{
+	jsv items, it = { 0 }, e;
+	int got = 0;
+
+	if (!js_member(root, "Items", &items)) return 0;
+	while (js_next(items, &it, &e)) {
+		jf_track t;
+		msrv_rec x;
+		char part[64];
+
+		got++;
+		if (!jf_track_parse(e, &t)) continue;
+		snprintf(part, sizeof part, "%s.%s", t.id, t.ext);
+		pthread_mutex_lock(&g_kmu);
+		x = (msrv_rec){
+			.key = jf_key(g_keys, t.id), .album = jf_key(g_keys, t.album_id),
+			.artist = jf_key(g_keys, t.artist_id),
+			.year = t.year, .disc = t.disc, .idx = t.idx, .dur = t.dur_ms,
+		};
+		pthread_mutex_unlock(&g_kmu);
+		if (!x.key || !x.album || !x.artist) return -1;   /* keys.tsv unwritable */
+		x.title = msrv_dupc(t.title); x.tartist = msrv_dupc(t.tartist);
+		x.album_t = msrv_dupc(t.album); x.artist_t = msrv_dupc(t.artist);
+		x.thumb = msrv_dupc(t.thumb); x.part = msrv_dupc(part);
+		if (!msrv_set_push(out, x)) { msrv_rec_free(&x); return -1; }
+	}
+	return got;
+}
+
+/* Shuffle All (plorpos-v5ex): the server's own random order over the
+ * library, `n` tracks in one reply - fields as the sync has them. */
+static int random_tracks(msrv *m, int n, msrv_set *out)
+{
+	char q[300], path[600], *b = NULL;
+	size_t len;
+	int st;
+
+	(void)m;
+	lib_q(q, sizeof q);
+	snprintf(path, sizeof path, "/Items?%s&SortBy=Random&EnableUserData=false&EnableImages=false"
+	         "&EnableTotalRecordCount=false&Limit=%d", q, n);
+	st = server_req("GET", path, NULL, &b, &len, 30);
+	if (st == 200 && (!b || items_put(js_root(b, len), out) < 0)) st = -1;
+	free(b);
+	return st;
+}
+
 /* Every track of a listing into `out`, PAGE at a time; the listing's count,
  * -1 failed. Pages can overlap on 12.x (GetItems is async), so a track seen
  * twice is kept once (by key, after). Only the first page asks for the
@@ -543,8 +593,8 @@ static long fetch_tracks(const char *extra, msrv_set *out, bool progress)
 	for (;;) {
 		char *b = NULL;
 		size_t len;
-		jsv root, items, it = { 0 }, e, v;
-		int got = 0;
+		jsv root, v;
+		int got;
 
 		snprintf(path, sizeof path, "/Items?%s%s&SortBy=SortName&SortOrder=Ascending&EnableUserData=false"
 		         "&EnableImages=false&EnableTotalRecordCount=%s&StartIndex=%ld&Limit=%d",
@@ -555,29 +605,9 @@ static long fetch_tracks(const char *extra, msrv_set *out, bool progress)
 			total = js_int(v);
 			if (progress) msrv_sync_progress(P, -1, (int)total);
 		}
-		if (js_member(root, "Items", &items))
-			while (js_next(items, &it, &e)) {
-				jf_track t;
-				msrv_rec x;
-				char part[64];
-
-				got++;
-				if (!jf_track_parse(e, &t)) continue;
-				snprintf(part, sizeof part, "%s.%s", t.id, t.ext);
-				pthread_mutex_lock(&g_kmu);
-				x = (msrv_rec){
-					.key = jf_key(g_keys, t.id), .album = jf_key(g_keys, t.album_id),
-					.artist = jf_key(g_keys, t.artist_id),
-					.year = t.year, .disc = t.disc, .idx = t.idx, .dur = t.dur_ms,
-				};
-				pthread_mutex_unlock(&g_kmu);
-				if (!x.key || !x.album || !x.artist) { free(b); return -1; }   /* keys.tsv unwritable */
-				x.title = msrv_dupc(t.title); x.tartist = msrv_dupc(t.tartist);
-				x.album_t = msrv_dupc(t.album); x.artist_t = msrv_dupc(t.artist);
-				x.thumb = msrv_dupc(t.thumb); x.part = msrv_dupc(part);
-				if (!msrv_set_push(out, x)) { msrv_rec_free(&x); free(b); return -1; }
-			}
+		got = items_put(root, out);
 		free(b);
+		if (got < 0) return -1;
 		start += got;
 		if (progress) msrv_sync_progress(P, (int)start, -1);
 		if (got == 0 || (total >= 0 && start >= total)) break;
@@ -1031,7 +1061,7 @@ static const msrv_ops OPS = {
 	.kbps_stream = kbps_stream, .kbps_download = kbps_download,
 	.stamp = stamp, .sync_full = sync_full, .changed = changed,
 	.stream_url = stream_url, .fetch_track = fetch_track, .cover_get = cover_get, .owns_url = owns_url,
-	.timeline = timeline, .scrobble = scrobble, .gain = gain,
+	.timeline = timeline, .scrobble = scrobble, .gain = gain, .random = random_tracks,
 	.pl_list = pl_list, .pl_items = pl_items, .pl_create = pl_create, .pl_edit = pl_edit,
 	.fav_list = fav_list, .fav_set = fav_set,
 	.job = job,

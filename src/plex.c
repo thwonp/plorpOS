@@ -22,6 +22,7 @@
 #include "net.h"
 #include "tailscale.h"
 #include "rajson.h"
+#include "plexparse.h"
 
 #define PLEX_TV        "https://plex.tv/api/v2"
 #define PRODUCT        "plorpOS"
@@ -141,24 +142,8 @@ static bool exists(const char *p)
 	return stat(p, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
-/* A field that Plex sends as a string ("ratingKey": "123") or a number. */
-static long jnum(jsv o, const char *k)
-{
-	jsv v;
-	char s[32];
-
-	if (!js_member(o, k, &v)) return 0;
-	if (js_str(v, s, sizeof s)) return atol(s);
-	return js_int(v);
-}
-
-static void jstr(jsv o, const char *k, char *out, size_t n)
-{
-	jsv v;
-
-	out[0] = '\0';
-	if (js_member(o, k, &v)) js_str(v, out, n);
-}
+#define jnum plex_jnum
+#define jstr plex_jstr
 
 /* GET/POST with Plex's headers, the reply into memory (NUL-terminated).
  * Returns the HTTP status, 0 for no answer, -1 when it could not run.
@@ -745,38 +730,32 @@ static long list_total(const char *query)
 static bool sset_track(jsv t, void *ctx)
 {
 	msrv_set *s = ctx;
-	char ti[512], ta[256], at[256], alt[256], th[256], pk[320];
-	jsv media, mi = { 0 }, m0, parts, pi = { 0 }, p0;
-	long u = jnum(t, "updatedAt");
 	msrv_rec x;
+	long u;
 
-	if (u > s->since) s->since = u;
-	pk[0] = '\0';
-	if (js_member(t, "Media", &media) && js_next(media, &mi, &m0) &&
-	    js_member(m0, "Part", &parts) && js_next(parts, &pi, &p0))
-		jstr(p0, "key", pk, sizeof pk);
-	if (!pk[0]) return true;
-	jstr(t, "title", ti, sizeof ti);
-	jstr(t, "originalTitle", ta, sizeof ta);
-	jstr(t, "grandparentTitle", at, sizeof at);
-	jstr(t, "parentTitle", alt, sizeof alt);
-	jstr(t, "parentThumb", th, sizeof th);
-	x = (msrv_rec){
-		.key = (int)jnum(t, "ratingKey"),
-		.album = (int)jnum(t, "parentRatingKey"),
-		.artist = (int)jnum(t, "grandparentRatingKey"),
-		.year = (int)jnum(t, "parentYear"),
-		.disc = (int)jnum(t, "parentIndex"),
-		.idx = (int)jnum(t, "index"),
-		.dur = (int)jnum(t, "duration"),
-		.title = msrv_dupc(ti), .tartist = msrv_dupc(strcmp(ta, at) ? ta : ""),
-		.album_t = msrv_dupc(alt[0] ? alt : "Unknown Album"),
-		.artist_t = msrv_dupc(at[0] ? at : "Unknown Artist"),
-		.thumb = msrv_dupc(th), .part = msrv_dupc(pk),
-	};
-	if (!x.key || !x.album || !x.artist) { msrv_rec_free(&x); return true; }
+	bool ok = plex_track_rec(t, &x, &u);
+
+	if (u > s->since) s->since = u;                /* a track with no file still moved the stamp */
+	if (!ok) return true;
 	if (!msrv_set_push(s, x)) { msrv_rec_free(&x); return false; }
 	return true;
+}
+
+/* Shuffle All (plorpos-v5ex): Plex's own random order over the section's
+ * tracks - one page of `n`. */
+static int random_tracks(msrv *m, int n, msrv_set *out)
+{
+	char path[200], *b = NULL;
+	size_t len;
+	int st;
+
+	(void)m;
+	snprintf(path, sizeof path, "/library/sections/%d/all?type=10&sort=random"
+	         "&X-Plex-Container-Start=0&X-Plex-Container-Size=%d", C.section, n);
+	st = server_get(path, &b, &len, 30);
+	if (st == 200 && (!b || plex_tracks_parse(b, len, out) < 0)) st = -1;
+	free(b);
+	return st;
 }
 
 static long sync_full(msrv *m, msrv_set *out)
@@ -1161,7 +1140,7 @@ static const msrv_ops OPS = {
 	.kbps_stream = kbps_stream, .kbps_download = kbps_download,
 	.stamp = stamp, .sync_full = sync_full, .changed = changed,
 	.stream_url = stream_url, .fetch_track = fetch_track, .cover_get = cover_get, .owns_url = owns_url,
-	.timeline = timeline, .scrobble = scrobble, .gain = gain,
+	.timeline = timeline, .scrobble = scrobble, .gain = gain, .random = random_tracks,
 	.pl_list = pl_list, .pl_items = pl_items, .pl_create = pl_create, .pl_edit = pl_edit,
 	.fav_list = fav_list, .fav_set = fav_set,
 	.job = job,

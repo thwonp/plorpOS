@@ -88,6 +88,16 @@ struct msrv {
 	unsigned plays_last;
 
 	msrv_table tab;                    /* under mu */
+	/* Shuffle All (plorpos-v5ex), under mu: tracks a server batch had that
+	 * the index has not (new since the sync), kept for the run and added to
+	 * every tab read (tab_extend) - their strings live as long as these do;
+	 * tab_x of tab's tracks are these. The batch: rnd 0 none, 1 asked, 2
+	 * done, 3 failed. */
+	msrv_set xrecs;
+	char x_root[400];
+	int tab_x;
+	int rnd;
+	char **rnd_paths; int rnd_n;
 
 	/* the sync */
 	pthread_t sync_th;
@@ -357,10 +367,11 @@ void msrv_set_download_kbps(msrv *m, int kbps) { m->download_kbps = kbps; msrv_c
 
 /* ---- the worker queue ----------------------------------------------------------- */
 
-enum { J_TIMELINE = 1, J_PLS, J_PLDL, J_PLEDIT, J_PICK, J_PLAYS, J_FAVS, J_FAVSET, J_TAB, J_GAIN };
+enum { J_TIMELINE = 1, J_PLS, J_PLDL, J_PLEDIT, J_PICK, J_PLAYS, J_FAVS, J_FAVSET, J_TAB, J_GAIN, J_RANDOM };
 static void do_pls(msrv *m);
 static void do_tab(msrv *m);
 static void do_gain(msrv *m, int key);
+static void do_random(msrv *m, int n);
 static void do_favs(msrv *m);
 static void do_favset(msrv *m, msrv_job *j);
 static void do_pl_downloads(msrv *m);
@@ -500,6 +511,7 @@ static void *api_main(void *arg)
 		case J_FAVSET:   do_favset(m, j); break;
 		case J_TAB:      do_tab(m); break;
 		case J_GAIN:     do_gain(m, (int)j->n1); break;
+		case J_RANDOM:   do_random(m, (int)j->n1); break;
 		default:         if (j->kind >= MSRV_J_BACKEND) m->o->job(m, j); break;
 		}
 		free(j);
@@ -530,6 +542,57 @@ int msrv_tab_find(const msrv_table *t, int key)
 static void index_path(msrv *m, char *out, size_t n)
 {
 	snprintf(out, n, "%s/%s/index.tsv", m->card, m->rel_root);
+}
+
+/* The key -> track hash, (re)built for all of t's tracks. */
+static bool tab_hash(msrv_table *t)
+{
+	int cap = t->ntr * 2 + 1, *h = malloc(sizeof *h * (size_t)cap);
+
+	if (!h) return false;
+	free(t->hash);
+	t->hash = h;
+	t->hcap = cap;
+	for (int i = 0; i < cap; i++) h[i] = -1;
+	for (int i = 0; i < t->ntr; i++) {
+		unsigned k = (unsigned)t->tr[i].key * 2654435761u % (unsigned)cap;
+		while (h[k] >= 0) k = (k + 1) % (unsigned)cap;
+		h[k] = i;
+	}
+	return true;
+}
+
+/* Shuffle All's tracks the index lacks onto the end of m->tab, each as its
+ * own artist and album (plorpos-v5ex). Under the lock. After the index's
+ * tracks, so a library's track numbers (ml_lib's) stay what they are. */
+static void tab_extend(msrv *m)
+{
+	msrv_table *t = &m->tab;
+	msrv_artist *ar;
+	msrv_album *al;
+	msrv_track *tr;
+	int add = 0;
+
+	if (strcmp(m->x_root, m->rel_root)) return;  /* another library's */
+	for (int i = 0; i < m->xrecs.n; i++) add += tab_find(t, m->xrecs.r[i].key) < 0;
+	if (!add) return;
+	if (!(ar = realloc(t->ar, sizeof *ar * (size_t)(t->nar + add)))) return;
+	t->ar = ar;
+	if (!(al = realloc(t->al, sizeof *al * (size_t)(t->nal + add)))) return;
+	t->al = al;
+	if (!(tr = realloc(t->tr, sizeof *tr * (size_t)(t->ntr + add)))) return;
+	t->tr = tr;
+	for (int i = 0; i < m->xrecs.n; i++) {
+		const msrv_rec *r = &m->xrecs.r[i];
+
+		if (tab_find(t, r->key) >= 0) continue;   /* the hash is the index's: keys here are new */
+		t->ar[t->nar] = (msrv_artist){ r->artist, r->artist_t };
+		t->al[t->nal] = (msrv_album){ r->album, t->nar, r->year, t->ntr, 1, r->album_t, r->thumb };
+		t->tr[t->ntr] = (msrv_track){ r->key, t->nal, r->dur, (short)r->disc, (short)r->idx,
+		                              r->title, r->tartist, r->part };
+		t->nar++; t->nal++; t->ntr++; m->tab_x++;
+	}
+	if (!tab_hash(t)) t->hcap = 0;              /* no lookups rather than wrong ones */
 }
 
 static bool tab_read(msrv *m, msrv_table *t)
@@ -563,14 +626,7 @@ static bool tab_read(msrv *m, msrv_table *t)
 		}
 		if ((t->nar && !t->ar) || (t->nal && !t->al) || (t->ntr && !t->tr)) { tab_free(t); return false; }
 	}
-	t->hcap = t->ntr * 2 + 1;
-	if (!(t->hash = malloc(sizeof *t->hash * (size_t)t->hcap))) { tab_free(t); return false; }
-	for (int i = 0; i < t->hcap; i++) t->hash[i] = -1;
-	for (int i = 0; i < t->ntr; i++) {
-		unsigned h = (unsigned)t->tr[i].key * 2654435761u % (unsigned)t->hcap;
-		while (t->hash[h] >= 0) h = (h + 1) % (unsigned)t->hcap;
-		t->hash[h] = i;
-	}
+	if (!tab_hash(t)) { tab_free(t); return false; }
 	return true;
 }
 
@@ -1208,7 +1264,13 @@ static void do_tab(msrv *m)
 	bool ok = m->o->ready() && tab_read(m, &t), taken = false;
 
 	LOCK();
-	if (ok && !m->tab.ntr) { m->tab = t; taken = true; }
+	if (ok && m->tab.ntr == m->tab_x) {           /* none, or Shuffle All's alone */
+		tab_free(&m->tab);
+		m->tab = t;
+		m->tab_x = 0;
+		tab_extend(m);
+		taken = true;
+	}
 	m->tab_reading = false;
 	UNLOCK();
 	if (ok && !taken) tab_free(&t);      /* the Source read it meanwhile */
@@ -1264,6 +1326,12 @@ bool msrv_lib_load(msrv *m, ml_lib *out)
 	LOCK();
 	tab_free(&m->tab);
 	m->tab = t;
+	m->tab_x = 0;
+	if (strcmp(m->x_root, m->rel_root)) {    /* another library: its own are no one's now */
+		sset_free(&m->xrecs);
+		snprintf(m->x_root, sizeof m->x_root, "%s", m->rel_root);
+	}
+	tab_extend(m);
 	UNLOCK();
 	fprintf(stderr, "%s: %d artists, %d albums, %d tracks from the index\n", m->o->tag, t.nar, t.nal, t.ntr);
 	fav_kick(m);
@@ -1392,7 +1460,7 @@ bool msrv_resolve(msrv *m, const char *rel, musec_remote *out)
 	memset(out, 0, sizeof *out);
 	LOCK();
 	i = tab_find(&m->tab, key_of(rel));
-	if (i < 0 && (m->tab_reading || (!m->tab.ntr && !m->tab_asked && m->o->ready()))) {
+	if (i < 0 && (m->tab_reading || (m->tab.ntr == m->tab_x && !m->tab_asked && m->o->ready()))) {
 		/* No table yet: read for the queue, once a run (do_tab). */
 		bool ask = !m->tab_asked;
 
@@ -1754,6 +1822,76 @@ void msrv_albums_local(msrv *m, unsigned char *out, int n)
 	}
 	UNLOCK();
 	fclose(in);
+}
+
+/* ---- Shuffle All from the server (plorpos-v5ex) ---------------------------------- */
+
+#define XREC_MAX 2000             /* tracks new since the sync kept for a run */
+
+static void do_random(msrv *m, int n)
+{
+	msrv_set s = { 0 };
+	unsigned t0 = now_ms();
+	int st = m->o->random ? m->o->random(m, n, &s) : 0, k = 0, x = 0;
+	char **paths = st == 200 ? calloc((size_t)s.n + 1, sizeof *paths) : NULL;
+
+	LOCK();
+	if (!m->x_root[0]) snprintf(m->x_root, sizeof m->x_root, "%s", m->rel_root);
+	for (int i = 0; paths && i < s.n; i++) {
+		msrv_rec *r = &s.r[i];
+		char p[LIB_PATH];
+
+		if (tab_find(&m->tab, r->key) < 0) {     /* new since the sync: playable from the reply */
+			if (strcmp(m->x_root, m->rel_root) || m->xrecs.n >= XREC_MAX ||
+			    !msrv_set_push(&m->xrecs, *r))
+				continue;
+			memset(r, 0, sizeof *r);           /* xrecs' now */
+			r = &m->xrecs.r[m->xrecs.n - 1];
+			x++;
+		}
+		snprintf(p, sizeof p, "%s/%d/%d/%d.%s", m->rel_root, r->artist, r->album, r->key, ext_of(r->part));
+		if ((paths[k] = strdup(p))) k++;
+	}
+	if (x) tab_extend(m);
+	for (int i = 0; i < m->rnd_n; i++) free(m->rnd_paths[i]);   /* one never taken */
+	free(m->rnd_paths);
+	m->rnd_paths = paths;
+	m->rnd_n = k;
+	m->rnd = paths ? 2 : 3;
+	UNLOCK();
+	fprintf(stderr, "%s: random %d (%d new) in %u ms (http %d)\n", m->o->tag, k, x, now_ms() - t0, st);
+	sset_free(&s);
+}
+
+bool msrv_random_ask(msrv *m, int n)
+{
+	msrv_job *j;
+
+	LOCK();
+	if (m->rnd == 1) { UNLOCK(); return false; }
+	m->rnd = 1;
+	UNLOCK();
+	if (!(j = msrv_job_new(J_RANDOM))) { m->rnd = 3; return true; }
+	j->n1 = n;
+	msrv_push(m, j, true);
+	return true;
+}
+
+int msrv_random_take(msrv *m, char ***paths, int *n)
+{
+	int r;
+
+	LOCK();
+	r = m->rnd == 2 ? 1 : m->rnd == 3 ? -1 : 0;
+	if (r) {
+		*paths = m->rnd_paths;
+		*n = m->rnd_n;
+		m->rnd_paths = NULL;
+		m->rnd_n = 0;
+		m->rnd = 0;
+	}
+	UNLOCK();
+	return r;
 }
 
 bool msrv_track_local(msrv *m, int t)

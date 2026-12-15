@@ -57,7 +57,7 @@ endif
 # had to be remembered by name, which is a suite in the same sense that a list
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
-CHECKS = check-jellyfin check-cheevos check-hare check-httpd check-idle check-rahash \
+CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
@@ -515,6 +515,15 @@ build-native/jellyfin-check: tools/jellyfin-check.c src/jfparse.c src/rajson.c F
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/jellyfin-check.c src/jfparse.c src/rajson.c
+
+check-plex: build-native/plex-check
+	@./build-native/plex-check
+
+# Plex's track listings read into the index's records (plorpos-v5ex).
+build-native/plex-check: tools/plex-check.c src/plexparse.c src/rajson.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/plex-check.c src/plexparse.c src/rajson.c
 
 check-hare: build-native/hare-check
 	@./build-native/hare-check

@@ -20274,12 +20274,79 @@ static int shuf_batch(const char **paths, const char *const *win, int nwin)
 	return n;
 }
 
+/* A server's batch, asked off the UI thread (plorpos-v5ex): for the press
+ * (shuf_wait) or for the queue's next (shuf_refill); g_shuf_waiting keeps
+ * the second from taking the first's. */
+static msrv *g_shuf_asked;
+static bool g_shuf_waiting;
+
+/* The press, while the server picks: says so at once, B leaves it. 1 a
+ * batch, -1 no answer, 0 left, -2 Muse closed under it. */
+static int shuf_wait(app *a, msrv *m, char ***paths, int *n)
+{
+	char msg[80];
+	menu_row row = { msg, NULL, false };
+	ui_pace pace = { 0 };
+	int r = 0;
+
+	snprintf(msg, sizeof msg, "Shuffling %s...", msrv_name(m));
+	g_shuf_waiting = true;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!(r = msrv_random_take(m, paths, n))) {
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; r = -2; break; }
+		if (power_check(a) == PWR_POWEROFF) { muse_power(a); r = -2; break; }
+		if (menu_leaving(a)) { r = -2; break; }
+		if (a->in.pressed[IN_BACK]) break;
+		muse_screen_poll();
+		if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		muse_backdrop(a);
+		menu_draw(a, "Shuffle All", &row, 1, -1, 0, MUSE_ACCENT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+	if (g_shuf_asked == m) g_shuf_asked = NULL;   /* that one was this */
+	g_shuf_waiting = false;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return r;
+}
+
+static void shuf_free(char **p, int n)
+{
+	for (int i = 0; i < n; i++) free(p[i]);
+	free(p);
+}
+
 static muse_exit muse_shuffle_all(app *a)
 {
 	const char *paths[SHUF_BATCH];
 	unsigned t0 = plat_now_ms();
-	int n = shuf_batch(paths, NULL, 0);
+	int n;
 
+	/* A server online: its own random order, over all it has (owner). */
+	if (g_srv && !msrv_get_offline(g_srv)) {
+		const char *why = muse_net_why();
+		char **p = NULL;
+		int r;
+
+		if (why) { muse_toast(why); return MUSE_BACK; }
+		msrv_random_ask(g_srv, SHUF_BATCH);
+		r = shuf_wait(a, g_srv, &p, &n);
+		fprintf(stderr, "muse: shuffle all: %d from %s in %u ms\n", r > 0 ? n : 0, msrv_name(g_srv),
+		        plat_now_ms() - t0);
+		if (r == -2) { shuf_free(p, n); return MUSE_CLOSE; }
+		if (r <= 0) { if (r < 0) muse_toast("Could not reach the server"); return MUSE_BACK; }
+		if (!n) { shuf_free(p, n); muse_toast("No songs"); return MUSE_BACK; }
+		book_keep(true);
+		g_bk.al = -1;
+		musec_play_mix((const char *const *)p, n, SHUF_NAME);
+		shuf_free(p, n);
+		muse_from_note(NULL);
+		return muse_now_screen(a);
+	}
+	n = shuf_batch(paths, NULL, 0);
 	fprintf(stderr, "muse: shuffle all: %d songs in %u ms\n", n, plat_now_ms() - t0);
 	if (!n) { muse_toast(g_srv && msrv_get_offline(g_srv) ? "No downloaded songs" : "No songs"); return MUSE_BACK; }
 	book_keep(true);                 /* as muse_play: a book it replaces keeps its place */
@@ -20289,10 +20356,11 @@ static muse_exit muse_shuffle_all(app *a)
 	return muse_now_screen(a);
 }
 
-/* The next batch, when a Shuffle All queue is near its end - only from the
- * library it was drawn from: on another Source's, it ends as it is. None of
- * the queue's tracks again; a library that small, none of those still to
- * come. Once for each place in the queue, found or not. */
+/* The next batch, when a Shuffle All queue is near its end, none of the
+ * queue's tracks again. A server online picks it, asked in the background
+ * 10 tracks ahead; a card's library, or a server's in Offline Mode, is
+ * sampled here - only while that library is the one on show. Asked once
+ * for each place in the queue, found or not. */
 static void shuf_refill(void)
 {
 	static const char *tried;
@@ -20301,13 +20369,42 @@ static void shuf_refill(void)
 	const char *const *q, *ar, *al, *paths[SHUF_BATCH];
 	const mu_now *mn = musec_now();
 	int cur, n = musec_queue(&q, &cur, &ar, &al), k;
+	msrv *m;
 
-	if (n <= 0 || cur < 0 || strcmp(al, SHUF_NAME) || mn->count != n ||
-	    n - 1 - mn->index > SHUF_LEFT || g_walk_thread)
+	if (n <= 0 || cur < 0 || strcmp(al, SHUF_NAME) || mn->count != n || g_shuf_waiting) return;
+	if (g_shuf_asked) {
+		char **p = NULL, **keep;
+		int got, r = msrv_random_take(g_shuf_asked, &p, &got);
+
+		if (!r) return;
+		g_shuf_asked = NULL;
+		if (r < 0) return;                     /* tried again at the next place */
+		k = 0;
+		if ((keep = calloc((size_t)got + 1, sizeof *keep))) {
+			for (int i = 0; i < got; i++) {      /* none of the window's again */
+				int w = 0;
+
+				while (w < n && strcmp(q[w], p[i])) w++;
+				if (w == n) keep[k++] = p[i];
+			}
+			fprintf(stderr, "muse: shuffle all: %d more (of %d)\n", k, got);
+			if (k) musec_refill((const char *const *)keep, k, SHUF_KEEP);
+			free(keep);
+		}
+		shuf_free(p, got);
 		return;
+	}
+	if (n - 1 - mn->index > SHUF_LEFT || g_walk_thread) return;
 	if (q[cur] == tried && tried_n == n && tried_at == mn->index && tried_gen == g_muse_gen) return;
 	tried = q[cur]; tried_n = n; tried_at = mn->index; tried_gen = g_muse_gen;
-	if (muse_track_by_path(q[cur]) < 0) return;
+	if ((m = srv_of_path(q[cur])) && !msrv_get_offline(m)) {
+		if (net_online() && msrv_ready(m)) {
+			msrv_random_ask(m, SHUF_BATCH);    /* false: one on its way already - that one, then */
+			g_shuf_asked = m;
+		}
+		return;
+	}
+	if (m ? m != g_srv : muse_track_by_path(q[cur]) < 0) return;
 	if (!(k = shuf_batch(paths, q, n))) k = shuf_batch(paths, q + mn->index, n - mn->index);
 	if (!k) return;
 	fprintf(stderr, "muse: shuffle all: %d more\n", k);

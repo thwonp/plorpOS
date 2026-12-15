@@ -144,9 +144,41 @@ static void keys(void)
 	unlink(path);
 }
 
+/* Shuffle All's batch (plorpos-v5ex): /Items?...&SortBy=Random&Limit=N with
+ * no count and no images - the sync's fields, in the server's own order; a
+ * track the index does not know reads like any other. */
+static const char RANDOM[] =
+	"{\"Items\":["
+	"{\"Name\":\"Zed\",\"Id\":\"ff01\",\"Container\":\"opus\",\"RunTimeTicks\":1800000000,"
+	"\"IndexNumber\":7,\"ParentIndexNumber\":1,\"Artists\":[\"Z\"],\"Album\":\"Last\",\"AlbumId\":\"alz\","
+	"\"AlbumArtist\":\"Z\",\"AlbumArtists\":[{\"Name\":\"Z\",\"Id\":\"arz\"}],\"Type\":\"Audio\"},"
+	"{\"Name\":\"Alpha\",\"Id\":\"aa01\",\"Container\":\"mp3\",\"RunTimeTicks\":1200000000,"
+	"\"IndexNumber\":2,\"Artists\":[\"A\"],\"Album\":\"First\",\"AlbumId\":\"ala\","
+	"\"AlbumArtist\":\"A\",\"AlbumArtists\":[{\"Name\":\"A\",\"Id\":\"ara\"}],\"Type\":\"Audio\"}"
+	"],\"StartIndex\":0}";
+
+static void random_reply(void)
+{
+	jsv root = js_root(RANDOM, sizeof RANDOM - 1), arr, it = { 0 }, e, v;
+	jf_track t[2];
+	int n = 0;
+
+	CHECK(js_member(root, "Items", &arr), "random: no Items");
+	CHECK(!js_member(root, "TotalRecordCount", &v), "random: no count asked, none came");
+	while (n < 2 && js_next(arr, &it, &e)) { if (jf_track_parse(e, &t[n])) n++; }
+	CHECK(n == 2, "random: 2 tracks, got %d", n);
+	CHECK(!strcmp(t[0].id, "ff01") && !strcmp(t[1].id, "aa01"), "random: the server's order kept: %s %s",
+	      t[0].id, t[1].id);
+	CHECK(!strcmp(t[0].ext, "opus") && t[0].dur_ms == 180000 && t[0].idx == 7, "random: %s %d %d",
+	      t[0].ext, t[0].dur_ms, t[0].idx);
+	CHECK(!strcmp(t[1].album, "First") && !strcmp(t[1].artist_id, "ara"), "random: %s %s", t[1].album,
+	      t[1].artist_id);
+}
+
 int main(void)
 {
 	items();
+	random_reply();
 	real();
 	favs();
 	ext_iso();
