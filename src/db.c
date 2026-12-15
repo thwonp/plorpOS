@@ -123,6 +123,14 @@ static const db_default library_defaults[] = {
 	 * colors; the picture mgba drew was uncorrected, so that stays. The palette is sent at every launch
 	 * (palette.<TAG>.<file>). */
 	{ "coreopt..gambatte_gbc_color_correction", "disabled" },
+	/* arqGBA v2.4 (plorpos-lxzb.6, owner 2026-12-15): full bit depth and bass like
+	 * armGBA 1.6 had, not the GBA speaker's; plorpOS's own hotkeys fast-forward, so
+	 * the core leaves L2/R2 and L3 alone; flash saves skip their per-byte timeout
+	 * (the saved bytes are the same). armGBA 1.6 (old) reads armgba_* keys. */
+	{ "coreopt.GBA.arq_gba_gba_audio_output", "disabled" },
+	{ "coreopt.GBA.arq_gba_l2_r2",            "off" },
+	{ "coreopt.GBA.arq_gba_l3_button",        "off" },
+	{ "coreopt.GBA.arq_gba_fast_flash_saves", "enabled" },
 	/* snes9x2010 ships with frameskip disabled. Star Fox (Super FX) runs at
 	 * 91.6% on the Flip without it; auto drops only the drawing of a late
 	 * frame, never emulation or the Super FX clock (plorpos-f1p.28). */
