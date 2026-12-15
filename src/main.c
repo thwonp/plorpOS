@@ -2413,6 +2413,7 @@ static void plays_tick(void)
 /* True while on_game_tick runs muse_poll: a game holds the volume then, so a
  * USB device's volume keys wait (plorpos-j0b5.1). */
 static bool g_poll_in_game;
+static void shuf_refill(void);
 
 static void muse_poll(void)
 {
@@ -2469,6 +2470,7 @@ static void muse_poll(void)
 		msrv_prefetch(g_srvs[i], musec_path(), next, k);
 	}
 	muse_adopt_orphan();
+	shuf_refill();
 	book_keep(false);
 	if (g_muse_pod) {
 		/* Its row's play icon follows the player (plorpos-7ni.13). */
@@ -14556,6 +14558,7 @@ static menu_result muse_vis_key(app *a, void *ctx, in_button key, int sel)
 /* Hidden Playlists (plorpos-637q): what was hidden on each music Source - its
  * Most Played, a server's smart playlists - A shows one again. */
 #define MOST_NAME "Most Played"
+#define SHUF_NAME "Shuffle All"     /* plorpos-v5ex */
 static void muse_pl_set_hidden(muse_src s, const char *name, bool on);
 #define HID_MAX 32
 typedef struct { muse_src src[HID_MAX]; char name[HID_MAX][PL_NAME_MAX]; char lab[HID_MAX][PL_NAME_MAX + 40]; int n; } muse_hid;
@@ -19203,6 +19206,7 @@ static void muse_pl_dir(char *out, size_t n)
  * Hide, UI Settings > Hidden Playlists shows them again. The names hidden on
  * a Source, one a line, in "muse.hidepl.<source>" on the device. */
 static int g_pl_most_at = -1;     /* the row Most Played is on, or -1 */
+static int g_pl_shuf_at = -1;     /* Shuffle All's (plorpos-v5ex), the same way */
 static void muse_hidepl_key(muse_src s, char *key, size_t n) { snprintf(key, n, "muse.hidepl.%s", MSRC_KEY[s]); }
 
 static bool muse_pl_hidden(muse_src s, const char *name)
@@ -19251,7 +19255,7 @@ static int muse_most_src(void)
 }
 /* The Playlists tab in the owner's order (plorpos-nrw4): the names in
  * "muse.plorder.<source>", a line each. Those not in it - a new playlist -
- * follow, by name; Most Played, never moved, leads. Stable. */
+ * follow, by name; Shuffle All and Most Played, never moved, lead. Stable. */
 #define PL_ORDER_BUF 4096
 static void muse_pl_order(muse_src s)
 {
@@ -19266,7 +19270,7 @@ static void muse_pl_order(muse_src s)
 		char *p = v;
 		int r = 0;
 
-		rank[i] = !strcmp(g_pls[i].name, MOST_NAME) ? -1 : 1 << 20;
+		rank[i] = !strcmp(g_pls[i].name, SHUF_NAME) ? -2 : !strcmp(g_pls[i].name, MOST_NAME) ? -1 : 1 << 20;
 		for (; *p; r++) {
 			char *nl = strchr(p, '\n');
 			size_t l = nl ? (size_t)(nl - p) : strlen(p);
@@ -19307,6 +19311,9 @@ static void muse_pl_order_save(muse_src s)
 	db_set_str(db_dev(), key, out);
 }
 static bool muse_pl_is_most(int i) { return i >= 0 && i == g_pl_most_at; }
+static bool muse_pl_is_shuf(int i) { return i >= 0 && i == g_pl_shuf_at; }
+/* Built when opened, from the library: no file, no tracks to add to. */
+static bool muse_pl_is_gen(int i) { return muse_pl_is_most(i) || muse_pl_is_shuf(i); }
 
 static void muse_playlists_load(void)
 {
@@ -19326,7 +19333,7 @@ static void muse_playlists_load(void)
 			if (msrv_pl_downloaded(g_srv, g_pls[i].name)) g_pls[kept++] = g_pls[i];
 		g_npls = kept;
 	}
-	g_pl_most_at = -1;
+	g_pl_most_at = g_pl_shuf_at = -1;
 	{
 		int ms = muse_most_src();
 
@@ -19342,13 +19349,22 @@ static void muse_playlists_load(void)
 			g_pls[0] = (pl_info){ MOST_NAME, 0 };
 			g_npls++;
 		}
-		if (ms >= 0) muse_pl_order((muse_src)ms);        /* the owner's order, else Most Played first */
+		if (ms >= 0 && !muse_pl_hidden((muse_src)ms, SHUF_NAME) && g_npls < PL_SHOW_MAX) {
+			memmove(&g_pls[1], &g_pls[0], sizeof g_pls[0] * (size_t)g_npls);
+			g_pls[0] = (pl_info){ SHUF_NAME, 0 };
+			g_npls++;
+		}
+		if (ms >= 0) muse_pl_order((muse_src)ms);        /* the owner's order, else Shuffle All, Most Played first */
 	}
 	for (int i = 0; i < g_npls; i++) {
 		snprintf(g_pl_val[i], sizeof g_pl_val[i], "%d", g_pls[i].n);
 		if (!strcmp(g_pls[i].name, MOST_NAME) && g_pls[i].n == 0 && muse_most_src() >= 0) {
 			g_pl_val[i][0] = '\0';                       /* no count: it is built when opened */
 			g_pl_most_at = i;
+		}
+		if (!strcmp(g_pls[i].name, SHUF_NAME) && g_pls[i].n == 0 && muse_most_src() >= 0) {
+			g_pl_val[i][0] = '\0';
+			g_pl_shuf_at = i;
 		}
 	}
 }
@@ -19496,7 +19512,7 @@ static void muse_add_to_playlist(app *a, int t)
 		labels[n] = fav_at >= 0 ? "Remove from Favorites" : favs; map[n++] = -1;
 	}
 	for (i = 0; i < g_npls && n < MENU_RUN_ROWS; i++) {
-		if (muse_pl_is_most(i)) continue;                 /* built from the plays */
+		if (muse_pl_is_gen(i)) continue;                  /* built from the plays, the library */
 		if (g_srv && !strcmp(g_pls[i].name, favs)) continue;
 		if (g_srv && msrv_pl_smart(g_srv, g_pls[i].name)) continue;   /* the server's rule fills it */
 		labels[n] = g_pls[i].name; map[n++] = i;
@@ -20208,6 +20224,198 @@ static muse_exit muse_most_played(app *a)
 	return how;
 }
 
+/* Shuffle All (plorpos-v5ex), a row beside Most Played on each music
+ * Source's Playlists tab: A plays a random batch of the library on show and
+ * opens Now Playing. A batch, not the library: near its end the next batch
+ * follows on, and the oldest played beyond SHUF_KEEP slide off (muq_slide),
+ * so the queue stays small however big a server's library is and L1 still
+ * goes back through what was heard. Drawn from the library in memory - a
+ * server's index holds every track - so the same for every Source, and
+ * nothing to wait for. The queue's album, SHUF_NAME, is what marks it, over
+ * a restart too. */
+#define SHUF_BATCH 150
+#define SHUF_LEFT  10        /* refilled this near the end: msrv's pre-fetch reach */
+#define SHUF_KEEP  50        /* played tracks kept behind the one playing */
+
+typedef struct {
+	const int *from;                 /* Offline Mode's candidates, or NULL: the library */
+	const char *const *win; int nwin;   /* not again: the queue's tracks */
+} shuf_ctx;
+
+/* `i` a place in `from`, or in the library. */
+static bool shuf_ok(int i, void *ctx)
+{
+	const shuf_ctx *c = ctx;
+	int t = c->from ? c->from[i] : i;
+	const char *p = g_muse.tracks[t].path;
+
+	if (c->from ? !msrv_track_local(g_srv, t) : !g_srv && strncmp(p, "Music/", 6)) return false;   /* not Audiobooks/ */
+	for (int k = 0; k < c->nwin; k++)
+		if (!strcmp(c->win[k], p)) return false;
+	return true;
+}
+
+/* A batch into `paths` (SHUF_BATCH of them), none of win[0..nwin). In a
+ * server's Offline Mode, from the albums with copies on the card, as its
+ * Albums tab shows them, and only their tracks that are. */
+static int shuf_batch(const char **paths, const char *const *win, int nwin)
+{
+	static unsigned seed;
+	int trk[SHUF_BATCH], *from = NULL, nfrom = g_muse.ntracks, n;
+	shuf_ctx c = { NULL, win, nwin };
+
+	if (!seed) seed = plat_now_ms() * 2654435761u + 1;
+	if (g_srv && msrv_get_offline(g_srv)) {
+		nfrom = 0;
+		if (muse_offline_count() > 0 && (from = malloc(sizeof *from * ((size_t)g_muse.ntracks + 1))))
+			for (int al = 0; al < g_muse.nalbums; al++)
+				for (int i = 0; muse_offline_has(al) && i < g_muse.albums[al].n; i++)
+					from[nfrom++] = g_muse.albums[al].first + i;
+	}
+	c.from = from;
+	n = muq_pick(&seed, nfrom, SHUF_BATCH, SHUF_BATCH * 20, shuf_ok, &c, trk);
+	for (int i = 0; i < n; i++) paths[i] = g_muse.tracks[from ? from[trk[i]] : trk[i]].path;
+	free(from);
+	return n;
+}
+
+/* A server's batch, asked off the UI thread (plorpos-v5ex): for the press
+ * (shuf_wait) or for the queue's next (shuf_refill); g_shuf_waiting keeps
+ * the second from taking the first's. */
+static msrv *g_shuf_asked;
+static bool g_shuf_waiting;
+
+/* The press, while the server picks: says so at once, B leaves it. 1 a
+ * batch, -1 no answer, 0 left, -2 Muse closed under it. */
+static int shuf_wait(app *a, msrv *m, char ***paths, int *n)
+{
+	char msg[80];
+	menu_row row = { msg, NULL, false };
+	ui_pace pace = { 0 };
+	int r = 0;
+
+	snprintf(msg, sizeof msg, "Shuffling %s...", msrv_name(m));
+	g_shuf_waiting = true;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (!(r = msrv_random_take(m, paths, n))) {
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; r = -2; break; }
+		if (power_check(a) == PWR_POWEROFF) { muse_power(a); r = -2; break; }
+		if (menu_leaving(a)) { r = -2; break; }
+		if (a->in.pressed[IN_BACK]) break;
+		muse_screen_poll();
+		if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		muse_backdrop(a);
+		menu_draw(a, "Shuffle All", &row, 1, -1, 0, MUSE_ACCENT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+	if (g_shuf_asked == m) g_shuf_asked = NULL;   /* that one was this */
+	g_shuf_waiting = false;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return r;
+}
+
+static void shuf_free(char **p, int n)
+{
+	for (int i = 0; i < n; i++) free(p[i]);
+	free(p);
+}
+
+static muse_exit muse_shuffle_all(app *a)
+{
+	const char *paths[SHUF_BATCH];
+	unsigned t0 = plat_now_ms();
+	int n;
+
+	/* A server online: its own random order, over all it has (owner). */
+	if (g_srv && !msrv_get_offline(g_srv)) {
+		const char *why = muse_net_why();
+		char **p = NULL;
+		int r;
+
+		if (why) { muse_toast(why); return MUSE_BACK; }
+		msrv_random_ask(g_srv, SHUF_BATCH);
+		r = shuf_wait(a, g_srv, &p, &n);
+		fprintf(stderr, "muse: shuffle all: %d from %s in %u ms\n", r > 0 ? n : 0, msrv_name(g_srv),
+		        plat_now_ms() - t0);
+		if (r == -2) { shuf_free(p, n); return MUSE_CLOSE; }
+		if (r <= 0) { if (r < 0) muse_toast("Could not reach the server"); return MUSE_BACK; }
+		if (!n) { shuf_free(p, n); muse_toast("No songs"); return MUSE_BACK; }
+		book_keep(true);
+		g_bk.al = -1;
+		musec_play_mix((const char *const *)p, n, SHUF_NAME);
+		shuf_free(p, n);
+		muse_from_note(NULL);
+		return muse_now_screen(a);
+	}
+	n = shuf_batch(paths, NULL, 0);
+	fprintf(stderr, "muse: shuffle all: %d songs in %u ms\n", n, plat_now_ms() - t0);
+	if (!n) { muse_toast(g_srv && msrv_get_offline(g_srv) ? "No downloaded songs" : "No songs"); return MUSE_BACK; }
+	book_keep(true);                 /* as muse_play: a book it replaces keeps its place */
+	g_bk.al = -1;
+	musec_play_mix(paths, n, SHUF_NAME);
+	muse_from_note(NULL);
+	return muse_now_screen(a);
+}
+
+/* The next batch, when a Shuffle All queue is near its end, none of the
+ * queue's tracks again. A server online picks it, asked in the background
+ * 10 tracks ahead; a card's library, or a server's in Offline Mode, is
+ * sampled here - only while that library is the one on show. Asked once
+ * for each place in the queue, found or not. */
+static void shuf_refill(void)
+{
+	static const char *tried;
+	static int tried_n = -1, tried_at = -1;
+	static unsigned tried_gen;
+	const char *const *q, *ar, *al, *paths[SHUF_BATCH];
+	const mu_now *mn = musec_now();
+	int cur, n = musec_queue(&q, &cur, &ar, &al), k;
+	msrv *m;
+
+	if (n <= 0 || cur < 0 || strcmp(al, SHUF_NAME) || mn->count != n || g_shuf_waiting) return;
+	if (g_shuf_asked) {
+		char **p = NULL, **keep;
+		int got, r = msrv_random_take(g_shuf_asked, &p, &got);
+
+		if (!r) return;
+		g_shuf_asked = NULL;
+		if (r < 0) return;                     /* tried again at the next place */
+		k = 0;
+		if ((keep = calloc((size_t)got + 1, sizeof *keep))) {
+			for (int i = 0; i < got; i++) {      /* none of the window's again */
+				int w = 0;
+
+				while (w < n && strcmp(q[w], p[i])) w++;
+				if (w == n) keep[k++] = p[i];
+			}
+			fprintf(stderr, "muse: shuffle all: %d more (of %d)\n", k, got);
+			if (k) musec_refill((const char *const *)keep, k, SHUF_KEEP);
+			free(keep);
+		}
+		shuf_free(p, got);
+		return;
+	}
+	if (n - 1 - mn->index > SHUF_LEFT || g_walk_thread) return;
+	if (q[cur] == tried && tried_n == n && tried_at == mn->index && tried_gen == g_muse_gen) return;
+	tried = q[cur]; tried_n = n; tried_at = mn->index; tried_gen = g_muse_gen;
+	if ((m = srv_of_path(q[cur])) && !msrv_get_offline(m)) {
+		if (net_online() && msrv_ready(m)) {
+			msrv_random_ask(m, SHUF_BATCH);    /* false: one on its way already - that one, then */
+			g_shuf_asked = m;
+		}
+		return;
+	}
+	if (m ? m != g_srv : muse_track_by_path(q[cur]) < 0) return;
+	if (!(k = shuf_batch(paths, q, n))) k = shuf_batch(paths, q + mn->index, n - mn->index);
+	if (!k) return;
+	fprintf(stderr, "muse: shuffle all: %d more\n", k);
+	musec_refill(paths, k, SHUF_KEEP);
+}
+
 /* A playlist as a track list: its entries that are in the library, each
  * remembering its line in the file so MENU can remove that one. */
 static muse_exit muse_playlist_open(app *a, int idx, bool now)
@@ -20219,6 +20427,7 @@ static muse_exit muse_playlist_open(app *a, int idx, bool now)
 
 	if (idx < 0 || idx >= g_npls) return MUSE_BACK;
 	if (muse_pl_is_most(idx)) return muse_most_played(a);
+	if (muse_pl_is_shuf(idx)) return muse_shuffle_all(a);
 	snprintf(name, sizeof name, "%s", g_pls[idx].name);
 	muse_pl_dir(d, sizeof d);
 	if ((n = pl_read(d, name, P_CARD, &v)) < 0) { muse_toast("Failed to read"); return MUSE_BACK; }
@@ -22040,6 +22249,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 					memcpy(g_pl_val[p], g_pl_val[p - 1], sizeof tv);
 					memcpy(g_pl_val[p - 1], tv, sizeof tv);
 					if (g_pl_most_at == p) g_pl_most_at = p - 1; else if (g_pl_most_at == p - 1) g_pl_most_at = p;
+					if (g_pl_shuf_at == p) g_pl_shuf_at = p - 1; else if (g_pl_shuf_at == p - 1) g_pl_shuf_at = p;
 					g_mls_psel = p - 1;
 				}
 				if (in_repeat(&a->in, IN_DOWN) && p < n - 1) {
@@ -22050,6 +22260,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 					memcpy(g_pl_val[p], g_pl_val[p + 1], sizeof tv);
 					memcpy(g_pl_val[p + 1], tv, sizeof tv);
 					if (g_pl_most_at == p) g_pl_most_at = p + 1; else if (g_pl_most_at == p + 1) g_pl_most_at = p;
+					if (g_pl_shuf_at == p) g_pl_shuf_at = p + 1; else if (g_pl_shuf_at == p + 1) g_pl_shuf_at = p;
 					g_mls_psel = p + 1;
 				}
 				if (a->in.pressed[IN_ACCEPT]) {
@@ -22241,7 +22452,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 
 			muse_pl_dir(d, sizeof d);
 			snprintf(name, sizeof name, "%s", g_pls[g_mls_psel].name);
-			most = muse_pl_is_most(g_mls_psel);
+			most = muse_pl_is_gen(g_mls_psel);
 			/* Most Played and a server's own smart playlists are not ours to
 			 * change: Hide, not Delete; UI Settings > Hidden Playlists brings
 			 * them back. */

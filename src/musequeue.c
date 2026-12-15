@@ -69,6 +69,7 @@ bool muq_init(muq *q, int n, int start, muq_mode mode, unsigned seed)
 	q->pos = 0;
 	q->mode = mode;
 	q->seed = seed;
+	q->mix = false;
 	if (n > 0 && !q->order) return false;
 	if (start < 0 || start >= q->n) start = 0;
 	if (mode == MUQ_SHUFFLE && q->n > 0) {
@@ -77,6 +78,14 @@ bool muq_init(muq *q, int n, int start, muq_mode mode, unsigned seed)
 	}
 	for (i = 0; i < q->n; i++) q->order[i] = i;
 	q->pos = start;
+	return true;
+}
+
+bool muq_init_mix(muq *q, int n, int pos, muq_mode mode, unsigned seed)
+{
+	if (!muq_init(q, n, pos, MUQ_IN_ORDER, seed)) return false;
+	q->mode = mode;
+	q->mix = true;
 	return true;
 }
 
@@ -143,6 +152,10 @@ void muq_set_mode(muq *q, muq_mode m)
 	int cur = muq_current(q), i;
 
 	if (m == q->mode) return;
+	if (q->mix) {
+		q->mode = m;
+		return;
+	}
 	if (q->n > 0 && m == MUQ_SHUFFLE) {
 		shuffle_around(q, cur);
 		q->pos = 0;
@@ -165,4 +178,48 @@ int muq_upcoming_n(const muq *q, int k)
 	if (q->pos + k < q->n) return q->order[q->pos + k];
 	if (q->mode == MUQ_REPEAT_ALL && k < q->n) return q->order[(q->pos + k) % q->n];
 	return -1;
+}
+
+int muq_slide(muq *q, int keep, int add, int *map)
+{
+	int first = q->n > 0 && q->pos > keep ? q->pos - keep : 0;
+	int m = q->n - first + (add > 0 ? add : 0), i, *o;
+
+	if (!(o = malloc(sizeof *o * (size_t)(m > 0 ? m : 1)))) return -1;
+	for (i = 0; i < m; i++) {
+		map[i] = i < q->n - first ? q->order[first + i] : -1;
+		o[i] = i;
+	}
+	free(q->order);
+	q->order = o;
+	q->n = m;
+	q->pos = m > 0 ? q->pos - first : 0;
+	q->mix = true;
+	return m;
+}
+
+int muq_pick(unsigned *seed, int total, int want, int tries,
+             bool (*ok)(int t, void *ctx), void *ctx, int *out)
+{
+	int n = 0, i;
+
+	if (total <= 0 || want <= 0) return 0;
+	if (total <= want) {                  /* all of it, shuffled */
+		for (i = 0; i < total; i++)
+			if (!ok || ok(i, ctx)) out[n++] = i;
+		for (i = n - 1; i > 0; i--) {
+			int j = (int)(rnd(seed) % (unsigned)(i + 1)), t = out[i];
+
+			out[i] = out[j];
+			out[j] = t;
+		}
+		return n;
+	}
+	while (n < want && tries-- > 0) {
+		int t = (int)(rnd(seed) % (unsigned)total), k;
+
+		for (k = 0; k < n && out[k] != t; k++) {}
+		if (k == n && (!ok || ok(t, ctx))) out[n++] = t;
+	}
+	return n;
 }

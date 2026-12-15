@@ -589,8 +589,10 @@ static void adopt(const char *line, const char *state)
 		return;
 	}
 	if (i != muq_current(&g_order)) {
+		bool mix = g_order.mix;
+
 		muq_free(&g_order);
-		muq_init(&g_order, g_qn, i, g_mode, plat_now_ms() * 2654435761u + 1);
+		(mix ? muq_init_mix : muq_init)(&g_order, g_qn, i, g_mode, plat_now_ms() * 2654435761u + 1);
 	}
 	g_now.index = g_order.pos;
 	g_now.count = g_qn;
@@ -1128,6 +1130,43 @@ void musec_adopt(const char *const *paths, int n, int start, bool book, double s
 	g_now.count = g_qn;
 }
 
+void musec_play_mix(const char *const *paths, int n, const char *album)
+{
+	queue_set(paths, n, 0, 0, false, 1.0, "", album);
+	muq_free(&g_order);
+	muq_init_mix(&g_order, g_qn, 0, g_mode, plat_now_ms() * 2654435761u + 1);
+	play_current();
+}
+
+void musec_refill(const char *const *paths, int n, int keep)
+{
+	char **add = calloc((size_t)(n > 0 ? n : 0) + 1, sizeof *add), **q = NULL;
+	int *map = NULL, k = 0, m, i;
+
+	if (g_qn <= 0 || g_book || !add) { free(add); return; }
+	for (i = 0; i < n; i++)
+		if (!strpbrk(paths[i], "\t\n") && (add[k] = strdup(paths[i]))) k++;
+	if (!(q = calloc((size_t)(g_qn + k) + 1, sizeof *q)) ||
+	    !(map = malloc(sizeof *map * ((size_t)(g_qn + k) + 1))) ||
+	    (m = muq_slide(&g_order, keep, k, map)) < 0) {
+		for (i = 0; i < k; i++) free(add[i]);
+		free(add); free(q); free(map);
+		return;
+	}
+	for (i = 0; i < m; i++) {
+		if (map[i] >= 0) { q[i] = g_q[map[i]]; g_q[map[i]] = NULL; }   /* kept as they are */
+		else q[i] = add[i - (m - k)];
+	}
+	for (i = 0; i < g_qn; i++) free(g_q[i]);   /* the oldest played, slid off */
+	free(g_q);
+	free(add);
+	free(map);
+	g_q = q;
+	g_qn = m;
+	g_now.index = g_order.pos;
+	g_now.count = g_qn;
+}
+
 int musec_queue(const char *const **paths, int *current, const char **artist,
                 const char **album)
 {
@@ -1168,8 +1207,8 @@ void musec_queue_save(const char *file)
 	if (!queue_sig() || snprintf(tmp, sizeof tmp, "%s.new", file) >= (int)sizeof tmp ||
 	    !(f = fopen(tmp, "w")))
 		return;
-	fprintf(f, "track\t%d\nmode\t%d\nartist\t%s\nalbum\t%s\n",
-	        muq_current(&g_order), (int)g_mode, g_artist, g_album);
+	fprintf(f, "track\t%d\nmode\t%d\nartist\t%s\nalbum\t%s\n%s",
+	        muq_current(&g_order), (int)g_mode, g_artist, g_album, g_order.mix ? "mix\t1\n" : "");
 	for (i = 0; i < g_qn; i++) fprintf(f, "%s\n", g_q[i]);
 	if (fclose(f) == 0) rename(tmp, file);
 	else unlink(tmp);
@@ -1193,6 +1232,7 @@ void musec_queue_restore(const char *file, bool mode_too)
 	char line[LIB_PATH + 16], artist[128] = "", album[128] = "";
 	char **paths = NULL;
 	int n = 0, cap = 0, cur = 0, mode = -1, i;
+	bool mix = false;
 	FILE *f = fopen(file, "r");
 
 	if (!f) return;
@@ -1202,6 +1242,7 @@ void musec_queue_restore(const char *file, bool mode_too)
 		else if (!strncmp(line, "mode\t", 5)) mode = atoi(line + 5);
 		else if (!strncmp(line, "artist\t", 7)) snprintf(artist, sizeof artist, "%s", line + 7);
 		else if (!strncmp(line, "album\t", 6)) snprintf(album, sizeof album, "%s", line + 6);
+		else if (!strncmp(line, "mix\t", 4)) mix = atoi(line + 4) != 0;
 		else if (line[0]) {
 			if (n == cap) {
 				char **p = realloc(paths, (size_t)(cap = cap ? cap * 2 : 64) * sizeof *p);
@@ -1217,6 +1258,13 @@ void musec_queue_restore(const char *file, bool mode_too)
 	if (mode_too && mode >= 0 && mode < MUQ_MODES) musec_set_mode((muq_mode)mode);
 	if (n > 0) {
 		musec_load((const char *const *)paths, n, cur, 0, false, 1.0, artist, album);
+		if (mix && g_qn > 0) {          /* in its order as played (Shuffle All) */
+			int t = muq_current(&g_order);
+
+			muq_free(&g_order);
+			muq_init_mix(&g_order, g_qn, t, g_mode, plat_now_ms() * 2654435761u + 1);
+			g_now.index = g_order.pos;
+		}
 		g_restored = true;
 	}
 	for (i = 0; i < n; i++) free(paths[i]);

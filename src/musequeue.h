@@ -29,12 +29,18 @@ typedef struct {
 	int      n, pos;
 	muq_mode mode;
 	unsigned seed;    /* the shuffle's generator, here so a check can fix it */
+	bool     mix;     /* already random, played as it stands: see muq_init_mix */
 } muq;
 
 /* A queue of `n` tracks, starting on `start`. Shuffled, `start` plays first
  * and the rest follow in a random order. False when there was no memory, and
  * the queue is then empty. */
 bool muq_init(muq *q, int n, int start, muq_mode mode, unsigned seed);
+/* A queue already in a random order (Shuffle All, plorpos-v5ex), played as
+ * it stands from `pos` in every mode, shuffle included: it is random
+ * already, so a mode change never moves the place in it, and the order
+ * played is the order L1 walks back. */
+bool muq_init_mix(muq *q, int n, int pos, muq_mode mode, unsigned seed);
 void muq_free(muq *q);
 
 /* The track at `pos`, or -1 for an empty queue. */
@@ -71,5 +77,22 @@ int muq_upcoming(const muq *q);
  * under repeat-all (never back round to the one playing), and under
  * repeat-one only k = 1. -1 when there is none. */
 int muq_upcoming_n(const muq *q, int k);
+
+/* Shuffle All's window slid on (plorpos-v5ex): the tracks played before the
+ * place beyond the last `keep` go, and `add` new ones follow the end - so the
+ * queue stays bounded, and L1 still goes back through what was just heard.
+ * The place does not move from its track. Fills map[i] with the old track now
+ * at place i, or -1 for the new ones (the last `add`); map holds n + add.
+ * The queue is a mix after it, in its order as played. The new n, or -1 with
+ * no memory and the queue as it was. */
+int muq_slide(muq *q, int keep, int add, int *map);
+
+/* Shuffle All (plorpos-v5ex): up to `want` different tracks of 0..total-1,
+ * in a random order, each one `ok` says may play. Tries at most `tries`
+ * random ones when total is more than `want` (a library mostly not allowed -
+ * Offline Mode on a server - gives a short batch rather than a long wait);
+ * a smaller library is walked whole. The count put in `out`. */
+int muq_pick(unsigned *seed, int total, int want, int tries,
+             bool (*ok)(int t, void *ctx), void *ctx, int *out);
 
 #endif

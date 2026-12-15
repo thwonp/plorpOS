@@ -148,6 +148,11 @@ typedef struct {
 	 * NULL: none kept. */
 	int  (*gain)(msrv *m, const msrv_track *t, char *out, size_t n);
 
+	/* Shuffle All (plorpos-v5ex): `n` tracks of the library in the server's
+	 * own random order into `out`, the server picking from all it has, new
+	 * ones too. The HTTP status, 0 for no answer. */
+	int  (*random)(msrv *m, int n, msrv_set *out);
+
 	void (*job)(msrv *m, msrv_job *j);         /* kinds >= MSRV_J_BACKEND */
 } msrv_ops;
 
@@ -224,6 +229,14 @@ bool msrv_download_take_changed(msrv *m);
 bool msrv_download_take_failed(msrv *m);
 void msrv_albums_local(msrv *m, unsigned char *out, int n);
 bool msrv_track_local(msrv *m, int t);
+
+/* Shuffle All's batch from the server (plorpos-v5ex), asked on the source's
+ * worker so the UI never waits on it: false when one is on its way already.
+ * take: 0 nothing yet, 1 done - `*paths` (n of them, the caller's to free
+ * with each string) are queue paths, a track the index does not have yet
+ * made playable from the reply - and -1 the server did not answer. */
+bool msrv_random_ask(msrv *m, int n);
+int  msrv_random_take(msrv *m, char ***paths, int *n);
 
 void msrv_playlists_sync(msrv *m);
 bool msrv_pl_smart(msrv *m, const char *name);
