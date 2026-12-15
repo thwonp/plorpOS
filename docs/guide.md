@@ -395,6 +395,9 @@ Game Overrides) or per console (<Shelf> Defaults).
 
 - A row per button as the console names it (A, B, C, X, Y, Z on the Genesis; A
   to D on the Neo Geo; I and II on the TurboGrafx-16).
+- The Saturn's default, the same on every device: A on **B**, B on **A**, C on
+  **R1**; X on **Y**, Y on **X**, Z on **L1**; L on **L2**, R on **R2**. A
+  three-button game (A, B, C) is easier with C moved to **Y** or **X**.
 - A on a row, then the button that should send it. A button moved leaves its
   old row; a button on no row sends nothing.
 - **X** clears a row. **Reset to Default** puts them back.

@@ -4,7 +4,7 @@
 # built here from the release tag in the tortos-toolchain image (Debian, GCC 10, glibc 2.31): upstream's `platform=arcs`
 # build (the RG ARC-S's) with the A55 tuning swapped for the A53. On the RG28XX it held 60 fps in every scene measured, at
 # 1.2-2.7x less CPU a frame than arqSAT (plorpos-0spp.14). GPL-2.0-or-later (its README; THIRD-PARTY-LICENSES.md).
-# Installed to vendor/cores-brick; no payload ships it yet (no Saturn shelf).
+# Installed to vendor/cores-brick; the Saturn shelf on every card but the Flip and Nano (plorpos-0spp.16).
 #
 # PGO: upstream ships its ARC-S cores with a GCC profile (+LTO), 4-11 % faster a frame in heavy 3D games there, but the
 # profile is not published and fits one compiler + source exactly. So ours has to be trained on our device with our GCC:

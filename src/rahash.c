@@ -318,6 +318,7 @@ static uint32_t disc_console(const char *tag, const char *path)
 	                  !strcasecmp(dot, ".m3u"));
 
 	if (!strcmp(tag, "PS")) return RC_CONSOLE_PLAYSTATION;
+	if (!strcmp(tag, "SATURN")) return RC_CONSOLE_SATURN;   /* discs only (plorpos-0spp.16) */
 	if (!strcmp(tag, "PCE") && cd) return RC_CONSOLE_PC_ENGINE_CD;
 	if ((!strcmp(tag, "MD") && cd) || !strcmp(tag, "SEGACD")) return RC_CONSOLE_SEGA_CD;
 	/* Not a disc, but hashed like one: RA takes a DS game's header, ARM9,

@@ -13,7 +13,8 @@ const char *const BM_SRC_LABEL[BM_SRC_N] = { "A", "B", "X", "Y", "L1", "R1", "L2
  * beetle-pce-fast A=I B=II; mednafen_ngp B=A A=B; fake08 B=O A=X; FBNeo's
  * Neo Geo on the plain joypad Diatom sets (its classic layout, every game)
  * B=A A=B Y=C X=D;
- * pcsx_rearmed the usual RetroPad-as-DualShock. */
+ * pcsx_rearmed the usual RetroPad-as-DualShock;
+ * Yabanjin (2026-12-15, its libretro.c) B=A A=B R=C Y=X X=Y L=Z L2=L R2=R. */
 static const bm_row GENERIC[] = { { "A", "a" }, { "B", "b" }, { "X", "x" }, { "Y", "y" },
 	{ "L1", "l1" }, { "R1", "r1" }, { "L2", "l2" }, { "R2", "r2" } };
 static const bm_row SNES[]  = { { "A", "a" }, { "B", "b" }, { "X", "x" }, { "Y", "y" },
@@ -27,6 +28,8 @@ static const bm_row PCE[]   = { { "I", "a" }, { "II", "b" } };
 static const bm_row NGP[]   = { { "A", "b" }, { "B", "a" } };
 static const bm_row NEOGEO[] = { { "A", "b" }, { "B", "a" }, { "C", "y" }, { "D", "x" } };
 static const bm_row PICO8[] = { { "O", "b" }, { "X", "a" } };
+static const bm_row SATURN[] = { { "A", "b" }, { "B", "a" }, { "C", "r1" },
+	{ "X", "y" }, { "Y", "x" }, { "Z", "l1" }, { "L", "l2" }, { "R", "r2" } };
 static const bm_row PS[]    = { { "Cross", "b" }, { "Circle", "a" }, { "Square", "y" },
 	{ "Triangle", "x" }, { "L1", "l1" }, { "R1", "r1" }, { "L2", "l2" }, { "R2", "r2" } };
 
@@ -38,6 +41,7 @@ static const struct { const char *tag; const bm_row *rows; int n; } SYSTEMS[] = 
 	{ "MD", ROWS(MD) }, { "SEGACD", ROWS(MD) }, { "32X", ROWS(MD) },
 	{ "PCE", ROWS(PCE) }, { "NGP", ROWS(NGP) }, { "NGPC", ROWS(NGP) },
 	{ "NEOGEO", ROWS(NEOGEO) }, { "PICO8", ROWS(PICO8) }, { "PS", ROWS(PS) },
+	{ "SATURN", ROWS(SATURN) },
 };
 
 int bm_rows(const char *tag, const bm_row **rows)
