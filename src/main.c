@@ -926,7 +926,7 @@ static struct { int index, count; char label[24]; } g_disc;
 enum { ALT_ON_GKD_ROTATE = 1, ALT_ON_BRICK = 2, ALT_ON_H700 = 4, ALT_ON_ALL = 7, /* ALL = every build but the Flip */
        ALT_ON_MIYOO = 8 };
 static const struct { const char *core, *label, *alt, *alt_label, *bare; int on; bool per_game; const char *tag, *legacy, *folder;
-                      const char *alt2, *alt2_label; } ALT_CORES[] = {
+                      const char *alt2, *alt2_label, *alt3, *alt3_label; } ALT_CORES[] = {
 	/* DSperate with the PokeDaisy companion over it, chosen per game like PokeDaisy on the Game Boy shelves: it is
 	 * for the Pokemon DS games, DSperate stays every other game's. */
 	{ "dsperate", "DSperate-lr", "pokedaisy_ds", "PokeDaisy DS", "melondsds", ALT_ON_GKD_ROTATE, true },
@@ -943,11 +943,13 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	 * the folder "pokedaisy" its states are in (`folder`). */
 	/* arqGBA (v2.4, upstream's release build; armGBA renamed, v1.6 before plorpos-lxzb.1) is the Game Boy Advance shelf's
 	 * core (plorpos-9i7): a recompiler, a frame in under two thirds of mGBA's time on the Brick. It keeps armGBA's file
-	 * name, armgba, so per-game choices and its states folder stay; v1.6's states do not load in it (Diatom refuses
+	 * name, armgba, so per-game choices stay; v1.6's states do not load in it (Diatom refuses
 	 * them, the game starts normally). mGBA stays a third choice, as on the Game Boy shelves, and its states stay in
-	 * the shelf's own folder (`bare`); arqGBA's are in their own. */
+	 * the shelf's own folder (`bare`); arqGBA's are in their own, arqgba (persist_folder). armGBA v1.6 is a fourth,
+	 * DEPRECATED (plorpos-mjqs.1): armgba16, so a v1.6 state still loads, from armgba, where v1.6 wrote it. Remove the
+	 * row and its file later: a game set to it then plays on the shelf's default, a shelf set to it on arqGBA. */
 	{ "armgba", "arqGBA", "pokedaisy_gba", "PokeDaisy", "mgba", ALT_ON_ALL, true, "GBA", "pokedaisy,pokedaisy_armgba", NULL,
-	  "mgba", "mGBA" },
+	  "mgba", "mGBA", "armgba16", "armGBA 1.6 (old)" },
 	/* Gambatte is the Game Boy and Color shelves' core (plorpos-ssa), half mGBA's cost per frame on the Flip
 	 * (plorpos-f1p.77). mGBA stays a third choice, so a game can load the state it left there and save in-game before
 	 * moving on: a state is its emulator's, and mGBA's is the one in the shelf's own folder (`bare`). A game never
@@ -966,15 +968,16 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	{ "snes9x2010", "Snes9x 2010", "arq_snes", "arqSNES", "snes9x2010", ALT_ON_ALL, true },
 };
 
-/* A per-game shelf's cores in Core-row order: its own, the alternative, and a second where there is one (j 0..2). */
-static int alt_n(int k) { return ALT_CORES[k].alt2 ? 3 : 2; }
+/* A per-game shelf's cores in Core-row order: its own, the alternative, and a second and third where there are (j 0..3). */
+static int alt_n(int k) { return ALT_CORES[k].alt3 ? 4 : ALT_CORES[k].alt2 ? 3 : 2; }
 static const char *alt_core_name(int k, int j)
 {
-	return j == 0 ? ALT_CORES[k].core : j == 1 ? ALT_CORES[k].alt : ALT_CORES[k].alt2;
+	return j == 0 ? ALT_CORES[k].core : j == 1 ? ALT_CORES[k].alt : j == 2 ? ALT_CORES[k].alt2 : ALT_CORES[k].alt3;
 }
 static const char *alt_core_label(int k, int j)
 {
-	return j == 0 ? ALT_CORES[k].label : j == 1 ? ALT_CORES[k].alt_label : ALT_CORES[k].alt2_label;
+	return j == 0 ? ALT_CORES[k].label : j == 1 ? ALT_CORES[k].alt_label : j == 2 ? ALT_CORES[k].alt2_label
+	                                                                            : ALT_CORES[k].alt3_label;
 }
 
 /* Index into ALT_CORES, or -1 for a shelf with one core. */
@@ -1056,6 +1059,7 @@ static const char *shelf_core(app *a, int sys, const char *file)
 		if (db_get_str(db_dev(), key, name, sizeof name, NULL)) {
 			if (!strcmp(name, ALT_CORES[k].alt) || name_listed(ALT_CORES[k].legacy, name)) return ALT_CORES[k].alt;
 			if (ALT_CORES[k].alt2 && !strcmp(name, ALT_CORES[k].alt2)) return ALT_CORES[k].alt2;
+			if (ALT_CORES[k].alt3 && !strcmp(name, ALT_CORES[k].alt3)) return ALT_CORES[k].alt3;
 			if (!strcmp(name, s->core)) return s->core;   /* the shelf's own, chosen over its default */
 		}
 	}
@@ -2745,12 +2749,16 @@ static const char *persist_folder(app *a, int s, const char *file)
 {
 	static char buf[CFG_STR * 2 + 2];
 	const system_cfg *sc = &a->sys.systems[s];
-	const char *core = shelf_core(a, s, file);
+	const char *core = shelf_core(a, s, file), *f = core;
 	int k = alt_core(sc);
 
 	if (k < 0 || !strcmp(core, ALT_CORES[k].bare)) return sc->folder;
-	snprintf(buf, sizeof buf, "%s/%s", sc->folder,
-	         !strcmp(core, ALT_CORES[k].alt) && ALT_CORES[k].folder ? ALT_CORES[k].folder : core);
+	if (!strcmp(core, ALT_CORES[k].alt) && ALT_CORES[k].folder) f = ALT_CORES[k].folder;
+	/* arqGBA has armGBA's file name, armgba, but armGBA v1.6's states are in armgba and do not load in it: arqGBA's
+	 * go in a folder of their own, so it never writes over one, and v1.6 (armgba16) keeps finding them (plorpos-mjqs.1). */
+	else if (!strcmp(core, "armgba")) f = "arqgba";
+	else if (!strcmp(core, "armgba16")) f = "armgba";
+	snprintf(buf, sizeof buf, "%s/%s", sc->folder, f);
 	return buf;
 }
 
@@ -25243,6 +25251,34 @@ static void portmaster_notice(app *a)
 	if ((f = fopen(mark, "w"))) fclose(f);
 }
 
+#if !defined(PLATFORM_MIYOO)
+/* Said once, on the first boot of 2.0.2 or later (plorpos-mjqs): arqGBA replaced armGBA v1.6, whose save states
+ * do not load in it. Every card with a GBA shelf sees it once (owner, 2026-12-15). After the first frame; the db
+ * key makes every later boot one lookup. */
+static void whats_new(app *a)
+{
+	static const char *const TEXT =
+		"GBA now runs arqGBA. Save states from armGBA 1.6 don't load in it; in-game saves are fine. "
+		"For an old state, set X > Game Overrides > Core to armGBA 1.6 (old). It will be removed in a later update.";
+	char lines[CHV_WRAP_LINES][CHV_WRAP_COLS];
+	menu_row rows[CHV_WRAP_LINES + 2];
+	int n, i;
+
+	if (!a->running || db_get_int(db_dev(), "notice.armgba16", 0) || getenv("TORTOS_AUTOLAUNCH")) return;
+	db_set_int(db_dev(), "notice.armgba16", 1);
+	for (i = 0; i < a->sys.count; i++)
+		if (!strcmp(a->sys.systems[i].tag, "GBA") && alt_core(&a->sys.systems[i]) >= 0) break;
+	if (i == a->sys.count) return;
+	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
+	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
+	rows[n++] = MENU_RULE;
+	rows[n++] = MENU_NOTE("A to continue");
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	note_panel(a, "What's new", rows, n);
+}
+#endif
+
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
@@ -29625,6 +29661,9 @@ int main(int argc, char *argv[])
 #endif
 				/* An update this boot installed has started: its old copy goes. */
 				ota_boot();
+#if !defined(PLATFORM_MIYOO)
+				whats_new(&a);
+#endif
 			}
 			if (g_ft) {
 				bool sys = a.screen == SCREEN_SYSTEMS;
