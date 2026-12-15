@@ -25251,6 +25251,47 @@ static void portmaster_notice(app *a)
 	if ((f = fopen(mark, "w"))) fclose(f);
 }
 
+#if !defined(PLATFORM_MIYOO)
+/* Said once, on the first boot of 2.0.2 or later (plorpos-mjqs): arqGBA replaced armGBA v1.6, whose save states
+ * do not load in it. Only on a card with v1.6 states (.tortos/<GBA>/armgba/), so neither a new card nor one with
+ * none sees it. After the first frame; the db key makes every later boot one lookup. */
+static void whats_new(app *a)
+{
+	static const char *const TEXT =
+		"Game Boy Advance now runs arqGBA, armGBA's new version. Save states made with armGBA 1.6 do not load in it; "
+		"in-game saves are fine. To load an old state: X on the game > Game Overrides > Core > armGBA 1.6 (old). "
+		"armGBA 1.6 will be removed in a later update.";
+	char lines[CHV_WRAP_LINES][CHV_WRAP_COLS], d[LIB_PATH * 2];
+	menu_row rows[CHV_WRAP_LINES + 2];
+	bool old = false;
+	struct dirent *e;
+	DIR *dir;
+	int n, i;
+
+	if (!a->running || db_get_int(db_dev(), "notice.armgba16", 0) || getenv("TORTOS_AUTOLAUNCH")) return;
+	db_set_int(db_dev(), "notice.armgba16", 1);
+	for (i = 0; i < a->sys.count; i++)
+		if (!strcmp(a->sys.systems[i].tag, "GBA") && alt_core(&a->sys.systems[i]) >= 0) break;
+	if (i == a->sys.count) return;
+	snprintf(d, sizeof d, "%s/.tortos/%s/armgba", P_SHARED, a->sys.systems[i].folder);
+	if (!(dir = opendir(d))) return;
+	while (!old && (e = readdir(dir))) {
+		size_t l = strlen(e->d_name);
+
+		old = l > 6 && !strcmp(e->d_name + l - 6, ".state");
+	}
+	closedir(dir);
+	if (!old) return;
+	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
+	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
+	rows[n++] = MENU_RULE;
+	rows[n++] = MENU_NOTE("A to continue");
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	note_panel(a, "What's new", rows, n);
+}
+#endif
+
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
@@ -29633,6 +29674,9 @@ int main(int argc, char *argv[])
 #endif
 				/* An update this boot installed has started: its old copy goes. */
 				ota_boot();
+#if !defined(PLATFORM_MIYOO)
+				whats_new(&a);
+#endif
 			}
 			if (g_ft) {
 				bool sys = a.screen == SCREEN_SYSTEMS;
