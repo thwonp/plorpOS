@@ -1484,6 +1484,8 @@ bool msrv_resolve(msrv *m, const char *rel, musec_remote *out)
 	}
 	t = m->tab.tr[i];
 	snprintf(out->title, sizeof out->title, "%s", t.title);
+	/* A stream has no tags: the album from the index (plorpos-v5ex). */
+	snprintf(out->album, sizeof out->album, "%s", m->tab.al[t.album].title);
 	/* The track's own artist is there only when it is not the album's
 	 * (Plex's originalTitle): the album's otherwise, or a playlist showed
 	 * its first track's artist on every track (plorpos-1lw.20). */

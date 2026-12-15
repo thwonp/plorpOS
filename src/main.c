@@ -20229,11 +20229,12 @@ static muse_exit muse_most_played(app *a)
  * opens Now Playing. A batch, not the library: near its end the next batch
  * follows on, and the oldest played beyond SHUF_KEEP slide off (muq_slide),
  * so the queue stays small however big a server's library is and L1 still
- * goes back through what was heard. Drawn from the library in memory - a
- * server's index holds every track - so the same for every Source, and
- * nothing to wait for. The queue's album, SHUF_NAME, is what marks it, over
- * a restart too. */
+ * goes back through what was heard. A server online picks its own batches
+ * (the owner: a true shuffle, new tracks too); a card's library and Offline
+ * Mode are sampled in memory. The queue being a mix (musec_is_mix) is what
+ * marks it, over a restart too - its album line is each track's own. */
 #define SHUF_BATCH 150
+#define SHUF_FIRST 15        /* Jellyfin's first, from memory: its random sort takes ~3 s */
 #define SHUF_LEFT  10        /* refilled this near the end: msrv's pre-fetch reach */
 #define SHUF_KEEP  50        /* played tracks kept behind the one playing */
 
@@ -20255,10 +20256,10 @@ static bool shuf_ok(int i, void *ctx)
 	return true;
 }
 
-/* A batch into `paths` (SHUF_BATCH of them), none of win[0..nwin). In a
+/* A batch into `paths` (up to `want`, at most SHUF_BATCH), none of win[0..nwin). In a
  * server's Offline Mode, from the albums with copies on the card, as its
  * Albums tab shows them, and only their tracks that are. */
-static int shuf_batch(const char **paths, const char *const *win, int nwin)
+static int shuf_batch(const char **paths, int want, const char *const *win, int nwin)
 {
 	static unsigned seed;
 	int trk[SHUF_BATCH], *from = NULL, nfrom = g_muse.ntracks, n;
@@ -20273,7 +20274,7 @@ static int shuf_batch(const char **paths, const char *const *win, int nwin)
 					from[nfrom++] = g_muse.albums[al].first + i;
 	}
 	c.from = from;
-	n = muq_pick(&seed, nfrom, SHUF_BATCH, SHUF_BATCH * 20, shuf_ok, &c, trk);
+	n = muq_pick(&seed, nfrom, want, SHUF_BATCH * 20, shuf_ok, &c, trk);
 	for (int i = 0; i < n; i++) paths[i] = g_muse.tracks[from ? from[trk[i]] : trk[i]].path;
 	free(from);
 	return n;
@@ -20330,6 +20331,25 @@ static muse_exit muse_shuffle_all(app *a)
 	unsigned t0 = plat_now_ms();
 	int n;
 
+	/* Jellyfin online: playing at once from a pick in memory, the server's
+	 * own batch following behind it when it comes (owner: its random sort
+	 * takes ~3 s; Plex's ~0.3 s is waited for). */
+	if (g_srv && !msrv_get_offline(g_srv) && g_srv_src == MSRC_JELLYFIN) {
+		const char *why = muse_net_why();
+
+		if (why) { muse_toast(why); return MUSE_BACK; }
+		n = shuf_batch(paths, SHUF_FIRST, NULL, 0);
+		fprintf(stderr, "muse: shuffle all: %d songs in %u ms, %s's to follow\n", n, plat_now_ms() - t0,
+		        msrv_name(g_srv));
+		if (!n) { muse_toast("No songs"); return MUSE_BACK; }
+		book_keep(true);
+		g_bk.al = -1;
+		musec_play_mix(paths, n, "");
+		msrv_random_ask(g_srv, SHUF_BATCH);  /* shuf_refill takes it, behind these */
+		g_shuf_asked = g_srv;
+		muse_from_note(NULL);
+		return muse_now_screen(a);
+	}
 	/* A server online: its own random order, over all it has (owner). */
 	if (g_srv && !msrv_get_offline(g_srv)) {
 		const char *why = muse_net_why();
@@ -20346,17 +20366,17 @@ static muse_exit muse_shuffle_all(app *a)
 		if (!n) { shuf_free(p, n); muse_toast("No songs"); return MUSE_BACK; }
 		book_keep(true);
 		g_bk.al = -1;
-		musec_play_mix((const char *const *)p, n, SHUF_NAME);
+		musec_play_mix((const char *const *)p, n, "");
 		shuf_free(p, n);
 		muse_from_note(NULL);
 		return muse_now_screen(a);
 	}
-	n = shuf_batch(paths, NULL, 0);
+	n = shuf_batch(paths, SHUF_BATCH, NULL, 0);
 	fprintf(stderr, "muse: shuffle all: %d songs in %u ms\n", n, plat_now_ms() - t0);
 	if (!n) { muse_toast(g_srv && msrv_get_offline(g_srv) ? "No downloaded songs" : "No songs"); return MUSE_BACK; }
 	book_keep(true);                 /* as muse_play: a book it replaces keeps its place */
 	g_bk.al = -1;
-	musec_play_mix(paths, n, SHUF_NAME);
+	musec_play_mix(paths, n, "");
 	muse_from_note(NULL);
 	return muse_now_screen(a);
 }
@@ -20376,7 +20396,7 @@ static void shuf_refill(void)
 	int cur, n = musec_queue(&q, &cur, &ar, &al), k;
 	msrv *m;
 
-	if (n <= 0 || cur < 0 || strcmp(al, SHUF_NAME) || mn->count != n || g_shuf_waiting) return;
+	if (n <= 0 || cur < 0 || !musec_is_mix() || mn->count != n || g_shuf_waiting) return;
 	if (g_shuf_asked) {
 		char **p = NULL, **keep;
 		int got, r = msrv_random_take(g_shuf_asked, &p, &got);
@@ -20410,7 +20430,7 @@ static void shuf_refill(void)
 		return;
 	}
 	if (m ? m != g_srv : muse_track_by_path(q[cur]) < 0) return;
-	if (!(k = shuf_batch(paths, q, n))) k = shuf_batch(paths, q + mn->index, n - mn->index);
+	if (!(k = shuf_batch(paths, SHUF_BATCH, q, n))) k = shuf_batch(paths, SHUF_BATCH, q + mn->index, n - mn->index);
 	if (!k) return;
 	fprintf(stderr, "muse: shuffle all: %d more\n", k);
 	musec_refill(paths, k, SHUF_KEEP);
