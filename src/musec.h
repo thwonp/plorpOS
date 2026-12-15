@@ -129,10 +129,13 @@ void musec_retitle(void);
  * the orphan. */
 void musec_adopt(const char *const *paths, int n, int start, bool book, double speed,
                  const char *artist, const char *album);
-/* Shuffle All's next batch (plorpos-v5ex): the queue becomes the track
- * playing followed by `paths`, without a PLAY - it plays on and the batch
- * follows it. Nothing for an empty queue or a book. */
-void musec_refill(const char *const *paths, int n);
+/* Shuffle All (plorpos-v5ex): a queue already in a random order, played as
+ * it stands in every play mode (muq_init_mix) and kept so over a restart. */
+void musec_play_mix(const char *const *paths, int n, const char *album);
+/* Its next batch: `paths` follow the end and the tracks played before the
+ * last `keep` go (muq_slide), without a PLAY - it plays on, and L1 goes back
+ * through what was heard. Nothing for an empty queue or a book. */
+void musec_refill(const char *const *paths, int n, int keep);
 /* The queue in its own order, and the place in it of the track now. */
 int musec_queue(const char *const **paths, int *current, const char **artist,
                 const char **album);

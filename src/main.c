@@ -20222,30 +20222,42 @@ static muse_exit muse_most_played(app *a)
 /* Shuffle All (plorpos-v5ex), a row beside Most Played on each music
  * Source's Playlists tab: A plays a random batch of the library on show and
  * opens Now Playing. A batch, not the library: near its end the next batch
- * follows the track playing (shuf_refill), so the queue stays small however
- * big a server's library is. Drawn from the library in memory - a server's
- * index holds every track - so the same for every Source, and nothing to
- * wait for. The queue's album, SHUF_NAME, is what marks it, over a restart
- * too. */
+ * follows on, and the oldest played beyond SHUF_KEEP slide off (muq_slide),
+ * so the queue stays small however big a server's library is and L1 still
+ * goes back through what was heard. Drawn from the library in memory - a
+ * server's index holds every track - so the same for every Source, and
+ * nothing to wait for. The queue's album, SHUF_NAME, is what marks it, over
+ * a restart too. */
 #define SHUF_BATCH 150
 #define SHUF_LEFT  10        /* refilled this near the end: msrv's pre-fetch reach */
+#define SHUF_KEEP  50        /* played tracks kept behind the one playing */
 
-/* `i` a place in `from` (Offline Mode's candidates), or in the library. */
+typedef struct {
+	const int *from;                 /* Offline Mode's candidates, or NULL: the library */
+	const char *const *win; int nwin;   /* not again: the queue's tracks */
+} shuf_ctx;
+
+/* `i` a place in `from`, or in the library. */
 static bool shuf_ok(int i, void *ctx)
 {
-	const int *from = ctx;
+	const shuf_ctx *c = ctx;
+	int t = c->from ? c->from[i] : i;
+	const char *p = g_muse.tracks[t].path;
 
-	if (from) return msrv_track_local(g_srv, from[i]);
-	return g_srv || !strncmp(g_muse.tracks[i].path, "Music/", 6);   /* not Audiobooks/ */
+	if (c->from ? !msrv_track_local(g_srv, t) : !g_srv && strncmp(p, "Music/", 6)) return false;   /* not Audiobooks/ */
+	for (int k = 0; k < c->nwin; k++)
+		if (!strcmp(c->win[k], p)) return false;
+	return true;
 }
 
-/* A batch into `paths` (SHUF_BATCH of them), without track `skip`. In a
+/* A batch into `paths` (SHUF_BATCH of them), none of win[0..nwin). In a
  * server's Offline Mode, from the albums with copies on the card, as its
  * Albums tab shows them, and only their tracks that are. */
-static int shuf_batch(const char **paths, int skip)
+static int shuf_batch(const char **paths, const char *const *win, int nwin)
 {
 	static unsigned seed;
-	int trk[SHUF_BATCH], *from = NULL, nfrom = g_muse.ntracks, n, k = 0;
+	int trk[SHUF_BATCH], *from = NULL, nfrom = g_muse.ntracks, n;
+	shuf_ctx c = { NULL, win, nwin };
 
 	if (!seed) seed = plat_now_ms() * 2654435761u + 1;
 	if (g_srv && msrv_get_offline(g_srv)) {
@@ -20255,47 +20267,51 @@ static int shuf_batch(const char **paths, int skip)
 				for (int i = 0; muse_offline_has(al) && i < g_muse.albums[al].n; i++)
 					from[nfrom++] = g_muse.albums[al].first + i;
 	}
-	n = muq_pick(&seed, nfrom, SHUF_BATCH, SHUF_BATCH * 20, shuf_ok, from, trk);
-	for (int i = 0; i < n; i++) {
-		int t = from ? from[trk[i]] : trk[i];
-
-		if (t != skip) paths[k++] = g_muse.tracks[t].path;
-	}
+	c.from = from;
+	n = muq_pick(&seed, nfrom, SHUF_BATCH, SHUF_BATCH * 20, shuf_ok, &c, trk);
+	for (int i = 0; i < n; i++) paths[i] = g_muse.tracks[from ? from[trk[i]] : trk[i]].path;
 	free(from);
-	return k;
+	return n;
 }
 
 static muse_exit muse_shuffle_all(app *a)
 {
 	const char *paths[SHUF_BATCH];
 	unsigned t0 = plat_now_ms();
-	int n = shuf_batch(paths, -1);
+	int n = shuf_batch(paths, NULL, 0);
 
 	fprintf(stderr, "muse: shuffle all: %d songs in %u ms\n", n, plat_now_ms() - t0);
 	if (!n) { muse_toast(g_srv && msrv_get_offline(g_srv) ? "No downloaded songs" : "No songs"); return MUSE_BACK; }
-	muse_play(paths, n, 0, 0, false, 1.0, "", SHUF_NAME);
+	book_keep(true);                 /* as muse_play: a book it replaces keeps its place */
+	g_bk.al = -1;
+	musec_play_mix(paths, n, SHUF_NAME);
 	muse_from_note(NULL);
 	return muse_now_screen(a);
 }
 
 /* The next batch, when a Shuffle All queue is near its end - only from the
- * library it was drawn from: on another Source's, it ends as it is. */
+ * library it was drawn from: on another Source's, it ends as it is. None of
+ * the queue's tracks again; a library that small, none of those still to
+ * come. Once for each place in the queue, found or not. */
 static void shuf_refill(void)
 {
-	static const char *refused;
-	static unsigned refused_gen;
+	static const char *tried;
+	static int tried_n = -1, tried_at = -1;
+	static unsigned tried_gen;
 	const char *const *q, *ar, *al, *paths[SHUF_BATCH];
 	const mu_now *mn = musec_now();
-	int cur, n = musec_queue(&q, &cur, &ar, &al), t, k;
+	int cur, n = musec_queue(&q, &cur, &ar, &al), k;
 
 	if (n <= 0 || cur < 0 || strcmp(al, SHUF_NAME) || mn->count != n ||
-	    mn->index < 1 || mn->index < n - SHUF_LEFT || g_walk_thread)
+	    n - 1 - mn->index > SHUF_LEFT || g_walk_thread)
 		return;
-	if (q[cur] == refused && refused_gen == g_muse_gen) return;
-	if ((t = muse_track_by_path(q[cur])) < 0) { refused = q[cur]; refused_gen = g_muse_gen; return; }
-	k = shuf_batch(paths, t);
+	if (q[cur] == tried && tried_n == n && tried_at == mn->index && tried_gen == g_muse_gen) return;
+	tried = q[cur]; tried_n = n; tried_at = mn->index; tried_gen = g_muse_gen;
+	if (muse_track_by_path(q[cur]) < 0) return;
+	if (!(k = shuf_batch(paths, q, n))) k = shuf_batch(paths, q + mn->index, n - mn->index);
+	if (!k) return;
 	fprintf(stderr, "muse: shuffle all: %d more\n", k);
-	if (k) musec_refill(paths, k);
+	musec_refill(paths, k, SHUF_KEEP);
 }
 
 /* A playlist as a track list: its entries that are in the library, each

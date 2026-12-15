@@ -203,6 +203,94 @@ static void pick(void)
 	      muq_pick(&seed, 0, 150, 3000, NULL, NULL, out) == 0, "nothing allowed, or no library: none");
 }
 
+/* Shuffle All's window (plorpos-v5ex), as musec and the launcher run it: a
+ * library of 1000 tracks, batches of 150 none of them in the window, slid
+ * on 10 from the end keeping 50 played. ids[] stands for musec's paths. */
+#define W_LIB 1000
+#define W_BATCH 150
+#define W_LEFT 10
+#define W_KEEP 50
+typedef struct { const int *ids; int n; } win;
+static bool not_in(int t, void *ctx)
+{
+	const win *w = ctx;
+
+	for (int i = 0; i < w->n; i++) if (w->ids[i] == t) return false;
+	return true;
+}
+
+static void window_run(muq_mode mode)
+{
+	static int ids[W_KEEP + 1 + W_LEFT + W_BATCH + 1], nids[sizeof ids / sizeof ids[0]];
+	int add[W_BATCH], map[sizeof ids / sizeof ids[0]], heard[1001], nheard = 0;
+	unsigned seed = 11;
+	muq q;
+	win w;
+	int n, slides = 0, steps;
+	bool kept = true, capped = true, dup = false, back = true, place = true, early = false;
+
+	n = muq_pick(&seed, W_LIB, W_BATCH, W_BATCH * 20, NULL, NULL, ids);
+	muq_init_mix(&q, n, 0, mode, 5);
+	for (steps = 0; steps < 1000; steps++) {
+		int playing = ids[muq_current(&q)], before = q.pos, k, i, m;
+
+		heard[nheard++] = playing;
+		if (q.n - 1 - q.pos <= W_LEFT) {
+			w = (win){ ids, q.n };
+			k = muq_pick(&seed, W_LIB, W_BATCH, W_BATCH * 20, not_in, &w, add);
+			m = muq_slide(&q, W_KEEP, k, map);
+			for (i = 0; i < m; i++) nids[i] = map[i] >= 0 ? ids[map[i]] : add[i - (m - k)];
+			memcpy(ids, nids, sizeof ids[0] * (size_t)m);
+			slides++;
+			if (ids[muq_current(&q)] != playing) place = false;
+			if (q.pos != (before < W_KEEP ? before : W_KEEP)) kept = false;
+			if (q.n > W_KEEP + 1 + W_LEFT + W_BATCH) capped = false;
+			for (i = 0; i < q.n; i++)
+				for (int j = i + 1; j < q.n; j++) if (ids[i] == ids[j]) dup = true;
+			/* L1 back across the slide: what was heard, newest first. */
+			before = q.pos;
+			for (i = 1; i <= before; i++) {
+				int t = muq_prev(&q);
+
+				if (t < 0 || ids[t] != heard[nheard - 1 - i]) back = false;
+			}
+			while (q.pos < before) muq_next(&q);
+			if (ids[muq_current(&q)] != playing) place = false;
+		}
+		if (steps == 300) {             /* a mode change does not move the place */
+			int at = q.pos;
+
+			muq_set_mode(&q, mode == MUQ_SHUFFLE ? MUQ_IN_ORDER : MUQ_SHUFFLE);
+			muq_set_mode(&q, mode);
+			if (q.pos != at) early = true;
+		}
+		if (muq_ended(&q) < 0) break;
+	}
+	CHECK(steps == 1000 && slides >= 6, "plays on, batch after batch");
+	CHECK(place, "the track playing stays where it is");
+	CHECK(kept, "a slide keeps the last 50 played");
+	CHECK(capped, "the queue never grows past 50 + 1 + 10 + 150");
+	CHECK(back, "L1 goes back across a slide through what was heard");
+	CHECK(!dup, "no track twice in the window");
+	CHECK(!early, "a mode change leaves the place alone");
+	muq_free(&q);
+}
+
+static void window(void)
+{
+	muq q;
+	int map[8];
+
+	printf("Shuffle All's window\n");
+	window_run(MUQ_IN_ORDER);
+	window_run(MUQ_SHUFFLE);
+	window_run(MUQ_REPEAT_ALL);
+	muq_init_mix(&q, 0, 0, MUQ_IN_ORDER, 1);
+	CHECK(muq_slide(&q, W_KEEP, 3, map) == 3 && muq_current(&q) == 0 && map[0] == -1,
+	      "an empty one slid on starts on its first new track");
+	muq_free(&q);
+}
+
 int main(void)
 {
 	printf("musequeue: the play modes\n");
@@ -213,6 +301,7 @@ int main(void)
 	changing_mode();
 	empty();
 	pick();
+	window();
 	if (failures) {
 		printf("\n%d failure%s\n", failures, failures == 1 ? "" : "s");
 		return 1;
