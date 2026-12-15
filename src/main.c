@@ -960,10 +960,10 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	{ "race", "RACE", "mednafen_ngp", "Beetle NeoPop", "race", ALT_ON_MIYOO, true },
 	/* The Flip's SNES: Snes9x 2005 Plus by default, Supafaust per game (plorpos-f1p.87). */
 	{ "snes9x2005_plus", "Snes9x 2005 Plus", "mednafen_supafaust", "Supafaust", "snes9x2005_plus", ALT_ON_MIYOO, true },
-	/* The H700's SNES: Snes9x 2010 by default, arqSNES per game, the accurate one (plorpos-lxzb.2). It costs about
-	 * twice Snes9x's CPU, on threads of its own; full speed on the RG34XXSP in every game measured. Snes9x keeps the
-	 * shelf's own states folder (`bare`); arqSNES's are in their own. */
-	{ "snes9x2010", "Snes9x 2010", "arq_snes", "arqSNES", "snes9x2010", ALT_ON_H700, true },
+	/* SNES: Snes9x 2010 by default, arqSNES per game, the accurate one (plorpos-lxzb.2), on every build but the Flip
+	 * (plorpos-lxzb.2.1). It costs about twice Snes9x's CPU, on threads of its own; full speed on the RG34XXSP and the
+	 * Brick in every game measured. Snes9x keeps the shelf's own states folder (`bare`); arqSNES's are in their own. */
+	{ "snes9x2010", "Snes9x 2010", "arq_snes", "arqSNES", "snes9x2010", ALT_ON_ALL, true },
 };
 
 /* A per-game shelf's cores in Core-row order: its own, the alternative, and a second where there is one (j 0..2). */

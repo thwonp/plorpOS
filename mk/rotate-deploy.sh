@@ -60,7 +60,7 @@ stage() {
 	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" > "$S/systems.cfg"
 	# Its own cores first (vendor/cores-rotate). PokeDaisy DS is no shelf's core
 	# but the Nintendo DS shelf's Core row switches to it (main.c ALT_CORES).
-	plorpos_files "$S" "$ROOT/vendor/cores-rotate $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba"
+	plorpos_files "$S" "$ROOT/vendor/cores-rotate $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
 	plorpos_tailscale "$S" "$B"
 	plorpos_syncthing "$S"
 	plorpos_unzip "$S"    # the update check's (plorpos-koo): Debian's image has none

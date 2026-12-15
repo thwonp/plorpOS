@@ -87,13 +87,13 @@ under the old file name and hash-pinned by `mk/fetch-armgba-core.sh`. **GPL-2.0*
 upstream's `arq_gba_libretro.info`: `license = "GPLv2"`). The Game Boy Advance shelf's default core (plorpos-9i7,
 plorpos-lxzb.1). The source is at that tag.
 
-## arqSNES (`arq_snes_libretro.so`, `vendor/cores-brick/`, H700 only)
+## arqSNES (`arq_snes_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip)
 
 A libretro core, loaded by Diatom and never linked into the launcher: arqSNES, https://github.com/Arqulation/arqSNES,
 release v1.2 (tag v1.2, commit 2286005f07b32b646b6a21c8f9018ebb21351452), upstream's own aarch64 build, unmodified and
 hash-pinned by `mk/fetch-arqsnes-core.sh`. **GPL-2.0** (the repository's licence, and upstream's
-`arq_snes_libretro.info`: `license = "GPLv2"`). The SNES shelf's second core on the H700, chosen per game in the Core
-row (plorpos-lxzb.2). The source is at that tag.
+`arq_snes_libretro.info`: `license = "GPLv2"`). The SNES shelf's second core, chosen per game in the Core
+row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 
 ## PokeDaisy for Game Boy and Game Boy Color (`pokedaisy_gbc_libretro.so`, `vendor/cores-brick/`)
 
