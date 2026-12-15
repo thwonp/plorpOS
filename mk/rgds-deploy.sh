@@ -80,7 +80,7 @@ case $WHAT in vendor)
 	# a worktree has no vendor/ of its own (mk/fetch-vendor.sh).
 	V=${VENDOR:-$ROOT/vendor}
 	put "$V/cores/"* "$V/cores-gkd/"* "$RGDS:$P/cores/"
-	put "$V/cores-brick/gambatte_libretro.so" "$V/cores-brick/armgba_libretro.so" \
+	put "$V/cores-brick/gambatte_libretro.so" "$V/cores-brick/armgba_libretro.so" "$V/cores-brick/armgba16_libretro.so" \
 	    "$V/cores-brick/pokedaisy_gba_libretro.so" "$V/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$V/cores-brick/pokedaisy_ds_libretro.so" "$RGDS:$P/cores/"
 	echo "  + cores"

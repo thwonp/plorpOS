@@ -87,6 +87,16 @@ under the old file name and hash-pinned by `mk/fetch-armgba-core.sh`. **GPL-2.0*
 upstream's `arq_gba_libretro.info`: `license = "GPLv2"`). The Game Boy Advance shelf's default core (plorpos-9i7,
 plorpos-lxzb.1). The source is at that tag.
 
+## armGBA v1.6 (`armgba16_libretro.so`, `vendor/cores-brick/`, deprecated)
+
+A libretro core, loaded by Diatom and never linked into the launcher: armGBA, https://github.com/MagnominusGit/armGBA
+(now https://github.com/Arqulation/arqGBA), release v1.6 (tag v1.6, commit de50d047507468b1041d85cfcc9051088901a3a2), upstream's own aarch64 build
+(`armgba_libretro.so`), unmodified, installed as `armgba16_libretro.so` and hash-pinned by `mk/fetch-armgba16-core.sh`.
+Its own code is MPL-2.0 (with Jeffrey Pfau's and mGBA contributors' MPL-2.0 notices where it follows mGBA's); the
+release build also contains its Game Boy side, Gambatte (GPL-2.0-only), so the binary as distributed is under
+**GPL-2.0** (upstream's `armgba_libretro.info`: `license = "GPLv2"`). Kept so save states made with it still load
+(plorpos-mjqs.1); to be removed in a later release. The source is at that tag.
+
 ## arqSNES (`arq_snes_libretro.so`, `vendor/cores-brick/`, H700 only)
 
 A libretro core, loaded by Diatom and never linked into the launcher: arqSNES, https://github.com/Arqulation/arqSNES,

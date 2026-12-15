@@ -30,6 +30,7 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/build-fake08.sh` | PICO-8 (fake-08) | `vendor/cores` |
 | `mk/build-gambatte-core.sh` | Game Boy, Color | `vendor/cores-brick` |
 | `mk/fetch-armgba-core.sh` | Game Boy Advance | `vendor/cores-brick` |
+| `mk/fetch-armgba16-core.sh` | Game Boy Advance, armGBA 1.6 (deprecated, for old save states) | `vendor/cores-brick` |
 | `mk/fetch-arqsnes-core.sh` | SNES, second core (H700) | `vendor/cores-brick` |
 | `mk/build-pokedaisy-gba-core.sh`, `-gbc-core.sh`, `-ds-core.sh` | PokeDaisy | `vendor/cores-brick` |
 

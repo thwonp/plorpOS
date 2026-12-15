@@ -97,7 +97,7 @@ case $WHAT in vendor)
 	# PokeDaisy cores the Core rows switch to (ALT_CORES): mk/payload.sh ships
 	# them all to the GKD from cores-brick too - without them a game turned to
 	# PokeDaisy fails with core_missing (plorpos-49j).
-	put "$ROOT/vendor/cores-brick/gambatte_libretro.so" "$ROOT/vendor/cores-brick/armgba_libretro.so" \
+	put "$ROOT/vendor/cores-brick/gambatte_libretro.so" "$ROOT/vendor/cores-brick/armgba_libretro.so" "$ROOT/vendor/cores-brick/armgba16_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_gba_libretro.so" "$ROOT/vendor/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_ds_libretro.so" "$GKD:$P/cores/"
 	echo "  + cores"
