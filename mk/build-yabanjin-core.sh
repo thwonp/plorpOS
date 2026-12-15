@@ -6,16 +6,17 @@
 # 1.2-2.7x less CPU a frame than arqSAT (plorpos-0spp.14). GPL-2.0-or-later (its README; THIRD-PARTY-LICENSES.md).
 # Installed to vendor/cores-brick; the Saturn shelf on every card but the Flip and Nano (plorpos-0spp.16).
 #
-# PGO: upstream ships its ARC-S cores with a GCC profile (+LTO), 4-11 % faster a frame in heavy 3D games there, but the
-# profile is not published and fits one compiler + source exactly. So ours has to be trained on our device with our GCC:
+# PGO: upstream ships its ARC-S cores with a GCC profile (+LTO), but the profile is not published and fits one compiler +
+# source exactly. Ours, mk/pgo/yabanjin.tgz, was trained on the RG28XX with our GCC (plorpos-0spp.15, docs/building.md):
+# 2-14 % less CPU a frame than the plain build in every scene measured, held-out games included, same pictures.
 #
-#   mk/build-yabanjin-core.sh                       plain build (no PGO, no LTO), install to vendor/cores-brick
+#   mk/build-yabanjin-core.sh                       with mk/pgo/yabanjin.tgz + LTO, install to vendor/cores-brick
+#   mk/build-yabanjin-core.sh --plain               no PGO, no LTO (the 0spp.14 build), install to vendor/cores-brick
 #   mk/build-yabanjin-core.sh --instrument          training core -> $SRC/out/yabanjin_libretro.gen.so (not installed);
 #                                                   on the device it writes its profile under /tmp/yabanjin-pgo when the
 #                                                   process exits (lrbench, not the resident diatom: see docs/building.md)
-#   mk/build-yabanjin-core.sh --pgo [bundle.tgz]    build with a profile (default mk/pgo/yabanjin.tgz: a tar of the
-#                                                   device's /tmp/yabanjin-pgo) + LTO, as upstream does
-#                                                   -> $SRC/out/yabanjin_libretro.pgo.so (not installed until it measures faster)
+#   mk/build-yabanjin-core.sh --pgo bundle.tgz      another profile (a tar of the device's /tmp/yabanjin-pgo)
+#                                                   -> $SRC/out/yabanjin_libretro.pgo.so (not installed: the A/B candidate)
 #
 # The profile names each .gcda after its object's full path, so every mode builds the tree at /w in the container.
 #
@@ -25,21 +26,25 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-yabanjin}
 REPO=${YABANJIN_REPO:-https://github.com/PitiBatou/yabanjin.git}
 PIN=6fde7e932199e813399218fe0170fd1828ae8389 # tag v0.6.0 (2026-12-08)
-SHA=${YAB_SHA:-b625e13aeea5915fb078f562ac3d198e907cb2f799f404d397f6e8d9af7885cf} # the stripped plain core (= the 0spp.14 device-tested build + its version string); YAB_SHA=- builds unpinned
+SHA_PGO=1fbd626aaf1c6fffc361b24324ae58bd2d60d22cfb5c4b792e1620e0266a2aa5   # with mk/pgo/yabanjin.tgz (round 2, sha256 7d9daab9...)
+SHA_PLAIN=b625e13aeea5915fb078f562ac3d198e907cb2f799f404d397f6e8d9af7885cf # the 0spp.14 device-tested build + its version string
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 GLIBC_MAX=29 # the Brick has 2.33, BaseOS 2.35; hold the cores-brick line (arqGBA, DSperate 4.x) at 2.29
 PGO_DEV=/tmp/yabanjin-pgo # where the training core writes on the device
-MODE=${1:-plain}
-BUNDLE=${2:-$ROOT/mk/pgo/yabanjin.tgz}
+MODE=${1:-default}
+BUNDLE=$ROOT/mk/pgo/yabanjin.tgz
 
 case $MODE in
-plain) MK="" ;;
+default) MK="PGO=use PGO_DIR=/pgo LTO=1"; SHA=$SHA_PGO; KIND="PGO (mk/pgo/yabanjin.tgz) + LTO" ;;
+--plain) MK=""; SHA=$SHA_PLAIN; KIND="no PGO" ;;
 --instrument) MK="PGO=gen PGO_DIR=$PGO_DEV" ;;
 --pgo)
-	[ -f "$BUNDLE" ] || { echo "!! no profile $BUNDLE: train one first (docs/building.md, Yabanjin PGO)" >&2; exit 1; }
+	BUNDLE=$2
+	[ -f "$BUNDLE" ] || { echo "!! --pgo needs a profile bundle (docs/building.md, Yabanjin PGO)" >&2; exit 1; }
 	MK="PGO=use PGO_DIR=/pgo LTO=1" ;;
-*) echo "usage: $0 [--instrument | --pgo [bundle.tgz]]" >&2; exit 1 ;;
+*) echo "usage: $0 [--plain | --instrument | --pgo bundle.tgz]" >&2; exit 1 ;;
 esac
+SHA=${YAB_SHA:-$SHA}   # YAB_SHA=- builds unpinned
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 [ -d "$SRC/.git" ] || git clone -q "$REPO" "$SRC"
 git -C "$SRC" fetch -q origin 2>/dev/null || true
@@ -49,7 +54,7 @@ git -C "$SRC" clean -qfdx
 sed -i 's/-mcpu=cortex-a55/-mcpu=cortex-a53/' "$SRC/yabause/src/libretro/Makefile"
 grep -q -- '-mcpu=cortex-a53' "$SRC/yabause/src/libretro/Makefile" || { echo "!! no A55 tuning to swap" >&2; exit 1; }
 rm -rf "$SRC/pgo" "$SRC/out" && mkdir -p "$SRC/out" "$SRC/pgo"
-[ "$MODE" != --pgo ] || tar xzf "$BUNDLE" -C "$SRC/pgo"
+case $MODE in default|--pgo) tar xzf "$BUNDLE" -C "$SRC/pgo" ;; esac
 
 # The toolchain image has no git: the version string comes from here.
 docker run --rm -e MK="$MK" -e GV=" $(git -C "$SRC" rev-parse --short=8 HEAD)" -e GLIBC_MAX=$GLIBC_MAX \
@@ -85,5 +90,5 @@ if [ "$SHA" != "-" ] && [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
-echo "  built  yabanjin v0.6.0 (${PIN%${PIN#???????}}) for H700/Brick, A53, no PGO"
+echo "  built  yabanjin v0.6.0 (${PIN%${PIN#???????}}) for H700/Brick, A53, $KIND"
 echo "  sha256 $GOT"
