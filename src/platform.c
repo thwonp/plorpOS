@@ -2441,6 +2441,7 @@ gesture gesture_read(void) { return GESTURE_NONE; }
 static int diatom_wait(void)
 {
 	int sent_stop = 0;
+	bool stopping = false;   /* Diatom said STOPPING: out of the frame loop, saving */
 	unsigned stop_at = 0, start = plat_now_ms();
 	int autostop_s = getenv("TORTOS_AUTOSTOP_S") ? atoi(getenv("TORTOS_AUTOSTOP_S")) : 0;
 	bool pwr_down = false;   /* the button's level, not just its edges - see below */
@@ -2474,6 +2475,7 @@ static int diatom_wait(void)
 		plat_mute_poll(false);
 		while ((l = dline(100))) {
 			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
+			else if (strncmp(l, "STOPPING", 8) == 0) stopping = true;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
 				/* A sleep's PAUSE overtaken by a hold's STOP: the game is
 				 * ending, and its EXIT is what to wait for. */
@@ -2649,16 +2651,23 @@ static int diatom_wait(void)
 
 		/* STOP is a request; a core wedged inside retro_run cannot honor
 		 * it. Escalate on the clock: SIGTERM still flushes saves, SIGKILL
-		 * is the end of the line and reports the emulator dead. */
+		 * is the end of the line and reports the emulator dead.
+		 *
+		 * Not once Diatom has said STOPPING: it left the frame loop and is
+		 * writing the exit saves, which is not a wedge. A DS game's 7.7 MB
+		 * state took 2.4 s on the Brick's card, and the TERM at 2.5 s then
+		 * ended the RESIDENT after the game, so the next one ran as a
+		 * one-shot (plorpos-44vk). A save that never finishes still ends
+		 * in the KILL, later. */
 		if (sent_stop && stop_at) {
 			unsigned waited = plat_now_ms() - stop_at;
 			pid_t pid = diatom_pid();
-			if (waited > 5000) {
+			if (waited > (stopping ? 30000u : 5000u)) {
 				if (pid > 0) kill(pid, SIGKILL);
 				dclose();
 				return RES_DEAD;
 			}
-			if (waited > 2500 && pid > 0) kill(pid, SIGTERM);
+			if (!stopping && waited > 2500 && pid > 0) kill(pid, SIGTERM);
 		}
 	}
 }
