@@ -5076,7 +5076,12 @@ static bool aout_fell_back(void)
  * the sink is still broken, the stall is spent inside the launch. */
 static void aout_before_launch(void)
 {
-	cpu_gov_follow(true);
+	/* Nothing sent yet: a boot straight back into a game (Games Auto-Resume),
+	 * before the shelf ever ran a tick. Routed now, while Diatom is idle:
+	 * left to the game's first tick, the Bricks' reopen (default -> Playback)
+	 * froze its first frames ~280 ms and emptied the sound (plorpos-4jdi). */
+	if (!g_aout_ever) aout_apply(false);
+	cpu_gov_follow(true);   /* after aout_apply, which sets the shelf's */
 	g_aout_retries = 0;
 	g_aout_fallen = false;
 	g_aout_retry_at = plat_now_ms() + 5000;
