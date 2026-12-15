@@ -346,7 +346,7 @@ static void play_current(void)
 			sendf("STOP");
 			snprintf(g_now.title, sizeof g_now.title, "%s", r.title);
 			snprintf(g_now.artist, sizeof g_now.artist, "%s", r.artist[0] ? r.artist : g_artist);
-			snprintf(g_now.album, sizeof g_now.album, "%s", r.names ? "" : g_album);
+			snprintf(g_now.album, sizeof g_now.album, "%s", r.names ? "" : r.album[0] ? r.album : g_album);
 			g_now.len = g_len_fixed = r.len;
 			g_now.at = g_start_at;
 			g_now.state = MU_STOPPED;
@@ -367,7 +367,7 @@ static void play_current(void)
 				g_asked = false;
 				snprintf(g_now.title, sizeof g_now.title, "%s", r.title);
 				snprintf(g_now.artist, sizeof g_now.artist, "%s", r.artist[0] ? r.artist : g_artist);
-				snprintf(g_now.album, sizeof g_now.album, "%s", g_album);
+				snprintf(g_now.album, sizeof g_now.album, "%s", r.album[0] ? r.album : g_album);
 				g_now.len = g_len_fixed = r.len;
 				g_now.at = 0;
 				g_now.state = MU_STOPPED;
@@ -431,7 +431,8 @@ static void play_current(void)
 		else g_now.title[0] = '\0';
 		snprintf(g_now.artist, sizeof g_now.artist, "%s",
 		         remote && r.artist[0] ? r.artist : g_artist);
-		snprintf(g_now.album, sizeof g_now.album, "%s", g_names_remote ? "" : g_album);
+		snprintf(g_now.album, sizeof g_now.album, "%s", g_names_remote ? ""
+		         : remote && r.album[0] ? r.album : g_album);
 		g_len_fixed = remote ? r.len : 0;
 		memset(r.url, 0, sizeof r.url);
 	}
@@ -605,6 +606,7 @@ static void adopt(const char *line, const char *state)
 		if (g_resolve && g_resolve(g_q[i], &r)) {
 			if (!g_now.title[0]) snprintf(g_now.title, sizeof g_now.title, "%s", r.title);
 			if (r.artist[0]) snprintf(g_now.artist, sizeof g_now.artist, "%s", r.artist);
+			if (r.album[0] && !g_now.album[0]) snprintf(g_now.album, sizeof g_now.album, "%s", r.album);
 			g_len_fixed = r.len;
 			if (g_now.len <= 0) g_now.len = r.len;
 			snprintf(g_codec_remote, sizeof g_codec_remote, "%s", r.codec);
@@ -1027,6 +1029,7 @@ void musec_load(const char *const *paths, int n, int start, double at, bool book
                 double speed, const char *artist, const char *album)
 {
 	int t;
+	char ralbum[128] = "";
 
 	queue_set(paths, n, start, at, book, speed, artist, album);
 	/* Stopped on its first track until played: what Now Playing shows. */
@@ -1039,6 +1042,7 @@ void musec_load(const char *const *paths, int n, int start, double at, bool book
 
 		if (g_resolve && g_resolve(g_q[t], &r)) {
 			snprintf(g_now.title, sizeof g_now.title, "%s", r.title);
+			snprintf(ralbum, sizeof ralbum, "%s", r.album);
 			g_len_fixed = r.len;
 			memset(r.url, 0, sizeof r.url);
 		} else {
@@ -1047,7 +1051,7 @@ void musec_load(const char *const *paths, int n, int start, double at, bool book
 		}
 	}
 	snprintf(g_now.artist, sizeof g_now.artist, "%s", g_artist);
-	snprintf(g_now.album, sizeof g_now.album, "%s", g_album);
+	snprintf(g_now.album, sizeof g_now.album, "%s", ralbum[0] ? ralbum : g_album);
 	g_now.at = g_start_at;
 	g_now.len = g_len_fixed;
 	g_now.index = g_order.pos;
@@ -1607,6 +1611,7 @@ void musec_set_mode(muq_mode m)
 }
 
 bool musec_is_book(void) { return g_book; }
+bool musec_is_mix(void) { return g_qn > 0 && g_order.mix; }
 
 void musec_set_speed(double x)
 {

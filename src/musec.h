@@ -82,6 +82,9 @@ const char *musec_orphan(void);
 typedef struct {
 	char url[2048];
 	char title[128], artist[128];
+	/* The album, when the source knows it and the file may not say it (a
+	 * stream carries no tags: plorpos-v5ex); "" to leave it to the queue. */
+	char album[128];
 	/* What the stream is, when the daemon cannot tell (a transcode has no
 	 * bitrate it can read): "OPUS 128". "" to leave it to the daemon. */
 	char codec[32];
@@ -132,6 +135,8 @@ void musec_adopt(const char *const *paths, int n, int start, bool book, double s
 /* Shuffle All (plorpos-v5ex): a queue already in a random order, played as
  * it stands in every play mode (muq_init_mix) and kept so over a restart. */
 void musec_play_mix(const char *const *paths, int n, const char *album);
+/* Whether the queue is such a mix - Shuffle All's, kept over a restart. */
+bool musec_is_mix(void);
 /* Its next batch: `paths` follow the end and the tracks played before the
  * last `keep` go (muq_slide), without a PLAY - it plays on, and L1 goes back
  * through what was heard. Nothing for an empty queue or a book. */

@@ -289,6 +289,24 @@ static void window(void)
 	CHECK(muq_slide(&q, W_KEEP, 3, map) == 3 && muq_current(&q) == 0 && map[0] == -1,
 	      "an empty one slid on starts on its first new track");
 	muq_free(&q);
+	{
+		/* Jellyfin's start (plorpos-v5ex): 15 from memory playing, the
+		 * server's 150 landing behind them on the first track. */
+		static int big[15 + 150];
+		int i, at, ok = 1;
+
+		muq_init_mix(&q, 15, 0, MUQ_SHUFFLE, 1);
+		CHECK(muq_slide(&q, W_KEEP, 150, big) == 165 && q.pos == 0 && muq_current(&q) == 0,
+		      "a batch behind the first track: nothing moves");
+		for (i = 0; i < 15; i++) if (big[i] != i) ok = 0;
+		for (; i < 165; i++) if (big[i] != -1) ok = 0;
+		CHECK(ok, "the first 15 kept in order, the 150 after them");
+		for (i = 0; i < 16; i++) muq_next(&q);
+		at = muq_current(&q);
+		CHECK(at == 16 && muq_prev(&q) == 15 && muq_prev(&q) == 14,
+		      "L1 from the server's tracks back into the first ones");
+		muq_free(&q);
+	}
 }
 
 int main(void)
