@@ -1,11 +1,11 @@
 #!/bin/sh
-# Fetch arqSNES, the SNES shelf's optional second core on the H700 (plorpos-lxzb.2): the upstream release build,
+# Fetch arqSNES, the SNES shelf's optional second core on every device but the Flip (plorpos-lxzb.2, .2.1): the upstream release build,
 # Arqulation/arqSNES v1.2 (2286005f, 2026-12-11). Snes9x 2010 stays the default; arqSNES is the accurate choice in the
 # Core row, per game. It runs its picture and sound on threads of their own (Fast mode), so it costs about twice
-# Snes9x's CPU; on the RG34XXSP it held full speed in every game measured, Super FX and SA-1 included.
+# Snes9x's CPU; on the RG34XXSP and the Brick it held full speed in every game measured, Super FX and SA-1 included.
 # Its aarch64 core needs glibc 2.17 and libstdc++, so no local build.
 # Both hashes are pinned: the zip as the release's SHA256SUMS lists it, and the core inside it.
-# Installed to vendor/cores-brick; only the H700 payload ships it. GPL-2.0.
+# Installed to vendor/cores-brick; every payload but the Flip's ships it. GPL-2.0.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 URL=https://github.com/Arqulation/arqSNES/releases/download/v1.2/arq_snes_libretro-1.2-aarch64.zip
