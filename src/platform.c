@@ -1843,8 +1843,11 @@ bool plat_rewind_never(const char *tag)
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_ROTATE)
 	/* Off for the DS (plorpos-reo.21): a capture is a 6 MB state that takes
 	 * ~20 ms, which no frame of a heavy 3D scene can spare on four
-	 * Cortex-A53s. */
-	return tag && !strcmp(tag, "NDS");
+	 * Cortex-A53s. And the Saturn (plorpos-0spp.16): a 10 MB state, 16 ms a
+	 * capture on the Zero 28; with rewind every 2 Dark Savior's attract
+	 * skipped 41 % of its draws and dropped audio, without it 10 draws in
+	 * 6461 frames at a third less CPU. */
+	return tag && (!strcmp(tag, "NDS") || !strcmp(tag, "SATURN"));
 #else
 	(void)tag;
 	return false;

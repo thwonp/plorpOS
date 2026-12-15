@@ -88,6 +88,7 @@ not the PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 - Native PICO-8 needs your own `pico8_64` and `pico8.dat` in `Bios/`. Without
   them, PICO-8 carts play on fake08.
 - Plex downloads each track before playing it.
+- No rewind on the DS or the Saturn.
 
 # Adding Content
 
