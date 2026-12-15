@@ -9,15 +9,15 @@
 # extra core: no systems.cfg names it, the Core row of the Game Boy shelves switches to it (plorpos-uvs.1).
 #
 #   mk/build-pokedaisy-gbc-core.sh     build, install to vendor/cores-brick
-#   POKEDAISY_SRC=/path ...        use that checkout (with third_party/mgba) instead of cloning the pin
+#   POKEDAISY_SRC=/path ...        use that checkout (with third_party/mgba and third_party/zlib) instead of cloning the pin
 #
 # Needs: docker (podman), the tortos-toolchain image (make toolchain), network for the first clone. ~2 minutes.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${POKEDAISY_SRC:-$HOME/.cache/tortos-pokedaisy-gbc-core}
 REPO=${POKEDAISY_PLORP:-https://gitlab.com/thwonp/pokedaisy-lr.git}
-PD=${PD_COMMIT:-6304f8211f71bdaeaf98a3f374e941cab779a107} # GitLab plorp: upstream dev 9ca8961b (2026-11-26), fixtures filtered out, 3 plorp commits; moved off GitHub (plorpos-inp)
-SHA=${PD_SHA:-4476d6ed15259bac1e3576c7c4813dbdbb208fdc66dca7ac9bd1e93a8662dd3b} # sha256 of the stripped core (identical from a fresh clone and a local checkout); PD_SHA=- builds an unpinned tree
+PD=${PD_COMMIT:-1cc3e4f48f827b8a808922e2d4259b52ee9464f0} # GitLab plorp: upstream dev 41d451e0 (2026-12-15, 1.7.1-beta.5+), fixtures filtered out, 3 plorp commits (plorpos-oe0.50); needs diatom b4033e5
+SHA=${PD_SHA:-67c659b8759d30cab6616cf46cca52f9e1eb0a0c618500d6e2dfbb2acccc7ac1} # sha256 of the stripped core (identical from a fresh clone and a local checkout); PD_SHA=- builds an unpinned tree
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -26,10 +26,11 @@ if [ -z "$POKEDAISY_SRC" ]; then
 	git -C "$SRC" remote set-url origin "$REPO"
 	git -C "$SRC" fetch -q origin 2>/dev/null || true
 	git -C "$SRC" checkout -q -f "$PD"
-	git -C "$SRC" submodule -q update --init --force third_party/mgba
-	git -C "$SRC" clean -qfdx -e third_party/mgba
+	# zlib: SIDE BARS' pictures use its puff (contrib/puff).
+	git -C "$SRC" submodule -q update --init --force third_party/mgba third_party/zlib
+	git -C "$SRC" clean -qfdx -e third_party/mgba -e third_party/zlib
 fi
-[ -f "$SRC/third_party/mgba/CMakeLists.txt" ] || { echo "!! $SRC has no third_party/mgba" >&2; exit 1; }
+[ -f "$SRC/third_party/mgba/CMakeLists.txt" ] && [ -f "$SRC/third_party/zlib/contrib/puff/puff.c" ] || { echo "!! $SRC has no third_party/mgba / third_party/zlib" >&2; exit 1; }
 OUT=${POKEDAISY_GBC_OUT:-$HOME/.cache/tortos-pokedaisy-gbc-core-out}
 mkdir -p "$OUT"
 

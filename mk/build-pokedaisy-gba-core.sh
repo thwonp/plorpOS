@@ -15,8 +15,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${POKEDAISY_SRC:-$HOME/.cache/tortos-pokedaisy-gba-core}
 REPO=${POKEDAISY_PLORP:-https://gitlab.com/thwonp/pokedaisy-lr.git}
-PD=${PD_COMMIT:-6304f8211f71bdaeaf98a3f374e941cab779a107} # GitLab plorp: upstream dev 9ca8961b (2026-11-26), fixtures filtered out, 3 plorp commits; moved off GitHub (plorpos-inp)
-SHA=${PD_SHA:-29ad88a4fd11ce7ab89407f36e1541ff96d5d710fceae9299d7b6341fa88bea6} # sha256 of the stripped core (identical from a fresh clone and a local checkout); PD_SHA=- builds an unpinned tree
+PD=${PD_COMMIT:-1cc3e4f48f827b8a808922e2d4259b52ee9464f0} # GitLab plorp: upstream dev 41d451e0 (2026-12-15, 1.7.1-beta.5+), fixtures filtered out, 3 plorp commits (plorpos-oe0.50); needs diatom b4033e5
+SHA=${PD_SHA:-b25bf54ca8e65920d4de89ddf3c8364c19ab7aca39e72db383ebbe919c029b5c} # sha256 of the stripped core (identical from a fresh clone and a local checkout); PD_SHA=- builds an unpinned tree
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
