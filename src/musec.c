@@ -1128,6 +1128,26 @@ void musec_adopt(const char *const *paths, int n, int start, bool book, double s
 	g_now.count = g_qn;
 }
 
+void musec_refill(const char *const *paths, int n)
+{
+	int t = muq_current(&g_order), i, k = 0;
+	char **q;
+
+	if (t < 0 || t >= g_qn || g_book || n < 0 || !(q = calloc((size_t)n + 1, sizeof *q))) return;
+	q[k++] = g_q[t];                 /* the one playing, kept as it is */
+	g_q[t] = NULL;
+	for (i = 0; i < n; i++)
+		if (!strpbrk(paths[i], "\t\n") && (q[k] = strdup(paths[i]))) k++;
+	for (i = 0; i < g_qn; i++) free(g_q[i]);
+	free(g_q);
+	g_q = q;
+	g_qn = k;
+	muq_free(&g_order);
+	muq_init(&g_order, k, 0, g_mode, plat_now_ms() * 2654435761u + 1);
+	g_now.index = g_order.pos;
+	g_now.count = g_qn;
+}
+
 int musec_queue(const char *const **paths, int *current, const char **artist,
                 const char **album)
 {

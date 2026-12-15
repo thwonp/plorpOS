@@ -176,6 +176,33 @@ static void empty(void)
 	muq_free(&q);
 }
 
+static bool even(int t, void *ctx) { (void)ctx; return t % 2 == 0; }
+static bool none(int t, void *ctx) { (void)ctx; (void)t; return false; }
+
+static void pick(void)
+{
+	int out[200], i, k;
+	unsigned seed = 7;
+	bool seen[1000] = { false }, dup = false, odd = false, moved = false;
+	int n;
+
+	printf("Shuffle All's batch\n");
+	n = muq_pick(&seed, 1000, 150, 3000, even, NULL, out);
+	for (i = 0; i < n; i++) {
+		if (out[i] < 0 || out[i] >= 1000 || seen[out[i]]) dup = true;
+		else seen[out[i]] = true;
+		if (out[i] % 2) odd = true;
+	}
+	CHECK(n == 150 && !dup && !odd, "a big library: 150 different tracks, every one allowed");
+	n = muq_pick(&seed, 10, 150, 3000, NULL, NULL, out);
+	memset(seen, 0, sizeof seen);
+	for (i = k = 0; i < n; i++) { if (!seen[out[i]]) k++; seen[out[i]] = true; if (out[i] != i) moved = true; }
+	CHECK(n == 10 && k == 10 && moved, "a small one: all of it, shuffled");
+	CHECK(muq_pick(&seed, 1000, 150, 50, even, NULL, out) <= 50, "tries are bounded: a short batch");
+	CHECK(muq_pick(&seed, 1000, 150, 3000, none, NULL, out) == 0 &&
+	      muq_pick(&seed, 0, 150, 3000, NULL, NULL, out) == 0, "nothing allowed, or no library: none");
+}
+
 int main(void)
 {
 	printf("musequeue: the play modes\n");
@@ -185,6 +212,7 @@ int main(void)
 	shuffle();
 	changing_mode();
 	empty();
+	pick();
 	if (failures) {
 		printf("\n%d failure%s\n", failures, failures == 1 ? "" : "s");
 		return 1;

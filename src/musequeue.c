@@ -166,3 +166,29 @@ int muq_upcoming_n(const muq *q, int k)
 	if (q->mode == MUQ_REPEAT_ALL && k < q->n) return q->order[(q->pos + k) % q->n];
 	return -1;
 }
+
+int muq_pick(unsigned *seed, int total, int want, int tries,
+             bool (*ok)(int t, void *ctx), void *ctx, int *out)
+{
+	int n = 0, i;
+
+	if (total <= 0 || want <= 0) return 0;
+	if (total <= want) {                  /* all of it, shuffled */
+		for (i = 0; i < total; i++)
+			if (!ok || ok(i, ctx)) out[n++] = i;
+		for (i = n - 1; i > 0; i--) {
+			int j = (int)(rnd(seed) % (unsigned)(i + 1)), t = out[i];
+
+			out[i] = out[j];
+			out[j] = t;
+		}
+		return n;
+	}
+	while (n < want && tries-- > 0) {
+		int t = (int)(rnd(seed) % (unsigned)total), k;
+
+		for (k = 0; k < n && out[k] != t; k++) {}
+		if (k == n && (!ok || ok(t, ctx))) out[n++] = t;
+	}
+	return n;
+}

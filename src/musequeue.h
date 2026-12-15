@@ -72,4 +72,12 @@ int muq_upcoming(const muq *q);
  * repeat-one only k = 1. -1 when there is none. */
 int muq_upcoming_n(const muq *q, int k);
 
+/* Shuffle All (plorpos-v5ex): up to `want` different tracks of 0..total-1,
+ * in a random order, each one `ok` says may play. Tries at most `tries`
+ * random ones when total is more than `want` (a library mostly not allowed -
+ * Offline Mode on a server - gives a short batch rather than a long wait);
+ * a smaller library is walked whole. The count put in `out`. */
+int muq_pick(unsigned *seed, int total, int want, int tries,
+             bool (*ok)(int t, void *ctx), void *ctx, int *out);
+
 #endif

@@ -129,6 +129,10 @@ void musec_retitle(void);
  * the orphan. */
 void musec_adopt(const char *const *paths, int n, int start, bool book, double speed,
                  const char *artist, const char *album);
+/* Shuffle All's next batch (plorpos-v5ex): the queue becomes the track
+ * playing followed by `paths`, without a PLAY - it plays on and the batch
+ * follows it. Nothing for an empty queue or a book. */
+void musec_refill(const char *const *paths, int n);
 /* The queue in its own order, and the place in it of the track now. */
 int musec_queue(const char *const **paths, int *current, const char **artist,
                 const char **album);
