@@ -4,7 +4,7 @@
 # tortos-toolchain image (GCC 10, glibc 2.31) plus cmake 3.27 (mk/toolchain-gles.Dockerfile), tuned for the A53.
 # One build for every device with Diatom's GLES hardware render: the H700s, the Brick family (Brick, Zero 40/28) and the
 # Rotate. On the RG34XXSP it held full speed in Sonic Adventure 2's City Escape (99.4 %). GPL-2.0 (THIRD-PARTY-LICENSES.md).
-# Installed to vendor/cores-brick.
+# Installed to vendor/cores-brick. One patch (below).
 #
 # Needs: docker (podman), the tortos-toolchain image (make toolchain), network for the first clone (~900 MB with its
 # submodules). ~4 minutes.
@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-flycastrophe}
 REPO=${FLYCASTROPHE_REPO:-https://github.com/Helaas/Flycastrophe.git}
 PIN=61993940663b48b0367fa481515d39be49ca319d # 0.4.0 (recorded 2026-11-30, no tag)
-SHA=${FC_SHA:-911bacb5b0e52330184e1ff1e065e62c74f95361c2cdbb22ef558e20fc2b5126} # FC_SHA=- builds unpinned
+SHA=${FC_SHA:-1538618fec74c712e887f9b6ffd546a07c20c7d60754f48eea776d742ade40f6} # FC_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # pthread_cond_clockwait; the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -24,6 +24,10 @@ git -C "$SRC" fetch -q origin 2>/dev/null || true
 git -C "$SRC" checkout -q -f "$PIN"
 git -C "$SRC" submodule -q update --init --recursive
 git -C "$SRC" clean -qfdx
+# One patch, mk/patches/flycastrophe-one-port.patch: the core attached the VMU (slot A1) only once the frontend had
+# set all four controller ports, as RetroArch does. Diatom sets port 1 alone, so A1 stayed empty and every game said
+# "not enough free blocks" (Sonic Adventure 2, Crazy Taxi 2). With it, port 1 set is enough (plorpos-0spp.11).
+git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-one-port.patch"
 # The image has no git: the version string the core reports comes from here.
 GV=$(git -C "$SRC" rev-parse --short=7 HEAD)
 sed -i "s/v0.0.0-0-g000000000/v0.4.0-g$GV/; s/\"000000000\"/\"$GV\"/" "$SRC/CMakeLists.txt"

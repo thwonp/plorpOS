@@ -116,7 +116,8 @@ is in the [main guide](docs/guide.md).
 | Ports | `Roms/Ports` | installed by PortMaster | - | - |
 
 - BIOS files go loose in `Bios/`, except the Dreamcast's (`Bios/dc/`).
-- Dreamcast is a bonus: most games run full speed, the heaviest may not.
+- Dreamcast is a bonus: most games run full speed, the heaviest may not. Its
+  memory card (one, shared by every game) is `Bios/dc/flycastrophe/vmu_save_A1.bin`.
 - Sega CD and 32X games can share `Roms/Genesis` or get their own shelves.
 - The Mini Flip uses lighter cores on some shelves: see
   [Shelves and cores](docs/install-flip.md#shelves-and-cores) and
