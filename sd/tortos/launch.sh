@@ -189,6 +189,18 @@ if [ "$(fw_printenv -n loglevel 2> /dev/null)" = 8 ]; then
 	fw_setenv loglevel 4 2> /dev/null
 fi
 
+# PowerVR GE8300 (plorpos-0spp.12.1.1): the driver re-compiles busy shaders on
+# a background worker, and for arqN64's GL programs that compile crashes in
+# libusc seconds to minutes into a game. The hint turns it off for the process
+# named diatom only (the driver matches the section to the executable name);
+# Dreamcast costs at most ~1 %. Added to a powervr.ini someone else wrote,
+# never over a [diatom] section already there. Checked by content every boot.
+PVR_INI=/etc/powervr.ini
+if ! grep -q '^\[diatom\]' "$PVR_INI" 2> /dev/null; then
+	{ [ -n "$(tail -c 1 "$PVR_INI" 2> /dev/null)" ] && echo
+	  printf '[diatom]\nShaderRecompileEnable=0\n'; } >> "$PVR_INI" && sync
+fi
+
 # The boot hook (/usr/trimui/bin/runtrimui.sh) runs before the card is up, so
 # a newer one on the card only takes effect from the next boot. Kept current by
 # content, not by a marker (plorpos-act.4: it now mounts the card itself), and

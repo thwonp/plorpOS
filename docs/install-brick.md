@@ -187,6 +187,7 @@ it. None of it is a driver or replaces anything the system needs.
 /etc/init.d/runtrimui                   patched to call the line above
 /etc/init.d/runtrimui.tortos-bak        the version before that patch
 /etc/splash.png                         the loading splash
+/etc/powervr.ini                        a GPU driver setting for Diatom
 /mnt/boot/bootlogo.bmp                  the boot logo
 ```
 
