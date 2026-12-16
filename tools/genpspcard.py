@@ -9,8 +9,10 @@ The mark is a PSP-1000 seen from the front, its body in the accent with the
 screen, d-pad, nub and face buttons knocked out back to the card stock. The
 label is drawn by tools/relabel-cards.py, run after this.
 
-The accent is a lime green, the colour the PSP-2000 came in: no other shelf
-sits between the Game Boy's olive and the Pocket Color's green.
+The accent is a deep royal blue (owner: gold or blue, 2026-12-16). Its
+neighbours: the DS's silver and Ports' orange in Year order, the PlayStation's
+light blue and PICO-8's pink in Maker order, Ports and the Saturn's purple in
+A-Z - darker and more saturated than the PlayStation's, the one blue beside it.
 The accent comes from config/systems-rotate.cfg, the PSP row's home
 (tools/recolor-cards.py keeps the rule in step with it after a change).
 """
