@@ -168,6 +168,11 @@ static const db_default library_defaults[] = {
 	 * A53s run pcsx_rearmed at native resolution, as NextUI ships it. */
 	{ "coreopt.PS.pcsx_rearmed_neon_enhancement_enable", "enabled" },
 #endif
+	/* arqN64's GL renderer, Edge Coverage (the N64's edge anti-aliasing) off on every device (plorpos-0spp.1.8).
+	 * Where the driver offers framebuffer fetch (Panfrost on the Rotate, the Brick's PowerVR) Auto runs it in the
+	 * shader: three times the GPU's fragment time, Ocarina of Time 31-46 fps on the Rotate where off holds 60. The
+	 * H700's Mali blob offers no fetch and never runs it, so off changes nothing there. The core's own option. */
+	{ "coreopt..arq_n64_gl_coverage", "disabled" },
 #if defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
 	/* The Nintendo DS (plorpos-3yv.47): melonDS DS stacks the two screens
 	 * top over bottom in one frame and Diatom lays them out (Display Mode,
