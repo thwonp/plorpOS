@@ -25,7 +25,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-ppsspp}
 REPO=${PPSSPP_REPO:-https://github.com/hrydgard/ppsspp.git}
 PIN=267700baf996270cbc17dc8df31d6f817f6a25b2 # tag v2.0.1 (2026-12-16)
-SHA=${PPSSPP_SHA:-a4719d84a4a8740414607a851924a14abc790f84b891a21215e264b52befad47} # PPSSPP_SHA=- builds unpinned
+SHA=${PPSSPP_SHA:-908668aa701e7f6129741bf566d691274fc826cb443c1fddde0552c0a3ceff6c} # PPSSPP_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -40,10 +40,12 @@ git -C "$SRC" clean -qfdx
 git -C "$SRC" apply "$ROOT/mk/patches/ppsspp-context-destroy.patch"
 # The image has no git: the version the core reports comes from here.
 GV=$(git -C "$SRC" describe --tags --always)
+# libpng stamps __DATE__ __TIME__ into its version string: the commit's time instead, so the build repeats.
+SDE=$(git -C "$SRC" log -1 --format=%ct)
 mkdir -p "$SRC/out/build"
 printf 'const char *PPSSPP_GIT_VERSION = "%s";\n#define PPSSPP_GIT_VERSION_NO_UPDATE 1\n' "$GV" > "$SRC/out/build/git-version.cpp"
 
-docker run --rm -e GLIBC_MAX=$GLIBC_MAX -v "$SRC:/w:z" -w /w $IMAGE sh -c '
+docker run --rm -e GLIBC_MAX=$GLIBC_MAX -e SOURCE_DATE_EPOCH=$SDE -v "$SRC:/w:z" -w /w $IMAGE sh -c '
 set -e
 P=aarch64-linux-gnu
 F="-O2 -mcpu=cortex-a53 -I/opt/gles/include"
