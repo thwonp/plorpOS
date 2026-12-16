@@ -103,7 +103,7 @@ if [ "$MODE" = all ] || [ "$MODE" = boot ]; then
 	# Bios/PPSSPP, the PSP core's assets (plorpos-0spp.20).
 	mkdir "$T.card" && plorpos_bios "$T" "$T.card"
 	if [ -d "$T.card/Bios" ]; then tar -C "$T.card/Bios" -cf - . |
-		ssh_ "rm -rf /mnt/SDCARD/Bios/PPSSPP && tar -C /mnt/SDCARD/Bios --no-same-owner -xf -"; fi
+		ssh_ "tar -C /mnt/SDCARD/Bios --no-same-owner -xf -"; fi   # over it: Bios/PPSSPP/NAND is the device's
 	rm -rf "$T.card"
 fi
 if [ "$MODE" = boot ]; then

@@ -451,7 +451,10 @@ Hotkeys**).
   L and R on **L1** and **R1**. The analog nub is the left stick.
 - Game saves go on a shared memory stick, `Saves/PSP/PSP/SAVEDATA/`, as on a
   real PSP. Saves from a PSP or PPSSPP copy straight in.
-- `Bios/PPSSPP` holds the emulator's fonts and game fixes. Leave it there.
+- `Bios/PPSSPP` holds the emulator's fonts and game fixes, and the PSP
+  firmware it installs from a game disc (`NAND/`). Leave it there.
+- Compiled shaders are kept per device in `.userdata/`, so a game's second
+  start stutters less. They are not synced.
 - No rewind. Save states work.
 
 ### While music plays
