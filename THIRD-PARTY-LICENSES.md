@@ -149,6 +149,21 @@ repository's `THIRD-PARTY-NOTICES.txt` collects: libchdr (with miniz, Zstandard,
 JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later). The Saturn shelf's core
 (plorpos-0spp.15, plorpos-0spp.16). The source is at that tag.
 
+## PPSSPP (`ppsspp_libretro.so`, `vendor/cores-brick/`; its assets as `Bios/PPSSPP`; H700, Brick family, Rotate)
+
+A PSP libretro core, loaded by Diatom and never linked into the launcher: PPSSPP, https://github.com/hrydgard/ppsspp,
+release v2.0.1 (tag v2.0.1, commit 267700baf996270cbc17dc8df31d6f817f6a25b2), built from that tag by
+`mk/build-ppsspp-core.sh` with one patch (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
+port's `context_destroy`). **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
+"GPL 2.0 (and later)". Its `LICENSE.TXT` (the GPL-2.0 text, after the PSPSDK's BSD-style notice) ships on every card
+with the PSP shelf as `LICENSE-ppsspp.txt`. Bundled code built into the core keeps its own licence, as the repository's
+`ext/` folders state: FFmpeg's decoders (LGPL-2.1-or-later), glslang, SPIRV-Cross, libchdr, Zstandard, zlib, libpng,
+libzip, libdeflate, Snappy, xxHash, the LZMA SDK, rcheevos, Lua, basis_universal, CityHash, pugixml, armips, SFMT,
+xBRZ (GPL, per its header), udis86, cpu_features, Vulkan Memory Allocator, gason, kirk-engine, aemu_postoffice. `Bios/PPSSPP` is the
+repository's `assets/` folder at that tag without its web debugger: fonts, flash0, `compat.ini`, the system dialogs'
+atlases and translations, all PPSSPP's own distribution. The PSP shelf's core (plorpos-0spp.20). The source is at
+that tag.
+
 ---
 
 ## Runtime libraries
