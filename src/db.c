@@ -180,6 +180,10 @@ static const db_default library_defaults[] = {
 	 * where the GPU is not the limit (plorpos-0spp.11). The core's own option. */
 	{ "coreopt.DC.reicast_internal_resolution", "320x240" },
 #endif
+	/* Dreamcast memory cards (plorpos-0spp.11, owner 2026-12-16): one VMU per game in Saves/Dreamcast/, where every
+	 * other system's saves are and where Syncthing shares them, instead of Flycastrophe's default of one card shared by
+	 * every game in Bios/dc/. The core's own option. */
+	{ "coreopt.DC.reicast_per_content_vmus", "VMU A1" },
 #if defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
 	/* The Nintendo DS (plorpos-3yv.47): melonDS DS stacks the two screens
 	 * top over bottom in one frame and Diatom lays them out (Display Mode,

@@ -4,7 +4,7 @@
 # tortos-toolchain image (GCC 10, glibc 2.31) plus cmake 3.27 (mk/toolchain-gles.Dockerfile), tuned for the A53.
 # One build for every device with Diatom's GLES hardware render: the H700s, the Brick family (Brick, Zero 40/28) and the
 # Rotate. On the RG34XXSP it held full speed in Sonic Adventure 2's City Escape (99.4 %). GPL-2.0 (THIRD-PARTY-LICENSES.md).
-# Installed to vendor/cores-brick. One patch (below).
+# Installed to vendor/cores-brick. Two patches (below).
 #
 # Needs: docker (podman), the tortos-toolchain image (make toolchain), network for the first clone (~900 MB with its
 # submodules). ~4 minutes.
@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-flycastrophe}
 REPO=${FLYCASTROPHE_REPO:-https://github.com/Helaas/Flycastrophe.git}
 PIN=61993940663b48b0367fa481515d39be49ca319d # 0.4.0 (recorded 2026-11-30, no tag)
-SHA=${FC_SHA:-1538618fec74c712e887f9b6ffd546a07c20c7d60754f48eea776d742ade40f6} # FC_SHA=- builds unpinned
+SHA=${FC_SHA:-544927b3eb9ce65f8a2b1aeb61c817754f1cc5cbd3004374c1ce620079ec7388} # FC_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # pthread_cond_clockwait; the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -28,6 +28,10 @@ git -C "$SRC" clean -qfdx
 # set all four controller ports, as RetroArch does. Diatom sets port 1 alone, so A1 stayed empty and every game said
 # "not enough free blocks" (Sonic Adventure 2, Crazy Taxi 2). With it, port 1 set is enough (plorpos-0spp.11).
 git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-one-port.patch"
+# And mk/patches/flycastrophe-cache-userdata.patch: the code cache (<game>.blocks, ~0.3-1 MB a game) goes to the
+# device's own $USERDATA_PATH/flycastrophe/ when the resident has one (every plorpOS launch script exports it), not into
+# Saves/, which Syncthing shares between devices.
+git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-cache-userdata.patch"
 # The image has no git: the version string the core reports comes from here.
 GV=$(git -C "$SRC" rev-parse --short=7 HEAD)
 sed -i "s/v0.0.0-0-g000000000/v0.4.0-g$GV/; s/\"000000000\"/\"$GV\"/" "$SRC/CMakeLists.txt"
