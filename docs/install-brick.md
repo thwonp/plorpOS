@@ -101,7 +101,9 @@ No save states or rewind.
 ### Limitations
 
 - No touch screen.
-- No rewind on the DS or the Saturn.
+- No rewind on the DS, the Saturn or the Dreamcast.
+- Dreamcast draws at 320x240, half its own resolution: the GPU can't keep
+  up at full resolution.
 
 # Adding Content
 

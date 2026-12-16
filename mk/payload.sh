@@ -314,6 +314,8 @@ fi
 # Both devices ship every system since plorpos-reo: the Brick dropped fbneo,
 # pcsx_rearmed and fake08 for v1.01 and v1.1 (plorpos-gkd.84).
 cp "$ROOT/config/systems.cfg" "$P/"
+# Dreamcast only where Diatom renders with GLES (plorpos-0spp.11): not yet on the GKDs or the RG DS.
+case $PLATFORM in gkd|gkdb|rgds) sed -i '/^sys|Dreamcast|/d' "$P/systems.cfg" ;; esac
 # The H700 has the Rotate's Ports shelf (plorpos-2wl.10) and its DS one, on the
 # Brick's build of DSperate (plorpos-reo.21.7).
 [ "$PLATFORM" = h700 ] && grep -E '^sys\|(Nintendo DS|Ports)\|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"

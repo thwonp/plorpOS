@@ -105,6 +105,7 @@ is in the [main guide](docs/guide.md).
 | Sega 32X | `Roms/Genesis` or `Roms/32X` | `.32x` `.zip` | PicoDrive | - |
 | Sega CD | `Roms/Genesis` or `Roms/Sega CD` | `.chd` `.cue` `.m3u` | PicoDrive | `bios_CD_U.bin`, `bios_CD_E.bin`, `bios_CD_J.bin` |
 | Sega Saturn | `Roms/Saturn` | `.chd` `.cue` `.iso` `.ccd` `.mds` `.m3u` | Yabanjin (not on the Miyoo Flip or RG Nano) | `sega_101.bin` (Japan) or `mpr-17933.bin` (USA/Europe), required; the core picks by the disc's region and falls back to the other |
+| Sega Dreamcast | `Roms/Dreamcast` | `.chd` `.gdi` `.cdi` `.cue` `.m3u` | Flycastrophe (H700, Brick, Zero 40/28, RG Rotate) | Optional: `dc_boot.bin`, `dc_flash.bin` in `Bios/dc/` |
 | Sega Master System | `Roms/Master System` | `.sms` `.zip` | PicoDrive | - |
 | Sega Game Gear | `Roms/Game Gear` | `.gg` `.zip` | PicoDrive | - |
 | TurboGrafx-16 and CD | `Roms/TurboGrafx-16` | `.pce` `.sgx` `.cue` `.ccd` `.chd` `.toc` `.m3u` `.zip` | Beetle PCE Fast | `syscard3.pce` for CD games |
@@ -114,7 +115,8 @@ is in the [main guide](docs/guide.md).
 | PlayStation 1 | `Roms/PlayStation` | `.chd` `.cue` `.m3u` `.pbp` `.iso` `.img` | PCSX ReARMed | Optional: `scph5501.bin` (US) `scph5500.bin` (JP) `scph5502.bin` (EU) |
 | Ports | `Roms/Ports` | installed by PortMaster | - | - |
 
-- BIOS files go loose in `Bios/`.
+- BIOS files go loose in `Bios/`, except the Dreamcast's (`Bios/dc/`).
+- Dreamcast is a bonus: most games run full speed, the heaviest may not.
 - Sega CD and 32X games can share `Roms/Genesis` or get their own shelves.
 - The Mini Flip uses lighter cores on some shelves: see
   [Shelves and cores](docs/install-flip.md#shelves-and-cores) and

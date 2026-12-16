@@ -66,6 +66,7 @@ LIBRETRO = {
     "Master System": ["Sega - Master System - Mark III"],
     "Game Gear": ["Sega - Game Gear"],
     "Saturn": ["Sega - Saturn"],
+    "Dreamcast": ["Sega - Dreamcast"],
     "TurboGrafx-16": ["NEC - PC Engine - TurboGrafx 16",
                       "NEC - PC Engine CD - TurboGrafx-CD"],
     # The two Pocket shelves, which this tool never had at all while the C port

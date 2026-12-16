@@ -1840,6 +1840,9 @@ void plat_resident_quiet(bool on)
  * the Rotate). Looked for once. */
 bool plat_rewind_never(const char *tag)
 {
+	/* Never for the Dreamcast, on any device (plorpos-0spp.11): Diatom keeps no rewind while a core holds a hardware
+	 * context (plorpos-0spp.1.3), so a Rewind hotkey would do nothing. */
+	if (tag && !strcmp(tag, "DC")) return true;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_ROTATE)
 	/* Off for the DS (plorpos-reo.21): a capture is a 6 MB state that takes
 	 * ~20 ms, which no frame of a heavy 3D scene can spare on four

@@ -149,6 +149,17 @@ repository's `THIRD-PARTY-NOTICES.txt` collects: libchdr (with miniz, Zstandard,
 JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later). The Saturn shelf's core
 (plorpos-0spp.15, plorpos-0spp.16). The source is at that tag.
 
+## Flycastrophe (`flycastrophe_libretro.so`, `vendor/cores-brick/`, the H700s, Brick, Zero 40/28 and RG Rotate)
+
+A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
+https://github.com/Helaas/Flycastrophe, 0.4.0 (commit 61993940663b48b0367fa481515d39be49ca319d, no tag), Flycast's libretro
+core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Built unmodified from that commit by
+`mk/build-flycastrophe-core.sh` (`-O2 -mcpu=cortex-a53`, GLES, no Vulkan; the version string set from the commit, since the
+build image has no git). **GPL-2.0.** Its README (section "Credits and licence"): "Flycastrophe is GPL-2.0, like Flycast:
+see LICENSE." Every card with the Dreamcast shelf ships that LICENSE as `LICENSE-flycastrophe.txt`. Bundled code keeps
+its own licence (libchdr with zlib and Zstandard, xxHash, glm, nowide and the rest of Flycast's `core/deps`).
+The Dreamcast shelf's core (plorpos-0spp.11). The source is at that commit.
+
 ---
 
 ## Runtime libraries
