@@ -21,6 +21,7 @@ static void *(*m_first)(void *);
 static void *(*m_next)(void *);
 static const char *(*m_name)(void *);
 static int  (*m_has_volume)(void *);
+static int  (*m_is_mono)(void *);
 static int  (*m_set_all)(void *, long);
 static int  (*m_range)(void *, long *, long *);
 static int  (*m_has_switch)(void *);
@@ -46,6 +47,7 @@ static bool bind(void)
 	SYM(m_next,       "snd_mixer_elem_next");
 	SYM(m_name,       "snd_mixer_selem_get_name");
 	SYM(m_has_volume, "snd_mixer_selem_has_playback_volume");
+	SYM(m_is_mono,    "snd_mixer_selem_is_playback_mono");
 	SYM(m_set_all,    "snd_mixer_selem_set_playback_volume_all");
 	SYM(m_range,      "snd_mixer_selem_get_playback_volume_range");
 	SYM(m_has_switch, "snd_mixer_selem_has_playback_switch");
@@ -93,30 +95,38 @@ bool btvol_usb_mixerless(const char *sink)
 	return none;
 }
 
-/* One pass over the card's controls: the DAC's own - the first that has a
- * volume, by whatever name the DAC gives it (the KA13's is PCM; others say
- * Master, or Speaker, or the product name) - or, for dacvol, the software
- * one. Mapped straight onto the range: a DAC's raw steps are usually
- * decibels, and the software one's are (-51 to 0 dB), so straight is already
- * a curve. Level 0 also turns the switch off where there is one, because the
- * bottom of a range is often only very quiet; the software one is silent at
- * 0. -1: no such control. */
+/* One pass over the card's controls: the DAC's own - the first stereo one
+ * that has a volume, else the first mono one, by whatever name the DAC gives
+ * it (the KA13's is PCM; others say Master, or Speaker, or the product name)
+ * - or, for dacvol, the software one. Stereo first because a headset's mic
+ * monitor is mono and can come first: Apple's USB-C EarPods list a mono
+ * "Headset" (-62..-24 dB, the mic) before the stereo one that is the sound
+ * (-60..0 dB), and the keys moved only the mic (plorpos-5tm.2). Mapped
+ * straight onto the range: a DAC's raw steps are usually decibels, and the
+ * software one's are (-51 to 0 dB), so straight is already a curve. Level 0
+ * also turns the switch off where there is one, because the bottom of a
+ * range is often only very quiet; the software one is silent at 0. -1: no
+ * such control. */
 static int usb_set_once(const char *sink, int level, bool soft)
 {
-	void *mixer = usb_mixer(sink), *e;
+	void *mixer = usb_mixer(sink), *e, *pick = NULL;
+	long lo = 0, hi = 0;
 	int done = -1;
 
 	if (!mixer) return 0;
 	for (e = m_first(mixer); e; e = m_next(e)) {
 		const char *name = m_name(e);
 		bool ours = name && !strcmp(name, SOFTVOL);
-		long lo = 0, hi = 0;
+		long l = 0, h = 0;
 
-		if (ours != soft || !m_has_volume(e) || m_range(e, &lo, &hi) < 0 || hi <= lo)
+		if (ours != soft || !m_has_volume(e) || m_range(e, &l, &h) < 0 || h <= l)
 			continue;
-		done = m_set_all(e, lo + ((hi - lo) * level + 63) / 127) >= 0;
-		if (m_has_switch(e)) m_switch_all(e, level > 0);
-		break;
+		if (!pick || !m_is_mono(e)) { pick = e; lo = l; hi = h; }
+		if (!m_is_mono(e)) break;
+	}
+	if (pick) {
+		done = m_set_all(pick, lo + ((hi - lo) * level + 63) / 127) >= 0;
+		if (m_has_switch(pick)) m_switch_all(pick, level > 0);
 	}
 	m_close(mixer);
 	return done;
