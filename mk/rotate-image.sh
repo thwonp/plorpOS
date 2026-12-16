@@ -45,6 +45,8 @@ mkdir -p "$O/usr/share/plorpos" "$O/etc/systemd/system/multi-user.target.wants" 
 	"$O/etc/systemd/network" "$O/etc/wireplumber/wireplumber.conf.d" "$O/usr/lib/firmware/sprd"
 sh "$ROOT/mk/rotate-pm-bootcode.sh" "$O/usr/lib/firmware/sprd/pm_bootcode.bin" > /dev/null
 ROTATE_STAGE="$O/usr/share/plorpos/plorpOS" sh "$ROOT/mk/rotate-deploy.sh" stage
+# Bios/PPSSPP, the PSP core's assets: the first boot puts it on the card too (plorpos-0spp.20).
+( . "$ROOT/mk/plorpos-files.sh" && plorpos_bios "$O/usr/share/plorpos/plorpOS" "$O/usr/share/plorpos" )
 cp "$ROOT/sd/rotate/image/plorpos-firstboot.sh" "$ROOT/sd/rotate/image/plorpos-firmware.sh" \
 	"$O/usr/share/plorpos/"
 cp "$ROOT/sd/rotate/plorpos.service" "$ROOT/sd/rotate/image/plorpos-firstboot.service" \

@@ -325,6 +325,9 @@ static uint32_t disc_console(const char *tag, const char *path)
 	 * ARM7 and icon, read where the header points, never the whole 128 MB
 	 * cartridge (plorpos-3yv.107.1). */
 	if (!strcmp(tag, "NDS")) return RC_CONSOLE_NINTENDO_DS;
+	/* The PSP: PARAM.SFO and the boot executable, off the disc or out of a .pbp.
+	 * A .cso is compressed and rhash cannot read it: no hash (plorpos-0spp.20). */
+	if (!strcmp(tag, "PSP")) return RC_CONSOLE_PSP;
 	return 0;
 }
 

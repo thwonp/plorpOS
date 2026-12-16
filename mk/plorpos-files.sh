@@ -78,6 +78,9 @@ plorpos_files() {
 	if grep -q '^sys|[^|]*|[^|]*|yabanjin|' "$_p/systems.cfg"; then
 		cp "$ROOT/LICENSE-yabanjin.txt" "$_p/"  # Yabanjin's GPL-2.0 text, its yabause/COPYING (plorpos-0spp.16)
 	fi
+	if grep -q '^sys|[^|]*|[^|]*|ppsspp|' "$_p/systems.cfg"; then
+		cp "$ROOT/LICENSE-ppsspp.txt" "$_p/"    # PPSSPP's LICENSE.TXT, the GPL-2.0 text (plorpos-0spp.20)
+	fi
 	if grep -q '^sys|[^|]*|[^|]*|fake08|' "$_p/systems.cfg"; then
 		cp "$ROOT/LICENSE-fake08.md" "$_p/"     # fake08's MIT notice and its components' terms
 	fi
@@ -105,9 +108,21 @@ plorpos_files() {
 	done
 	if [ -n "$_missing" ]; then
 		echo "payload: systems.cfg needs cores that vendor/ does not have:$_missing" >&2
-		echo "payload: run mk/fetch-vendor.sh (armgba16: mk/fetch-armgba16-core.sh, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh)" >&2
+		echo "payload: run mk/fetch-vendor.sh (armgba16: mk/fetch-armgba16-core.sh, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh, ppsspp: mk/build-ppsspp-core.sh)" >&2
 		exit 1
 	fi
+}
+
+# plorpos_bios P CARD - what a core reads from the card's Bios/ that we ship
+# rather than the player: PPSSPP's assets folder, Bios/PPSSPP (fonts, flash0,
+# compat.ini; mk/build-ppsspp-core.sh), when P/systems.cfg has the PSP.
+plorpos_bios() {
+	grep -q '^sys|[^|]*|[^|]*|ppsspp|' "$1/systems.cfg" || return 0
+	[ -f "$ROOT/vendor/ppsspp-assets/compat.ini" ] ||
+		{ echo "no vendor/ppsspp-assets; run mk/build-ppsspp-core.sh" >&2; return 1; }
+	mkdir -p "$2/Bios"
+	rm -rf "$2/Bios/PPSSPP"
+	cp -R "$ROOT/vendor/ppsspp-assets" "$2/Bios/PPSSPP"
 }
 
 # plorpos_rom_folders P: the ROM folder of every system in P/systems.cfg, one a

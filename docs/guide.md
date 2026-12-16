@@ -441,6 +441,19 @@ Hotkeys**).
 - Which layouts, Display options and stylus your device has: its install
   guide.
 
+### PSP
+
+- `.iso`, `.cso`, `.chd` or `.pbp` in `Roms/PSP/`. No BIOS.
+- On the H700 models, Brick, Brick Pro, Zero 40, Zero 28 and RG Rotate.
+- A bonus system: 2D and lighter 3D games run at full speed, heavy 3D (God of
+  War, racing games) runs slower.
+- Buttons: Cross on **B**, Circle on **A**, Square on **Y**, Triangle on **X**,
+  L and R on **L1** and **R1**. The analog nub is the left stick.
+- Game saves go on a shared memory stick, `Saves/PSP/PSP/SAVEDATA/`, as on a
+  real PSP. Saves from a PSP or PPSSPP copy straight in.
+- `Bios/PPSSPP` holds the emulator's fonts and game fixes. Leave it there.
+- No rewind. Save states work.
+
 ### While music plays
 
 A running game is silent while Muse+ plays (the game's sound only). Pause the

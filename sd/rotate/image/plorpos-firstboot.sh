@@ -32,6 +32,8 @@ mountpoint -q /mnt/SDCARD || mount /mnt/SDCARD
 if [ ! -f /mnt/SDCARD/plorpOS/rotate/session.sh ]; then
 	echo "firstboot: putting plorpOS on the data partition"
 	cp -R /usr/share/plorpos/plorpOS /mnt/SDCARD/
+	# The PSP core's assets, Bios/PPSSPP (plorpos-0spp.20).
+	if [ -d /usr/share/plorpos/Bios ]; then cp -R /usr/share/plorpos/Bios /mnt/SDCARD/; fi
 fi
 mkdir -p /mnt/SDCARD/Roms /mnt/SDCARD/Saves /mnt/SDCARD/Bios /mnt/SDCARD/Music
 # A ROM folder per shelf, with the .media folder box art goes in, as the other

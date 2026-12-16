@@ -112,6 +112,7 @@ is in the [main guide](docs/guide.md).
 | Neo Geo Pocket | `Roms/Neo Geo Pocket` | `.ngp` `.ngc` `.ngpc` `.npc` `.zip` | Beetle NeoPop | - |
 | Neo Geo Pocket Color | `Roms/Neo Geo Pocket Color` | `.ngp` `.ngc` `.ngpc` `.npc` `.zip` | Beetle NeoPop | - |
 | PlayStation 1 | `Roms/PlayStation` | `.chd` `.cue` `.m3u` `.pbp` `.iso` `.img` | PCSX ReARMed | Optional: `scph5501.bin` (US) `scph5500.bin` (JP) `scph5502.bin` (EU) |
+| PSP | `Roms/PSP` | `.iso` `.cso` `.chd` `.pbp` | PPSSPP (H700 models, Brick, Brick Pro, Zero 40, Zero 28, RG Rotate). Heavy 3D games run below full speed | - |
 | Ports | `Roms/Ports` | installed by PortMaster | - | - |
 
 - BIOS files go loose in `Bios/`.

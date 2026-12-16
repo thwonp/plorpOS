@@ -91,7 +91,7 @@ case $WHAT in elf|all)
 	$A push "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/pmtools.squashfs" "$P/brick/portmaster/" > /dev/null
 	# Through a file: a pipe into `adb shell cat` can wait for an EOF that never comes.
 	ROWS=$(mktemp)
-	grep -E '^sys\|(Nintendo DS|Ports)\|' "$ROOT/config/systems-rotate.cfg" > "$ROWS"
+	grep -E '^sys\|(Nintendo DS|PSP|Ports)\|' "$ROOT/config/systems-rotate.cfg" > "$ROWS"
 	$A push "$ROWS" /tmp/rows.cfg > /dev/null
 	$A shell "cat /tmp/rows.cfg >> $P/systems.cfg; rm -f /tmp/rows.cfg"
 	rm -f "$ROWS"

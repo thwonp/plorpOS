@@ -41,6 +41,7 @@ static const struct { const char *folder; int id; } SYS[] = {
 	{ "Neo Geo Pocket Color", 82 },
 	{ "Game Boy Advance",     12 },
 	{ "Nintendo DS",          15 },   /* Skyscraper's idmap, 2026-11-15 (plorpos-9fh) */
+	{ "PSP",                  61 },   /* Skyscraper's idmap (plorpos-0spp.20) */
 };
 
 int ss_system_id(const char *folder)
