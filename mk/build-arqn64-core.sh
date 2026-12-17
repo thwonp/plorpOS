@@ -10,6 +10,11 @@
 #   mk/patches/arqn64-cache-userdata.patch        ours: the compiled-program cache goes to the device's own
 #                                                  $USERDATA_PATH/arqn64 (every plorpOS launch script exports it), not
 #                                                  Bios/arqN64/cache: programs are GPU-specific, Bios/ is synced
+#   mk/patches/arqn64-cache-write-early.patch      ours (Arqulators): freeing the programs at exit no longer compiles
+#                                                  (and caches) the whole queued backlog, ~2 s a program on the
+#                                                  sync-mounted card (a cold first exit took 18-26 s): the compile
+#                                                  thread is paused at the first gglDestroyProgram and resumed by the
+#                                                  next gglCreateProgram (plorpos-0spp.33)
 # The first two are offered upstream; drop them when a release has them. Release build as upstream's package/cores/build.sh
 # (GPU renderer on GLES, aarch64 JIT), zlib built in, stripped, in the tortos-toolchain image plus a host compiler
 # (mk/toolchain-arqn64.Dockerfile). GPL-2.0-or-later (THIRD-PARTY-LICENSES.md). Installed to vendor/cores-brick.
@@ -20,7 +25,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
 PIN=e30f4bc96bd12dd351088b54990e3a45afa1edfd # v1.7 (2026-12-12); its arqulators submodule is bba2515
-SHA=${ARQN64_SHA:-d00004b10d1605785d6b3191c2f939bf438061537e71942a924c6c0aa9ea1465} # ARQN64_SHA=- builds unpinned
+SHA=${ARQN64_SHA:-74ef33b5b171f63b7ab1a0673c00f4706389ddb85fb552fbbd49aa23a0dc06e8} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -35,6 +40,7 @@ git -C "$SRC/arqulators" clean -qfdx
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-powervr-draw-frag.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-compile-thread.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-cache-userdata.patch"
+git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqn64-cache-write-early.patch"
 
 docker run --rm -e GLIBC_MAX=$GLIBC_MAX -v "$SRC:/w:z" -w /w $IMAGE sh -c '
 set -e

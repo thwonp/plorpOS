@@ -1,0 +1,82 @@
+--- a/gfx/gl/commands.c
++++ b/gfx/gl/commands.c
+@@ -47,6 +47,7 @@
+ 		gfxFail(device, "out of memory");
+ 		return NULL;
+ 	}
++	gglCompilerPause(d, false);
+ 	p->compute = info->compute.words != NULL;
+ 	// Reading the target needs EXT_shader_framebuffer_fetch, in a fragment program.
+ 	for (int i = 0; i < GFX_BINDINGS_MAX; ++i) {
+@@ -113,6 +114,8 @@
+ 
+ void gglDestroyProgram(GfxDevice* device, GfxProgram* program) {
+ 	if (program) {
++		// Programs are freed when a renderer is torn down: the queue behind them is not worth compiling.
++		gglCompilerPause(GGL(device), true);
+ 		gglProgramFree(GGL(device), (struct GglProg*) program);
+ 	}
+ }
+@@ -416,11 +419,12 @@
+ 	gfxEglUse(d->compilerContext);
+ 	pthread_mutex_lock(&d->compilerLock);
+ 	for (;;) {
+-		while (!d->jobs && !d->compilerStopping) {
++		while ((!d->jobs || d->compilerPaused) && !d->compilerStopping) {
+ 			pthread_cond_wait(&d->compilerChanged, &d->compilerLock);
+ 		}
+ 		struct GglJob* j = d->jobs;
+-		if (!j) {
++		// Once stopping, the jobs still queued are left to be dropped, not compiled.
++		if (!j || d->compilerStopping) {
+ 			break;
+ 		}
+ 		d->jobs = j->next, j->state = GGL_JOB_RUNNING;
+@@ -468,6 +472,19 @@
+ 	return true;
+ }
+ 
++// Has the thread finish the job it's on and take no other until the next program is created, so that
++// freeing programs doesn't wait for the queue behind them to be compiled (seconds a program, each written
++// to the cache) before the device goes. gglCompilerPause(d, false) lets it go on.
++void gglCompilerPause(struct GglDev* d, bool paused) {
++	if (d->compiler != 2) {
++		return;
++	}
++	pthread_mutex_lock(&d->compilerLock);
++	d->compilerPaused = paused;
++	pthread_cond_broadcast(&d->compilerChanged);
++	pthread_mutex_unlock(&d->compilerLock);
++}
++
+ void gglCompilerStop(struct GglDev* d) {
+ 	if (d->compiler != 2) {
+ 		return;
+--- a/gfx/gl/device.c
++++ b/gfx/gl/device.c
+@@ -233,6 +233,7 @@
+ 		gglEndPass(device);
+ 	}
+ 	d->gl.Finish();
++	gglCompilerPause(d, true);
+ 	while (d->programs) {
+ 		gglProgramFree(d, d->programs);
+ 	}
+--- a/gfx/gl/gl.h
++++ b/gfx/gl/gl.h
+@@ -429,6 +429,7 @@
+ 	pthread_mutex_t compilerLock;
+ 	pthread_cond_t compilerChanged;
+ 	bool compilerStopping;
++	bool compilerPaused;
+ 	struct GglJob* jobs;
+ 	// The jobs not yet finished here (the caller's thread's count). gfxFlush finishes those done, so a
+ 	// program nothing has drawn with yet still goes to the cache.
+@@ -575,6 +576,7 @@
+ void gglFinish(GfxDevice* device);
+ // commands.c
+ void gglProgramFree(struct GglDev* d, struct GglProg* p);
++void gglCompilerPause(struct GglDev* d, bool paused);
+ void gglCompilerStop(struct GglDev* d);
+ void gglJobsFinish(struct GglDev* d);
+ void gglPassRestore(struct GglDev* d);
