@@ -214,6 +214,15 @@ static const db_default library_defaults[] = {
 	{ "coreopt.NDS.melonds_screen_layout1",            "top-bottom" },
 	{ "coreopt.NDS.melonds_screen_gap",                "0" },
 #endif
+#if defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)
+	/* The BaseOS H700 family (RG34XXSP, RG SP, RG35XXSP, RG28XX; plorpos-oe0.53). PokeDaisy DS declares
+	 * dsperate_threads with "free" first, which is right on the Brick, but on the 34XXSP "layout" is clearly
+	 * faster for it (HeartGold: emulation 9.24 ms vs 10.68, 21 vs 363 unpresented frames; Black 2 equal).
+	 * The key is per system, so the DS shelf core (DSperate) reads it too: layout is already its default
+	 * (anything but "free" is layout), so for it this changes nothing. Seeded only when absent, at every
+	 * open, so it also reaches an existing card and never overwrites a saved choice. */
+	{ "coreopt.NDS.dsperate_threads",                  "layout" },
+#endif
 #if defined(PLATFORM_GKD)
 	/* No panel on the GKD (plorpos-46o.4): "touch" is still the pointer,
 	 * which Diatom moves with the stick and presses with Stylus - R2,

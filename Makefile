@@ -29,7 +29,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
-        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-relnotes check-coreopt check-payload-selftest check-statemig hooks storeprobe deploy restart logs
+        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig hooks storeprobe deploy restart logs
 
 ifeq ($(PLATFORM),gkd)
 all: build/gkd/tortos.elf build/gkd/muse build/gkd/musectl build/gkd/portfullscreen.so
@@ -63,7 +63,7 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-payload-selftest check-statemig
+         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -953,6 +953,18 @@ check-coreopt: tools/coreopt-count.c src/db.c src/game_menu.c src/platform.h FOR
 		$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 $$(sdl2-config --cflags) $$flags -o build-native/coreopt-count \
 		      tools/coreopt-count.c src/db.c src/atomic.c src/game_menu.c src/menu.c src/audioout.c src/clock.c -ldl \
 		  && ./build-native/coreopt-count $$name || fail=1; \
+	done; exit $$fail
+
+# The H700-only DS thread seed (plorpos-oe0.53): present on the BaseOS H700 family, absent on every other port.
+H700SEED_PORTS = h700:yes:-DPLATFORM_H700 rotate:no:'-DPLATFORM_H700 -DPLATFORM_ROTATE' miyoo:no:'-DPLATFORM_H700 -DPLATFORM_MIYOO' \
+  brick:no:-DPLATFORM_BRICK gkd:no:-DPLATFORM_GKD rgds:no:'-DPLATFORM_GKD -DPLATFORM_RGDS' gkdb:no:'-DPLATFORM_GKD -DPLATFORM_BASEDOS' \
+  zero40:no:'-DPLATFORM_OAKMOSS -DPLATFORM_ZERO40' zero28:no:'-DPLATFORM_OAKMOSS -DPLATFORM_ZERO28'
+check-h700seed: tools/h700seed-check.c src/db.c FORCE
+	@mkdir -p build-native; fail=0; for p in $(H700SEED_PORTS); do \
+		name=$${p%%:*}; r=$${p#*:}; want=$${r%%:*}; flags=$$(eval echo $${r#*:}); \
+		$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 $$flags -o build-native/h700seed-check \
+		      tools/h700seed-check.c src/db.c src/atomic.c src/clock.c -ldl \
+		  && ./build-native/h700seed-check $$want $$name || fail=1; \
 	done; exit $$fail
 
 # The N64 GPU floor against a fake sysfs tree - see tools/gpufloor-check.c.
