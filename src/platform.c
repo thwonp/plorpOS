@@ -4,6 +4,7 @@
 #include "clock.h"   /* CLOCK_ZONES[].posix: plat_clock_zone without a zone file */
 #include "db.h"
 #include "platform.h"
+#include "procwait.h"
 #include "audioout.h"
 
 #include "ui.h"   /* the settings line shares the rail's weight and palette */
@@ -2462,6 +2463,23 @@ void    gesture_tight(bool on) { (void)on; }
 gesture gesture_read(void) { return GESTURE_NONE; }
 #endif
 
+/* Who the resident was, kept past the socket closing - diatom_pid() answers
+ * only while connected - so a RES_DEAD can wait for the process itself
+ * (plorpos-0spp.29). d_peer_keep: it died ERRORing before RUNNING, a game that
+ * would not load; the resident is alive and idle, not saving, so it stays. */
+static pid_t d_peer_pid;
+static bool  d_peer_keep, d_dead;
+
+/* After a RES_DEAD: true once the old emulator is really gone, so a one-shot
+ * may run. Each call while it is not sends SIGKILL again. */
+bool plat_resident_cleared(void)
+{
+	if (!d_dead || d_peer_pid <= 0) return true;
+	if (pw_gone(d_peer_pid)) { d_dead = false; return true; }
+	kill(d_peer_pid, SIGKILL);
+	return false;
+}
+
 static int diatom_wait(void)
 {
 	int sent_stop = 0;
@@ -2470,6 +2488,8 @@ static int diatom_wait(void)
 	int autostop_s = getenv("TORTOS_AUTOSTOP_S") ? atoi(getenv("TORTOS_AUTOSTOP_S")) : 0;
 	bool pwr_down = false;   /* the button's level, not just its edges - see below */
 
+	d_peer_pid = diatom_pid();
+	d_peer_keep = false;
 #ifdef __linux__
 	{
 		struct input_event ev;
@@ -2497,6 +2517,7 @@ static int diatom_wait(void)
 		 * second process while Diatom held the dmix slave. See BACKLOG 28 and
 		 * Diatom's ADR-0031. */
 		plat_mute_poll(false);
+		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
 		while ((l = dline(100))) {
 			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
 			else if (strncmp(l, "STOPPING", 8) == 0) stopping = true;
@@ -2567,7 +2588,10 @@ static int diatom_wait(void)
 				 * before RUN, and Diatom keeps the None sent ahead of it and
 				 * starts the game. */
 				if (!d_got_running) {
-					if (strncmp(l, "ERROR\tcode=bad_shader\t", 22) != 0) return RES_DEAD;
+					if (strncmp(l, "ERROR\tcode=bad_shader\t", 22) != 0) {
+						d_peer_keep = strncmp(l, "ERROR\tcode=crash", 16) != 0;
+						return RES_DEAD;
+					}
 					fprintf(stderr, "resident: shader refused, the game starts without it\n");
 				}
 			}
@@ -2707,6 +2731,15 @@ int plat_resident_wait(void)
 	r = diatom_wait();
 	d_wake_fd = -1;
 	d_stopping = false;
+	/* RES_DEAD sends the launcher to the one-shot fallback, which must not
+	 * run beside the first emulator: a TERM or KILL is a request, and one
+	 * still writing its exit save (or already EOF'd, mid-teardown) holds the
+	 * card, the GL context and the audio. SIGKILL and give it a second, with
+	 * nothing drawn - its presenter dies with it, and the launcher drawing
+	 * while it lives is the display wedge. Anything slower is the caller's:
+	 * plat_resident_cleared, polled under a notice (plorpos-0spp.29). */
+	d_dead = r == RES_DEAD && !d_peer_keep && d_peer_pid > 0;
+	if (d_dead) pw_kill_wait(d_peer_pid, 1000);
 #if defined(PLATFORM_RGDS)
 	{
 		extern bool rgds_game_top;

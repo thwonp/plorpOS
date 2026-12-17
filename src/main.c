@@ -26265,8 +26265,47 @@ static void launch_one(app *a)
 			 * never started. Say so by falling through to the path that
 			 * runs it the slow way, rather than fading the shelf back up
 			 * as though it had run. */
-			if (!resident)
+			if (!resident) {
 				fprintf(stderr, "resident emulator stopped answering, falling back\n");
+				/* The old emulator is SIGKILLed but may not be gone yet (a
+				 * save stuck on the card): a second copy beside it would
+				 * fight it for the card, the display and the audio. Wait
+				 * for it under a notice, up to 10 s in all, then give up
+				 * and leave the shelf (plorpos-0spp.29). */
+				if (!plat_resident_cleared()) {
+					unsigned t0 = plat_now_ms();
+					ui_pace pace = {0};
+					bool gone = false;
+
+					fprintf(stderr, "resident emulator slow to die, waiting\n");
+					for (;;) {
+						unsigned el = plat_now_ms() - t0;
+
+						plat_input_poll(&a->in);
+						if (a->in.quit_requested) break;
+						if (plat_resident_cleared()) { gone = true; break; }
+						if (el > 9000u) break;
+						if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+						draw_shelf(a);
+						toast_draw(a, "Closing the game…", MENU_ACCENT);
+						draw_chrome(a->r);
+						plat_present(a->r);
+					}
+					if (!gone) {
+						t0 = plat_now_ms();
+						fprintf(stderr, "resident emulator will not die, not starting a second game\n");
+						while (a->running && plat_now_ms() - t0 < 2000) {
+							plat_input_poll(&a->in);
+							if (a->in.quit_requested) break;
+							if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+							draw_shelf(a);
+							toast_draw(a, "Game would not close", MENU_ACCENT);
+							draw_chrome(a->r);
+							plat_present(a->r);
+						}
+					}
+				}
+			}
 		} else {
 			fprintf(stderr, "resident emulator did not answer, falling back\n");
 		}
@@ -26315,6 +26354,9 @@ static void launch_one(app *a)
 				if (!strcmp(v->list.items[i].file, from)) { v->cursor = i; break; }
 			cf_reset(&v->cf, v->cursor);
 		}
+	} else if (!resident && !want_quit && !plat_resident_cleared()) {
+		/* Gave up above: the old emulator is still there. Start nothing;
+		 * the shelf is already back (plorpos-0spp.29). */
 	} else if (!resident && !want_quit) {
 		/* One game per process, the old way: the fallback for a resident that
 		 * is missing or has died. Diatom standalone IS the one-shot mode -
