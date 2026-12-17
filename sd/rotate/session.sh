@@ -34,13 +34,74 @@ dtb_update() {
 	: > "$XDG_RUNTIME_DIR/system-updated"
 }
 dtb_update
+# Mesa 26.1.6 (Debian trixie-backports, plorpos-0spp.11.4.1) over the 25.0.7
+# every card so far has: Dreamcast at 640x480 52.3 -> 58.0 fps, and the Panfrost
+# preload over-write mesa_fix works around is fixed in it. The ten packages
+# (arm64 and armhf: libegl-mesa0 libgbm1 libgl1-mesa-dri libglx-mesa0
+# mesa-libgallium) ride in plorpOS/rotate/mesa/ with a SHA256SUMS and are put in
+# only where arm64 (and armhf, if it is there) is exactly Debian's 25.0.7-2+deb13u1.
+# The 25.0.7 debs, shipped beside, are copied to .userdata/rotate/mesa25-debs
+# first: if dpkg refuses the new ones they go back in, and they are the way back
+# by hand (docs/install-rotate.md). .userdata/rotate/mesa26.skip = leave it be.
+# .userdata/rotate/mesa26.inprogress is written before dpkg starts and removed
+# after it: power lost in between leaves it, and the next start finishes the
+# install (dpkg -i again over the half-done one) before sway loads anything.
+# sway starts after this, so nothing has the old libraries mapped; the launcher
+# still says "System updated" and restarts once, as for the device tree.
+mesa26_update() {
+	M=$DIR/rotate/mesa
+	U=${DIR%/*}/.userdata/rotate
+	OLDV=25.0.7-2+deb13u1
+	NEWV=26.1.6-1~bpo13+1
+	PKGS="libegl-mesa0 libgbm1 libgl1-mesa-dri libglx-mesa0 mesa-libgallium"
+	[ -f "$M/SHA256SUMS" ] && mkdir -p "$U" && [ ! -e "$U/mesa26.skip" ] || return 0
+	pkgver() { dpkg-query -W -f '${db:Status-Status} ${Version}' "mesa-libgallium:$1" 2>/dev/null; }
+	if [ -e "$U/mesa26.inprogress" ]; then
+		dpkg --configure -a > /dev/null 2>&1
+		echo "session: finishing an interrupted Mesa 26 install"
+	else
+		[ "$(pkgver arm64)" = "installed $OLDV" ] || return 0
+		case $(pkgver armhf) in "installed $OLDV"|"") ;; *) return 0 ;; esac
+	fi
+	ARCHES=arm64
+	[ -n "$(pkgver armhf)" ] && ARCHES="arm64 armhf"
+	NEW= OLD=
+	for a in $ARCHES; do for p in $PKGS; do
+		NEW="$NEW $M/${p}_${NEWV}_$a.deb"
+		OLD="$OLD $M/${p}_${OLDV}_$a.deb"
+	done; done
+	for f in $NEW $OLD; do
+		[ -f "$f" ] && [ "$(awk -v n="${f##*/}" '$2 == n {print $1}' "$M/SHA256SUMS")" = "$(sha256sum < "$f" | cut -d' ' -f1)" ] ||
+			{ echo "session: Mesa 26 update skipped, ${f##*/} is missing or damaged"; return 0; }
+	done
+	[ "$(df -Pk / | awk 'NR==2 {print $4}')" -gt 204800 ] || { echo "session: Mesa 26 update skipped, / is nearly full"; return 0; }
+	B=$U/mesa25-debs
+	mkdir -p "$B" && for f in $OLD; do
+		cp "$f" "$B/${f##*/}.new" && mv -f "$B/${f##*/}.new" "$B/${f##*/}" || { echo "session: Mesa 26 update skipped, no room for the old debs"; return 0; }
+	done
+	: > "$U/mesa26.inprogress" && sync
+	export DEBIAN_FRONTEND=noninteractive
+	# shellcheck disable=SC2086
+	if dpkg -i $NEW > "$U/mesa26-update.log" 2>&1; then
+		echo "session: Mesa $NEWV installed (old debs in $B); restarting once"
+		: > "$XDG_RUNTIME_DIR/system-updated"
+	else
+		echo "session: Mesa $NEWV would not install (see $U/mesa26-update.log); putting $OLDV back"
+		# shellcheck disable=SC2086
+		dpkg -i $OLD >> "$U/mesa26-update.log" 2>&1 || { echo "session: Mesa $OLDV did not go back; the next start tries again"; return 0; }
+	fi
+	rm -f "$U/mesa26.inprogress"
+	sync
+}
+mesa26_update
 # Debian trixie's Mesa 25.0.7 packs Panfrost's padding attribute buffer 256
 # bytes into a 32-byte allocation instead of 16 (a cast without parentheses,
 # Mesa 455b9360, fixed in 25.3). Where the allocation ends a pool page that
 # store segfaults: Sonic Adventure 2 on Flycastrophe crashed at boot in 2 of 6
 # runs (plorpos-0spp.11.3). One byte of the Mali-G52 (v7) copy of
 # pan_preload_emit_pre_frame_dcd, str q31, [x0, #256] -> #16, in that exact
-# file only, once, before anything maps it.
+# file only, once, before anything maps it. Skips by itself on Mesa 26 (the
+# file is gone) and on a card whose Mesa is anyone else's.
 mesa_fix() {
 	LIB=/usr/lib/aarch64-linux-gnu/libgallium-25.0.7-2+deb13u1.so
 	OFF=19500565

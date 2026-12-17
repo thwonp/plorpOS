@@ -182,6 +182,53 @@ new card image: flash it (steps 2-4).
 sleep. The first start after updating a 1.9.x card shows "System updated" and
 restarts once by itself.
 
+2.0.2 also updates the graphics drivers to Mesa 26.1.6 (see below). Same
+notice, same one restart.
+
+### Mesa 26 (graphics drivers)
+
+Mesa 26.1.6 over Debian's 25.0.7: Dreamcast games run about 11 % faster
+(Sonic Adventure 2 at 640x480: 52 to 58 fps) and a rare Panfrost crash is gone.
+The update zip carries the ten packages (about 36 MB with the old ones, kept for
+going back). The first start after the update installs them, before the screen
+comes up, shows "System updated" and restarts once. Nothing happens on the next
+starts. It only touches a card whose Mesa is exactly Debian's 25.0.7; the old
+packages go to `.userdata/rotate/mesa25-debs/` first, and if the install fails
+they go back in.
+
+**By hand** (a card that skips the update, or you want it now). In an ssh or
+serial session as root, with Wi-Fi up:
+
+```sh
+apt update
+apt install -t trixie-backports \
+  libegl-mesa0 libgbm1 libgl1-mesa-dri libglx-mesa0 mesa-libgallium \
+  libegl-mesa0:armhf libgbm1:armhf libgl1-mesa-dri:armhf libglx-mesa0:armhf mesa-libgallium:armhf
+reboot
+```
+
+apt should list only those ten. Without Wi-Fi, install the debs from the update
+zip's `plorpOS/rotate/mesa/` instead: `dpkg -i *_26.1.6-1~bpo13+1_*.deb` in that
+folder. Check: `dpkg-query -W mesa-libgallium` shows `26.1.6-1~bpo13+1` for
+arm64 and armhf, and `ls /usr/lib/aarch64-linux-gnu | grep gallium` shows
+`libgallium-26.1.6-1~bpo13+1.so`. Exact steps, offline recovery and rollback:
+[base618 docs/mesa-26.md](https://github.com/thwonp/base618/blob/main/docs/mesa-26.md).
+
+**Back to 25.0.7:**
+
+```sh
+touch /mnt/SDCARD/.userdata/rotate/mesa26.skip
+dpkg -i /mnt/SDCARD/.userdata/rotate/mesa25-debs/*.deb
+reboot
+```
+
+The `touch` stops a later update from installing 26 again; plorpOS patches the
+25.0.7 Panfrost bug itself at every start. A card flashed from a new image already
+has Mesa 26.
+
+Rebooting while the Rotate is on a charger or a computer lands on the charge
+screen: hold Power to start it.
+
 # Removing plorpOS
 
 ### Steps

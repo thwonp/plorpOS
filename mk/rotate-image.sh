@@ -94,6 +94,14 @@ libgles2:armhf libgl1:armhf libegl-mesa0:armhf libglx-mesa0:armhf libudev1:armhf
 [ "$(ssh_ "dpkg-query -W -f '\${db:Status-Status}\n' $ARMHF_PKGS 2>&1" | sort -u)" = installed ] ||
 	{ echo "image: $HOST lacks the armhf packages; on it: dpkg --add-architecture armhf;" \
 		"apt update; apt install --no-install-recommends" $ARMHF_PKGS >&2; exit 1; }
+# Mesa 26.1.6 (plorpos-0spp.11.4.1): a new card should start on it, not update
+# at its first start. The device that is read must have it - the update zip's
+# session.sh does that on one still on 25.0.7: put the zip's plorpOS/ on it
+# (mk/rotate-deploy.sh all) and restart the session, or by hand, from
+# trixie-backports (docs/install-rotate.md "Mesa 26").
+MESA_V=$(ssh_ 'dpkg-query -W -f "\${Package}:\${Architecture} \${Version}\n" mesa-libgallium:arm64 mesa-libgallium:armhf libgl1-mesa-dri:arm64 libgl1-mesa-dri:armhf' | awk '{print $2}' | sort -u)
+[ "$MESA_V" = "26.1.6-1~bpo13+1" ] ||
+	{ echo "image: $HOST has Mesa '$MESA_V', want 26.1.6-1~bpo13+1; update it first (docs/install-rotate.md, Mesa 26)" >&2; exit 1; }
 echo "image: reading p1, p2 and the rootfs from $HOST"
 ssh_ 'dd if=/dev/mmcblk0p1 bs=1M status=none' > "$W/p1.img"
 ssh_ 'dd if=/dev/mmcblk0p2 bs=1M status=none' > "$W/p2.img"
