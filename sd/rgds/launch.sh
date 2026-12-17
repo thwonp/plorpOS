@@ -32,6 +32,9 @@ DIR=$CARD/plorpOS
 # this script starts again as the update has it (plorpos-koo, ota.sh).
 [ -f "$CARD/.ota/ready" ] && sh "$DIR/ota.sh" apply "$CARD" && exec /bin/sh "$0" "$@"
 LOGS=$CARD/.userdata/rgds/logs
+# The cores read this for their own device-local files (Flycastrophe's .blocks
+# code cache); unset, they fell back to Saves/, which Syncthing carries away.
+export USERDATA_PATH=$CARD/.userdata/rgds
 mkdir -p "$LOGS" "$CARD/Saves" "$CARD/Bios"
 # Ten boots kept, newest first, as on the Brick (sd/tortos/launch.sh), so
 # Over The Hare's Download logs has the boots a report is about.
