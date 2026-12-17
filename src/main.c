@@ -25859,7 +25859,7 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[20 + 2 * 48 + 6];   /* 48 is platform.c's COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	char *argv[20 + 2 * PLAT_COREOPT_MAX + 6];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
 	                                * and --disc (plorpos-gkd.47) */
 	char palp[64] = "", palc[64] = "";
 	char discs[16] = "";
