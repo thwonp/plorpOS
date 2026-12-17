@@ -49,6 +49,12 @@ domain), as Commons' cut-out `File:Sega-Saturn-Console-NA-Mk-I-FL.png`
 The classic SATURN.png is drawn by `tools/gensatcard.py` (the pad's six face
 buttons) and labelled by `tools/relabel-cards.py`.
 
+N64.png joined on 2026-12-17 (plorpos-0spp.12.1.3.1): Evan Amos's North
+American Nintendo 64, Commons `File:Nintendo-64-Console-FL.png` (public domain,
+background already removed). Trimmed to its alpha, longest side 369. The classic
+N64.png is drawn by `tools/genn64card.py` (the pad's A, B and C buttons) and
+labelled by `tools/relabel-cards.py`.
+
 The classic SEGACD.png is drawn in the house style (plorpos-vz3). The classic
 32X.png's mark is the 32X logo itself, chosen by the user: a seeklogo.com PNG
 (red EC1D25 lettering with a black drop shadow on white), unmixed per pixel

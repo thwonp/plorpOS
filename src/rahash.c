@@ -325,6 +325,9 @@ static uint32_t disc_console(const char *tag, const char *path)
 	 * ARM7 and icon, read where the header points, never the whole 128 MB
 	 * cartridge (plorpos-3yv.107.1). */
 	if (!strcmp(tag, "NDS")) return RC_CONSOLE_NINTENDO_DS;
+	/* Nor this: RA hashes an N64 cartridge in the big-endian (.z64) byte order,
+	 * so rhash swaps a .v64 or .n64 first (plorpos-0spp.12.1.3.1). */
+	if (!strcmp(tag, "N64")) return RC_CONSOLE_NINTENDO_64;
 	return 0;
 }
 

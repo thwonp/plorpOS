@@ -105,6 +105,36 @@ hash-pinned by `mk/fetch-arqsnes-core.sh`. **GPL-2.0** (the repository's licence
 `arq_snes_libretro.info`: `license = "GPLv2"`). The SNES shelf's second core, chosen per game in the Core
 row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 
+## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, the A133P devices: Brick, Brick Pro, Zero 40, Zero 28)
+
+A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
+release v1.7 (tag v1.7, commit e30f4bc96bd12dd351088b54990e3a45afa1edfd) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit bba251512a00b651696b77c15f46d54abb38c24c), built by
+`mk/build-arqn64-core.sh` with two changes of ours for the PowerVR GPU, applied as the patches
+`mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (GPL-2.0-or-later
+like the code they change). **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
+`license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
+`LICENSE-arqn64.txt`. Bundled code keeps its own licence, as its README's Credits list: mupen64plus-rsp-hle
+(GPL-2.0-or-later), ares (ISC), zlib (zlib licence), and paraLLEl-RDP's rasterization, dither and texture sampling
+(MIT):
+
+> Copyright (c) 2020 Themaister
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+> documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+> rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+> permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+> the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+> WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+> COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+> OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those two patches.
+
 ## PokeDaisy for Game Boy and Game Boy Color (`pokedaisy_gbc_libretro.so`, `vendor/cores-brick/`)
 
 A libretro core, loaded by Diatom and never linked into the launcher: PokeDaisy,

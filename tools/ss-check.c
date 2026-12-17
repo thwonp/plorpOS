@@ -210,6 +210,7 @@ static void the_system_ids(void)
 	ck(ss_system_id("Neo Geo Pocket Color") == 82, "Neo Geo Pocket Color");
 	ck(ss_system_id("PlayStation") == 57, "PlayStation");
 	ck(ss_system_id("Saturn") == 22, "Saturn");
+	ck(ss_system_id("Nintendo 64") == 14, "Nintendo 64");
 	ck(ss_system_id("Arcade") == 75, "Arcade");
 	ck(ss_system_id("Neo Geo") == 142, "Neo Geo");
 	ck(ss_system_id("Game Boy Advance") == 12, "Game Boy Advance");
