@@ -5315,6 +5315,20 @@ static void on_shot(bool ok, const char *path)
 		plat_resident_line("OVERLAY\tpath=%s\tms=2000", p);
 }
 
+/* D-pad as Stick or Stylus Mode flipped by its hotkey mid-game: the same
+ * notice, so the press is not a guess (plorpos-0spp.21). */
+static void on_toggle(const char *name, bool on)
+{
+	const char *what = !strcmp(name, "dpadstick") ? "D-pad as Stick" :
+	                   !strcmp(name, "stylusmode") ? "Stylus Mode" : NULL;
+	char p[CFG_STR * 2];
+
+	if (!what) return;
+	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
+	if (notice_render(what, on ? "On" : "Off", p))
+		plat_resident_line("OVERLAY\tpath=%s\tms=1500", p);
+}
+
 /* ---------- where you were ------------------------------------------------ */
 
 /* Coming back to the shelf you left is worth four lines of file handling: the
@@ -23247,12 +23261,12 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 	hk_parse(e.hk, trig_for_row, mod_for_row);
 	/* Screen Layout and Swap Screens are the DS's (plorpos-jcj), Stylus Tap the DS's where there is no panel to touch, and
 	 * Stylus Mode where there is no stick either (two sticks: always on), and
-	 * Blow Into Mic on every device (plorpos-6ei.3): five of the last six action rows (the last, HUD Focus, is PokeDaisy's).
+	 * Blow Into Mic on every device (plorpos-6ei.3): five of the last seven action rows (HUD Focus is PokeDaisy's, D-pad as Stick below).
 	 * Elsewhere the screen is that much shorter (plorpos-3yv.47, .62,
 	 * plorpos-46o.4, plorpos-reo.21). `vis` maps a screen row to its action. */
 	int vis[HK_ROW_COUNT], nact = 0;
 
-	enum { R_SWAP = HK_ROW_COUNT - 6, R_SWAPSCREENS, R_STYLUS, R_STYLUSMODE, R_BLOW, R_HUD };
+	enum { R_SWAP = HK_ROW_COUNT - 7, R_SWAPSCREENS, R_STYLUS, R_STYLUSMODE, R_BLOW, R_HUD, R_DPADSTICK };
 	for (i = 0; i < HK_ROW_COUNT; i++) {
 		bool shown = i < R_SWAP;
 #if defined(PLATFORM_MIYOO)
@@ -23271,6 +23285,10 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 			shown = !(plat_two_sticks() && i == R_STYLUSMODE);
 #endif
 		}
+		/* D-pad as Stick (plorpos-0spp.21): the shelves whose games steer with a stick, on a unit with
+		 * none - the Stylus Mode rule. Diatom then gives the game the d-pad as its left stick. */
+		if (i == R_DPADSTICK)
+			shown = tag && (!strcmp(tag, "PSP") || !strcmp(tag, "DC") || !strcmp(tag, "N64")) && !plat_two_sticks();
 		if (shown) vis[nact++] = i;
 	}
 	/* One game's own (plorpos-bn9.4): Use Shelf Default under the actions
@@ -29403,6 +29421,7 @@ int main(int argc, char *argv[])
 		chv_earned_load();
 		plat_resident_on_unlock(on_cheevo_unlocked);
 		plat_resident_on_shot(on_shot);
+		plat_resident_on_toggle(on_toggle);
 		plat_resident_on_tick(on_game_tick);
 
 		/* Without this every HTTPS request fails verification, because the

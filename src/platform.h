@@ -268,6 +268,10 @@ void plat_resident_on_unlock(void (*fn)(int id));
  * (Diatom's SHOT, plorpos-gkd.86.2): whether it worked, and the file. */
 void plat_resident_on_shot(void (*fn)(bool ok, const char *path));
 
+/* The same, when a hotkey flips a mode in the game (Diatom's TOGGLE,
+ * plorpos-0spp.21): its name ("dpadstick", "stylusmode") and the new state. */
+void plat_resident_on_toggle(void (*fn)(const char *name, bool on));
+
 /* Called from inside plat_resident_wait roughly ten times a second, which is
  * the rate its socket poll already runs at. For work the launcher wants to do
  * WHILE a game is running and cannot do anywhere else, because this process is

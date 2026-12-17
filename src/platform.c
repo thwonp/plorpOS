@@ -1487,6 +1487,8 @@ void plat_resident_on_unlock(void (*fn)(int id)) { d_on_unlock = fn; }
 
 static void (*d_on_shot)(bool ok, const char *path);
 void plat_resident_on_shot(void (*fn)(bool ok, const char *path)) { d_on_shot = fn; }
+static void (*d_on_toggle)(const char *name, bool on);
+void plat_resident_on_toggle(void (*fn)(const char *name, bool on)) { d_on_toggle = fn; }
 
 /* Per host button (BM_SRC index), the turbo it fires plus one; 0 is none.
  * This game only (plorpos-c4l: any turbo on any button). */
@@ -2018,6 +2020,17 @@ static void d_note_shot(const char *l)
 	d_on_shot(ok[4] == '1', path);
 }
 
+/* "TOGGLE\tname=dpadstick\ton=1" */
+static void d_note_toggle(const char *l)
+{
+	const char *n = strstr(l, "name="), *on = strstr(l, "\ton=");
+	char name[32];
+
+	if (!n || !on || on < n || !d_on_toggle) return;
+	snprintf(name, sizeof name, "%.*s", (int)(on - (n + 5)), n + 5);
+	d_on_toggle(name, on[4] == '1');
+}
+
 /* ---- turbo (plorpos-tkh; Turbo Assignments under Hotkeys, plorpos-5tm.26) --
  * This keeps which turbo each button fires for the game now running and
  * sends each change as the whole map (ADR-0020,
@@ -2506,6 +2519,7 @@ static int diatom_wait(void)
 			else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
 			else if (strncmp(l, "CHEEVO\t", 7) == 0) d_note_cheevo(l);
 			else if (strncmp(l, "SHOT\t", 5) == 0) d_note_shot(l);
+			else if (strncmp(l, "TOGGLE\t", 7) == 0) d_note_toggle(l);
 			else if (strncmp(l, "EXIT", 4) == 0) {
 				/* A crash and a quit arrive on the SAME line, and only the
 				 * reason tells them apart. This threw the line away and

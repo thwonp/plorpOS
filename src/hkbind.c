@@ -83,10 +83,11 @@ const char *const HK_ACTION_LABEL[] = {
 	"Stylus Tap",    /* the DS's on a port with no panel (the GKD's cursor, plorpos-46o.4) */
 	"Stylus Mode",   /* the DS's on a port with neither panel nor stick: d-pad as cursor (plorpos-reo.21) */
 	"Blow Into Mic", /* the DS's everywhere: held, noise into the mic (plorpos-6ei.3) */
-	"HUD Focus"      /* PokeDaisy's: the cursor onto its HUD, D-pad / A press it (plorpos-l22.4) */
+	"HUD Focus",     /* PokeDaisy's: the cursor onto its HUD, D-pad / A press it (plorpos-l22.4) */
+	"D-pad as Stick" /* PSP, Dreamcast, N64 on a unit without sticks: the d-pad as the left stick (plorpos-0spp.21) */
 };
 static const char *const HK_ACTION_WIRE[] = {
-	"ff", "fftoggle", "rewind", "savestate", "loadstate", "screenshot", "savequit", "swap", "swapscreens", "stylus", "stylusmode", "blow", "hud"
+	"ff", "fftoggle", "rewind", "savestate", "loadstate", "screenshot", "savequit", "swap", "swapscreens", "stylus", "stylusmode", "blow", "hud", "dpadstick"
 };
 
 /* hkbind.h's HK_TRIG_COUNT/HK_ROW_COUNT are plain numbers, not derived from
