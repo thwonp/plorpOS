@@ -99,6 +99,7 @@ is in the [main guide](docs/guide.md).
 | Game Boy Color | `Roms/Game Boy Color` | `.gbc` `.cgb` `.zip` | Gambatte, or PokeDaisy or mGBA (per game) | - |
 | Game Boy Advance | `Roms/Game Boy Advance` | `.gba` `.agb` `.zip` | arqGBA, or PokeDaisy over armGBA, mGBA or armGBA 1.6 (deprecated) (per game) | Optional: `gba_bios.bin` |
 | Nintendo DS | `Roms/Nintendo DS` | `.nds` | DSperate-lr, or PokeDaisy DS (per game) | `bios7.bin`, `bios9.bin`, `firmware.bin` (encrypted ROMs only) |
+| Nintendo 64 | `Roms/Nintendo 64` | `.z64` `.n64` `.v64` | arqN64 (Brick, Brick Pro, Zero 40 and Zero 28 only) | - |
 | Super Nintendo | `Roms/SNES` | `.sfc` `.smc` `.zip` | Snes9x 2010, or arqSNES (per game; not on the Miyoo Flip) | - |
 | NES | `Roms/NES` | `.nes` `.fds` `.unf` `.unif` `.zip` | FCEUmm | - |
 | Sega Genesis | `Roms/Genesis` | `.md` `.gen` `.bin` `.smd` `.32x` `.zip` | PicoDrive | - |

@@ -101,6 +101,7 @@ static const struct { const char *folder, *remote[3]; } MAP[] = {
 	{ "NES", { "Nintendo - Nintendo Entertainment System", "Nintendo - Family Computer Disk System" } },
 	{ "SNES", { "Nintendo - Super Nintendo Entertainment System" } },
 	{ "PlayStation", { "Sony - PlayStation" } },
+	{ "Nintendo 64", { "Nintendo - Nintendo 64" } },
 	{ "Game Boy", { "Nintendo - Game Boy" } },
 	{ "Game Boy Color", { "Nintendo - Game Boy Color" } },
 	{ "Game Boy Advance", { "Nintendo - Game Boy Advance" } },

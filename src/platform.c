@@ -1846,8 +1846,10 @@ bool plat_rewind_never(const char *tag)
 	 * Cortex-A53s. And the Saturn (plorpos-0spp.16): a 10 MB state, 16 ms a
 	 * capture on the Zero 28; with rewind every 2 Dark Savior's attract
 	 * skipped 41 % of its draws and dropped audio, without it 10 draws in
-	 * 6461 frames at a third less CPU. */
-	return tag && (!strcmp(tag, "NDS") || !strcmp(tag, "SATURN"));
+	 * 6461 frames at a third less CPU. And the Nintendo 64 (plorpos-0spp.12.1.3.1):
+	 * Diatom keeps no rewind while a core holds a hardware context
+	 * (plorpos-0spp.1.3), so a Rewind hotkey would do nothing. */
+	return tag && (!strcmp(tag, "NDS") || !strcmp(tag, "SATURN") || !strcmp(tag, "N64"));
 #else
 	(void)tag;
 	return false;

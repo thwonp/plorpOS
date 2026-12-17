@@ -398,6 +398,11 @@ Game Overrides) or per console (<Shelf> Defaults).
 - The Saturn's default, the same on every device: A on **B**, B on **A**, C on
   **R1**; X on **Y**, Y on **X**, Z on **L1**; L on **L2**, R on **R2**. A
   three-button game (A, B, C) is easier with C moved to **Y** or **X**.
+- The Nintendo 64's default (arqN64's own): A on **B**, B on **Y**, C-Down on
+  **A**, C-Left on **X**, Z on **L2**, L on **L1**, R on **R1**; the right
+  stick is the C buttons. On a unit without sticks (the plain Brick), hold
+  **START** and press a direction to make the D-pad the control stick, and
+  again to switch back (arqN64's Control Swap).
 - A on a row, then the button that should send it. A button moved leaves its
   old row; a button on no row sends nothing.
 - **X** clears a row. **Reset to Default** puts them back.

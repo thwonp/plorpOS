@@ -78,6 +78,9 @@ plorpos_files() {
 	if grep -q '^sys|[^|]*|[^|]*|yabanjin|' "$_p/systems.cfg"; then
 		cp "$ROOT/LICENSE-yabanjin.txt" "$_p/"  # Yabanjin's GPL-2.0 text, its yabause/COPYING (plorpos-0spp.16)
 	fi
+	if grep -q '^sys|[^|]*|[^|]*|arq_n64|' "$_p/systems.cfg"; then
+		cp "$ROOT/LICENSE-arqn64.txt" "$_p/"    # arqN64's GPL-2.0 text, its LICENSE (plorpos-0spp.12.1.3.1)
+	fi
 	if grep -q '^sys|[^|]*|[^|]*|fake08|' "$_p/systems.cfg"; then
 		cp "$ROOT/LICENSE-fake08.md" "$_p/"     # fake08's MIT notice and its components' terms
 	fi
@@ -105,7 +108,7 @@ plorpos_files() {
 	done
 	if [ -n "$_missing" ]; then
 		echo "payload: systems.cfg needs cores that vendor/ does not have:$_missing" >&2
-		echo "payload: run mk/fetch-vendor.sh (armgba16: mk/fetch-armgba16-core.sh, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh)" >&2
+		echo "payload: run mk/fetch-vendor.sh (armgba16: mk/fetch-armgba16-core.sh, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh, arq_n64: mk/build-arqn64-core.sh)" >&2
 		exit 1
 	fi
 }

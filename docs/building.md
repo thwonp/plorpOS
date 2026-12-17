@@ -34,6 +34,7 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/fetch-arqsnes-core.sh` | SNES, second core (all but the Flip) | `vendor/cores-brick` |
 | `mk/build-pokedaisy-gba-core.sh`, `-gbc-core.sh`, `-ds-core.sh` | PokeDaisy | `vendor/cores-brick` |
 | `mk/build-yabanjin-core.sh` | Saturn (Yabanjin) | `vendor/cores-brick` |
+| `mk/build-arqn64-core.sh` | Nintendo 64 (arqN64 + our PowerVR patches; A133P only) | `vendor/cores-brick` |
 
 The buildbot versions of pcsx_rearmed, fbneo and fake08 need a newer glibc
 than the Brick's 2.33; that is why they are built.
@@ -77,6 +78,7 @@ To train again (a new source pin needs a new profile):
 
 Every payload also needs a diatom built for the same platform: `DIATOM_ELF`,
 default `../diatom/build/<platform>/diatom` (Flip: `../diatom-miyoo/...`).
+Release payloads are built with `DIATOM_ELF` from diatom main: the Brick's Nintendo 64 needs its hardware render (diatom 11b798c), and a diatom without it runs N64 at 31-39 fps.
 
 | Device | Sysroot | Extra prerequisites | Build and package |
 |---|---|---|---|

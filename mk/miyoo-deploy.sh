@@ -66,12 +66,13 @@ rm -rf "$S"; mkdir -p "$S"
 # (user, 2026-11-04: mGBA lagged in play even at 1.2 GHz); both Neo Geo Pockets on
 # RACE (2.6-2.9x cheaper per frame than Beetle NeoPop; user, 2026-11-10, accepting
 # that one prototype, Cool Cool Jam, does not draw on it - plorpos-f1p.62.3.11).
-# No Saturn: Yabanjin is aarch64-only (owner, plorpos-0spp.16).
+# No Saturn: Yabanjin is aarch64-only (owner, plorpos-0spp.16). No Nintendo 64: A133P only (plorpos-0spp.12.1.3.1).
 flip_cfg() {
 	sed -e 's/^\(sys|Game Boy Advance|[^|]*|\)armgba|/\1gpsp|/' \
 	    -e 's/^\(sys|Neo Geo Pocket[^|]*|[^|]*|\)mednafen_ngp|/\1race|/' \
 	    -e 's/^\(sys|SNES|[^|]*|\)snes9x2010|/\1snes9x2005_plus|/' \
 	    -e '/^sys|Saturn|/d' \
+	    -e '/^sys|Nintendo 64|/d' \
 	    "$ROOT/config/systems.cfg" > "$1"
 }
 # The Flip's card art: shrink-only to the focused card's frame area. The classic
