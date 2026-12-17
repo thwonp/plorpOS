@@ -2465,9 +2465,17 @@ gesture gesture_read(void) { return GESTURE_NONE; }
  * (plorpos-0spp.29). d_peer_keep: it died ERRORing before RUNNING, a game that
  * would not load; the resident is alive and idle, not saving, so it stays. */
 static pid_t d_peer_pid;
-static bool  d_peer_keep, d_cleared = true;
+static bool  d_peer_keep, d_dead;
 
-bool plat_resident_cleared(void) { return d_cleared; }
+/* After a RES_DEAD: true once the old emulator is really gone, so a one-shot
+ * may run. Each call while it is not sends SIGKILL again. */
+bool plat_resident_cleared(void)
+{
+	if (!d_dead || d_peer_pid <= 0) return true;
+	if (pw_gone(d_peer_pid)) { d_dead = false; return true; }
+	kill(d_peer_pid, SIGKILL);
+	return false;
+}
 
 static int diatom_wait(void)
 {
@@ -2723,14 +2731,12 @@ int plat_resident_wait(void)
 	/* RES_DEAD sends the launcher to the one-shot fallback, which must not
 	 * run beside the first emulator: a TERM or KILL is a request, and one
 	 * still writing its exit save (or already EOF'd, mid-teardown) holds the
-	 * card, the GL context and the audio. Wait for it to be gone; if it will
-	 * not go, say so and the caller starts nothing (plorpos-0spp.29). */
-	d_cleared = true;
-	if (r == RES_DEAD && !d_peer_keep && d_peer_pid > 0) {
-		d_cleared = pw_kill_wait(d_peer_pid, 10000);
-		if (!d_cleared)
-			fprintf(stderr, "resident emulator (pid %ld) will not die\n", (long)d_peer_pid);
-	}
+	 * card, the GL context and the audio. SIGKILL and give it a second, with
+	 * nothing drawn - its presenter dies with it, and the launcher drawing
+	 * while it lives is the display wedge. Anything slower is the caller's:
+	 * plat_resident_cleared, polled under a notice (plorpos-0spp.29). */
+	d_dead = r == RES_DEAD && !d_peer_keep && d_peer_pid > 0;
+	if (d_dead) pw_kill_wait(d_peer_pid, 1000);
 #if defined(PLATFORM_RGDS)
 	{
 		extern bool rgds_game_top;

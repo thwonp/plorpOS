@@ -247,8 +247,9 @@ typedef struct {
 } plat_game;
 bool plat_resident_send(const plat_game *g);
 int  plat_resident_wait(void);
-/* After a RES_DEAD: the old emulator is really gone, so a one-shot may run.
- * False: it would not die inside 10 s - start nothing (plorpos-0spp.29). */
+/* After a RES_DEAD: true once the old emulator is really gone, so a one-shot
+ * may run; poll it (it re-sends SIGKILL) and give up on a clock
+ * (plorpos-0spp.29). */
 bool plat_resident_cleared(void);
 bool plat_resident_running(void);
 /* Diatom has said EXIT or PAUSED, unread (or is gone): see platform.c. */
