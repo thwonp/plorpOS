@@ -2,6 +2,7 @@
 /* The game info screen's rows. See src/game_menu.h. */
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "game_menu.h"
 #include "shaderlist.h"
@@ -100,6 +101,57 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	return n;
 }
 
+static const core_setting CORE_SETTINGS[] = {
+	/* Every row's list stops at what the weakest device that has the core can push at a playable speed; a higher one is
+	 * for a player who wants it. Defaults are the cores' own (db.c has the A133P's 320x240). */
+	/* Flycastrophe renders at the height in the option; 640x480 is its own default, and 320x240 is the A133P's (db.c). */
+	{ "DC", "Resolution (next launch)", "coreopt.DC.reicast_internal_resolution", "640x480", 3,
+	  { "320x240", "640x480", "960x720" }, { "320x240", "640x480", "960x720" } },
+	/* arqN64's GL scale (arq_n64_resolution; its Auto fits the display, which is not a number to pick). Native is its own
+	 * default and nothing is shipped over it. */
+	{ "N64", "Resolution (next launch)", "coreopt..arq_n64_resolution", "1", 3,
+	  { "1", "2", "3" }, { "Native", "2x", "3x" } },
+	/* On, Auto of arqN64's own list is left out: it is Native only and not the player's question. Global key, seeded
+	 * "disabled" (db.c), so no row is added. */
+	{ "N64", "Edge Coverage (next launch)", "coreopt..arq_n64_gl_coverage", "disabled", 2,
+	  { "disabled", "enabled" }, { "Off", "On" } },
+	/* PPSSPP's own default is 1x; no row is shipped over it. */
+	{ "PSP", "Resolution (next launch)", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 3,
+	  { "480x272", "960x544", "1440x816" }, { "1x (480x272)", "2x (960x544)", "3x (1440x816)" } },
+};
+
+const core_setting *core_setting_for(const char *tag, int n)
+{
+	size_t i;
+
+	for (i = 0; tag && i < sizeof CORE_SETTINGS / sizeof CORE_SETTINGS[0]; i++)
+		if (!strcmp(tag, CORE_SETTINGS[i].tag) && n-- == 0) return &CORE_SETTINGS[i];
+	return NULL;
+}
+
+static int cs_index(const core_setting *cs, const char *stored)
+{
+	int i;
+
+	for (i = 0; stored && i < cs->n; i++) if (!strcmp(stored, cs->val[i])) return i;
+	return -1;
+}
+
+const char *core_setting_name(const core_setting *cs, const char *stored)
+{
+	int i = cs_index(cs, stored ? stored : cs->dflt);
+
+	return i >= 0 ? cs->name[i] : stored;
+}
+
+const char *core_setting_step(const core_setting *cs, const char *stored, int d)
+{
+	int i = cs_index(cs, stored ? stored : cs->dflt);
+
+	if (i < 0) i = cs_index(cs, cs->dflt);
+	return cs->val[((i + d) % cs->n + cs->n) % cs->n];
+}
+
 int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 {
 #define V(x) ((x) ? (x) : GO_DEFAULT)
@@ -130,7 +182,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
 		"Continue", "Save", "Load", "Display Mode", "Display", SHADER_LABEL, "Palette", "Disc",
-		"Achievements", "Hotkeys", "Stylus Stick", "Reset", "Save and Quit"
+		"Achievements", "Hotkeys", "Stylus Stick", "", "", "Reset", "Save and Quit"
 	};
 	int i;
 
@@ -164,6 +216,11 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	/* Under Hotkeys, where Stylus Mode is bound: which stick is the stylus. */
 	out[GM_STYLUS].value = u->stylus ? u->stylus : "None";
 	out[GM_STYLUS].live  = u->stylus != NULL;
+	/* Under Stylus Stick, only on a system whose core has one (plorpos-0spp.27, .18). */
+	for (i = 0; i < 2; i++) {
+		if (u->coreset_label[i]) out[GM_CORESET + i] = (menu_row){ u->coreset_label[i], u->coreset_value[i], true };
+		else out[GM_CORESET + i].live = false;
+	}
 
 	/* Most of a library has no set, and a row that says so plainly is better
 	 * than one that is missing: "none" answers the question the player opened
@@ -184,7 +241,7 @@ int gm_compact(menu_row *rows, int n, int *ids)
 	int i, k = 0;
 
 	for (i = 0; i < n; i++) {
-		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_DISC || i == GM_STYLUS) && !rows[i].live)
+		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_DISC || i == GM_STYLUS || i == GM_CORESET || i == GM_CORESET2) && !rows[i].live)
 			continue;
 		rows[k] = rows[i];
 		ids[k++] = i;

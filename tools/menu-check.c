@@ -640,6 +640,35 @@ static void system_menu(void)
 		   !strcmp(rows[3].label, "Governor") && !strcmp(val(&rows[3]), "ondemand") && rows[3].live,
 		   "Governor between Shader and Hotkeys");
 		u.governor = NULL;
+
+		/* A system's core setting (plorpos-0spp.27, .18): the last row. */
+		u.coreset_label[0] = "Resolution (next launch)"; u.coreset_value[0] = "Native";
+		u.coreset_label[1] = "Edge Coverage (next launch)"; u.coreset_value[1] = "Off";
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(n == 6 && ids[4] == SD_CORESET && ids[5] == SD_CORESET2 && rows[5].live && !strcmp(val(&rows[5]), "Off"),
+		   "a Nintendo 64 shelf's Resolution and Edge Coverage, last");
+		u.coreset_label[0] = u.coreset_label[1] = u.coreset_value[0] = u.coreset_value[1] = NULL;
+	}
+
+	/* The core settings: what a database row says, and the step to the next. */
+	{
+		const core_setting *dc = core_setting_for("DC", 0), *n64 = core_setting_for("N64", 1), *psp = core_setting_for("PSP", 0);
+
+		printf("core settings:\n");
+		ck(dc && n64 && psp && !core_setting_for("PS", 0) && !core_setting_for(NULL, 0) && !core_setting_for("DC", 1) &&
+		   core_setting_for("N64", 0) && !core_setting_for("N64", 2), "Dreamcast and PSP have one, N64 two; nothing else");
+		ck(!strcmp(core_setting_name(psp, NULL), "1x (480x272)") && !strcmp(core_setting_step(psp, NULL, 1), "960x544"),
+		   "PSP: 1x, 2x, 3x");
+		ck(!strcmp(core_setting_name(dc, NULL), "640x480"), "no row: the core's own 640x480");
+		ck(!strcmp(core_setting_name(dc, "320x240"), "320x240"), "a row says its own");
+		ck(!strcmp(core_setting_step(dc, NULL, 1), "960x720") && !strcmp(core_setting_step(dc, "960x720", 1), "320x240") &&
+		   !strcmp(core_setting_step(dc, "320x240", -1), "960x720"), "Resolution steps and wraps");
+		ck(!strcmp(core_setting_step(dc, "1280x960", 1), "960x720"), "and from a value the list lacks, steps from the default");
+		ck(!strcmp(core_setting_name(n64, NULL), "Off") && !strcmp(core_setting_name(n64, "enabled"), "On"),
+		   "Edge Coverage: Off, On");
+		ck(!strcmp(core_setting_step(n64, NULL, 1), "enabled") && !strcmp(core_setting_step(n64, "enabled", 1), "disabled"),
+		   "and turns over");
+		ck(!strcmp(core_setting_name(n64, "auto"), "auto"), "an Auto set by hand still reads as itself");
 	}
 
 	/* The governor table (plorpos-6u0z): ondemand where every core measured
@@ -1219,13 +1248,19 @@ static void ingame_rows(void)
 	u.dmode = "Native"; u.earned = 12; u.total = 40;
 	u.nds = false; u.fill = NULL;
 	u.shader = "Real LCD"; u.shaders = true; u.palette = "GB Pocket";
-	u.disc = "Disc 2"; u.stylus = NULL;
+	u.disc = "Disc 2"; u.stylus = NULL; u.coreset_label[0] = u.coreset_label[1] = u.coreset_value[0] = u.coreset_value[1] = NULL;
 	n = gm_rows(&u, rows, &b);
 
 	printf("in-game menu, a game with a set:\n");
 	ck(n == GM_ROWS, "every row is built");
-	ck(GM_STYLUS == GM_HOTKEYS + 1 && GM_RESET == GM_STYLUS + 1 && !rows[GM_STYLUS].live,
-	   "Stylus Stick sits between Hotkeys and Reset, passed over when it does not apply");
+	ck(GM_STYLUS == GM_HOTKEYS + 1 && GM_CORESET == GM_STYLUS + 1 && GM_CORESET2 == GM_CORESET + 1 && GM_RESET == GM_CORESET2 + 1 && !rows[GM_STYLUS].live,
+	   "Stylus Stick, then the core's setting, sit between Hotkeys and Reset, passed over when they do not apply");
+	ck(!rows[GM_CORESET].live, "no core setting on most systems");
+	u.coreset_label[0] = "Resolution (next launch)"; u.coreset_value[0] = "640x480";
+	gm_rows(&u, rows, &b);
+	ck(rows[GM_CORESET].live && !strcmp(rows[GM_CORESET].label, "Resolution (next launch)") &&
+	   !strcmp(val(&rows[GM_CORESET]), "640x480"), "a Dreamcast game's Resolution says so and is a stop");
+	u.coreset_label[0] = u.coreset_label[1] = u.coreset_value[0] = u.coreset_value[1] = NULL;
 	u.stylus = "Right Stick";
 	gm_rows(&u, rows, &b);
 	ck(rows[GM_STYLUS].live && !strcmp(val(&rows[GM_STYLUS]), "Right Stick"), "and says which stick when it does");
@@ -1267,7 +1302,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[GM_HOTKEYS].label, "Hotkeys"), "Hotkeys is there");
 	ck(rows[GM_HOTKEYS].live, "and is reachable");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 2, "every row but Stylus Stick and the DS's Display (not a DS game) is a stop");
+	ck(k == GM_ROWS - 4, "every row but Stylus Stick, the core's settings and the DS's Display (not a DS game) is a stop");
 
 	u.earned = 0; u.total = 0;
 	n = gm_rows(&u, rows, &b);
@@ -1275,7 +1310,7 @@ static void ingame_rows(void)
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "none"), "Achievements says none");
 	ck(!rows[GM_CHEEVOS].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 3, "so the cursor steps over it");
+	ck(k == GM_ROWS - 5, "so the cursor steps over it");
 	ck(!holds(got, k, GM_CHEEVOS), "and never rests on it");
 	ck(holds(got, k, GM_QUIT) && holds(got, k, GM_CONTINUE),
 	   "the rows either side of it still work");
@@ -1307,7 +1342,7 @@ static void ingame_rows(void)
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 5, "Display (the DS's), Shader, Palette, Disc and Stylus Stick are not drawn at all");
+		ck(m == GM_ROWS - 7, "Display (the DS's), Shader, Palette, Disc, Stylus Stick and the core's settings are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1324,14 +1359,14 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 3 && ids[GM_PALETTE - 1] == GM_PALETTE &&
+		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_PALETTE &&
 		   ids[GM_DISC - 1] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Disc");
 
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 3 && ids[GM_PALETTE - 1] == GM_DISC &&
+		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_DISC &&
 		   !strcmp(rows[GM_PALETTE - 1].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
 	}

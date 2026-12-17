@@ -380,6 +380,8 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	if (u->governor) { ids[n] = SD_GOVERNOR; out[n++] = (menu_row){ "Governor", u->governor, true }; }
 	if (u->overrides) { ids[n] = SD_HOTKEYS; out[n++] = (menu_row){ "Hotkeys", NULL, true }; }
 	if (u->palette)   { ids[n] = SD_PALETTE; out[n++] = (menu_row){ "Palette", u->palette, true }; }
+	for (int i = 0; i < 2; i++)
+		if (u->coreset_label[i]) { ids[n] = (sd_row)(SD_CORESET + i); out[n++] = (menu_row){ u->coreset_label[i], u->coreset_value[i], true }; }
 	return n;
 }
 

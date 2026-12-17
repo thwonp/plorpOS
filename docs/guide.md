@@ -287,6 +287,7 @@ On Favorites the menu is only Sort By.
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
 | **Palette** | Game Boy / Game Boy Color: the starting palette |
+| **Resolution**, **Edge Coverage** | Dreamcast, PSP and Nintendo 64 (Edge Coverage: N64 only) - [below](#render-settings) |
 
 Changes save at once. A game with its own value keeps it whatever the default
 does later.
@@ -360,8 +361,17 @@ MENU in a game:
 | **Achievements** | the game's list |
 | **Hotkeys** | below |
 | **Stylus Stick** | DS on a two-stick unit: which stick moves the stylus |
+| **Resolution**, **Edge Coverage** | Dreamcast, PSP and Nintendo 64: see below |
 | **Reset** | restart the game |
 | **Save and Quit** | write the autosave and go back to the shelf |
+
+<a id="render-settings"></a>
+**Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 1x / 2x / 3x, Nintendo 64
+Native / 2x / 3x) trades sharpness for speed; pick a lower one if a game
+stutters. **Edge Coverage** (Nintendo 64, Off / On) smooths polygon edges the
+way the console did, and costs speed. Both are per system, not per game, and
+take effect the next time you start a game: the row says "(next launch)". The
+Brick, Zero 40 and Zero 28 start Dreamcast at 320x240.
 
 - SELECT in this menu opens Muse+; the game waits paused.
 - Native PICO-8: Continue, Display Mode, Reset, Splore, Quit. Its Display Mode

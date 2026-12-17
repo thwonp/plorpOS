@@ -850,6 +850,23 @@ static void palette_default_save(const char *tag, int i)
 	db_set_str(db_lib(), key, gbpal_label(i));
 }
 
+/* A system's core setting (game_menu.h core_setting): the core option's row in the library database, read by the core
+ * at its next launch. coreset_stored is NULL when there is no row. */
+static const char *coreset_stored(const core_setting *cs)
+{
+	static char v[32];
+
+	return db_get_str(db_lib(), cs->key, v, sizeof v, NULL) ? v : NULL;
+}
+
+static const char *coreset_value(const core_setting *cs) { return core_setting_name(cs, coreset_stored(cs)); }
+
+static void coreset_step(const core_setting *cs, int d)
+{
+	db_set_str(db_lib(), cs->key, core_setting_step(cs, coreset_stored(cs), d));
+	plat_coreopts_reload();   /* the launch after this one passes it */
+}
+
 static int palette_of(app *a, int sys, const game_entry *g)
 {
 	char key[LIB_PATH + 32], name[CFG_STR];
@@ -8727,6 +8744,14 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.nds        = is_nds_tag(sc->tag);
 		u.fill       = ds_fill_shown(sc->tag) ? ds_fill_label() : NULL;
 		u.palette    = gb_palette_tag(sc->tag) ? gbpal_label(palette_default_of(sc->tag)) : NULL;
+		{
+			for (int i = 0; i < 2; i++) {
+				const core_setting *cs = core_setting_for(sc->tag, i);
+
+				u.coreset_label[i] = cs ? cs->label : NULL;
+				u.coreset_value[i] = cs ? coreset_value(cs) : NULL;
+			}
+		}
 		u.overrides  = !is_ports(sc);
 		u.ports      = is_ports(sc);
 		u.core_game  = alt_core(sc) >= 0;
@@ -12095,6 +12120,7 @@ static int menu_shelf_width(app *a)
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
 				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
 				      : ids[j] == SD_PALETTE ? GBPAL_COUNT : ids[j] == SD_FILL ? 3
+				      : ids[j] >= SD_CORESET ? core_setting_for(a->sys.systems[i].tag, ids[j] - SD_CORESET)->n
 				      : ids[j] == SD_CORE ? (c >= 0 ? alt_n(c) : is_pico8(&a->sys.systems[i]) ? 2 : 0) : 0;
 				const char *keep = d[j].value;
 
@@ -12104,6 +12130,7 @@ static int menu_shelf_width(app *a)
 					           : ids[j] == SD_GOVERNOR ? GOV_NAME[k]
 					           : ids[j] == SD_PALETTE ? gbpal_label(k)
 					           : ids[j] == SD_FILL ? FILL_LABEL[k]
+					           : ids[j] >= SD_CORESET ? core_setting_for(a->sys.systems[i].tag, ids[j] - SD_CORESET)->name[k]
 					           : c >= 0 ? alt_core_label(c, k) : ENGINE_LABEL(k);
 					mw = menu_measure(d, dn, dh);
 					if (mw > w) w = mw;
@@ -15643,6 +15670,13 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 		if (d) palette_default_save(sc->tag, (palette_default_of(sc->tag) + d + GBPAL_COUNT) % GBPAL_COUNT);
 		else default_palette_screen(a, sys);
 		break;
+	case SD_CORESET:
+	case SD_CORESET2: {
+		const core_setting *cs = core_setting_for(sc->tag, c->ids[sel] - SD_CORESET);
+
+		if (cs) coreset_step(cs, d ? d : 1);
+		break;
+	}
 	case SD_HOTKEYS:
 		if (!d) hotkeys_screen(a, NULL, sc->tag, NULL, HK_SHELF, a->tint);   /* as Defaults' follow_tint */
 		break;
@@ -16763,6 +16797,17 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 			u.stylus = db_get_int(db_dev(), "stylusstick", 1) ? "Right Stick" : "Left Stick";
 	}
 #endif
+	{
+		sysview *sv = &a->view[a->sys_cursor];
+		int o = shelf_owner(a, a->sys_cursor, sv->cursor);
+
+		for (int i = 0; i < 2; i++) {
+			const core_setting *cs = core_setting_for(a->sys.systems[o].tag, i);
+
+			u.coreset_label[i] = cs ? cs->label : NULL;
+			u.coreset_value[i] = cs ? coreset_value(cs) : NULL;
+		}
+	}
 	u.disc   = g_disc.count > 1 ? g_disc.label : NULL;
 	u.earned = chv_earned();
 	u.total  = chv_count();
@@ -23673,6 +23718,17 @@ static int gm_width(app *a)
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
+	for (int i = 0; i < 2; i++) {
+		sysview *sv = &a->view[a->sys_cursor];
+		const core_setting *cs = core_setting_for(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag, i);
+
+		for (k = 0; cs && rows[GM_CORESET + i].live && k < cs->n; k++) {
+			int mw;
+			rows[GM_CORESET + i].value = cs->name[k];
+			mw = gm_measure(rows);
+			if (mw > w) w = mw;
+		}
+	}
 	/* And every shader name, for the same reason: picking one must not
 	 * resize the panel the player comes back to. */
 	for (k = 0; k < a->shaders.count && rows[GM_SHADER].live; k++) {
@@ -24367,6 +24423,15 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 
 		db_set_int(db_dev(), "stylusstick", right);
 		plat_resident_line("SETSTYLUSSTICK\tstick=%s", right ? "right" : "left");
+		return MENU_STAY;
+	}
+	/* The core's own setting (Dreamcast Resolution, N64 Edge Coverage): kept now, read by the core at its next launch -
+	 * none of the three cores re-creates its renderer under a running game, so there is nothing to send it. */
+	if ((sel == GM_CORESET || sel == GM_CORESET2) && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		sysview *sv = &a->view[a->sys_cursor];
+		const core_setting *cs = core_setting_for(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag, sel - GM_CORESET);
+
+		if (cs) coreset_step(cs, key == IN_LEFT ? -1 : 1);
 		return MENU_STAY;
 	}
 	if (key != IN_ACCEPT) return MENU_STAY;

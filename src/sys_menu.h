@@ -171,7 +171,7 @@ static inline sm_row sm_row_at(bool reset, int i) { return (sm_row)(!reset && i 
  * than one; Palette a Game Boy shelf's; Hotkeys (Turbo Assignments inside it,
  * plorpos-5tm.26) only where diatom plays. sys_menu_defaults_build says which
  * rows are there. */
-typedef enum { SD_CORE, SD_DISPLAY, SD_FILL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE,
+typedef enum { SD_CORE, SD_DISPLAY, SD_FILL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE, SD_CORESET, SD_CORESET2,
                SD_ROWS } sd_row;
 
 /* The CPU governor a game plays at (plorpos-6u0z): the H700 family pinned
@@ -351,6 +351,7 @@ typedef struct {
 	 * the same, as on the Brick (plorpos-6ei.13, .17). */
 	bool        nds;
 	const char *palette;     /* a Game Boy shelf's Default Palette; NULL elsewhere */
+	const char *coreset_label[2], *coreset_value[2];   /* the core's setting the player may change (game_menu.h core_setting); NULL elsewhere */
 	bool        overrides;   /* diatom plays this shelf: Reset Overrides, Hotkeys and Turbo are listed */
 	bool        ports;       /* Ports: run natively, so no Display Mode or Shader in its Defaults */
 	bool        core_game;   /* a game here can pick its own core (main.c ALT_CORES; not PICO-8) */
