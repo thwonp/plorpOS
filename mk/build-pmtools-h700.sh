@@ -24,6 +24,10 @@ if [ "${1:-}" = zero40 ]; then
 	OUT=$ROOT/build/zero40
 	SDLDIR=/usr/magicx/lib
 fi
+# Needs the SDL2_mixer build first (checked up front, before any download or container run):
+for f in libSDL2_mixer-2.0.so.0 SDL2_mixer-LICENSE.txt; do
+	[ -f "$H700/$f" ] || { echo "build-pmtools-h700.sh: missing $H700/$f. Run mk/build-sdl2mixer-h700.sh first (after mk/build-sdl2-armhf.sh)." >&2; exit 1; }
+done
 DL=$H700/pmtools-dl
 PY_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
 PY_SHA=bb4b6392670c5d3f93876996fcaa19858a4a413a0c7720144c18b0d6f1f0db2d
@@ -70,7 +74,6 @@ if [ "$SDLDIR" = /usr/magicx/lib ]; then
 fi
 # PortMaster's own GUI (pugwash, pysdl2) needs SDL2_mixer, which BaseOS lacks:
 # mk/build-sdl2mixer-h700.sh. pysdl2 asks for the name "SDL2_mixer".
-[ -f "$H700/libSDL2_mixer-2.0.so.0" ] || { echo "no $H700/libSDL2_mixer-2.0.so.0; run: mk/build-sdl2mixer-h700.sh" >&2; exit 1; }
 cp "$H700/libSDL2_mixer-2.0.so.0" "$DL/tree/lib/"
 ln -s libSDL2_mixer-2.0.so.0 "$DL/tree/lib/libSDL2_mixer.so"
 mkdir -p "$DL/tree/lib/licenses/SDL2_mixer"
