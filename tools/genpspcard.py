@@ -41,7 +41,11 @@ OUT = args[0] if args else os.path.join(L.ROOT, "res", "cards", "classic", "PSP.
 # nub (.12,.74); face diamond (.891,.45) 17.5 % wide. The photos' bottom strip
 # (PS, volume, logo, Select, Start) is left out: plain body.
 BW = 560
-BH = BW / 2.36
+# The photos' body ends .144 of its height below the screen, the strip row
+# included. Without the strip that band is dead weight, so the body ends at
+# v .931 of the photo's height (a .075 band, as at the top): aspect 2.54.
+SQ = .931
+BH = BW / 2.36 * SQ
 X0, Y0 = 320 - BW / 2, 298 - BH / 2
 
 
@@ -54,13 +58,18 @@ def main():
     c = L.Card(acc)
     stock = L.STOCK
     # Side inset (fraction of width) by row (fraction of height): the corners.
-    inset = [(0, .115), (.05, .075), (.1, .053), (.2, .028), (.3, .013), (.5, 0),
-             (.7, .012), (.85, .042), (.95, .075), (1, .115)]
+    # Measured on all three photos (they agree to .003): the silhouette is the
+    # same at the top and the bottom. inset = side inset as a fraction of the
+    # width at a distance d from the nearest edge (fraction of the height).
+    T = [(0, .105), (.02, .083), (.04, .073), (.06, .066), (.1, .053), (.15, .039),
+         (.2, .028), (.3, .012), (.5, 0)]
+    inset = T + [(1 - d, i) for d, i in reversed(T[:-1])]
+
     def side(sign):
         pts = [(i, v) for v, i in inset]
         pts = [pts[0]] + pts + [pts[-1]]          # pad the ends for the open spline
         sm = L.smooth(pts, 10, closed=False)
-        return [P(i if sign < 0 else 1 - i, v) for i, v in sm[10:-10] if True]
+        return [P(i if sign < 0 else 1 - i, v) for i, v in sm[10:-10]]
     right = side(1)
     left = list(reversed(side(-1)))
     outline = right + left
@@ -78,24 +87,28 @@ def main():
         hole = btn = stock
         glyph = acc
         c.poly(outline, body)
-    # The pale pieces on the top corners.
+    # L1/R1: thin caps over the top shoulders, a little proud of the top edge,
+    # following the corner curve and fading out at the screen's edge.
+    cap = L.mix(acc, (205, 214, 232), 0.62)
     for sx in (0, 1):
-        pts = [(.106, 0), (.2, 0), (.212, .075), (.062, .075)]
-        c.poly([P(u if sx == 0 else 1 - u, v) for u, v in pts], face)
+        pts = [(.215, -.012), (.16, -.02), (.115, -.018), (.085, .015), (.062, .06),
+               (.05, .1), (.072, .095), (.092, .055), (.125, .02), (.17, .004), (.215, 0)]
+        for flip in (0, 1):
+            c.poly(L.smooth([P(u if sx == 0 else 1 - u, 1 - v if flip else v) for u, v in pts], 6), cap)
 
     # Screen.
-    (ax, ay), (bx, by) = P(.211, .070), P(.789, .856)
+    (ax, ay), (bx, by) = P(.211, .075), P(.789, .919)
     c.rrect(ax, ay, bx, by, 2, hole)
 
     # D-pad (cross, 15 % of the width) and nub (r 3.7 %).
-    lx, ly = P(.115, .45)
+    lx, ly = P(.115, .483)
     arm, t = .0745 * BW, .026 * BW
     c.d.rectangle([(lx - t) * L.SS, (ly - arm) * L.SS, (lx + t) * L.SS, (ly + arm) * L.SS], fill=btn + (255,))
     c.d.rectangle([(lx - arm) * L.SS, (ly - t) * L.SS, (lx + arm) * L.SS, (ly + t) * L.SS], fill=btn + (255,))
-    nx, ny = P(.12, .74)
+    nx, ny = P(.12, .795)
     c.circle(nx, ny, .034 * BW, btn)
     # Face buttons: spacing 6.4 % of the width, radius 3.1 %.
-    fx, fy = P(.891, .45)
+    fx, fy = P(.891, .483)
     g, r = .064 * BW, .031 * BW
     for dx, dy in ((0, -g), (g, 0), (0, g), (-g, 0)):
         c.circle(fx + dx, fy + dy, r, btn)
