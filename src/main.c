@@ -26826,7 +26826,7 @@ static void singles_cover(void)
  * and for now when Muse is playing from it. Never Singles, never a book. The
  * player is not up at the first scan of a boot, so this happens a moment
  * after, one album at a time, from the main loop. */
-typedef struct { char dir[LIB_PATH]; unsigned asked; bool done; } flat_album;
+typedef struct { char dir[LIB_PATH]; unsigned asked, generation; bool done, deferred; } flat_album;
 static flat_album *g_flat;
 static int         g_nflat;
 static bool        g_muse_moved;            /* something moved: read it again */
@@ -26923,7 +26923,7 @@ static bool flat_albums_waiting(void)
 	int i;
 
 	for (i = 0; i < g_nflat; i++)
-		if (!g_flat[i].done) return true;
+		if (!g_flat[i].done && !g_flat[i].deferred) return true;
 	return false;
 }
 
@@ -26939,9 +26939,16 @@ static void muse_file_albums(void)
 		for (i = 0; i < g_nflat; i++) {
 			int r;
 
-			if (g_flat[i].done || strcmp(g_flat[i].dir, dir)) continue;
+			if (g_flat[i].done || g_flat[i].deferred || strcmp(g_flat[i].dir, dir)) continue;
 			r = name[0] ? file_album(dir, name) : 0;
-			if (r < 0) { g_flat[i].asked = 0; break; }   /* playing: ask later */
+			if (r < 0) {
+				/* A paused queue can own this album indefinitely. Let
+				 * other albums finish and retry only on queue replacement. */
+				g_flat[i].asked = 0;
+				g_flat[i].deferred = true;
+				g_flat[i].generation = musec_queue_generation();
+				break;
+			}
 			g_flat[i].done = true;
 			if (r > 0) g_muse_moved = true;
 			break;
@@ -26950,6 +26957,10 @@ static void muse_file_albums(void)
 	 * seconds for an answer lost with the player. */
 	for (i = 0; i < g_nflat; i++) {
 		if (g_flat[i].done) continue;
+		if (g_flat[i].deferred) {
+			if (g_flat[i].generation == musec_queue_generation()) continue;
+			g_flat[i].deferred = false;
+		}
 		if (g_flat[i].asked && now - g_flat[i].asked < 5000) return;
 		if (musec_artist_ask(g_flat[i].dir)) g_flat[i].asked = now ? now : 1;
 		return;
