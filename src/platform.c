@@ -112,6 +112,9 @@ static int coreopt_nth(const char *tag, int want, const char **out)
 	return 0;
 }
 
+/* The library's coreopt.* rows have changed (the launcher wrote one): read them again at the next launch. */
+void plat_coreopts_reload(void) { ncoreopts = -1; }
+
 int plat_coreopt_count(const char *tag)
 {
 	int n = 0;

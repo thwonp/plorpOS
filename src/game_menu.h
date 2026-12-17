@@ -101,6 +101,31 @@ typedef struct {
  * two rows that need one say so instead of quietly doing nothing. */
 int gi_rows(menu_row *out, const game_info *gi, bool net);
 
+/* ---------- core settings (plorpos-0spp.27, .18) -----------------------------
+ *
+ * A setting of the system's core that is the player's to change: kept as the
+ * core option's own row in the library database (`key`, the coreopt.* rows the
+ * launcher passes at every launch) and so read by the core at its next launch.
+ * All three GL cores read these when their renderer is created and size
+ * the picture then, so no SETOPT could change a game already running. Shown in the in-game menu and <Shelf>
+ * Defaults, the same value in both. */
+typedef struct {
+	const char *tag;             /* the system */
+	const char *label;           /* the row */
+	const char *key;             /* the db key */
+	const char *dflt;            /* the core's value when there is no row */
+	int         n;
+	const char *val[3];          /* the core's values... */
+	const char *name[3];         /* ...and what the row says for each */
+} core_setting;
+
+/* The system's i'th setting (0, 1); NULL: no more. */
+const core_setting *core_setting_for(const char *tag, int i);
+/* The row's value for what the database holds (NULL: no row): its name, or the value itself if the list does not know it. */
+const char *core_setting_name(const core_setting *cs, const char *stored);
+/* The value after `stored` in the list, d steps on. */
+const char *core_setting_step(const core_setting *cs, const char *stored, int d);
+
 /* ---------- Game Overrides (plorpos-bn9.5) ---------------------------------
  *
  * The X menu's per-game settings: each row "Shelf Default" until the game has
@@ -135,7 +160,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids);
 
 typedef enum {
 	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_DISC,
-	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_QUIT,
+	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_CORESET, GM_CORESET2, GM_RESET, GM_QUIT,
 	GM_ROWS
 } gm_row;
 
@@ -148,6 +173,7 @@ typedef struct {
 	bool        shaders;  /* a list to pick from - the GKD's, never a Brick's */
 	const char *palette;  /* this game's palette; NULL: not a Game Boy game (plorpos-gkd.76) */
 	const char *stylus;   /* "Left Stick"|"Right Stick"; NULL: not a DS game on a unit with two sticks (plorpos-reo.21.7) */
+	const char *coreset_label[2], *coreset_value[2]; /* the system's core settings (core_setting_for); NULL: none */
 	const char *disc;     /* "Disc N"; NULL: not an .m3u, or nothing to swap (plorpos-gkd.47) */
 	int         earned;
 	int         total;    /* 0: this game has no achievement set */

@@ -332,6 +332,7 @@ const char *plat_resident_last_preview(void);
  * a whole "key=value" string; a core that does not declare the key ignores it.
  * Applied BEFORE the game loads, because options marked (Restart) are read at
  * retro_load_game and setting one afterwards does nothing until next launch. */
+void        plat_coreopts_reload(void);
 int         plat_coreopt_count(const char *tag);
 const char *plat_coreopt(const char *tag, int i);
 
