@@ -122,13 +122,14 @@ Pairing and use: [guide](guide.md#bluetooth).
 - Native PICO-8 needs your own `pico8_64` and `pico8.dat` in `Bios/`. Without
   them, PICO-8 carts play on fake08.
 - Plex downloads each track before playing it.
-- No rewind on the DS, the Saturn, the Nintendo 64 or the Dreamcast.
+- No rewind on the DS, the Saturn, the Nintendo 64, the Dreamcast or the PSP.
 - The Nintendo 64 builds its graphics programs the first time a game needs
   them: the very first N64 game shows a black screen for about 5 seconds, and
   a new game stutters briefly for its first minute. After that they load from
   the device's own `.userdata/` (not synced) at once.
-- Dreamcast draws at 320x240, half its own resolution: the GPU can't keep
-  up at full resolution.
+- Dreamcast starts at 320x240, half its own resolution: the GPU can't keep
+  up at full resolution. **Resolution** in the in-game menu can raise it.
+- Heavy N64, Dreamcast and PSP games may run below full speed.
 
 # Adding Content
 

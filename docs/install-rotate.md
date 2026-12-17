@@ -134,6 +134,9 @@ PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
   in `Bios/`; then set the PICO-8 shelf menu's **Core** to **Pico-8 Native**.
   **Splore** (first entry on the shelf) needs Wi-Fi. No save states or rewind.
   Without the files, PICO-8 carts play on fake-08.
+- No rewind on the Nintendo 64, the Dreamcast or the PSP. Heavy games may run
+  below full speed ([guide](guide.md#nintendo-64)). Dreamcast runs at 640x480;
+  Mesa 26 (below) made it about 11 % faster.
 
 # Adding Content
 

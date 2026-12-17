@@ -110,9 +110,10 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
 release v1.7 (tag v1.7, commit e30f4bc96bd12dd351088b54990e3a45afa1edfd) with its Arqulators submodule
 (https://github.com/Arqulation/Arqulators, commit bba251512a00b651696b77c15f46d54abb38c24c), built by
-`mk/build-arqn64-core.sh` with two changes of ours for the PowerVR GPU, applied as the patches
-`mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (GPL-2.0-or-later
-like the code they change). **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
+`mk/build-arqn64-core.sh` with three changes of ours, applied as the patches
+`mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (PowerVR fixes) and
+`mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`);
+all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
 `LICENSE-arqn64.txt`. Bundled code keeps its own licence, as its README's Credits list: mupen64plus-rsp-hle
 (GPL-2.0-or-later), ares (ISC), zlib (zlib licence), and paraLLEl-RDP's rasterization, dither and texture sampling
@@ -133,7 +134,7 @@ like the code they change). **GPL-2.0-or-later** (its source files' SPDX lines; 
 > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those two patches.
+The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those three patches.
 
 ## PokeDaisy for Game Boy and Game Boy Color (`pokedaisy_gbc_libretro.so`, `vendor/cores-brick/`)
 
@@ -184,27 +185,29 @@ JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later).
 A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
 https://github.com/Helaas/Flycastrophe, 0.4.0 (commit 61993940663b48b0367fa481515d39be49ca319d, no tag), Flycast's libretro
 core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Built from that commit by
-`mk/build-flycastrophe-core.sh` with one patch (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
-frontend sets only the first controller port) (`-O2 -mcpu=cortex-a53`, GLES, no Vulkan; the version string set from the commit, since the
+`mk/build-flycastrophe-core.sh` with two patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
+frontend sets only the first controller port; `mk/patches/flycastrophe-cache-userdata.patch`: the code cache goes to the
+device's `.userdata/`, not `Saves/`) (`-O2 -mcpu=cortex-a53`, GLES, no Vulkan; the version string set from the commit, since the
 build image has no git). **GPL-2.0.** Its README (section "Credits and licence"): "Flycastrophe is GPL-2.0, like Flycast:
 see LICENSE." Every card with the Dreamcast shelf ships that LICENSE as `LICENSE-flycastrophe.txt`. Bundled code keeps
 its own licence (libchdr with zlib and Zstandard, xxHash, glm, nowide and the rest of Flycast's `core/deps`).
-The Dreamcast shelf's core (plorpos-0spp.11). The source is at that commit.
+The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at that commit plus those two patches.
 
 ## PPSSPP (`ppsspp_libretro.so`, `vendor/cores-brick/`; its assets as `Bios/PPSSPP`; H700, Brick family, Rotate, GKD, RG DS)
 
 A PSP libretro core, loaded by Diatom and never linked into the launcher: PPSSPP, https://github.com/hrydgard/ppsspp,
 release v2.0.1 (tag v2.0.1, commit 267700baf996270cbc17dc8df31d6f817f6a25b2), built from that tag by
-`mk/build-ppsspp-core.sh` with one patch (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
-port's `context_destroy`). **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
+`mk/build-ppsspp-core.sh` with three patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
+port's `context_destroy`; `mk/patches/ppsspp-paths.patch`: the firmware goes to `Bios/PPSSPP/NAND` and the shader cache to
+`.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
 "GPL 2.0 (and later)". Its `LICENSE.TXT` (the GPL-2.0 text, after the PSPSDK's BSD-style notice) ships on every card
 with the PSP shelf as `LICENSE-ppsspp.txt`. Bundled code built into the core keeps its own licence, as the repository's
 `ext/` folders state: FFmpeg's decoders (LGPL-2.1-or-later), glslang, SPIRV-Cross, libchdr, Zstandard, zlib, libpng,
 libzip, libdeflate, Snappy, xxHash, the LZMA SDK, rcheevos, Lua, basis_universal, CityHash, pugixml, armips, SFMT,
 xBRZ (GPL, per its header), udis86, cpu_features, Vulkan Memory Allocator, gason, kirk-engine, aemu_postoffice. `Bios/PPSSPP` is the
 repository's `assets/` folder at that tag without its web debugger: fonts, flash0, `compat.ini`, the system dialogs'
-atlases and translations, all PPSSPP's own distribution. The PSP shelf's core (plorpos-0spp.20). The source is at
-that tag.
+atlases and translations, all PPSSPP's own distribution. The PSP shelf's core (plorpos-0spp.20, plorpos-0spp.24). The
+source is at that tag plus those three patches.
 
 ---
 
@@ -342,6 +345,19 @@ its kernel from), unmodified, built by this project as modules for oakMOSS's ker
   The Realtek Bluetooth firmware beside them (`plorpOS/firmware/rtl_bt/`) is the H700's, from linux-firmware
   (see above).
 - `uinput.ko` - user-space input, for a Bluetooth headset's buttons (Zero 40).
+
+### Mesa on the RG Rotate (`plorpOS/rotate/mesa/`, `plorpOS/rotate/portsmesa.tar.xz` in the update zip)
+
+The Rotate's graphics driver stack (Panfrost). Mesa is **MIT**; Debian's `copyright` file in each package (installed to
+`/usr/share/doc/<package>/copyright`) lists the few parts under other permissive licences, and the source is Debian's
+`mesa` source package and upstream https://gitlab.freedesktop.org/mesa/mesa (plorpos-0spp.11.4.1).
+
+| What | Version | Notes |
+|---|---|---|
+| `plorpOS/rotate/mesa/*.deb`: libegl-mesa0, libgbm1, libgl1-mesa-dri, libglx-mesa0, mesa-libgallium (arm64 and armhf) | 26.1.6-1~bpo13+1 | Debian trixie-backports packages, unmodified, pinned by `sd/rotate/mesa/SHA256SUMS`; fetched by `mk/fetch-vendor.sh`; installed once by `sd/rotate/session.sh` |
+| the same ten packages, Debian trixie's | 25.0.7-2+deb13u1 | shipped unmodified beside them so a card can go back |
+| `portsmesa.tar.xz`: the ports' own Mesa (`/usr/lib/plorpos-mesa`), `mk/build-ports-mesa.sh` | 26.1.6, built from Debian's source tarball | no LLVM, GLES 1 enabled |
+| `sd/rotate/session.sh` byte patch of Debian's `libgallium-25.0.7` | one byte | fixes Mesa's `pan_fb_preload` over-write (upstream Mesa 455b9360, in 25.3); skipped on any other Mesa |
 
 ### adb on the Anbernic RG DS (`plorpOS/rgds/adb/`)
 
