@@ -336,6 +336,10 @@ const char *plat_resident_last_preview(void);
  * a whole "key=value" string; a core that does not declare the key ignores it.
  * Applied BEFORE the game loads, because options marked (Restart) are read at
  * retro_load_game and setting one afterwards does nothing until next launch. */
+/* How many coreopt.* rows the launcher keeps, all tags together (plorpos-0spp.19), and the size of the argv a
+ * launch builds from them. Rows past it are logged and dropped; tools/coreopt-count.c checks every port's
+ * seeded rows plus the Game Menu's core settings fit. */
+#define PLAT_COREOPT_MAX 48
 void        plat_coreopts_reload(void);
 int         plat_coreopt_count(const char *tag);
 const char *plat_coreopt(const char *tag, int i);

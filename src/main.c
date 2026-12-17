@@ -37,6 +37,7 @@
 #include "hare.h"
 #include "idle.h"
 #include "notice.h"
+#include "relnotes.h"
 #include "rafetch.h"
 #include "rahash.h"
 #include "net.h"
@@ -25585,30 +25586,70 @@ static void portmaster_notice(app *a)
 }
 
 #if !defined(PLATFORM_MIYOO)
-/* Said once, on the first boot of 2.0.2 or later (plorpos-mjqs): arqGBA replaced armGBA v1.6, whose save states
- * do not load in it. Every card with a GBA shelf sees it once (owner, 2026-12-15). After the first frame; the db
- * key makes every later boot one lookup. */
+/* The release notes (plorpos-mjqs): plorpOS/RELEASE-NOTES.txt rides in the update zip, and the first boot of
+ * a build whose notes this device has not seen shows them, a page at a time, over the shelf. The db keeps an id
+ * of the text, so it is one lookup per boot after that, and no network. Whole thing skipped for an autolaunch.
+ * (Replaces the compiled-in armGBA 1.6 notice of 2.0.2's first drafts: the same words now live in the file.) */
+#if defined(PLATFORM_ROTATE)
+#define NOTES_PLAT "rotate"
+#elif defined(PLATFORM_RGDS)
+#define NOTES_PLAT "rgds"
+#elif defined(PLATFORM_BASEDOS)
+#define NOTES_PLAT "gkdb"
+#elif defined(PLATFORM_GKD)
+#define NOTES_PLAT "gkd"
+#elif defined(PLATFORM_H700)
+#define NOTES_PLAT "h700"
+#elif defined(PLATFORM_OAKMOSS)
+#define NOTES_PLAT OAKMOSS_BOARD
+#else
+#define NOTES_PLAT "brick"
+#endif
+#define NOTES_ROWS 48
+
 static void whats_new(app *a)
 {
-	static const char *const TEXT =
-		"GBA now runs arqGBA. Save states from armGBA 1.6 don't load in it; in-game saves are fine. "
-		"For an old state, set X > Game Overrides > Core to armGBA 1.6 (old). It will be removed in a later update.";
-	char lines[CHV_WRAP_LINES][CHV_WRAP_COLS];
-	menu_row rows[CHV_WRAP_LINES + 2];
-	int n, i;
+	static char lines[NOTES_ROWS][CHV_WRAP_COLS];
+	char path[LIB_PATH], text[RN_MAX], one[CHV_WRAP_COLS * 2];
+	char more[24];
+	menu_row rows[NOTES_ROWS + 2];
+	const char *p;
+	int n = 0, page, per, pages, i, id, w;
 
-	if (!a->running || db_get_int(db_dev(), "notice.armgba16", 0) || getenv("TORTOS_AUTOLAUNCH")) return;
-	db_set_int(db_dev(), "notice.armgba16", 1);
-	for (i = 0; i < a->sys.count; i++)
-		if (!strcmp(a->sys.systems[i].tag, "GBA") && alt_core(&a->sys.systems[i]) >= 0) break;
-	if (i == a->sys.count) return;
-	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
-	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
-	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("A to continue");
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-	note_panel(a, "What's new", rows, n);
+	if (!a->running || getenv("TORTOS_AUTOLAUNCH")) return;
+	snprintf(path, sizeof path, "%s/RELEASE-NOTES.txt", P_ROOT);
+	if (!rn_load(path, NOTES_PLAT, text, sizeof text)) return;
+	id = rn_id(text);
+	if (db_get_int(db_dev(), "notes.seen", 0) == id) return;
+	db_set_int(db_dev(), "notes.seen", id);
+	/* One note a line, each wrapped on its own: wrap_text's paragraph gaps would double the height. */
+	w = menu_std_width(a);
+	for (p = text; *p && n < NOTES_ROWS; ) {
+		size_t len = strcspn(p, "\n");
+		char tmp[8][CHV_WRAP_COLS];
+		int k;
+
+		snprintf(one, sizeof one, "%.*s", (int)len, p);
+		p += len + (p[len] ? 1 : 0);
+		k = wrap_text(ui_font(UI_F_MENU), one, w, tmp, 8);
+		for (i = 0; i < k && n < NOTES_ROWS; i++) memcpy(lines[n++], tmp[i], CHV_WRAP_COLS);
+	}
+	per = menu_notes_fit() - 2;          /* the rule and the footer */
+	if (per < 3) per = 3;
+	pages = (n + per - 1) / per;
+	for (page = 0; page < pages; page++) {
+		int from = page * per, cnt = n - from < per ? n - from : per, r = 0;
+
+		for (i = 0; i < cnt; i++) rows[r++] = (menu_row){ lines[from + i], MENU_BODY_MARK, true };
+		rows[r++] = MENU_RULE;
+		if (page + 1 < pages) snprintf(more, sizeof more, "A for more (%d/%d)", page + 1, pages);
+		else snprintf(more, sizeof more, "A to continue");
+		rows[r++] = MENU_NOTE(more);
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		note_panel(a, "What's new", rows, r);
+		if (!a->running || !a->in.pressed[IN_ACCEPT]) break;   /* B closes the lot */
+	}
 }
 #endif
 
@@ -25859,7 +25900,7 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[20 + 2 * 48 + 6];   /* 48 is platform.c's COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	char *argv[20 + 2 * PLAT_COREOPT_MAX + 6];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
 	                                * and --disc (plorpos-gkd.47) */
 	char palp[64] = "", palc[64] = "";
 	char discs[16] = "";

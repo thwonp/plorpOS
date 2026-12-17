@@ -61,8 +61,7 @@ int fd_power = -1; /* axp2202-pek: KEY_POWER */
  * so a DMG cartridge comes out colorized and framed in a border, on a shelf
  * that says Game Boy. Pinning the model globally would force GBC titles into
  * DMG mode too, and a 0xC0 cartridge would refuse to boot. */
-#define COREOPT_MAX 48
-static struct { char tag[8]; char kv[192]; } coreopts[COREOPT_MAX];
+static struct { char tag[8]; char kv[192]; } coreopts[PLAT_COREOPT_MAX];
 static int  ncoreopts = -1;   /* -1 = not read yet */
 
 static bool coreopt_row(const char *key, const char *value, void *ctx)
@@ -72,7 +71,13 @@ static bool coreopt_row(const char *key, const char *value, void *ctx)
 	char kv[192];
 
 	(void)ctx;
-	if (!dot || ncoreopts >= COREOPT_MAX) return ncoreopts < COREOPT_MAX;
+	if (!dot) return true;
+	if (ncoreopts >= PLAT_COREOPT_MAX) {
+		/* Once per row per load: the scan goes on so every dropped key is named, and a full table is
+		 * not a silent option that never reaches its core (plorpos-0spp.19). */
+		fprintf(stderr, "coreopts: table full (%d), dropping: %.60s\n", PLAT_COREOPT_MAX, key);
+		return true;
+	}
 
 	/* Refused, not stored short. Half a key=value pair is still a
 	 * valid-looking one, and it would be sent to a core as though someone

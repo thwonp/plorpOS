@@ -1,0 +1,8 @@
+# Shown once, on the first boot of an update (src/relnotes.c). One note per line, keep it short: it pages.
+# '@rotate ' = that device only. Rewrite for every release; the text itself is what the device remembers.
+New: Nintendo 64, Dreamcast and PSP (not on the Flip). Heavy games may run slow: lower Resolution in the game menu.
+No second stick? D-pad as Stick is a hotkey, like Stylus Mode.
+Save states are compressed now. States saved in 2.0.2 won't open in older plorpOS.
+GBA runs arqGBA now. Old states: X > Game Overrides > Core > armGBA 1.6 (old).
+Mario Kart DS no longer drops to about 48 fps.
+@rotate Rotate: Mesa 26 graphics drivers install on the first start, once. Going back to 2.0.1 keeps them.
