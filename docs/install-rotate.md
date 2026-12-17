@@ -182,17 +182,17 @@ new card image: flash it (steps 2-4).
 sleep. The first start after updating a 1.9.x card shows "System updated" and
 restarts once by itself.
 
-2.0.2 also updates the graphics drivers to Mesa 26.1.6 (see below). Same
-notice, same one restart.
+2.0.2 also updates the graphics drivers to Mesa 26.1.6 (see below). That needs
+no restart of its own: it installs while the update's restart boots.
 
 ### Mesa 26 (graphics drivers)
 
 Mesa 26.1.6 over Debian's 25.0.7: Dreamcast games run about 11 % faster
 (Sonic Adventure 2 at 640x480: 52 to 58 fps) and a rare Panfrost crash is gone.
 The update zip carries the ten packages (about 36 MB with the old ones, kept for
-going back). The first start after the update installs them, before the screen
-comes up, shows "System updated" and restarts once. Nothing happens on the next
-starts. It only touches a card whose Mesa is exactly Debian's 25.0.7; the old
+going back) and the ports' Mesa (about 7 MB). The first start after the update installs them, a few seconds
+before the screen comes up (the update's own restart is the only one). Nothing
+happens on the next starts. It only touches a card whose Mesa is exactly Debian's 25.0.7; the old
 packages go to `.userdata/rotate/mesa25-debs/` first, and if the install fails
 they go back in.
 
@@ -223,7 +223,11 @@ reboot
 ```
 
 The `touch` stops a later update from installing 26 again; plorpOS patches the
-25.0.7 Panfrost bug itself at every start. A card flashed from a new image already
+25.0.7 Panfrost bug itself at every start. Ports (PortMaster) use a second Mesa
+of their own, `/usr/lib/plorpos-mesa`, which the update also moves to 26.1.6;
+the 25.0.7 one stays beside it. To go back:
+`rm -rf /usr/lib/plorpos-mesa && mv /usr/lib/plorpos-mesa.25.0.7 /usr/lib/plorpos-mesa`.
+A card flashed from a new image already
 has Mesa 26.
 
 Rebooting while the Rotate is on a charger or a computer lands on the charge

@@ -46,8 +46,8 @@ dtb_update
 # .userdata/rotate/mesa26.inprogress is written before dpkg starts and removed
 # after it: power lost in between leaves it, and the next start finishes the
 # install (dpkg -i again over the half-done one) before sway loads anything.
-# sway starts after this, so nothing has the old libraries mapped; the launcher
-# still says "System updated" and restarts once, as for the device tree.
+# sway starts after this, so nothing has the old libraries mapped and no
+# restart is needed (the update's own restart is the only one).
 mesa26_update() {
 	M=$DIR/rotate/mesa
 	U=${DIR%/*}/.userdata/rotate
@@ -83,8 +83,7 @@ mesa26_update() {
 	export DEBIAN_FRONTEND=noninteractive
 	# shellcheck disable=SC2086
 	if dpkg -i $NEW > "$U/mesa26-update.log" 2>&1; then
-		echo "session: Mesa $NEWV installed (old debs in $B); restarting once"
-		: > "$XDG_RUNTIME_DIR/system-updated"
+		echo "session: Mesa $NEWV installed (old debs in $B)"
 	else
 		echo "session: Mesa $NEWV would not install (see $U/mesa26-update.log); putting $OLDV back"
 		# shellcheck disable=SC2086
@@ -94,6 +93,28 @@ mesa26_update() {
 	sync
 }
 mesa26_update
+# The ports' own Mesa (/usr/lib/plorpos-mesa, mk/build-ports-mesa.sh, for
+# PortMaster's ports) goes 25.0.7 -> 26.1.6 the same way (plorpos-3yv.117: it has
+# the same Panfrost preload over-write): only where it is the 25.0.7 build, from
+# rotate/portsmesa.tar.xz beside its .sha256, unpacked next to it and renamed in,
+# the old one kept as plorpos-mesa.25.0.7. A cut between the two renames leaves
+# no plorpos-mesa (ports then use Debian's Mesa) and a .new, which the next start
+# renames in. mesa26.skip leaves it alone too.
+portsmesa_update() {
+	T=$DIR/rotate/portsmesa.tar.xz
+	D=/usr/lib/plorpos-mesa
+	U=${DIR%/*}/.userdata/rotate
+	[ ! -d "$D" ] && [ -d "$D.new" ] && [ -f "$D.new/lib/libgallium-26.1.6.so" ] && mv "$D.new" "$D" && sync
+	[ -f "$T" ] && [ -f "$T.sha256" ] && [ ! -e "$U/mesa26.skip" ] || return 0
+	[ -f "$D/lib/libgallium-25.0.7.so" ] || return 0
+	[ "$(sha256sum < "$T" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$T.sha256")" ] || { echo "session: ports Mesa update skipped, damaged"; return 0; }
+	[ "$(df -Pk / | awk 'NR==2 {print $4}')" -gt 102400 ] || return 0
+	rm -rf "$D.new" "$D.25.0.7"
+	mkdir "$D.new" && tar -C "$D.new" -xJf "$T" && [ -f "$D.new/lib/libgallium-26.1.6.so" ] || { rm -rf "$D.new"; echo "session: ports Mesa update skipped, unpack failed"; return 0; }
+	sync
+	mv "$D" "$D.25.0.7" && mv "$D.new" "$D" && sync && echo "session: ports Mesa 26.1.6 installed (old: $D.25.0.7)"
+}
+portsmesa_update
 # Debian trixie's Mesa 25.0.7 packs Panfrost's padding attribute buffer 256
 # bytes into a 32-byte allocation instead of 16 (a cast without parentheses,
 # Mesa 455b9360, fixed in 25.3). Where the allocation ends a pool page that
