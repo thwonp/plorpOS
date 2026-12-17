@@ -173,13 +173,11 @@ static const db_default library_defaults[] = {
 	 * shader: three times the GPU's fragment time, Ocarina of Time 31-46 fps on the Rotate where off holds 60. The
 	 * H700's Mali blob offers no fetch and never runs it, so off changes nothing there. The core's own option. */
 	{ "coreopt..arq_n64_gl_coverage", "disabled" },
-#if defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS) || defined(PLATFORM_ROTATE)
+#if defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS)
 	/* Dreamcast on the A133P (the Brick, Zero 40 and Zero 28): the PowerVR GE8300 is the limit at Flycastrophe's own
 	 * 640x480. Sonic Adventure 2's City Escape drew 33-35 frames a second there and 54-56 at 320x240 on the Brick
-	 * (plorpos-0spp.12.2, owner yes 2026-12-16). The Rotate too: Panfrost's fragment work on the Mali-G52 is the limit
-	 * in City Escape at 640x480 (53.4-53.9 drawn a second, 79 % fragment busy; 59.1 and 31 % at 320x240), and no
-	 * driver or core setting but the resolution moved it (plorpos-0spp.11.4). The H700 keeps 640x480: no gain at
-	 * 320x240 there, where the GPU is not the limit (plorpos-0spp.11). The core's own option. */
+	 * (plorpos-0spp.12.2, owner yes 2026-12-16). The H700 and the Rotate keep 640x480: no gain at 320x240 on the H700,
+	 * where the GPU is not the limit (plorpos-0spp.11). The core's own option. */
 	{ "coreopt.DC.reicast_internal_resolution", "320x240" },
 #endif
 	/* Dreamcast memory cards (plorpos-0spp.11, owner 2026-12-16): one VMU per game in Saves/Dreamcast/, where every
