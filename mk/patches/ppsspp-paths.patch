@@ -1,0 +1,35 @@
+diff --git a/Core/Util/PathUtil.cpp b/Core/Util/PathUtil.cpp
+index caa91ba8b..2eeacf975 100644
+--- a/Core/Util/PathUtil.cpp
++++ b/Core/Util/PathUtil.cpp
+@@ -149,6 +149,11 @@ Path GetSysDirectory(PSPDirectories directoryType) {
+ 	case DIRECTORY_CUSTOM_OVERLAYS:
+ 		return PreferUpperCaseDir(pspDirectory, "OVERLAYS", "overlays");
+ 	case DIRECTORY_NAND:
++#ifdef __LIBRETRO__
++		// The libretro port sets its own (plorpOS: beside the assets, off the memory stick).
++		if (!g_Config.nandRootDirectory.empty())
++			return g_Config.nandRootDirectory;
++#endif
+ 		return pspDirectory / "NAND";
+ 
+ 	case DIRECTORY_MEMSTICK_ROOT:
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 3cab2dada..120581daf 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1314,7 +1314,13 @@ void retro_init(void)
+    g_Config.internalDataDirectory = retro_base_dir;
+    g_Config.bEnableNetworkChat = false;
+    g_Config.bDiscordRichPresence = false;
+-   g_Config.nandRootDirectory = GetSysDirectory(PSPDirectories::DIRECTORY_NAND);
++   // plorpOS: the save directory is the memory stick and is synced between devices, so only game saves go there.
++   // The firmware PPSSPP installs from a disc's updater goes beside its assets (<system>/PPSSPP/NAND), and the
++   // shader cache in the device's own data folder, $HOME (.userdata/<device>), never synced.
++   g_Config.nandRootDirectory = retro_base_dir / "NAND";
++   if (const char *home = getenv("HOME"))
++      if (home[0])
++         g_Config.appCacheDirectory = Path(home) / "ppsspp";
+ 
+    g_VFS.Register("", new DirectoryReader(retro_base_dir));
+ 

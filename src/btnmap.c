@@ -16,7 +16,8 @@ const char *const BM_SRC_LABEL[BM_SRC_N] = { "A", "B", "X", "Y", "L1", "R1", "L2
  * pcsx_rearmed the usual RetroPad-as-DualShock;
  * Yabanjin (2026-12-15, its libretro.c) B=A A=B R=C Y=X X=Y L=Z L2=L R2=R;
  * arqN64 1.7 (2026-12-17, its libretro.c) B=A Y=B A=C-Down X=C-Left L2=Z L=L R=R;
- * Flycastrophe (2026-12-16, its libretro.cpp) B=A A=B Y=X X=Y, L2/R2 the triggers. */
+ * Flycastrophe (2026-12-16, its libretro.cpp) B=A A=B Y=X X=Y, L2/R2 the triggers;
+ * PPSSPP (2026-12-16, its libretro.cpp) B=Cross A=Circle Y=Square X=Triangle L=L R=R. */
 static const bm_row GENERIC[] = { { "A", "a" }, { "B", "b" }, { "X", "x" }, { "Y", "y" },
 	{ "L1", "l1" }, { "R1", "r1" }, { "L2", "l2" }, { "R2", "r2" } };
 static const bm_row SNES[]  = { { "A", "a" }, { "B", "b" }, { "X", "x" }, { "Y", "y" },
@@ -38,6 +39,8 @@ static const bm_row DC[] = { { "A", "b" }, { "B", "a" }, { "X", "y" }, { "Y", "x
 	{ "L", "l2" }, { "R", "r2" } };
 static const bm_row PS[]    = { { "Cross", "b" }, { "Circle", "a" }, { "Square", "y" },
 	{ "Triangle", "x" }, { "L1", "l1" }, { "R1", "r1" }, { "L2", "l2" }, { "R2", "r2" } };
+static const bm_row PSP[]   = { { "Cross", "b" }, { "Circle", "a" }, { "Square", "y" },
+	{ "Triangle", "x" }, { "L", "l1" }, { "R", "r1" } };
 
 #define ROWS(t) t, (int)(sizeof t / sizeof t[0])
 static const struct { const char *tag; const bm_row *rows; int n; } SYSTEMS[] = {
@@ -47,8 +50,7 @@ static const struct { const char *tag; const bm_row *rows; int n; } SYSTEMS[] = 
 	{ "MD", ROWS(MD) }, { "SEGACD", ROWS(MD) }, { "32X", ROWS(MD) },
 	{ "PCE", ROWS(PCE) }, { "NGP", ROWS(NGP) }, { "NGPC", ROWS(NGP) },
 	{ "NEOGEO", ROWS(NEOGEO) }, { "PICO8", ROWS(PICO8) }, { "PS", ROWS(PS) },
-	{ "SATURN", ROWS(SATURN) }, { "N64", ROWS(N64) },
-	{ "SATURN", ROWS(SATURN) }, { "DC", ROWS(DC) },
+	{ "SATURN", ROWS(SATURN) }, { "N64", ROWS(N64) }, { "DC", ROWS(DC) }, { "PSP", ROWS(PSP) },
 };
 
 int bm_rows(const char *tag, const bm_row **rows)

@@ -329,6 +329,9 @@ static uint32_t disc_console(const char *tag, const char *path)
 	/* Nor this: RA hashes an N64 cartridge in the big-endian (.z64) byte order,
 	 * so rhash swaps a .v64 or .n64 first (plorpos-0spp.12.1.3.1). */
 	if (!strcmp(tag, "N64")) return RC_CONSOLE_NINTENDO_64;
+	/* The PSP: PARAM.SFO and the boot executable, off the disc or out of a .pbp.
+	 * A .cso is compressed and rhash cannot read it: no hash (plorpos-0spp.20). */
+	if (!strcmp(tag, "PSP")) return RC_CONSOLE_PSP;
 	return 0;
 }
 

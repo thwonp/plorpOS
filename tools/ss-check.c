@@ -209,6 +209,7 @@ static void the_system_ids(void)
 	ck(ss_system_id("TurboGrafx-16") == 31, "TurboGrafx-16, CD games included");
 	ck(ss_system_id("Neo Geo Pocket Color") == 82, "Neo Geo Pocket Color");
 	ck(ss_system_id("PlayStation") == 57, "PlayStation");
+	ck(ss_system_id("PSP") == 61, "PSP");
 	ck(ss_system_id("Saturn") == 22, "Saturn");
 	ck(ss_system_id("Nintendo 64") == 14, "Nintendo 64");
 	ck(ss_system_id("Dreamcast") == 23, "Dreamcast");

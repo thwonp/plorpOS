@@ -11,8 +11,8 @@
 # plorpos.service into the rootfs and enables it in place of tty1's getty.
 # stage: the plorpOS folder into $ROTATE_STAGE, no device (mk/rotate-image.sh).
 # package: the release's update zip, out/plorpOS-v<VERSION>-rotate-update.zip -
-# plorpOS/ alone, copied over the PLORPOS partition by hand or by the update
-# check (plorpos-koo). No device.
+# plorpOS/ and Bios/PPSSPP (the PSP core's assets, plorpos-0spp.20), copied over
+# the PLORPOS partition by hand or by the update check (plorpos-koo). No device.
 # The runtime libraries are Debian's: apt, not this script.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -81,8 +81,9 @@ if [ "$MODE" = package ]; then
 	trap 'rm -rf "$T"' EXIT
 	mkdir -p "$T/plorpOS" "$ROOT/out"
 	stage "$T/plorpOS"
+	plorpos_bios "$T/plorpOS" "$T"
 	rm -f "$Z"
-	( cd "$T" && zip -qr "$Z" plorpOS -x '.DS_Store' '._*' )
+	( cd "$T" && zip -qr "$Z" plorpOS $(ls -d Bios 2>/dev/null) -x '.DS_Store' '._*' )
 	echo "release zip:  $Z  ($(du -h "$Z" | cut -f1))"
 	exit 0
 fi
@@ -99,6 +100,11 @@ if [ "$MODE" = all ] || [ "$MODE" = boot ]; then
 	# card was set up has one too (plorpos-3yv.89).
 	plorpos_rom_folders "$T" | ssh_ 'while IFS= read -r f; do mkdir -p "/mnt/SDCARD/Roms/$f/.media"; done'
 	plorpos_save_folders "$T" | ssh_ 'while IFS= read -r f; do mkdir -p "/mnt/SDCARD/Saves/$f"; done'
+	# Bios/PPSSPP, the PSP core's assets (plorpos-0spp.20).
+	mkdir "$T.card" && plorpos_bios "$T" "$T.card"
+	if [ -d "$T.card/Bios" ]; then tar -C "$T.card/Bios" -cf - . |
+		ssh_ "tar -C /mnt/SDCARD/Bios --no-same-owner -xf -"; fi   # over it: Bios/PPSSPP/NAND is the device's
+	rm -rf "$T.card"
 fi
 if [ "$MODE" = boot ]; then
 	ssh_ "cat > /etc/systemd/system/plorpos.service && systemctl daemon-reload && \

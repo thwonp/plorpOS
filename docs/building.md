@@ -36,6 +36,7 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/build-yabanjin-core.sh` | Saturn (Yabanjin) | `vendor/cores-brick` |
 | `mk/build-arqn64-core.sh` | Nintendo 64 (arqN64 + our PowerVR patches; A133P only) | `vendor/cores-brick` |
 | `mk/build-flycastrophe-core.sh` | Dreamcast (Flycastrophe) | `vendor/cores-brick` |
+| `mk/build-ppsspp-core.sh` | PSP (PPSSPP), and its assets for `Bios/PPSSPP` | `vendor/cores-brick`, `vendor/ppsspp-assets` |
 
 The buildbot versions of pcsx_rearmed, fbneo and fake08 need a newer glibc
 than the Brick's 2.33; that is why they are built.

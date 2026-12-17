@@ -319,18 +319,19 @@ case $PLATFORM in brick|zero40|zero28) ;; *) sed -i '/^sys|Nintendo 64|/d' "$P/s
 # Dreamcast only where Diatom renders with GLES (plorpos-0spp.11): not yet on the GKDs or the RG DS.
 case $PLATFORM in gkd|gkdb|rgds) sed -i '/^sys|Dreamcast|/d' "$P/systems.cfg" ;; esac
 # The H700 has the Rotate's Ports shelf (plorpos-2wl.10) and its DS one, on the
-# Brick's build of DSperate (plorpos-reo.21.7).
-[ "$PLATFORM" = h700 ] && grep -E '^sys\|(Nintendo DS|Ports)\|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
+# Brick's build of DSperate (plorpos-reo.21.7). The PSP everywhere Diatom renders
+# with GLES: the H700, the Brick, the Zero 40/28 (and the Rotate), not the GKDs
+# or the RG DS (plorpos-0spp.20).
+[ "$PLATFORM" = h700 ] && grep -E '^sys\|(Nintendo DS|PSP|Ports)\|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
 # The Brick also has the DS (plorpos-reo.21): its own build of DSperate, one
 # screen at a time (mk/build-dsperate-brick.sh).
 # The Zero 40 and Zero 28 have the DS shelf on the same DSperate build, and
 # Ports (plorpos-auv.7, plorpos-08c).
-case $PLATFORM in zero40|zero28) grep -E '^sys\|(Nintendo DS|Ports)\|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg" ;; esac
+case $PLATFORM in zero40|zero28) grep -E '^sys\|(Nintendo DS|PSP|Ports)\|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg" ;; esac
 # The GKD on BasedOS: the DS and Ports shelves (plorpos-gkd.94.15).
 [ "$PLATFORM" = gkdb ] && grep -E '^sys\|(Nintendo DS|Ports)\|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
 if [ "$PLATFORM" = brick ]; then
-	grep '^sys|Nintendo DS|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
-	grep '^sys|Ports|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
+	grep -E '^sys\|(Nintendo DS|PSP|Ports)\|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
 fi
 # Everything else in plorpOS/ that every device ships, cores included (one
 # list with the Rotate's card, plorpos-3yv.89). The GKD has the Rotate's DS
@@ -338,12 +339,12 @@ fi
 # for the DS shelf's Core row (plorpos-oe0.44).
 if [ "$PLATFORM" = rgds ]; then
 	# The DS and Ports shelves, as the GKD (plorpos-rgds.9).
-	cat "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
+	grep -v '^sys|PSP|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
 	plorpos_files "$P" "$ROOT/vendor/cores-gkd $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
 elif [ "$PLATFORM" = gkdb ]; then
 	plorpos_files "$P" "$ROOT/vendor/cores-gkd $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
 elif [ "$PLATFORM" = gkd ]; then
-	cat "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
+	grep -v '^sys|PSP|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"
 	plorpos_files "$P" "$ROOT/vendor/cores-gkd $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
 elif [ "$PLATFORM" = brick ] || [ "$PLATFORM" = zero40 ] || [ "$PLATFORM" = zero28 ]; then
 	# The MagicX boards are the Brick's CPU and C library family: its cores as they are.
@@ -359,6 +360,7 @@ else
 	if [ "$PLATFORM" = h700 ]; then plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
 	else plorpos_files "$P" "$ROOT/vendor/cores"; fi
 fi
+plorpos_bios "$P" "$CARD" || exit 1     # Bios/PPSSPP with the PSP shelf (plorpos-0spp.20)
 plorpos_tailscale "$P" "${OB:-$B}" || exit 1
 plorpos_syncthing "$P" || exit 1
 cp "$DIATOM_ELF" "$P/diatom"

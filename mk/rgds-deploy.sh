@@ -27,7 +27,7 @@ swap() { put "$1" "$RGDS:$P/$2.new" && $S "mv -f $P/$2.new $P/$2"; }
 case $WHAT in elf)
 	[ -f "$ROOT/build/rgds/tortos.elf" ] || { echo "run make PLATFORM=rgds first"; exit 1; }
 	swap "$ROOT/build/rgds/tortos.elf" tortos.elf
-	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" | grep -Ev '^sys\|(Nintendo 64|Dreamcast)\|' | ssh $SSH_OPTS "$RGDS" "cat > $P/systems.cfg"
+	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" | grep -Ev '^sys\|(Nintendo 64|Dreamcast|PSP)\|' | ssh $SSH_OPTS "$RGDS" "cat > $P/systems.cfg"
 	swap "$ROOT/build/rgds/muse" muse
 	swap "$ROOT/build/rgds/musectl" musectl
 	# Tailscale (plorpos-8ns.7): a running daemon keeps the old binary until

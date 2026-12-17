@@ -59,6 +59,7 @@ LIBRETRO = {
     "SNES": ["Nintendo - Super Nintendo Entertainment System"],
     "PlayStation": ["Sony - PlayStation"],
     "Nintendo 64": ["Nintendo - Nintendo 64"],
+    "PSP": ["Sony - PlayStation Portable"],
     "Game Boy": ["Nintendo - Game Boy"],
     "Game Boy Color": ["Nintendo - Game Boy Color"],
     "Game Boy Advance": ["Nintendo - Game Boy Advance"],

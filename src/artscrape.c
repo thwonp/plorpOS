@@ -106,6 +106,7 @@ static const struct { const char *folder, *remote[3]; } MAP[] = {
 	{ "Game Boy Color", { "Nintendo - Game Boy Color" } },
 	{ "Game Boy Advance", { "Nintendo - Game Boy Advance" } },
 	{ "Nintendo DS", { "Nintendo - Nintendo DS" } },
+	{ "PSP", { "Sony - PlayStation Portable" } },
 	{ "Genesis", { "Sega - Mega Drive - Genesis", "Sega - Mega-CD - Sega CD", "Sega - 32X" } },
 	{ "Sega CD", { "Sega - Mega-CD - Sega CD" } },
 	{ "32X", { "Sega - 32X" } },
