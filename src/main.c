@@ -68,6 +68,7 @@
 #include "btnmap.h"
 #include "shaderlist.h"
 #include "clock.h"
+#include "gpufloor.h"
 #include "gbpal.h"
 #include "ui.h"
 #include "wifi_menu.h"
@@ -4512,6 +4513,7 @@ static void eq_follow(aout_dest d)
  * Asked every frame by aout_apply, which a running game also drives. Written
  * only on a change. */
 static cpu_gov g_game_gov = GOV_PERFORMANCE;   /* the running game's, set by launch_one */
+static bool    g_game_gpu_floor;               /* ...and whether it gets the GPU floor (gpufloor.h) */
 
 static void sysfs_put(const char *path, const char *v)
 {
@@ -4550,6 +4552,7 @@ static void cpu_gov_follow(bool game)
 	int want = game ? (int)g_game_gov : musec_playing() ? GOV_POWERSAVE : GOV_ONDEMAND;
 	char path[96];
 
+	gpuf_follow(game && g_game_gpu_floor, plat_now_ms());
 	if (want == now) return;
 	now = want;
 	/* Every cluster: policyN is named for its first CPU (Rotate 0 + 6, GKD
@@ -25753,6 +25756,7 @@ static void launch(app *a)
 		a->screen = SCREEN_GAMES;
 		launch_one(a);
 	}
+	gpuf_follow(false, 0);   /* the game is over, however it ended: no grace period */
 }
 
 static void launch_one(app *a)
@@ -25768,6 +25772,7 @@ static void launch_one(app *a)
 	/* Every launch, native ones too (PICO-8, Ports), which never reach
 	 * aout_before_launch: the game loads at its own governor. */
 	g_game_gov = game_gov(a, o, &v->list.items[v->cursor]);
+	g_game_gpu_floor = gpuf_applies(s->tag);
 	cpu_gov_follow(true);
 	char save[CFG_STR * 2], bios[CFG_STR * 2];
 	char active[LIB_PATH * 2] = "";
@@ -29071,6 +29076,7 @@ int main(int argc, char *argv[])
 
 	signal(SIGTERM, on_sigterm);
 	signal(SIGINT, on_sigterm);
+	gpuf_recover();   /* a floor a dead launcher left up */
 
 	/* Nothing on the device can read a database - there is no sqlite3 binary -
 	 * so losing the ability to SEE a setting would be a real loss where losing
@@ -29932,6 +29938,7 @@ int main(int argc, char *argv[])
 	}
 
 done:
+	gpuf_follow(false, 0);
 	/* A book's place and the music queue, as power_off writes them: a
 	 * SIGTERM - a reboot, a session restart - comes this way, and each keeps
 	 * them only every 30 and 5 seconds otherwise (plorpos-3yv.70). */
