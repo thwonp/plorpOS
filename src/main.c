@@ -5315,6 +5315,20 @@ static void on_shot(bool ok, const char *path)
 		plat_resident_line("OVERLAY\tpath=%s\tms=2000", p);
 }
 
+/* D-pad as Stick or Stylus Mode flipped by its hotkey mid-game: the same
+ * notice, so the press is not a guess (plorpos-0spp.21). */
+static void on_toggle(const char *name, bool on)
+{
+	const char *what = !strcmp(name, "dpadstick") ? "D-pad as Stick" :
+	                   !strcmp(name, "stylusmode") ? "Stylus Mode" : NULL;
+	char p[CFG_STR * 2];
+
+	if (!what) return;
+	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
+	if (notice_render(what, on ? "On" : "Off", p))
+		plat_resident_line("OVERLAY\tpath=%s\tms=1500", p);
+}
+
 /* ---------- where you were ------------------------------------------------ */
 
 /* Coming back to the shelf you left is worth four lines of file handling: the
@@ -29407,6 +29421,7 @@ int main(int argc, char *argv[])
 		chv_earned_load();
 		plat_resident_on_unlock(on_cheevo_unlocked);
 		plat_resident_on_shot(on_shot);
+		plat_resident_on_toggle(on_toggle);
 		plat_resident_on_tick(on_game_tick);
 
 		/* Without this every HTTPS request fails verification, because the
