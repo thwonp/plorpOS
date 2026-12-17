@@ -5,7 +5,7 @@
 
 The set's measurements (640x820, card stock (28,31,42), a 12px accent rule at
 y=587) and one flat mark, no strokes: a PSP-3000 seen from the front in the
-accent, with the screen, the four dark d-pad keys, the nub and the
+accent, with the screen, the a flat PPSSPP-logo d-pad, the nub and the
 four face buttons cut out back to the card stock. The label is drawn by
 tools/relabel-cards.py, run after this.
 
@@ -38,6 +38,18 @@ OUTLINE = [(0.5, -0.0023), (0.8207, -0.0017), (0.8336, 0.0073), (0.8538, 0.0561)
            (0.9505, 0.8845), (0.9426, 0.8986), (0.928, 0.9059), (0.8765, 0.9133),
            (0.8643, 0.9186), (0.8561, 0.9279), (0.8342, 0.9839), (0.8272, 0.9927),
            (0.8174, 0.9965), (0.5, 0.9971)]
+
+# The PPSSPP logo's d-pad (960x960 source): each key's outer pentagon, in
+# source pixels, group bbox x 26-935, y 30-936 (centre 480.5,483), so 909 wide.
+# Measured: the keys' outer edges run at 13.0 deg (top key's top edge
+# (233,99)-(533,30)), i.e. the group is turned 13 deg counter-clockwise; each key
+# is 300x~245 px upright (width x height), a rectangle with its inner end cut to
+# a point (the tip toward the centre), the gap between neighbours 45 px (5 % of
+# the group width).
+KEYS = [[(233, 99), (533, 30), (588, 270), (472, 458), (287, 338)],
+        [(627, 292), (866, 237), (935, 538), (695, 593), (509, 477)],
+        [(485, 509), (670, 627), (725, 867), (423, 936), (369, 694)],
+        [(26, 427), (266, 372), (453, 489), (335, 672), (94, 727)]]
 
 ASPECT = 470 / 195
 BW = 560
@@ -76,23 +88,12 @@ def main():
         x, y = P(u, v)
         c.circle(x, y, r * BW, fill)
 
-    # D-pad: four separate dark keys (cut-outs), a blue arrow on each; no disc.
-    du, dv = .115, .431
-    k, hw, hh = .048, .0205, .0225
-    for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
-        x, y = P(du + dx * k, dv + dy * k * BW / BH)
-        w, h = (hh, hw) if dx else (hw, hh)
-        c.rrect(x - w * BW, y - h * BW, x + w * BW, y + h * BW, 0.009 * BW, stock)
-        s = .0085 * BW
-        if dy == -1:
-            tri = [(x, y - s), (x + s, y + s * .7), (x - s, y + s * .7)]
-        elif dy == 1:
-            tri = [(x, y + s), (x + s, y - s * .7), (x - s, y - s * .7)]
-        elif dx == -1:
-            tri = [(x - s, y), (x + s * .7, y - s), (x + s * .7, y + s)]
-        else:
-            tri = [(x + s, y), (x - s * .7, y - s), (x - s * .7, y + s)]
-        c.poly(tri, acc)
+    # D-pad: the PPSSPP logo's four pentagon keys (flat, in the cut-out colour),
+    # rotated 13 degrees counter-clockwise as in the logo, 15 % of the width.
+    dx0, dy0 = P(.115, .431)
+    sc = .15 * BW / 909
+    for key in KEYS:
+        c.poly([(dx0 + (x - 480.5) * sc, dy0 + (y - 483) * sc) for x, y in key], stock)
     # The nub.
     disc(.115, .752, .034, stock)
 
