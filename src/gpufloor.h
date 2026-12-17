@@ -20,10 +20,13 @@
 
 #include <stdbool.h>
 
-/* Per-platform switch. The GKD (stock and BasedOS builds) is on. The RG DS
- * (RK3566, slower) stays off until its N64 numbers say it gains; flip this to 1. */
+/* Per-platform switches. Both are off for 2.0.2 (owner 2026-12-17): the GKD A/B
+ * showed no fps gain from the floor (plorpos-0spp.30), so the code ships dormant.
+ * Flip GPUFLOOR_GKD to 1 for the GKD (stock and BasedOS builds). The RG DS
+ * (RK3566, slower) stays off until its N64 numbers say it gains. */
+#define GPUFLOOR_GKD 0
 #define GPUFLOOR_RGDS 0
-#if defined(PLATFORM_GKD) && (!defined(PLATFORM_RGDS) || GPUFLOOR_RGDS)
+#if defined(PLATFORM_GKD) && GPUFLOOR_GKD && (!defined(PLATFORM_RGDS) || GPUFLOOR_RGDS)
 #define GPUFLOOR_ON 1
 #else
 #define GPUFLOOR_ON 0
