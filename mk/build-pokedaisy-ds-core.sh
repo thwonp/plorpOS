@@ -16,7 +16,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${POKEDAISY_SRC:-$HOME/.cache/tortos-pokedaisy-ds-core}
 REPO=${POKEDAISY_PLORP:-https://gitlab.com/thwonp/pokedaisy-lr.git}
-PD=${PD_COMMIT:-18049311efc043624452b41b8fdb3d7df91d5231} # LOCAL fork commit, NOT PUSHED YET: plorp 1cc3e4f4 + DSperate v4.6.0-lr.1 (submodule), GLES build fix, PD_LTO, dsperate_threads=free default (plorpos-oe0.53). Until the owner pushes it to gitlab thwonp/pokedaisy-lr (plorp branch), only a checkout that has it can build this: the clone below fails for everyone else (use POKEDAISY_PLORP=<path to the local fork> or POKEDAISY_SRC). Needs diatom b4033e5
+PD=${PD_COMMIT:-18049311efc043624452b41b8fdb3d7df91d5231} # fork commit, pushed to gitlab thwonp/pokedaisy-lr as branch plorpos-v202-dsperate46: plorp 1cc3e4f4 + DSperate v4.6.0-lr.1 (submodule), GLES build fix, PD_LTO, dsperate_threads=free default (plorpos-oe0.53). Needs diatom b4033e5
 PD_LTO=${PD_LTO-1}
 SHA=${PD_SHA:-0db05af110ec86aeeb0241359ffab35c6065b512b3c8cdac16e536e9022672f7} # sha256 of the stripped core; PD_SHA=- builds an unpinned tree
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
