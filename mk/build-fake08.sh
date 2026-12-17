@@ -68,7 +68,7 @@ EPOCH=$(git log -1 --format=%ct)
 
 # Flags through the environment: the Makefile appends to CFLAGS and CXXFLAGS.
 H="-D_FORTIFY_SOURCE=2 -fstack-protector-strong"
-docker run --rm -v "$SRC:/src" -w /src/platform/libretro \
+docker run --rm -v "$SRC:/src:z" -w /src/platform/libretro \
 	-e SOURCE_DATE_EPOCH="$EPOCH" -e CFLAGS="$H" -e CXXFLAGS="$H" \
 	tortos-toolchain bash -c '
 set -e

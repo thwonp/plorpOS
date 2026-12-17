@@ -69,7 +69,7 @@ grep -q '^project(mGBA C)$' CMakeLists.txt || { echo "!! CMakeLists edit failed"
 # The clock pinned to the commit's own time, as in build-pcsx-rearmed.sh, so
 # anything stamped from __DATE__ cannot move the sha below.
 EPOCH=$(git log -1 --format=%ct)
-docker run --rm -v "$SRC:/src" -e SOURCE_DATE_EPOCH="$EPOCH" tortos-toolchain bash -lc '
+docker run --rm -v "$SRC:/src:z" -e SOURCE_DATE_EPOCH="$EPOCH" tortos-toolchain bash -lc '
 set -e
 rm -rf /src/bl
 HARD="-D_FORTIFY_SOURCE=2 -fstack-protector-strong -O2"

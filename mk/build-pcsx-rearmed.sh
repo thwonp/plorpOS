@@ -44,7 +44,7 @@ EPOCH=$(git log -1 --format=%ct)
 
 # CFLAGS through the environment, not the command line: the Makefile appends to
 # CFLAGS, and a command-line value would silently replace everything it adds.
-docker run --rm -v "$SRC:/src" -w /src -e SOURCE_DATE_EPOCH="$EPOCH" \
+docker run --rm -v "$SRC:/src:z" -w /src -e SOURCE_DATE_EPOCH="$EPOCH" \
 	-e CFLAGS="-D_FORTIFY_SOURCE=2 -fstack-protector-strong" tortos-toolchain bash -c '
 set -e
 make -f Makefile.libretro clean >/dev/null 2>&1 || true

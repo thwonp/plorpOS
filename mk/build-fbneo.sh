@@ -44,7 +44,7 @@ EPOCH=$(git log -1 --format=%ct)
 # The toolchain image has no git, so the Makefile's GIT_VERSION stamp falls
 # back to nothing - which is what keeps the sha below reproducible.
 H="-D_FORTIFY_SOURCE=2 -fstack-protector-strong"
-docker run --rm -v "$SRC:/src" -w /src/src/burner/libretro \
+docker run --rm -v "$SRC:/src:z" -w /src/src/burner/libretro \
 	-e SOURCE_DATE_EPOCH="$EPOCH" -e CFLAGS="$H" -e CXXFLAGS="$H" \
 	tortos-toolchain bash -c '
 set -e

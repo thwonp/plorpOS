@@ -84,8 +84,8 @@ else
 	LFLAGS=
 fi
 
-docker run --rm -v "$SRC/melonds-ds:/src" -v "$SRC/melonDS:/melonds" -v "$SRC/out:/out" \
-	-v "$ROOT/mk:/mk:ro" $IMAGE sh -c "
+docker run --rm -v "$SRC/melonds-ds:/src:z" -v "$SRC/melonDS:/melonds:z" -v "$SRC/out:/out:z" \
+	-v "$ROOT/mk:/mk:ro,z" $IMAGE sh -c "
 set -e
 cmake -S /src -B /out/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=/mk/rotate-aarch64.cmake \
   -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_BASE_DIR=/out/deps \
