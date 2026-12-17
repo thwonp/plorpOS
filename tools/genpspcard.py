@@ -9,7 +9,7 @@ The mark is a PSP-1000 seen from the front, drawn to proportions measured on
 two product photos (plorpos-202 card refresh): a body 2.36 times as wide as
 tall with the top corners notched, a screen taking 58 % of its width and 79 %
 of its height, the d-pad and nub on the left, the four face buttons on a diamond
-on the right, and the Home/volume/logo/Select/Start strip along the bottom.
+on the right, 
 By default the body is the accent with everything knocked out to the card
 stock; --dark draws a dark body with an accent rim instead. The label is
 drawn by tools/relabel-cards.py, run after this.
@@ -38,7 +38,8 @@ OUT = args[0] if args else os.path.join(L.ROOT, "res", "cards", "classic", "PSP.
 # fraction of the body's width from its left edge, v the fraction of its height
 # from the top. Body aspect 2.36; screen u .211-.789, v .070-.856 (58 % x 79 %,
 # aspect 1.74, centred sideways, nearer the top); d-pad (.115,.45) 15 % wide;
-# nub (.12,.74); face diamond (.891,.45) 17.5 % wide; strip at v .93.
+# nub (.12,.74); face diamond (.891,.45) 17.5 % wide. The photos' bottom strip
+# (PS, volume, logo, Select, Start) is left out: plain body.
 BW = 560
 BH = BW / 2.36
 X0, Y0 = 320 - BW / 2, 298 - BH / 2
@@ -53,8 +54,8 @@ def main():
     c = L.Card(acc)
     stock = L.STOCK
     # Side inset (fraction of width) by row (fraction of height): the corners.
-    inset = [(0, .106), (.05, .07), (.1, .053), (.2, .028), (.3, .013), (.5, 0),
-             (.7, .012), (.85, .038), (.95, .066), (1, .10)]
+    inset = [(0, .115), (.05, .075), (.1, .053), (.2, .028), (.3, .013), (.5, 0),
+             (.7, .012), (.85, .042), (.95, .075), (1, .115)]
     def side(sign):
         pts = [(i, v) for v, i in inset]
         pts = [pts[0]] + pts + [pts[-1]]          # pad the ends for the open spline
@@ -79,12 +80,12 @@ def main():
         c.poly(outline, body)
     # The pale pieces on the top corners.
     for sx in (0, 1):
-        pts = [(.105, 0), (.2, 0), (.215, .075), (.07, .075)]
+        pts = [(.106, 0), (.2, 0), (.212, .075), (.062, .075)]
         c.poly([P(u if sx == 0 else 1 - u, v) for u, v in pts], face)
 
     # Screen.
     (ax, ay), (bx, by) = P(.211, .070), P(.789, .856)
-    c.rrect(ax, ay, bx, by, 3, hole)
+    c.rrect(ax, ay, bx, by, 2, hole)
 
     # D-pad (cross, 15 % of the width) and nub (r 3.7 %).
     lx, ly = P(.115, .45)
@@ -92,7 +93,7 @@ def main():
     c.d.rectangle([(lx - t) * L.SS, (ly - arm) * L.SS, (lx + t) * L.SS, (ly + arm) * L.SS], fill=btn + (255,))
     c.d.rectangle([(lx - arm) * L.SS, (ly - t) * L.SS, (lx + arm) * L.SS, (ly + t) * L.SS], fill=btn + (255,))
     nx, ny = P(.12, .74)
-    c.circle(nx, ny, .037 * BW, btn)
+    c.circle(nx, ny, .034 * BW, btn)
     # Face buttons: spacing 6.4 % of the width, radius 3.1 %.
     fx, fy = P(.891, .45)
     g, r = .064 * BW, .031 * BW
@@ -114,12 +115,6 @@ def main():
     q, w = s * .82, s * .3
     c.rrect(gx - q, gy - q, gx + q, gy + q, 1, glyph)
     c.rrect(gx - q + w, gy - q + w, gx + q - w, gy + q - w, 0, btn)
-    # The bottom strip at v .93: PS, volume -/+, logo bar, square, note, Select, Start.
-    ph = .052 * BH
-    for u0, u1 in ((.195, .245), (.277, .309), (.344, .376), (.438, .566),
-                   (.585, .629), (.632, .676), (.686, .741), (.752, .807)):
-        (ax, ay), (bx, by) = P(u0, .93), P(u1, .93)
-        c.rrect(ax, ay - ph, bx, by + ph, ph, btn)
 
     c.im.resize((L.W, L.H), Image.LANCZOS).save(OUT)
     print(OUT, os.path.getsize(OUT), "bytes")
