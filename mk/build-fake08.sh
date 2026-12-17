@@ -42,14 +42,16 @@
 #   (TortOS plorpos-f1p.69).
 #
 # The pin is the commit ROCKNIX ships (fake08-lr package.mk), which is also
-# upstream master as of 2026-10-01. z8lua is a submodule.
+# upstream master as of 2026-10-01 (still master on 2026-12-17). Pinned sha
+# c7214400 is the build WITH all four patches; the earlier 0d3f7077 predated
+# fake08-stderr.patch (06f50e3e added it without re-pinning). z8lua is a submodule.
 #
 # Needs: docker, and the tortos-toolchain image (mk/toolchain.Dockerfile).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-/tmp/tortos-fake08}
 PIN=814991a2571ad3970e386cef48f3b148aa1c27b9   # jtothebell/fake-08 master, 2026-06-13
-SHA=0d3f707786716e79b000e1275b695b50d0e62f67292bd78ba18bf242bf6ebef6
+SHA=c7214400348ff7d117db946257479d76c8d337a251e70acdafff3c06ee772994
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 
