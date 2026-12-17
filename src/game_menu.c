@@ -115,9 +115,10 @@ static const core_setting CORE_SETTINGS[] = {
 	 * "disabled" (db.c), so no row is added. */
 	{ "N64", "Edge Coverage (next launch)", "coreopt..arq_n64_gl_coverage", "disabled", 2,
 	  { "disabled", "enabled" }, { "Off", "On" } },
-	/* PPSSPP's own default is 1x; no row is shipped over it. */
+	/* PPSSPP's own default is 1x (480x272); no row is shipped over it. Named by the size: "3x (1440x816)" is wider than
+	 * the panel on a 1024-unit screen (menu_std_width), and the value would be cut. */
 	{ "PSP", "Resolution (next launch)", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 3,
-	  { "480x272", "960x544", "1440x816" }, { "1x (480x272)", "2x (960x544)", "3x (1440x816)" } },
+	  { "480x272", "960x544", "1440x816" }, { "480x272", "960x544", "1440x816" } },
 };
 
 const core_setting *core_setting_for(const char *tag, int n)

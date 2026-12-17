@@ -859,7 +859,18 @@ static const char *coreset_stored(const core_setting *cs)
 	return db_get_str(db_lib(), cs->key, v, sizeof v, NULL) ? v : NULL;
 }
 
-static const char *coreset_value(const core_setting *cs) { return core_setting_name(cs, coreset_stored(cs)); }
+/* A stored value the list does not know is returned as it is, from a buffer: one per row, since a menu holds both of an
+ * N64 shelf's values at once and the second read must not overwrite the first. */
+static const char *coreset_value(const core_setting *cs)
+{
+	static char keep[2][32];
+	const char *stored = coreset_stored(cs), *name = core_setting_name(cs, stored);
+	int slot = cs == core_setting_for(cs->tag, 0) ? 0 : 1;
+
+	if (name != stored) return name;
+	snprintf(keep[slot], sizeof keep[slot], "%s", stored);
+	return keep[slot];
+}
 
 static void coreset_step(const core_setting *cs, int d)
 {

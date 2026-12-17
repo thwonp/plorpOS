@@ -657,7 +657,7 @@ static void system_menu(void)
 		printf("core settings:\n");
 		ck(dc && n64 && psp && !core_setting_for("PS", 0) && !core_setting_for(NULL, 0) && !core_setting_for("DC", 1) &&
 		   core_setting_for("N64", 0) && !core_setting_for("N64", 2), "Dreamcast and PSP have one, N64 two; nothing else");
-		ck(!strcmp(core_setting_name(psp, NULL), "1x (480x272)") && !strcmp(core_setting_step(psp, NULL, 1), "960x544"),
+		ck(!strcmp(core_setting_name(psp, NULL), "480x272") && !strcmp(core_setting_step(psp, NULL, 1), "960x544"),
 		   "PSP: 1x, 2x, 3x");
 		ck(!strcmp(core_setting_name(dc, NULL), "640x480"), "no row: the core's own 640x480");
 		ck(!strcmp(core_setting_name(dc, "320x240"), "320x240"), "a row says its own");
