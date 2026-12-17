@@ -3,6 +3,7 @@
 # (names: see src/relnotes.h). Rewrite for every release; the text itself is what a device remembers.
 @!flip New: N64, Dreamcast, PSP, and Saturn. Heavy games may run slow: try Resolution in the game menu.
 @!flip DS is updated with big performance gains.
+@!flip PokeDaisy DS states reset.
 @!flip armGBA is arqGBA now. Old save states won't load; X > Game Overrides > Core > armGBA 1.6 (old) still opens them. It goes in a later update.
 Shuffle all music added.
 @!flip States saved in 2.0.2 won't open in older plorpOS.

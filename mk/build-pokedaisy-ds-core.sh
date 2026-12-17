@@ -6,6 +6,7 @@
 # Rotate (2.41); it is installed to vendor/cores-brick only, and every payload ships it from there as an extra core.
 #
 #   mk/build-pokedaisy-ds-core.sh     build, install to vendor/cores-brick
+#   PD_LTO=                           (empty) build without LTO; the default is LTO, as the dsperate-lr shelf core (plorpos-oe0.53)
 #   POKEDAISY_SRC=/path ...           use that checkout (with third_party/dsperate-lr, recursive, and third_party/zlib) instead of cloning the pin
 #
 # Needs: docker (podman), the tortos-toolchain image (make toolchain), network (the first clone, and python3 from
@@ -15,8 +16,9 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${POKEDAISY_SRC:-$HOME/.cache/tortos-pokedaisy-ds-core}
 REPO=${POKEDAISY_PLORP:-https://gitlab.com/thwonp/pokedaisy-lr.git}
-PD=${PD_COMMIT:-1cc3e4f48f827b8a808922e2d4259b52ee9464f0} # GitLab plorp: upstream dev 41d451e0 (2026-12-15, 1.7.1-beta.5+), fixtures filtered out, 3 plorp commits (plorpos-oe0.50); needs diatom b4033e5
-SHA=${PD_SHA:-9cf79381e2a56cf87449e6631df026359184f6be8ebc1716d24fc52b46b2f261} # sha256 of the stripped core; PD_SHA=- builds an unpinned tree
+PD=${PD_COMMIT:-18049311efc043624452b41b8fdb3d7df91d5231} # LOCAL fork commit, NOT PUSHED YET: plorp 1cc3e4f4 + DSperate v4.6.0-lr.1 (submodule), GLES build fix, PD_LTO, dsperate_threads=free default (plorpos-oe0.53). Until the owner pushes it to gitlab thwonp/pokedaisy-lr (plorp branch), only a checkout that has it can build this: the clone below fails for everyone else (use POKEDAISY_PLORP=<path to the local fork> or POKEDAISY_SRC). Needs diatom b4033e5
+PD_LTO=${PD_LTO-1}
+SHA=${PD_SHA:-0db05af110ec86aeeb0241359ffab35c6065b512b3c8cdac16e536e9022672f7} # sha256 of the stripped core; PD_SHA=- builds an unpinned tree
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -24,7 +26,7 @@ if [ -z "$POKEDAISY_SRC" ]; then
 	[ -d "$SRC/.git" ] || git clone -q "$REPO" "$SRC"
 	git -C "$SRC" remote set-url origin "$REPO"
 	git -C "$SRC" fetch -q origin 2>/dev/null || true
-	git -C "$SRC" checkout -q -f "$PD"
+	git -C "$SRC" checkout -q -f "$PD" || { echo "!! $PD is not in $REPO. The pin is a fork commit that is pushed to gitlab thwonp/pokedaisy-lr by the owner; until then point POKEDAISY_PLORP at the local fork checkout that has it." >&2; exit 1; }
 	# zlib: SIDE BARS' pictures use its puff (contrib/puff).
 	git -C "$SRC" submodule -q update --init --force third_party/dsperate-lr third_party/zlib
 	git -C "$SRC/third_party/dsperate-lr" submodule -q update --init --force --recursive
@@ -34,7 +36,7 @@ fi
 OUT=${POKEDAISY_DS_OUT:-$HOME/.cache/tortos-pokedaisy-ds-core-out}
 mkdir -p "$OUT"
 
-docker run --rm -v "$SRC:/src:z" -v "$OUT:/out:z" -w /src $IMAGE sh -c '
+docker run --rm -e PD_LTO="$PD_LTO" -v "$SRC:/src:z" -v "$OUT:/out:z" -w /src $IMAGE sh -c '
 set -e
 # python3 for the DS data header (gen_data.py): from the image'"'"'s pinned snapshot, whose Release file is past its expiry by design.
 apt-get -o Acquire::Check-Valid-Until=false update -qq >/dev/null
@@ -42,7 +44,7 @@ apt-get install -y -qq python3 >/dev/null
 # A fresh build dir every time: CMake reads the toolchain file'"'"'s flags only on a first configure. The Cortex-A53 tune is
 # the Brick'"'"'s (and fine on the A35 / A55 / A75 of the others); the C++ flags are not set by the toolchain file.
 rm -rf /out/* && cmake -S linux/libretro-ds -B /out -DCMAKE_TOOLCHAIN_FILE=/src/libretro/aarch64.cmake \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-mcpu=cortex-a53 -DBUILD_TESTING=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/out/cfg.log 2>&1
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-mcpu=cortex-a53 -DBUILD_TESTING=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ${PD_LTO:+-DPD_LTO=ON} >/out/cfg.log 2>&1
 cmake --build /out -j"$(nproc)" --target pokedaisy_ds_libretro >/out/build.log 2>&1
 aarch64-linux-gnu-strip --strip-unneeded -o /out/pokedaisy_ds_libretro.stripped.so /out/pokedaisy_ds_libretro.so
 # Never ship one that cannot load on the Brick: it must export the libretro entry points, and need nothing newer than its glibc 2.33.

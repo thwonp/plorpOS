@@ -272,7 +272,7 @@ Default first.
 | option | values | notes |
 |---|---|---|
 | `dsperate_timing` | **classic**, fast, exact, turbo | CPU timing: `classic` = DSperate 3.x costs; 4.x's `fast` costs up to 9 % more CPU a frame on H700 (Golden Sun: Dark Dawn) |
-| `dsperate_threads` | **layout**, free | `layout` gives emulation and DSperate's 2D/3D workers a core each; free threads cost MKDS races ~500 of 2650 frames on H700 (~48 fps on screen) |
+| `dsperate_threads` | **layout**, free | `layout` gives emulation and DSperate's 2D/3D workers a core each; free threads cost MKDS races ~500 of 2650 frames on H700 (~48 fps on screen). PokeDaisy DS defaults to `free`: with its own threads `layout` cost the Brick 5-15 % fps (HeartGold, Black 2) |
 | `dsperate_frameskip` | **auto**, slotplus, disabled | skips 3D only when a frame will be late; never audio. Brick and H700 only |
 | `dsperate_slot2` | **empty**, rumble pak | rumble costs CPU in slot-polling games (Golden Sun: Dark Dawn, Brick: 0 vs 456 skips). Needs a motor |
 | `dsperate_gba_game` | **none**, GBA name (no `.gba`) | dual-slot games, from `Roms/Game Boy Advance`; refused names stay `none`. Save `<name>.sav` |
