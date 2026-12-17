@@ -1,0 +1,32 @@
+diff --git a/Core/Dialog/SavedataParam.cpp b/Core/Dialog/SavedataParam.cpp
+index 16ab3f7d3..410194e25 100644
+--- a/Core/Dialog/SavedataParam.cpp
++++ b/Core/Dialog/SavedataParam.cpp
+@@ -221,8 +221,11 @@ void SaveFileInfo::DoState(PointerWrap &p)
+ SavedataParam::SavedataParam() { }
+ 
+ void SavedataParam::Init() {
++#ifndef __LIBRETRO__
+ 	// If the folder already exists, this is a no-op.
++	// (plorpOS: not made up front, the save directory is synced: a game's own save creates it.)
+ 	pspFileSystem.MkDir(savePath);
++#endif
+ 	// Create a nomedia file to hide save icons form Android image viewer
+ #if PPSSPP_PLATFORM(ANDROID)
+ 	int handle = pspFileSystem.OpenFile(savePath + ".nomedia", (FileAccess)(FILEACCESS_CREATE | FILEACCESS_WRITE), 0);
+diff --git a/Core/SaveState.cpp b/Core/SaveState.cpp
+index 8473c3930..9d33f83d3 100644
+--- a/Core/SaveState.cpp
++++ b/Core/SaveState.cpp
+@@ -1678,8 +1678,11 @@ int g_screenshotFailures;
+ 	}
+ 
+ 	void Init() {
++#ifndef __LIBRETRO__
+ 		// Make sure there's a directory for save slots
++		// (plorpOS: not in libretro, the frontend keeps the states and the save directory is synced.)
+ 		File::CreateFullPath(GetSysDirectory(DIRECTORY_SAVESTATE));
++#endif
+ 
+ 		std::lock_guard<std::mutex> guard(mutex);
+ 		rewindStates.Clear();

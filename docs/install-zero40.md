@@ -126,7 +126,7 @@ Pairing and use: [guide](guide.md#bluetooth).
 - The Nintendo 64 builds its graphics programs the first time a game needs
   them: the very first N64 game shows a black screen for about 5 seconds, and
   a new game stutters briefly for its first minute. After that they load from
-  `Bios/arqN64/cache` at once.
+  the device's own `.userdata/` (not synced) at once.
 - Dreamcast draws at 320x240, half its own resolution: the GPU can't keep
   up at full resolution.
 
