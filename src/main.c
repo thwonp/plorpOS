@@ -22,6 +22,7 @@
 #include "stats.h"
 #include "details.h"
 #include "sort.h"
+#include "statemig.h"
 #include "titles.h"
 #include "setmap.h"
 #include "coverflow.h"
@@ -950,8 +951,9 @@ static struct { int index, count; char label[24]; } g_disc;
  * the Flip's own pairs (plorpos-f1p.84).
  * `bare` is the core whose states live in the shelf's own .tortos folder - the
  * one that was there first - whichever is the default now (plorpos-3yv.105):
- * on the GKD and Rotate that is still melonDS DS, so DSperate's states stay in
- * their own folder; the Brick and H700 never had another DS core. `on` says
+ * the DS shelf's is DSperate on every port (plorpos-0spp.42; melonDS DS held the
+ * GKD's and Rotate's, and DSperate's states were in a dsperate folder there until
+ * ds_states_fold moved them). `on` says
  * which build ships the alternative; one core may have a row per build. */
 enum { ALT_ON_GKD_ROTATE = 1, ALT_ON_BRICK = 2, ALT_ON_H700 = 4, ALT_ON_ALL = 7, /* ALL = every build but the Flip */
        ALT_ON_MIYOO = 8 };
@@ -959,8 +961,7 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
                       const char *alt2, *alt2_label, *alt3, *alt3_label; } ALT_CORES[] = {
 	/* DSperate with the PokeDaisy companion over it, chosen per game like PokeDaisy on the Game Boy shelves: it is
 	 * for the Pokemon DS games, DSperate stays every other game's. */
-	{ "dsperate", "DSperate-lr", "pokedaisy_ds", "PokeDaisy DS", "melondsds", ALT_ON_GKD_ROTATE, true },
-	{ "dsperate", "DSperate-lr", "pokedaisy_ds", "PokeDaisy DS", "dsperate", ALT_ON_BRICK | ALT_ON_H700, true },
+	{ "dsperate", "DSperate-lr", "pokedaisy_ds", "PokeDaisy DS", "dsperate", ALT_ON_GKD_ROTATE | ALT_ON_BRICK | ALT_ON_H700, true },
 	/* mGBA's own core with the PokeDaisy companion over it: the Game Boy, Color and Advance
 	 * shelves share the mgba core, so one row serves all three. Chosen per game, not per shelf: PokeDaisy is
 	 * for the Pokemon games, mGBA stays every other game's (plorpos-oe0.28). */
@@ -1031,6 +1032,22 @@ static int alt_core(const system_cfg *s)
 		    (!ALT_CORES[k].tag || !strcmp(s->tag, ALT_CORES[k].tag)))
 			return (int)k;
 	return -1;
+}
+
+/* DSperate's states used to be in <shelf>/dsperate on the GKD, GKD BasedOS, RG DS and Rotate (plorpos-0spp.42). One folder
+ * on every port now, the shelf's own: fold the old one in, once per start; statemig.h says what it keeps. */
+static void ds_states_fold(const app *a)
+{
+	char from[LIB_PATH * 2], to[LIB_PATH * 2];
+
+	for (int i = 0; i < a->sys.count; i++) {
+		int k = alt_core(&a->sys.systems[i]);
+
+		if (k < 0 || strcmp(ALT_CORES[k].core, "dsperate")) continue;
+		snprintf(to, sizeof to, "%s/.tortos/%s", P_SHARED, a->sys.systems[i].folder);
+		snprintf(from, sizeof from, "%s/dsperate", to);
+		statemig_fold(from, to);
+	}
 }
 
 /* engine.<TAG>/<file>: a game turned to a core of its own. No row = the shelf's default, engine.<TAG> (plorpos-bn9.3). */
@@ -29707,6 +29724,7 @@ int main(int argc, char *argv[])
 	 * launch, because the mode has to reach Diatom with the first RUN. */
 	display_load(&a);
 	shader_load(&a);
+	ds_states_fold(&a);
 	engine_load(&a);
 	sort_load(&a);
 	sort_all(&a);
