@@ -51,6 +51,12 @@ stage() {
 	mkdir -p "$S/rotate/boot"
 	cp "$ROOT/sd/rotate/boot/ums512-rg-rotate.dtb" "$S/rotate/boot/"
 	cp "$ROOT/sd/rotate/portmaster/"* "$S/rotate/portmaster/"
+	# Mesa 26.1.6 and the 25.0.7 it replaces, which session.sh installs once
+	# (plorpos-0spp.11.4.1; the debs are fetched by mk/fetch-vendor.sh).
+	[ -f "$ROOT/vendor/rotate-mesa26/SHA256SUMS" ] ||
+		{ echo "no vendor/rotate-mesa26; run mk/fetch-vendor.sh" >&2; exit 1; }
+	mkdir -p "$S/rotate/mesa"
+	cp "$ROOT/vendor/rotate-mesa26/"*.deb "$ROOT/vendor/rotate-mesa26/SHA256SUMS" "$S/rotate/mesa/"
 	# PortMaster itself, unpacked on first use (plorpos-3yv.86.4; mk/fetch-vendor.sh).
 	[ -f "$ROOT/vendor/portmaster/PortMaster.zip" ] ||
 		{ echo "no vendor/portmaster/PortMaster.zip; run mk/fetch-vendor.sh" >&2; exit 1; }

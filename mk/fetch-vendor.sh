@@ -104,3 +104,24 @@ else
 	cp "$DL/PortMaster.zip" "$VENDOR/portmaster/"
 	echo "  fetched PortMaster $PM_TAG"
 fi
+
+# Mesa for the RG Rotate (plorpos-0spp.11.4.1): Debian's own debs, 26.1.6 from
+# trixie-backports to go in and 25.0.7 from trixie to go back to, ten packages
+# each (arm64 and armhf). Not in git (19 + 17 MB); pinned by the sha256 list
+# sd/rotate/mesa/SHA256SUMS, which also ships beside them in the update zip,
+# where session.sh checks them again. Debian's pool keeps what trixie and
+# trixie-backports hold: when a later Mesa replaces these there, take the debs
+# from snapshot.debian.org instead (same bytes, the sums say so).
+MESA_SUMS=$ROOT/sd/rotate/mesa/SHA256SUMS
+mkdir -p "$VENDOR/rotate-mesa26"
+while read -r SUM NAME; do
+	if [ "$(shasum -a 256 "$VENDOR/rotate-mesa26/$NAME" 2>/dev/null | cut -d' ' -f1)" != "$SUM" ]; then
+		curl -sSfL -o "$DL/$NAME" "https://deb.debian.org/debian/pool/main/m/mesa/$NAME"
+		GOT=$(shasum -a 256 "$DL/$NAME" | cut -d' ' -f1)
+		[ "$GOT" = "$SUM" ] || { echo "  MISMATCH $NAME: want $SUM got $GOT" >&2; exit 1; }
+		cp "$DL/$NAME" "$VENDOR/rotate-mesa26/"
+		echo "  fetched $NAME"
+	fi
+done < "$MESA_SUMS"
+cp "$MESA_SUMS" "$VENDOR/rotate-mesa26/"
+echo "  ok      Rotate Mesa debs ($(ls "$VENDOR/rotate-mesa26"/*.deb | wc -l))"
