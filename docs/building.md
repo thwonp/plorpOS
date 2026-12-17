@@ -78,6 +78,7 @@ To train again (a new source pin needs a new profile):
 
 Every payload also needs a diatom built for the same platform: `DIATOM_ELF`,
 default `../diatom/build/<platform>/diatom` (Flip: `../diatom-miyoo/...`).
+Release payloads are built with `DIATOM_ELF` from diatom main: the Brick's Nintendo 64 needs its hardware render (diatom 11b798c), and a diatom without it runs N64 at 31-39 fps.
 
 | Device | Sysroot | Extra prerequisites | Build and package |
 |---|---|---|---|
