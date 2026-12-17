@@ -1,0 +1,22 @@
+diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
+index ff5e4fa6e..77fbeb429 100644
+--- a/shell/libretro/libretro.cpp
++++ b/shell/libretro/libretro.cpp
+@@ -2651,11 +2651,12 @@ void retro_set_controller_port_device(unsigned in_port, unsigned device)
+ 		}
+ 
+ 		// To avoid refreshing input descriptors and core options 4 times on boot,
+-		// let's do it only when all ports are initialized.
+-		if (first_run)
+-			for (int type : device_type)
+-				if (type == -1)
+-					return;
++		// let's do it only when all ports are initialized. A frontend that sets
++		// port 1 alone (plorpOS's Diatom: one player on a handheld) counts as
++		// done once port 1 is set: waiting for the other three left slot A1
++		// empty, so no VMU and no game could save (plorpos-0spp.11).
++		if (first_run && device_type[0] == -1)
++			return;
+ 
+ 		set_input_descriptors();
+ 

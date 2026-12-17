@@ -403,6 +403,8 @@ Game Overrides) or per console (<Shelf> Defaults).
   stick is the C buttons. On a unit without sticks (the plain Brick), hold
   **START** and press a direction to make the D-pad the control stick, and
   again to switch back (arqN64's Control Swap).
+- The Dreamcast's default: A on **B**, B on **A**, X on **Y**, Y on **X**; the
+  L and R triggers on **L2** and **R2**.
 - A on a row, then the button that should send it. A button moved leaves its
   old row; a button on no row sends nothing.
 - **X** clears a row. **Reset to Default** puts them back.

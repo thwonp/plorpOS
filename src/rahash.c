@@ -319,6 +319,7 @@ static uint32_t disc_console(const char *tag, const char *path)
 
 	if (!strcmp(tag, "PS")) return RC_CONSOLE_PLAYSTATION;
 	if (!strcmp(tag, "SATURN")) return RC_CONSOLE_SATURN;   /* discs only (plorpos-0spp.16) */
+	if (!strcmp(tag, "DC")) return RC_CONSOLE_DREAMCAST;   /* .chd/.gdi; RA has no .cdi hash (plorpos-0spp.11) */
 	if (!strcmp(tag, "PCE") && cd) return RC_CONSOLE_PC_ENGINE_CD;
 	if ((!strcmp(tag, "MD") && cd) || !strcmp(tag, "SEGACD")) return RC_CONSOLE_SEGA_CD;
 	/* Not a disc, but hashed like one: RA takes a DS game's header, ARM9,

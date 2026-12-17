@@ -110,6 +110,7 @@ static const struct { const char *folder, *remote[3]; } MAP[] = {
 	{ "Sega CD", { "Sega - Mega-CD - Sega CD" } },
 	{ "32X", { "Sega - 32X" } },
 	{ "Saturn", { "Sega - Saturn" } },
+	{ "Dreamcast", { "Sega - Dreamcast" } },
 	{ "Master System", { "Sega - Master System - Mark III" } },
 	{ "Game Gear", { "Sega - Game Gear" } },
 	{ "TurboGrafx-16", { "NEC - PC Engine - TurboGrafx 16", "NEC - PC Engine CD - TurboGrafx-CD" } },

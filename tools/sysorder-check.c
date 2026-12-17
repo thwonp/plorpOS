@@ -58,13 +58,13 @@ int main(void)
 	}
 
 	tags(SYS_ORDER_YEAR, got, sizeof got);
-	CHECK(!strcmp(got, "PICO8 ARCADE NES SMS GB MD PCE GG NEOGEO SFC SEGACD 32X SATURN PS N64 NGP GBC NGPC GBA"),
+	CHECK(!strcmp(got, "PICO8 ARCADE NES SMS GB MD PCE GG NEOGEO SFC SEGACD 32X SATURN PS N64 NGP GBC NGPC DC GBA"),
 	      "Year is the file's order: %s", got);
 	tags(SYS_ORDER_AZ, got, sizeof got);
-	CHECK(!strcmp(got, "ARCADE GB GBA GBC GG MD SMS NEOGEO NGP NGPC NES N64 PICO8 PS SATURN 32X SEGACD SFC PCE"),
+	CHECK(!strcmp(got, "ARCADE DC GB GBA GBC GG MD SMS NEOGEO NGP NGPC NES N64 PICO8 PS SATURN 32X SEGACD SFC PCE"),
 	      "A-Z is by display name, case ignored: %s", got);
 	tags(SYS_ORDER_MAKER, got, sizeof got);
-	CHECK(!strcmp(got, "ARCADE NES GB SFC N64 GBC GBA SMS MD GG SEGACD 32X SATURN PCE NEOGEO NGP NGPC PS PICO8"),
+	CHECK(!strcmp(got, "ARCADE NES GB SFC N64 GBC GBA SMS MD GG SEGACD 32X SATURN DC PCE NEOGEO NGP NGPC PS PICO8"),
 	      "Maker groups by the makers line, release order inside: %s", got);
 
 	/* Every row's maker is on the line: the seven named there rank 0-6, and

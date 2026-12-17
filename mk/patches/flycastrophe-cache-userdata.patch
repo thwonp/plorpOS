@@ -1,0 +1,24 @@
+diff --git a/shell/libretro/oslib.cpp b/shell/libretro/oslib.cpp
+index d72218d4d..bbe7affd7 100644
+--- a/shell/libretro/oslib.cpp
++++ b/shell/libretro/oslib.cpp
+@@ -144,7 +144,19 @@ std::string getSavestatePath(int index, bool writable)
+ 	// Only the code cache (core/deadcast/codecache.cpp) asks: it keeps <content>.blocks beside this,
+ 	// in RetroArch's save directory. RetroArch itself keeps the save states.
+ 	if (index == 0 && content_name[0] != '\0' && !settings.content.path.empty())
++	{
++		// plorpOS: a frontend that names a device-local USERDATA_PATH (NextUI's convention) gets the code cache
++		// there, out of a save directory that may be synced between devices.
++		const char *ud = getenv("USERDATA_PATH");
++		if (ud != nullptr && ud[0] != '\0')
++		{
++			std::string dir = std::string(ud) + PATH_DEFAULT_SLASH() + "flycastrophe";
++			if (writable)
++				path_mkdir(dir.c_str());
++			return dir + PATH_DEFAULT_SLASH() + content_name + ".state";
++		}
+ 		return std::string(vmu_dir_no_slash) + PATH_DEFAULT_SLASH() + content_name + ".state";
++	}
+ #endif
+ 	return "";
+ }

@@ -316,6 +316,8 @@ fi
 cp "$ROOT/config/systems.cfg" "$P/"
 # The Nintendo 64 only on the A133P (plorpos-0spp.12.1.3.1): the Brick and Brick Pro, Zero 40 and Zero 28.
 case $PLATFORM in brick|zero40|zero28) ;; *) sed -i '/^sys|Nintendo 64|/d' "$P/systems.cfg" ;; esac
+# Dreamcast only where Diatom renders with GLES (plorpos-0spp.11): not yet on the GKDs or the RG DS.
+case $PLATFORM in gkd|gkdb|rgds) sed -i '/^sys|Dreamcast|/d' "$P/systems.cfg" ;; esac
 # The H700 has the Rotate's Ports shelf (plorpos-2wl.10) and its DS one, on the
 # Brick's build of DSperate (plorpos-reo.21.7).
 [ "$PLATFORM" = h700 ] && grep -E '^sys\|(Nintendo DS|Ports)\|' "$ROOT/config/systems-rotate.cfg" >> "$P/systems.cfg"

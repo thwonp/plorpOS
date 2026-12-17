@@ -101,11 +101,13 @@ No save states or rewind.
 ### Limitations
 
 - No touch screen.
-- No rewind on the DS, the Saturn or the Nintendo 64.
+- No rewind on the DS, the Saturn, the Nintendo 64 or the Dreamcast.
 - The Nintendo 64 builds its graphics programs the first time a game needs
   them: the very first N64 game shows a black screen for about 5 seconds, and
   a new game stutters briefly for its first minute. After that they load from
   `Bios/arqN64/cache` at once.
+- Dreamcast draws at 320x240, half its own resolution: the GPU can't keep
+  up at full resolution.
 
 # Adding Content
 

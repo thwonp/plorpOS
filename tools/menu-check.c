@@ -647,7 +647,7 @@ static void system_menu(void)
 	{
 		static const char *const on[] = { "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD",
 		                                  "PCE", "NGP", "NGPC", "NEOGEO", "ARCADE" };
-		static const char *const perf[] = { "NDS", "PS", "SEGACD", "32X", "SATURN", "PORTS", "PICO8", "N64", "" };
+		static const char *const perf[] = { "NDS", "PS", "SEGACD", "32X", "SATURN", "DC", "PORTS", "PICO8", "N64", "" };
 		bool ok = true;
 
 		printf("governor defaults:\n");

@@ -55,6 +55,13 @@ background already removed). Trimmed to its alpha, longest side 369. The classic
 N64.png is drawn by `tools/genn64card.py` (the pad's A, B and C buttons) and
 labelled by `tools/relabel-cards.py`.
 
+DC.png joined on 2026-12-16 (plorpos-0spp.11): Evan Amos's North American
+Dreamcast, `File:Sega-Dreamcast-Console-FL.png` (public domain, own work).
+Trimmed to its alpha, longest side 369. The accent, F2906C, is the swirl on
+the lid as photographed. The classic DC.png is drawn by `tools/gendccard.py`
+(the pad's stick and four face buttons) and labelled by
+`tools/relabel-cards.py`.
+
 The classic SEGACD.png is drawn in the house style (plorpos-vz3). The classic
 32X.png's mark is the 32X logo itself, chosen by the user: a seeklogo.com PNG
 (red EC1D25 lettering with a black drop shadow on white), unmixed per pixel

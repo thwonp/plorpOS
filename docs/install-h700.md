@@ -123,7 +123,8 @@ Shared DS controls: [guide](guide.md#nintendo-ds).
 - The heaviest 3D scenes skip drawing a frame instead of slowing down (from
   [slotPlus](https://github.com/nelynes/slotPlus)). Golden Sun: Dark Dawn still
   runs a few percent slow in its busiest stretches.
-- No rewind (each state is about 6 MB). Nor on the Saturn (10 MB).
+- No rewind (each state is about 6 MB). Nor on the Saturn (10 MB) or the
+  Dreamcast.
 
 ### Ports
 
