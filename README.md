@@ -99,14 +99,14 @@ is in the [main guide](docs/guide.md).
 | Game Boy Color | `Roms/Game Boy Color` | `.gbc` `.cgb` `.zip` | Gambatte, or PokeDaisy or mGBA (per game) | - |
 | Game Boy Advance | `Roms/Game Boy Advance` | `.gba` `.agb` `.zip` | arqGBA, or PokeDaisy over armGBA, mGBA or armGBA 1.6 (deprecated) (per game) | Optional: `gba_bios.bin` |
 | Nintendo DS | `Roms/Nintendo DS` | `.nds` | DSperate-lr, or PokeDaisy DS (per game) | `bios7.bin`, `bios9.bin`, `firmware.bin` (encrypted ROMs only) |
-| Nintendo 64 | `Roms/Nintendo 64` | `.z64` `.n64` `.v64` | arqN64 (Brick, Brick Pro, Zero 40 and Zero 28 only) | - |
+| Nintendo 64 | `Roms/Nintendo 64` | `.z64` `.n64` `.v64` | arqN64 (every device but the Miyoo Mini Flip and RG Nano) | - |
 | Super Nintendo | `Roms/SNES` | `.sfc` `.smc` `.zip` | Snes9x 2010, or arqSNES (per game; not on the Miyoo Flip) | - |
 | NES | `Roms/NES` | `.nes` `.fds` `.unf` `.unif` `.zip` | FCEUmm | - |
 | Sega Genesis | `Roms/Genesis` | `.md` `.gen` `.bin` `.smd` `.32x` `.zip` | PicoDrive | - |
 | Sega 32X | `Roms/Genesis` or `Roms/32X` | `.32x` `.zip` | PicoDrive | - |
 | Sega CD | `Roms/Genesis` or `Roms/Sega CD` | `.chd` `.cue` `.m3u` | PicoDrive | `bios_CD_U.bin`, `bios_CD_E.bin`, `bios_CD_J.bin` |
 | Sega Saturn | `Roms/Saturn` | `.chd` `.cue` `.iso` `.ccd` `.mds` `.m3u` | Yabanjin (not on the Miyoo Flip or RG Nano) | `sega_101.bin` (Japan) or `mpr-17933.bin` (USA/Europe), required; the core picks by the disc's region and falls back to the other |
-| Sega Dreamcast | `Roms/Dreamcast` | `.chd` `.gdi` `.cdi` `.cue` `.m3u` | Flycastrophe (H700, Brick, Zero 40/28, RG Rotate) | Optional: `dc_boot.bin`, `dc_flash.bin` in `Bios/dc/` |
+| Sega Dreamcast | `Roms/Dreamcast` | `.chd` `.gdi` `.cdi` `.cue` `.m3u` | Flycastrophe (every device but the Miyoo Mini Flip and RG Nano) | Optional: `dc_boot.bin`, `dc_flash.bin` in `Bios/dc/` |
 | Sega Master System | `Roms/Master System` | `.sms` `.zip` | PicoDrive | - |
 | Sega Game Gear | `Roms/Game Gear` | `.gg` `.zip` | PicoDrive | - |
 | TurboGrafx-16 and CD | `Roms/TurboGrafx-16` | `.pce` `.sgx` `.cue` `.ccd` `.chd` `.toc` `.m3u` `.zip` | Beetle PCE Fast | `syscard3.pce` for CD games |
@@ -114,7 +114,7 @@ is in the [main guide](docs/guide.md).
 | Neo Geo Pocket | `Roms/Neo Geo Pocket` | `.ngp` `.ngc` `.ngpc` `.npc` `.zip` | Beetle NeoPop | - |
 | Neo Geo Pocket Color | `Roms/Neo Geo Pocket Color` | `.ngp` `.ngc` `.ngpc` `.npc` `.zip` | Beetle NeoPop | - |
 | PlayStation 1 | `Roms/PlayStation` | `.chd` `.cue` `.m3u` `.pbp` `.iso` `.img` | PCSX ReARMed | Optional: `scph5501.bin` (US) `scph5500.bin` (JP) `scph5502.bin` (EU) |
-| PSP | `Roms/PSP` | `.iso` `.cso` `.chd` `.pbp` | PPSSPP (H700 models, Brick, Brick Pro, Zero 40, Zero 28, RG Rotate). Heavy 3D games run below full speed | - |
+| PSP | `Roms/PSP` | `.iso` `.cso` `.chd` `.pbp` | PPSSPP (H700 models, Brick, Brick Pro, Zero 40, Zero 28, RG Rotate, GKD, RG DS). Heavy 3D games run below full speed | - |
 | Ports | `Roms/Ports` | installed by PortMaster | - | - |
 
 - BIOS files go loose in `Bios/`, except the Dreamcast's (`Bios/dc/`).

@@ -34,7 +34,7 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/fetch-arqsnes-core.sh` | SNES, second core (all but the Flip) | `vendor/cores-brick` |
 | `mk/build-pokedaisy-gba-core.sh`, `-gbc-core.sh`, `-ds-core.sh` | PokeDaisy | `vendor/cores-brick` |
 | `mk/build-yabanjin-core.sh` | Saturn (Yabanjin) | `vendor/cores-brick` |
-| `mk/build-arqn64-core.sh` | Nintendo 64 (arqN64 + our PowerVR patches; A133P only) | `vendor/cores-brick` |
+| `mk/build-arqn64-core.sh` | Nintendo 64 (arqN64 + our PowerVR patches) | `vendor/cores-brick` |
 | `mk/build-flycastrophe-core.sh` | Dreamcast (Flycastrophe) | `vendor/cores-brick` |
 | `mk/build-ppsspp-core.sh` | PSP (PPSSPP), and its assets for `Bios/PPSSPP` | `vendor/cores-brick`, `vendor/ppsspp-assets` |
 
@@ -142,6 +142,13 @@ releases by these rules, so every release follows them:
 - Other downloads keep names outside that pattern: the card images
   `plorpOS-v<VER>-<port>.img.xz` (`rotate`, `rgds`, `zero40`, `zero28`) and
   `plorpOS-miyoominiflip-fast-boot.zip`.
+- **Release checklist, GKD and RG DS (plorpos-0spp.26):** their N64, Dreamcast
+  and PSP shelves need Diatom's GLES hardware render on those ports
+  (plorpos-0spp.1.6). `mk/payload.sh` ships the shelves by default; if the port
+  failed its device check for this release, build with `GLES_GKD=0` (or flip
+  the default of `GLES_GKD` in `mk/payload.sh`) for `gkdb` and `rgds`, and the
+  three shelves are gone from those cards. `mk/gkd-deploy.sh` and
+  `mk/rgds-deploy.sh` honour the same variable.
 - The fast-boot zip: `mk/flip-fw/build-lean.sh <stock miyoo285_fw.img> <lean.img>`,
   then `mk/flip-fw/package-fast-boot.sh <lean.img>` (writes it to `out/`).
 

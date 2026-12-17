@@ -66,7 +66,7 @@ rm -rf "$S"; mkdir -p "$S"
 # (user, 2026-11-04: mGBA lagged in play even at 1.2 GHz); both Neo Geo Pockets on
 # RACE (2.6-2.9x cheaper per frame than Beetle NeoPop; user, 2026-11-10, accepting
 # that one prototype, Cool Cool Jam, does not draw on it - plorpos-f1p.62.3.11).
-# No Saturn: Yabanjin is aarch64-only (owner, plorpos-0spp.16). No Nintendo 64: A133P only (plorpos-0spp.12.1.3.1). No Dreamcast (plorpos-0spp.11).
+# No Saturn: Yabanjin is aarch64-only (owner, plorpos-0spp.16). No Nintendo 64 or Dreamcast, on the Flip and the RG Nano alone (owner, plorpos-0spp.26; plorpos-0spp.12.1.3.1, .11).
 flip_cfg() {
 	sed -e 's/^\(sys|Game Boy Advance|[^|]*|\)armgba|/\1gpsp|/' \
 	    -e 's/^\(sys|Neo Geo Pocket[^|]*|[^|]*|\)mednafen_ngp|/\1race|/' \

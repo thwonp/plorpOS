@@ -105,7 +105,7 @@ hash-pinned by `mk/fetch-arqsnes-core.sh`. **GPL-2.0** (the repository's licence
 `arq_snes_libretro.info`: `license = "GPLv2"`). The SNES shelf's second core, chosen per game in the Core
 row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 
-## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, the A133P devices: Brick, Brick Pro, Zero 40, Zero 28)
+## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
 release v1.7 (tag v1.7, commit e30f4bc96bd12dd351088b54990e3a45afa1edfd) with its Arqulators submodule
@@ -179,7 +179,7 @@ repository's `THIRD-PARTY-NOTICES.txt` collects: libchdr (with miniz, Zstandard,
 JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later). The Saturn shelf's core
 (plorpos-0spp.15, plorpos-0spp.16). The source is at that tag.
 
-## Flycastrophe (`flycastrophe_libretro.so`, `vendor/cores-brick/`, the H700s, Brick, Zero 40/28 and RG Rotate)
+## Flycastrophe (`flycastrophe_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
 https://github.com/Helaas/Flycastrophe, 0.4.0 (commit 61993940663b48b0367fa481515d39be49ca319d, no tag), Flycast's libretro
@@ -191,7 +191,7 @@ see LICENSE." Every card with the Dreamcast shelf ships that LICENSE as `LICENSE
 its own licence (libchdr with zlib and Zstandard, xxHash, glm, nowide and the rest of Flycast's `core/deps`).
 The Dreamcast shelf's core (plorpos-0spp.11). The source is at that commit.
 
-## PPSSPP (`ppsspp_libretro.so`, `vendor/cores-brick/`; its assets as `Bios/PPSSPP`; H700, Brick family, Rotate)
+## PPSSPP (`ppsspp_libretro.so`, `vendor/cores-brick/`; its assets as `Bios/PPSSPP`; H700, Brick family, Rotate, GKD, RG DS)
 
 A PSP libretro core, loaded by Diatom and never linked into the launcher: PPSSPP, https://github.com/hrydgard/ppsspp,
 release v2.0.1 (tag v2.0.1, commit 267700baf996270cbc17dc8df31d6f817f6a25b2), built from that tag by

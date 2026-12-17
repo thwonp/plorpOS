@@ -57,7 +57,7 @@ stage() {
 	cp "$ROOT/vendor/portmaster/PortMaster.zip" "$S/rotate/portmaster/"
 	for f in muse musectl btplayer; do cp "$B/$f" "$S/"; done
 	# The Rotate's own shelves (config/systems-rotate.cfg) after everyone's.
-	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" | grep -v '^sys|Nintendo 64|' > "$S/systems.cfg"   # N64: A133P only
+	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" > "$S/systems.cfg"
 	# Its own cores first (vendor/cores-rotate). PokeDaisy DS is no shelf's core
 	# but the Nintendo DS shelf's Core row switches to it (main.c ALT_CORES).
 	plorpos_files "$S" "$ROOT/vendor/cores-rotate $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
