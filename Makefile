@@ -63,7 +63,7 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics
+         check-libscan check-autoeq check-lyrics check-procwait
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -661,6 +661,13 @@ build-native/xfer-check: tools/xfer-check.c src/xfer.c src/xfer.h FORCE
 # Auto Off's clock. It has broken five times, once in this arithmetic and four
 # times in wiring; this covers the arithmetic, and `grep -n idle_due src/main.c`
 # covers the wiring by listing every screen that honors it.
+check-procwait: build-native/procwait-check
+	@./build-native/procwait-check
+
+build-native/procwait-check: tools/procwait-check.c src/procwait.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/procwait-check.c
+
 check-idle: build-native/idle-check
 	@./build-native/idle-check
 

@@ -26239,6 +26239,12 @@ static void launch_one(app *a)
 				if (!strcmp(v->list.items[i].file, from)) { v->cursor = i; break; }
 			cf_reset(&v->cf, v->cursor);
 		}
+	} else if (!resident && !want_quit && !plat_resident_cleared()) {
+		/* The old emulator is still there (stuck in the kernel, finishing a
+		 * save): a second copy would fight it for the card, the display and
+		 * the audio. Back to the shelf; the next launch finds the resident
+		 * or respawns it (plorpos-0spp.29). */
+		fprintf(stderr, "resident emulator still running, not starting a second game\n");
 	} else if (!resident && !want_quit) {
 		/* One game per process, the old way: the fallback for a resident that
 		 * is missing or has died. Diatom standalone IS the one-shot mode -
