@@ -125,6 +125,15 @@ Shared DS controls: [guide](guide.md#nintendo-ds).
 - The stick moves a stylus cursor over the bottom screen; R2 touches. The
   cursor hides after 2 s still.
 
+### Nintendo 64, Dreamcast and PSP
+
+Shared notes: [guide](guide.md#nintendo-64). Bonus systems: most games run at
+full speed, the heaviest may not. No rewind.
+
+- While an N64 game runs, the GPU is held at its top clock; it is released
+  when the game quits.
+- **Resolution** in the in-game menu steps down for speed.
+
 ### Native PICO-8
 
 1. Copy `pico8_64` and `pico8.dat` from PICO-8's **Raspberry Pi** download

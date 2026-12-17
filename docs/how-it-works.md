@@ -116,6 +116,11 @@ boot: card assets      1181 ms    641 ms
   resume, absent = fresh start. Games Auto-Resume off hands none over; the
   autosave is still written.
 - **Manual:** six slots in the in-game menu, no confirm pop-up.
+- **State files** are LZ4-compressed (format 2; the PSP's 40 MB becomes about
+  2 MB, the Dreamcast's 38 MB about 6 MB), which is what keeps the exit save of
+  a big state well inside the stop timeout on a slow card. States written
+  before (format 1, raw) still load. An older Diatom cannot read format 2, so
+  going back to an older release loses the resume points.
 - States are keyed on the system's `Roms/` folder; battery `.srm` files are
   named after the ROM, in `Saves/<Roms folder>/`, beside the core's own files
   (memory cards, `fbneo/`). Same title on two shelves = two saves. The

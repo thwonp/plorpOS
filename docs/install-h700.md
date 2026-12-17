@@ -124,7 +124,21 @@ Shared DS controls: [guide](guide.md#nintendo-ds).
   [slotPlus](https://github.com/nelynes/slotPlus)). Golden Sun: Dark Dawn still
   runs a few percent slow in its busiest stretches.
 - No rewind (each state is about 6 MB). Nor on the Saturn (10 MB), the
-  Nintendo 64 or the Dreamcast.
+  Nintendo 64, the Dreamcast or the PSP.
+
+### Nintendo 64, Dreamcast and PSP
+
+Shared notes: [guide](guide.md#nintendo-64). Bonus systems: most games run at
+full speed, the heaviest may not (heavy N64 scenes about 54-56 fps, Sonic
+Adventure 2 about 54-57 on the Dreamcast, God of War on the PSP about half
+speed).
+
+- The first N64 game on a card builds its graphics programs: about 9 seconds
+  of black screen before the first picture, and it runs a little slower for the
+  first minute. After that they load from the card's `.userdata/` (not synced).
+- Dreamcast runs at 640x480; **Resolution** has 320x240 and 960x720.
+- **D-pad as Stick** is on the RG SP, RG35XX SP and RG28XX (no sticks); the
+  RG34xxSP and RG35XX H have two. See [guide](guide.md#hotkeys).
 
 ### Ports
 

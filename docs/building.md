@@ -149,6 +149,33 @@ releases by these rules, so every release follows them:
   the default of `GLES_GKD` in `mk/payload.sh`) for `gkdb` and `rgds`, and the
   three shelves are gone from those cards. `mk/gkd-deploy.sh` and
   `mk/rgds-deploy.sh` honour the same variable.
+
+### Release checklist
+
+1. **Cores.** Run the fetch and build scripts in the table above and the
+   first-time `make vendor` (`mk/fetch-vendor.sh`, which also pulls the Rotate's
+   Mesa debs into `vendor/rotate-mesa26/`). Each build script checks its core's
+   sha256 against its pin and refuses a mismatch: arqN64, Flycastrophe and
+   PPSSPP are reproducible, so a mismatch means the image, the source or a patch
+   changed. Rotate also needs the ports' Mesa: `mk/build-ports-mesa.sh`.
+2. **Diatom.** Build it from diatom main for every port and pass it as
+   `DIATOM_ELF`. The default (`../diatom`) is whatever that checkout has.
+3. **Payload.** `make PLATFORM=<port> && make PLATFORM=<port> payload`, one per
+   port. It refuses a card whose `systems.cfg` names a core `vendor/` lacks, and
+   `Bios/PPSSPP` needs `vendor/ppsspp-assets`.
+4. **GKD and RG DS gate.** `GLES_GKD=1` (the default) ships their N64,
+   Dreamcast and PSP shelves; build `gkdb` and `rgds` with `GLES_GKD=0` if the
+   hardware render did not pass on the device for this release.
+5. **Check the payload,** per port: `plorpOS/cores/` has `arq_n64_`,
+   `flycastrophe_` and `ppsspp_libretro.so` (not on the Flip; the Nano has its own
+   payload); `plorpOS/diatom` is the build from step 2 (md5); the card has
+   `plorpOS/LICENSE-arqn64.txt`, `LICENSE-flycastrophe.txt` and `LICENSE-ppsspp.txt`,
+   and a `Bios/PPSSPP/` folder where the PSP shelf is; the Rotate's update zip has
+   `plorpOS/rotate/mesa/` and `portsmesa.tar.xz`.
+6. **Zips and tag:** the rules above (names, `SHA256SUMS`, tag, pre-release).
+7. **Docs.** `THIRD-PARTY-LICENSES.md` names every patch in `mk/patches/`;
+   release notes say which beads shipped.
+
 - The fast-boot zip: `mk/flip-fw/build-lean.sh <stock miyoo285_fw.img> <lean.img>`,
   then `mk/flip-fw/package-fast-boot.sh <lean.img>` (writes it to `out/`).
 

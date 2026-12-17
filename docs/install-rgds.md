@@ -122,6 +122,12 @@ card is the **`games-external`** share.
 **System Settings > USB Debugging** turns on adb over USB-C, as a root shell,
 with no authorisation. It stays on across restarts until you turn it off.
 
+### Nintendo 64, Dreamcast and PSP
+
+Shared notes: [guide](guide.md#nintendo-64). Bonus systems: most games run at
+full speed, the heaviest may not (God of War on the PSP about 32 fps). No
+rewind. **Resolution** in the in-game menu steps down for speed.
+
 ### Ports
 
 The **Ports** shelf opens with **PortMaster**. Run it on Wi-Fi; ports install

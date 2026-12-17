@@ -368,8 +368,8 @@ MENU in a game:
 <a id="render-settings"></a>
 **Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 1x / 2x / 3x, Nintendo 64
 Native / 2x / 3x) trades sharpness for speed; pick a lower one if a game
-stutters. **Edge Coverage** (Nintendo 64, Off / On) smooths polygon edges the
-way the console did, and costs speed. Both are per system, not per game, and
+stutters. **Edge Coverage** (Nintendo 64, Off / On, Off by default) smooths polygon
+edges the way the console did, and costs speed. Both are per system, not per game, and
 take effect the next time you start a game: the row says "(next launch)". The
 Brick, Zero 40 and Zero 28 start Dreamcast at 320x240.
 
@@ -385,7 +385,10 @@ own; none are set for you.
 
 - Actions: **Fast Forward (Hold)**, **Fast Forward (Toggle)**, **Rewind**,
   **Quick Save**, **Quick Load**, **Screenshot**, **Save and Quit**. DS games add Screen Layout, Swap Screens, Blow Into Mic and stylus
-  actions.
+  actions. PSP, Dreamcast and Nintendo 64 games add **D-pad as Stick** on a unit
+  without two sticks (below).
+- **Stylus Mode** (DS) and **D-pad as Stick** show a short On / Off notice on
+  the game when pressed.
 - **Quick Save** writes the game's Auto state and refreshes the Auto card's
   picture. **Quick Load** loads it.
 - **Save and Quit** is the menu's Save and Quit in one press, with no
@@ -415,6 +418,10 @@ Game Overrides) or per console (<Shelf> Defaults).
   again to switch back (arqN64's Control Swap).
 - The Dreamcast's default: A on **B**, B on **A**, X on **Y**, Y on **X**; the
   L and R triggers on **L2** and **R2**.
+- **D-pad as Stick** (hotkey, PSP, Dreamcast and Nintendo 64 on a unit without
+  two sticks, like Stylus Mode for the DS): the D-pad becomes the left stick
+  until you press it again. It starts Off in every game. Bind it under
+  **Hotkeys**.
 - A on a row, then the button that should send it. A button moved leaves its
   old row; a button on no row sends nothing.
 - **X** clears a row. **Reset to Default** puts them back.
@@ -458,10 +465,34 @@ Hotkeys**).
 - Which layouts, Display options and stylus your device has: its install
   guide.
 
+### Nintendo 64
+
+- `.z64`, `.n64` or `.v64` in `Roms/Nintendo 64/`. No BIOS.
+- On every device but the Mini Flip and RG Nano.
+- A bonus system: most games run at full speed, heavy scenes may dip.
+- **Resolution** and **Edge Coverage** in the in-game menu (see above).
+- Buttons and the D-pad as Stick: see Button Mapping above.
+- The first game on a device builds its graphics programs, so its first start
+  waits several seconds on a black screen; they are kept in `.userdata/` (not
+  synced) and later starts are quick.
+- No rewind. Save states work.
+
+### Dreamcast
+
+- `.chd`, `.gdi`, `.cdi`, `.cue` or `.m3u` in `Roms/Dreamcast/`.
+- No BIOS needed. `dc_boot.bin` and `dc_flash.bin` in `Bios/dc/` are used if
+  they are there.
+- On every device but the Mini Flip and RG Nano.
+- A bonus system: most games run at full speed, the heaviest may not.
+  **Resolution** is 640x480 by default, 320x240 on the Brick, Brick Pro, Zero 40
+  and Zero 28.
+- Each game gets its own memory card, `Saves/Dreamcast/<disc ID>.A1.bin`.
+- No rewind. Save states work.
+
 ### PSP
 
 - `.iso`, `.cso`, `.chd` or `.pbp` in `Roms/PSP/`. No BIOS.
-- On the H700 models, Brick, Brick Pro, Zero 40, Zero 28 and RG Rotate.
+- On every device but the Mini Flip and RG Nano.
 - A bonus system: 2D and lighter 3D games run at full speed, heavy 3D (God of
   War, racing games) runs slower.
 - Buttons: Cross on **B**, Circle on **A**, Square on **Y**, Triangle on **X**,

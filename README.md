@@ -76,6 +76,9 @@ has grown into its own project.
   stylus (touch where there is a screen for it) and microphone.
 - **PortMaster** (unofficial) on every device but the Mini Flip. Report problems
   to plorpOS, not the PortMaster team.
+- **Nintendo 64, Dreamcast and PSP** on every device but the Mini Flip and RG
+  Nano. Resolution setting per system; a D-pad as Stick hotkey on units
+  without sticks.
 - **Native PICO-8** with your own Raspberry Pi files in `Bios/`. Splore carts
   land on the shelf with their art.
 - **Network**: Wi-Fi file transfer (Over The Hare), **Tailscale**, **Syncthing**
@@ -99,14 +102,14 @@ is in the [main guide](docs/guide.md).
 | Game Boy Color | `Roms/Game Boy Color` | `.gbc` `.cgb` `.zip` | Gambatte, or PokeDaisy or mGBA (per game) | - |
 | Game Boy Advance | `Roms/Game Boy Advance` | `.gba` `.agb` `.zip` | arqGBA, or PokeDaisy over armGBA, mGBA or armGBA 1.6 (deprecated) (per game) | Optional: `gba_bios.bin` |
 | Nintendo DS | `Roms/Nintendo DS` | `.nds` | DSperate-lr, or PokeDaisy DS (per game) | `bios7.bin`, `bios9.bin`, `firmware.bin` (encrypted ROMs only) |
-| Nintendo 64 | `Roms/Nintendo 64` | `.z64` `.n64` `.v64` | arqN64 (every device but the Miyoo Mini Flip and RG Nano) | - |
+| Nintendo 64 | `Roms/Nintendo 64` | `.z64` `.n64` `.v64` | arqN64 (every device but the Miyoo Mini Flip and RG Nano). Heavy scenes may run below full speed | - |
 | Super Nintendo | `Roms/SNES` | `.sfc` `.smc` `.zip` | Snes9x 2010, or arqSNES (per game; not on the Miyoo Flip) | - |
 | NES | `Roms/NES` | `.nes` `.fds` `.unf` `.unif` `.zip` | FCEUmm | - |
 | Sega Genesis | `Roms/Genesis` | `.md` `.gen` `.bin` `.smd` `.32x` `.zip` | PicoDrive | - |
 | Sega 32X | `Roms/Genesis` or `Roms/32X` | `.32x` `.zip` | PicoDrive | - |
 | Sega CD | `Roms/Genesis` or `Roms/Sega CD` | `.chd` `.cue` `.m3u` | PicoDrive | `bios_CD_U.bin`, `bios_CD_E.bin`, `bios_CD_J.bin` |
 | Sega Saturn | `Roms/Saturn` | `.chd` `.cue` `.iso` `.ccd` `.mds` `.m3u` | Yabanjin (not on the Miyoo Flip or RG Nano) | `sega_101.bin` (Japan) or `mpr-17933.bin` (USA/Europe), required; the core picks by the disc's region and falls back to the other |
-| Sega Dreamcast | `Roms/Dreamcast` | `.chd` `.gdi` `.cdi` `.cue` `.m3u` | Flycastrophe (every device but the Miyoo Mini Flip and RG Nano) | Optional: `dc_boot.bin`, `dc_flash.bin` in `Bios/dc/` |
+| Sega Dreamcast | `Roms/Dreamcast` | `.chd` `.gdi` `.cdi` `.cue` `.m3u` | Flycastrophe (every device but the Miyoo Mini Flip and RG Nano). Heaviest games may run below full speed | None needed: `dc_boot.bin` and `dc_flash.bin` in `Bios/dc/` are used if present |
 | Sega Master System | `Roms/Master System` | `.sms` `.zip` | PicoDrive | - |
 | Sega Game Gear | `Roms/Game Gear` | `.gg` `.zip` | PicoDrive | - |
 | TurboGrafx-16 and CD | `Roms/TurboGrafx-16` | `.pce` `.sgx` `.cue` `.ccd` `.chd` `.toc` `.m3u` `.zip` | Beetle PCE Fast | `syscard3.pce` for CD games |
@@ -114,12 +117,17 @@ is in the [main guide](docs/guide.md).
 | Neo Geo Pocket | `Roms/Neo Geo Pocket` | `.ngp` `.ngc` `.ngpc` `.npc` `.zip` | Beetle NeoPop | - |
 | Neo Geo Pocket Color | `Roms/Neo Geo Pocket Color` | `.ngp` `.ngc` `.ngpc` `.npc` `.zip` | Beetle NeoPop | - |
 | PlayStation 1 | `Roms/PlayStation` | `.chd` `.cue` `.m3u` `.pbp` `.iso` `.img` | PCSX ReARMed | Optional: `scph5501.bin` (US) `scph5500.bin` (JP) `scph5502.bin` (EU) |
-| PSP | `Roms/PSP` | `.iso` `.cso` `.chd` `.pbp` | PPSSPP (H700 models, Brick, Brick Pro, Zero 40, Zero 28, RG Rotate, GKD, RG DS). Heavy 3D games run below full speed | - |
+| PSP | `Roms/PSP` | `.iso` `.cso` `.chd` `.pbp` | PPSSPP (every device but the Miyoo Mini Flip and RG Nano). Heavy 3D games run below full speed | None; its fonts and game fixes come on the card in `Bios/PPSSPP/` |
 | Ports | `Roms/Ports` | installed by PortMaster | - | - |
 
 - BIOS files go loose in `Bios/`, except the Dreamcast's (`Bios/dc/`).
-- Dreamcast is a bonus: most games run full speed, the heaviest may not. Each
-  game gets its own memory card in `Saves/Dreamcast/`, named by the disc's ID.
+- Nintendo 64, Dreamcast and PSP are bonus systems: most games run at full
+  speed, the heaviest may not. **Resolution** in the in-game menu steps down
+  for speed.
+- Dreamcast works without a BIOS (a built-in one takes over). Each game gets
+  its own memory card in `Saves/Dreamcast/`, named by the disc's ID.
+- PSP saves go in `Saves/PSP/` (a PSP's `PSP/SAVEDATA`, so saves copy straight
+  in); firmware the emulator installs from a disc goes in `Bios/PPSSPP/`.
 - Sega CD and 32X games can share `Roms/Genesis` or get their own shelves.
 - The Mini Flip uses lighter cores on some shelves: see
   [Shelves and cores](docs/install-flip.md#shelves-and-cores) and
