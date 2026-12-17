@@ -54,7 +54,7 @@ tar -xzf "$DL/ffmpeg-$FF_VER.tar.gz" -C "$DL/src"
 # Not relocated: relocate-sdk.sh only fixes the .la and pkg-config paths, which
 # nothing here reads, and the compiler wrapper finds its sysroot relative to
 # itself wherever the SDK is mounted.
-docker run --rm -i -v "$OUT/sdk:/sdk" -v "$DL/src:/src" -v "$OUT/ffmpeg:/out" \
+docker run --rm -i -v "$OUT/sdk:/sdk:z" -v "$DL/src:/src:z" -v "$OUT/ffmpeg:/out:z" \
 	tortos-toolchain sh -s << EOF
 set -e
 X=/sdk/bin/arm-funkey-linux-musleabihf-
