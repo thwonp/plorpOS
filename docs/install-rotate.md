@@ -192,12 +192,13 @@ no restart of its own: it installs while the update's restart boots.
 
 Mesa 26.1.6 over Debian's 25.0.7: Dreamcast games run about 11 % faster
 (Sonic Adventure 2 at 640x480: 52 to 58 fps) and a rare Panfrost crash is gone.
-The update zip carries the ten packages (about 36 MB with the old ones, kept for
-going back) and the ports' Mesa (about 7 MB). The first start after the update installs them, a few seconds
-before the screen comes up (the update's own restart is the only one). Nothing
-happens on the next starts. It only touches a card whose Mesa is exactly Debian's 25.0.7; the old
-packages go to `.userdata/rotate/mesa25-debs/` first, and if the install fails
-they go back in.
+The update zip carries the ten packages (about 20 MB) and the ports' Mesa (about 4 MB).
+The first start after the update installs them, a few seconds before the screen
+comes up (the update's own restart is the only one). Nothing happens on the next
+starts. It only touches a card whose Mesa is exactly Debian's 25.0.7. If the
+install fails the card is left as it was, the reason is in
+`.userdata/rotate/mesa26-update.log`, and it does not try again until you delete
+`.userdata/rotate/mesa26.skip`.
 
 **By hand** (a card that skips the update, or you want it now). In an ssh or
 serial session as root, with Wi-Fi up:
@@ -214,22 +215,15 @@ apt should list only those ten. Without Wi-Fi, install the debs from the update
 zip's `plorpOS/rotate/mesa/` instead: `dpkg -i *_26.1.6-1~bpo13+1_*.deb` in that
 folder. Check: `dpkg-query -W mesa-libgallium` shows `26.1.6-1~bpo13+1` for
 arm64 and armhf, and `ls /usr/lib/aarch64-linux-gnu | grep gallium` shows
-`libgallium-26.1.6-1~bpo13+1.so`. Exact steps, offline recovery and rollback:
+`libgallium-26.1.6-1~bpo13+1.so`. Exact steps and offline recovery:
 [base618 docs/mesa-26.md](https://github.com/thwonp/base618/blob/main/docs/mesa-26.md).
 
-**Back to 25.0.7:**
-
-```sh
-touch /mnt/SDCARD/.userdata/rotate/mesa26.skip
-dpkg -i /mnt/SDCARD/.userdata/rotate/mesa25-debs/*.deb
-reboot
-```
-
-The `touch` stops a later update from installing 26 again; plorpOS patches the
-25.0.7 Panfrost bug itself at every start. Ports (PortMaster) use a second Mesa
-of their own, `/usr/lib/plorpos-mesa`, which the update also moves to 26.1.6;
-the 25.0.7 one stays beside it. To go back:
-`rm -rf /usr/lib/plorpos-mesa && mv /usr/lib/plorpos-mesa.25.0.7 /usr/lib/plorpos-mesa`.
+**Going back:** the update does not carry Mesa 25.0.7. To go back to the release
+before, reinstall the v2.0.1 update zip (the same steps). That puts v2.0.1's plorpOS
+back; it does not touch the graphics packages, so a card that already took Mesa
+26 stays on it. Ports (PortMaster) use a second Mesa of their own,
+`/usr/lib/plorpos-mesa`, which the update also moves to 26.1.6; the 25.0.7 one
+stays beside it on the card as `plorpos-mesa.25.0.7`.
 A card flashed from a new image already
 has Mesa 26.
 

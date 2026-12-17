@@ -355,9 +355,8 @@ The Rotate's graphics driver stack (Panfrost). Mesa is **MIT**; Debian's `copyri
 | What | Version | Notes |
 |---|---|---|
 | `plorpOS/rotate/mesa/*.deb`: libegl-mesa0, libgbm1, libgl1-mesa-dri, libglx-mesa0, mesa-libgallium (arm64 and armhf) | 26.1.6-1~bpo13+1 | Debian trixie-backports packages, unmodified, pinned by `sd/rotate/mesa/SHA256SUMS`; fetched by `mk/fetch-vendor.sh`; installed once by `sd/rotate/session.sh` |
-| the same ten packages, Debian trixie's | 25.0.7-2+deb13u1 | shipped unmodified beside them so a card can go back |
 | `portsmesa.tar.xz`: the ports' own Mesa (`/usr/lib/plorpos-mesa`), `mk/build-ports-mesa.sh` | 26.1.6, built from Debian's source tarball | no LLVM, GLES 1 enabled |
-| `sd/rotate/session.sh` byte patch of Debian's `libgallium-25.0.7` | one byte | fixes Mesa's `pan_fb_preload` over-write (upstream Mesa 455b9360, in 25.3); skipped on any other Mesa |
+| `sd/rotate/session.sh` byte patch of Debian's `libgallium-25.0.7` | one byte | fixes Mesa's `pan_fb_preload` over-write (upstream Mesa 455b9360, in 25.3); skipped on any other Mesa (a card that did not take the update still has 25.0.7) |
 
 ### adb on the Anbernic RG DS (`plorpOS/rgds/adb/`)
 

@@ -106,11 +106,10 @@ else
 fi
 
 # Mesa for the RG Rotate (plorpos-0spp.11.4.1): Debian's own debs, 26.1.6 from
-# trixie-backports to go in and 25.0.7 from trixie to go back to, ten packages
-# each (arm64 and armhf). Not in git (19 + 17 MB); pinned by the sha256 list
+# trixie-backports, ten packages (arm64 and armhf). Not in git (about 19 MB); pinned by the sha256 list
 # sd/rotate/mesa/SHA256SUMS, which also ships beside them in the update zip,
-# where session.sh checks them again. Debian's pool keeps what trixie and
-# trixie-backports hold: when a later Mesa replaces these there, take the debs
+# where session.sh checks them again. Debian's pool keeps what trixie-backports
+# holds: when a later Mesa replaces these there, take the debs
 # from snapshot.debian.org instead (same bytes, the sums say so).
 MESA_SUMS=$ROOT/sd/rotate/mesa/SHA256SUMS
 mkdir -p "$VENDOR/rotate-mesa26"

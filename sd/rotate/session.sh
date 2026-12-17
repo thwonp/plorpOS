@@ -40,9 +40,11 @@ dtb_update
 # (arm64 and armhf: libegl-mesa0 libgbm1 libgl1-mesa-dri libglx-mesa0
 # mesa-libgallium) ride in plorpOS/rotate/mesa/ with a SHA256SUMS and are put in
 # only where arm64 (and armhf, if it is there) is exactly Debian's 25.0.7-2+deb13u1.
-# The 25.0.7 debs, shipped beside, are copied to .userdata/rotate/mesa25-debs
-# first: if dpkg refuses the new ones they go back in, and they are the way back
-# by hand (docs/install-rotate.md). .userdata/rotate/mesa26.skip = leave it be.
+# The update does not carry 25.0.7 back: going back is reinstalling the v2.0.1
+# update (docs/install-rotate.md). If dpkg refuses the new packages it has
+# changed nothing it could not finish, so the card is left as it was, the reason
+# is in .userdata/rotate/mesa26-update.log and mesa26.skip stops a retry at every
+# start (delete it to try again). .userdata/rotate/mesa26.skip = leave it be.
 # .userdata/rotate/mesa26.inprogress is written before dpkg starts and removed
 # after it: power lost in between leaves it, and the next start finishes the
 # install (dpkg -i again over the half-done one) before sway loads anything.
@@ -65,29 +67,24 @@ mesa26_update() {
 	fi
 	ARCHES=arm64
 	[ -n "$(pkgver armhf)" ] && ARCHES="arm64 armhf"
-	NEW= OLD=
+	NEW=
 	for a in $ARCHES; do for p in $PKGS; do
 		NEW="$NEW $M/${p}_${NEWV}_$a.deb"
-		OLD="$OLD $M/${p}_${OLDV}_$a.deb"
 	done; done
-	for f in $NEW $OLD; do
+	for f in $NEW; do
 		[ -f "$f" ] && [ "$(awk -v n="${f##*/}" '$2 == n {print $1}' "$M/SHA256SUMS")" = "$(sha256sum < "$f" | cut -d' ' -f1)" ] ||
 			{ echo "session: Mesa 26 update skipped, ${f##*/} is missing or damaged"; return 0; }
 	done
 	[ "$(df -Pk / | awk 'NR==2 {print $4}')" -gt 204800 ] || { echo "session: Mesa 26 update skipped, / is nearly full"; return 0; }
-	B=$U/mesa25-debs
-	mkdir -p "$B" && for f in $OLD; do
-		cp "$f" "$B/${f##*/}.new" && mv -f "$B/${f##*/}.new" "$B/${f##*/}" || { echo "session: Mesa 26 update skipped, no room for the old debs"; return 0; }
-	done
 	: > "$U/mesa26.inprogress" && sync
 	export DEBIAN_FRONTEND=noninteractive
 	# shellcheck disable=SC2086
 	if dpkg -i $NEW > "$U/mesa26-update.log" 2>&1; then
-		echo "session: Mesa $NEWV installed (old debs in $B)"
+		echo "session: Mesa $NEWV installed"
 	else
-		echo "session: Mesa $NEWV would not install (see $U/mesa26-update.log); putting $OLDV back"
-		# shellcheck disable=SC2086
-		dpkg -i $OLD >> "$U/mesa26-update.log" 2>&1 || { echo "session: Mesa $OLDV did not go back; the next start tries again"; return 0; }
+		echo "session: Mesa $NEWV would not install (see $U/mesa26-update.log); left as it was"
+		dpkg --configure -a >> "$U/mesa26-update.log" 2>&1
+		: > "$U/mesa26.skip"
 	fi
 	rm -f "$U/mesa26.inprogress"
 	sync

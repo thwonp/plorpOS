@@ -51,12 +51,15 @@ stage() {
 	mkdir -p "$S/rotate/boot"
 	cp "$ROOT/sd/rotate/boot/ums512-rg-rotate.dtb" "$S/rotate/boot/"
 	cp "$ROOT/sd/rotate/portmaster/"* "$S/rotate/portmaster/"
-	# Mesa 26.1.6 and the 25.0.7 it replaces, which session.sh installs once
+	# Mesa 26.1.6, which session.sh installs once
 	# (plorpos-0spp.11.4.1; the debs are fetched by mk/fetch-vendor.sh).
 	[ -f "$ROOT/vendor/rotate-mesa26/SHA256SUMS" ] ||
 		{ echo "no vendor/rotate-mesa26; run mk/fetch-vendor.sh" >&2; exit 1; }
 	mkdir -p "$S/rotate/mesa"
-	cp "$ROOT/vendor/rotate-mesa26/"*.deb "$ROOT/vendor/rotate-mesa26/SHA256SUMS" "$S/rotate/mesa/"
+	# Only what sd/rotate/mesa/SHA256SUMS lists (a vendor/ from before 2.0.2 also
+	# holds the 25.0.7 debs, which the update no longer carries).
+	while read -r SUM NAME; do cp "$ROOT/vendor/rotate-mesa26/$NAME" "$S/rotate/mesa/"; done < "$ROOT/sd/rotate/mesa/SHA256SUMS"
+	cp "$ROOT/sd/rotate/mesa/SHA256SUMS" "$S/rotate/mesa/"
 	# The ports' own Mesa (mk/build-ports-mesa.sh) for cards that have the 25.0.7
 	# one in /usr/lib/plorpos-mesa; session.sh swaps it in once.
 	[ -f "$ROOT/vendor/rotate-mesa/lib/libgallium-26.1.6.so" ] ||
