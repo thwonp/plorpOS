@@ -5,10 +5,10 @@
 
 Built the way gendscard.py builds NDS: the set's measurements (640x820, card
 stock (28,31,42), a 12px accent rule at y=587) and one flat mark, no strokes.
-The mark is a PSP-1000 seen from the front, drawn to the console's own
-proportions (plorpos-202 card refresh): a body 2.3 times as wide as tall with
-the top corners notched, a 16:9-ish screen taking 58 % of its width and 80 % of
-its height, the d-pad and nub on the left, the four face buttons on a diamond
+The mark is a PSP-1000 seen from the front, drawn to proportions measured on
+two product photos (plorpos-202 card refresh): a body 2.36 times as wide as
+tall with the top corners notched, a screen taking 58 % of its width and 79 %
+of its height, the d-pad and nub on the left, the four face buttons on a diamond
 on the right, and the Home/volume/logo/Select/Start strip along the bottom.
 By default the body is the accent with everything knocked out to the card
 stock; --dark draws a dark body with an accent rim instead. The label is
@@ -33,83 +33,93 @@ args = [a for a in sys.argv[1:] if not a.startswith("--")]
 DARK = "--dark" in sys.argv
 OUT = args[0] if args else os.path.join(L.ROOT, "res", "cards", "classic", "PSP.png")
 
-# Reference space: a 720x520 front view, body x 11..706, y 110..411. Everything
-# below is in those units and mapped to the card by K, the body centred at
-# (320, 290).
-K = 0.80
-CX, CY = 359, 260
+# The body is drawn from fractions measured on two product photos (a green
+# 563x355 and a red 800x633 PSP-3000 front view, which agree to 0.01): u is the
+# fraction of the body's width from its left edge, v the fraction of its height
+# from the top. Body aspect 2.36; screen u .211-.789, v .070-.856 (58 % x 79 %,
+# aspect 1.74, centred sideways, nearer the top); d-pad (.115,.45) 15 % wide;
+# nub (.12,.74); face diamond (.891,.45) 17.5 % wide; strip at v .93.
+BW = 560
+BH = BW / 2.36
+X0, Y0 = 320 - BW / 2, 298 - BH / 2
 
 
-def T(pts):
-    return L.xform(pts, K, 320, 298, CX, CY)
+def P(u, v):
+    return (X0 + u * BW, Y0 + v * BH)
 
 
 def main():
     acc = L.accent("systems-rotate.cfg", "PSP")
     c = L.Card(acc)
     stock = L.STOCK
-    # Half widths of the body by row, right side, top to bottom; the corners
-    # are the PSP-1000's: flat top, long shoulder, fat sides, tucked bottom.
-    right = [(CX + 120, 110), (CX + 214, 112), (CX + 262, 128), (CX + 316, 160),
-             (CX + 343, 205), (CX + 347, 260), (CX + 340, 320), (CX + 322, 365),
-             (CX + 292, 396), (CX + 235, 410), (CX + 120, 412)]
-    outline = L.smooth(T(L.mirror(right, CX)), 10)
+    # Side inset (fraction of width) by row (fraction of height): the corners.
+    inset = [(0, .106), (.05, .07), (.1, .053), (.2, .028), (.3, .013), (.5, 0),
+             (.7, .012), (.85, .038), (.95, .066), (1, .10)]
+    def side(sign):
+        pts = [(i, v) for v, i in inset]
+        pts = [pts[0]] + pts + [pts[-1]]          # pad the ends for the open spline
+        sm = L.smooth(pts, 10, closed=False)
+        return [P(i if sign < 0 else 1 - i, v) for i, v in sm[10:-10] if True]
+    right = side(1)
+    left = list(reversed(side(-1)))
+    outline = right + left
+    outline = [(x, y) for x, y in outline]
 
     if DARK:
-        rim, body, face, hole = acc, (46, 50, 66), L.mix(acc, (255, 255, 255), 0.55), stock
-        btn = (84, 90, 112)
+        rim, body = acc, (46, 50, 66)
+        face, hole, btn, glyph = L.mix(acc, (255, 255, 255), 0.55), stock, (84, 90, 112), acc
         c.poly(outline, rim)
-        inset = [(CX + (x - CX) * 0.975, CY + (y - CY) * 0.93) for x, y in L.mirror(right, CX)]
-        c.poly(L.smooth(T(inset), 10), body)
-        glyph = rim
+        cx, cy = P(.5, .5)
+        c.poly(L.smooth([(cx + (x - cx) * .975, cy + (y - cy) * .92) for x, y in right + left], 8), body)
     else:
         body = acc
         face = L.mix(acc, (255, 255, 255), 0.5)
         hole = btn = stock
-        c.poly(outline, body)
         glyph = acc
-    # The two pale pieces at the top corners, the notch of the real body.
-    for sx in (-1, 1):
-        c.poly(T([(CX + sx * 218, 112), (CX + sx * 270, 130), (CX + sx * 310, 152),
-                  (CX + sx * 292, 160), (CX + sx * 240, 140), (CX + sx * 205, 125)]), face)
+        c.poly(outline, body)
+    # The pale pieces on the top corners.
+    for sx in (0, 1):
+        pts = [(.105, 0), (.2, 0), (.215, .075), (.07, .075)]
+        c.poly([P(u if sx == 0 else 1 - u, v) for u, v in pts], face)
 
-    # Screen: x 160..563, y 122..364.
-    c.rrect(*T([(160, 122), (563, 364)])[0], *T([(160, 122), (563, 364)])[1], 4, hole)
+    # Screen.
+    (ax, ay), (bx, by) = P(.211, .070), P(.789, .856)
+    c.rrect(ax, ay, bx, by, 3, hole)
 
-    def circ(x, y, r, fill):
-        (px, py), = T([(x, y)])
-        c.circle(px, py, r * K, fill)
-
-    # Left: d-pad cross at (84,243), the nub below it.
-    lx, ly = T([(84, 243)])[0]
-    arm, t = 44 * K, 18 * K
+    # D-pad (cross, 15 % of the width) and nub (r 3.7 %).
+    lx, ly = P(.115, .45)
+    arm, t = .0745 * BW, .026 * BW
     c.d.rectangle([(lx - t) * L.SS, (ly - arm) * L.SS, (lx + t) * L.SS, (ly + arm) * L.SS], fill=btn + (255,))
     c.d.rectangle([(lx - arm) * L.SS, (ly - t) * L.SS, (lx + arm) * L.SS, (ly + t) * L.SS], fill=btn + (255,))
-    circ(93, 340, 23, btn)
-    # Right: triangle top, circle right, cross bottom, square left.
-    fx, fy, g, r = 630, 243, 42, 19
+    nx, ny = P(.12, .74)
+    c.circle(nx, ny, .037 * BW, btn)
+    # Face buttons: spacing 6.4 % of the width, radius 3.1 %.
+    fx, fy = P(.891, .45)
+    g, r = .064 * BW, .031 * BW
     for dx, dy in ((0, -g), (g, 0), (0, g), (-g, 0)):
-        circ(fx + dx, fy + dy, r, btn)
-    # Their glyphs, in the body colour, drawn by hand at the 0.8 scale.
-    (gx, gy), = T([(fx, fy - g)])
-    s = 8.5 * K * 1.3
-    c.poly([(gx, gy - s), (gx + s, gy + s * 0.8), (gx - s, gy + s * 0.8)], glyph)
-    c.poly([(gx, gy - s * 0.45), (gx + s * 0.45, gy + s * 0.55), (gx - s * 0.45, gy + s * 0.55)], btn)
-    (gx, gy), = T([(fx + g, fy)])
-    c.circle(gx, gy, 8.5 * K * 1.2, glyph)
-    c.circle(gx, gy, 5.2 * K * 1.2, btn)
-    (gx, gy), = T([(fx, fy + g)])
-    q, w = 8 * K * 1.2, 2.6 * K * 1.2
+        c.circle(fx + dx, fy + dy, r, btn)
+    # Glyphs: triangle top, circle right, cross bottom, square left.
+    s = r * .5
+    gx, gy = fx, fy - g
+    c.poly([(gx, gy - s * 1.1), (gx + s, gy + s * .8), (gx - s, gy + s * .8)], glyph)
+    c.poly([(gx, gy - s * .45), (gx + s * .45, gy + s * .5), (gx - s * .45, gy + s * .5)], btn)
+    gx, gy = fx + g, fy
+    c.circle(gx, gy, s, glyph)
+    c.circle(gx, gy, s * .62, btn)
+    gx, gy = fx, fy + g
+    q, w = s * .9, s * .32
     c.poly([(gx - q, gy - q + w), (gx - q + w, gy - q), (gx + q, gy + q - w), (gx + q - w, gy + q)], glyph)
     c.poly([(gx + q, gy - q + w), (gx + q - w, gy - q), (gx - q, gy + q - w), (gx - q + w, gy + q)], glyph)
-    (gx, gy), = T([(fx - g, fy)])
-    q, w = 7 * K * 1.2, 2.4 * K * 1.2
+    gx, gy = fx - g, fy
+    q, w = s * .82, s * .3
     c.rrect(gx - q, gy - q, gx + q, gy + q, 1, glyph)
     c.rrect(gx - q + w, gy - q + w, gx + q - w, gy + q - w, 0, btn)
-    # The bottom strip: Home, volume, the logo bar, Select, Start.
-    for x0, x1 in ((148, 182), (208, 236), (244, 272), (318, 404), (492, 530), (540, 574)):
-        (ax, ay), (bx, by) = T([(x0, 384), (x1, 397)])
-        c.rrect(ax, ay, bx, by, (by - ay) / 2, btn)
+    # The bottom strip at v .93: PS, volume -/+, logo bar, square, note, Select, Start.
+    ph = .052 * BH
+    for u0, u1 in ((.195, .245), (.277, .309), (.344, .376), (.438, .566),
+                   (.585, .629), (.632, .676), (.686, .741), (.752, .807)):
+        (ax, ay), (bx, by) = P(u0, .93), P(u1, .93)
+        c.rrect(ax, ay - ph, bx, by + ph, ph, btn)
 
     c.im.resize((L.W, L.H), Image.LANCZOS).save(OUT)
     print(OUT, os.path.getsize(OUT), "bytes")
