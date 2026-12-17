@@ -107,6 +107,13 @@ static const core_setting CORE_SETTINGS[] = {
 	/* Flycastrophe renders at the height in the option; 640x480 is its own default, and 320x240 is the A133P's (db.c). */
 	{ "DC", "Resolution (next launch)", "coreopt.DC.reicast_internal_resolution", "640x480", 3,
 	  { "320x240", "640x480", "960x720" }, { "320x240", "640x480", "960x720" } },
+#if defined(PLATFORM_GKD)
+	/* PCSX-ReARMed's 2x 3D (neon_enhancement_enable). Native is the core's own default; the GKD's seed is "enabled" (db.c),
+	 * and the RG DS, which shares this build, starts native with this row to pick 2x (plorpos-0spp.40). The A53 and
+	 * Allwinner ports have no row: native is what their GPUs hold. */
+	{ "PS", "Resolution (next launch)", "coreopt.PS.pcsx_rearmed_neon_enhancement_enable", "disabled", 2,
+	  { "disabled", "enabled" }, { "Native", "2x" } },
+#endif
 	/* arqN64's GL scale (arq_n64_resolution; its Auto fits the display, which is not a number to pick). Native is its own
 	 * default and nothing is shipped over it. */
 	{ "N64", "Resolution (next launch)", "coreopt..arq_n64_resolution", "1", 3,

@@ -162,8 +162,9 @@ static const db_default library_defaults[] = {
 	 * with one 68000 crashes the other and nothing in the state says which made it (plorpos-f1p.95.7, .12). */
 	{ "coreopt..fbneo-cyclone", "enabled" },
 #endif
-#if defined(PLATFORM_GKD)
-	/* PlayStation 3D at twice the resolution, on the GKD only: a 1600-wide
+#if defined(PLATFORM_GKD) && !defined(PLATFORM_RGDS)
+	/* PlayStation 3D at twice the resolution, on the GKD only (the RG DS defines PLATFORM_GKD too: native there, owner
+	 * 2026-12-17, plorpos-0spp.40; its PlayStation shelf has the Resolution row to pick 2x): a 1600-wide
 	 * panel shows the difference and its A72s can afford it. The Brick's
 	 * A53s run pcsx_rearmed at native resolution, as NextUI ships it. */
 	{ "coreopt.PS.pcsx_rearmed_neon_enhancement_enable", "enabled" },
@@ -360,6 +361,17 @@ db *db_open(const char *path, db_scope scope)
 		if (!db_has(d, def[i].key))
 			db_set_str(d, def[i].key, def[i].value);
 	if (scope == DB_LIBRARY) drop_turbo(d);
+#if defined(PLATFORM_RGDS)
+	/* The RG DS was seeded "enabled" (2x) by the line above's table until 2026-12-17, and nothing let anyone change it, so
+	 * a stored "enabled" there is the seed's. Once: native now, and the PlayStation shelf's Resolution row for 2x. */
+	if (scope == DB_LIBRARY && !db_has(d, "migrated.ps1native")) {
+		char v[16];
+
+		if (db_get_str(d, "coreopt.PS.pcsx_rearmed_neon_enhancement_enable", v, sizeof v, NULL) && !strcmp(v, "enabled"))
+			db_set_str(d, "coreopt.PS.pcsx_rearmed_neon_enhancement_enable", "disabled");
+		db_set_str(d, "migrated.ps1native", "1");
+	}
+#endif
 
 	return d;
 }
