@@ -29,7 +29,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
-        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-relnotes check-coreopt hooks storeprobe deploy restart logs
+        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-relnotes check-coreopt check-payload-selftest hooks storeprobe deploy restart logs
 
 ifeq ($(PLATFORM),gkd)
 all: build/gkd/tortos.elf build/gkd/muse build/gkd/musectl build/gkd/portfullscreen.so
@@ -63,7 +63,7 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt
+         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-payload-selftest
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -1065,13 +1065,27 @@ check-ota:
 check-ota-names:
 	@sh tools/ota-names-check.sh
 
+# tools/check-payload.sh against a tiny good and a corrupted payload
+check-payload-selftest:
+	@sh tools/check-payload-selftest.sh
+
 payload: all
 	PLATFORM=$(PLATFORM) VERSION=$(VERSION) ./mk/payload.sh
 
 # payload.sh names the zip: out/plorpOS-v$(VERSION)-brick.zip for the Brick,
 # out/plorpOS-v$(VERSION)-gkd350based.zip for PLATFORM=gkdb (docs/building.md,
 # "Releases"); make check-ota-names checks each port's name against src/ota.h.
+# The zip is then checked against the pinned cores, shelves, PSP assets and
+# diatom (tools/check-payload.sh; fails the release on a stale or dropped core).
+# Needs the intended diatom: DIATOM_ELF as for payload.sh (the checker reads it
+# as DIATOM_ELF_<port>). Other ports: run the checker by hand (docs/building.md).
+RELEASE_PORT = $(if $(filter gkdb,$(PLATFORM)),gkd350based,$(PLATFORM))
 release: payload
+	@case "$(PLATFORM)" in brick|h700|gkdb|rgds|zero40|zero28) \
+		p=$(RELEASE_PORT); \
+		env DIATOM_ELF_$$p=$${DIATOM_ELF:-$(CURDIR)/../diatom/build/$(if $(filter gkdb,$(PLATFORM)),gkd,$(PLATFORM))/diatom} \
+			./tools/check-payload.sh out/plorpOS-v$(VERSION)-$$p.zip ;; \
+	*) echo "release: no payload check wired for PLATFORM=$(PLATFORM); run tools/check-payload.sh by hand" ;; esac
 
 # Copy the assembled payload onto a mounted FAT32 card. CARD must be set.
 install-card: payload

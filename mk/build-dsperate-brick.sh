@@ -20,6 +20,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-dsperate-brick}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
 LR=${LR:-aaa949075c23bd361302c24b1e6da1981579f6d8} # v4.6.0-lr.1: DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic (plorpos-me11.7); the GKD/Rotate pin (mk/build-dsperate.sh) is still v3.3.0
+SHA=43478f1072402d6713e74372b7e1ca21db5e6c52754a6b4c4503bf457b337c50 # the core this LR + toolchain image builds; tools/check-payload.sh reads it from here
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 TUNE=${TUNE--mcpu=cortex-a53}
 
@@ -61,7 +62,14 @@ echo "glibc: $(aarch64-linux-gnu-objdump -T $O/dsperate_libretro.so | grep -oE "
 
 SO=$SRC/build/dsperate_libretro.so
 [ -f "$SO" ] || { echo "!! build failed (see $SRC/build.*.log)" >&2; exit 1; }
+GOT=$(sha256sum "$SO" | cut -d' ' -f1)
+if [ "$GOT" != "$SHA" ]; then
+	echo "!! dsperate sha256 $GOT, expected $SHA" >&2
+	echo "  The toolchain image, the source or LR changed." >&2
+	echo "  Verify the core, then update SHA here." >&2
+	exit 1
+fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
 echo "  built  dsperate (dsperate-lr ${LR%${LR#???????}}) for Brick, no PGO"
-echo "  sha256 $(sha256sum "$SO" | cut -d' ' -f1)"
+echo "  sha256 $GOT"
