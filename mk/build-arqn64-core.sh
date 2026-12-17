@@ -1,13 +1,16 @@
 #!/bin/sh
 # Build arqN64, the Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1), for the A133P devices (Brick, Brick Pro,
 # Zero 40, Zero 28): Arqulation/arqN64 v1.7 (e30f4bc) with its Arqulators at bba2515, plus our two PowerVR fixes,
-# as patches from our fork's commits:
+# as patches from our fork's commits, and a cache-path patch:
 #   mk/patches/arqn64-powervr-draw-frag.patch      arqN64 4f712f2: draw.frag compiles on PowerVR Rogue (libusc
 #                                                  crashed on the program for any key)
 #   mk/patches/arqulators-gl-compile-thread.patch  Arqulators 737a374 + fad8a1c: GL programs compile on a thread of
 #                                                  their own where the driver has no parallel compile (PowerVR's
 #                                                  ~2 s a program froze the game at every new combiner key)
-# Both are offered upstream; drop them when a release has them. Release build as upstream's package/cores/build.sh
+#   mk/patches/arqn64-cache-userdata.patch        ours: the compiled-program cache goes to the device's own
+#                                                  $USERDATA_PATH/arqn64 (every plorpOS launch script exports it), not
+#                                                  Bios/arqN64/cache: programs are GPU-specific, Bios/ is synced
+# The first two are offered upstream; drop them when a release has them. Release build as upstream's package/cores/build.sh
 # (GPU renderer on GLES, aarch64 JIT), zlib built in, stripped, in the tortos-toolchain image plus a host compiler
 # (mk/toolchain-arqn64.Dockerfile). GPL-2.0-or-later (THIRD-PARTY-LICENSES.md). Installed to vendor/cores-brick.
 #
@@ -17,7 +20,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
 PIN=e30f4bc96bd12dd351088b54990e3a45afa1edfd # v1.7 (2026-12-12); its arqulators submodule is bba2515
-SHA=${ARQN64_SHA:-b1265762c6790aaa7596276d17d2a30effcca70c62ca57bbb4d3c515ae593181} # ARQN64_SHA=- builds unpinned
+SHA=${ARQN64_SHA:-d00004b10d1605785d6b3191c2f939bf438061537e71942a924c6c0aa9ea1465} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -31,6 +34,7 @@ git -C "$SRC" clean -qfdx
 git -C "$SRC/arqulators" clean -qfdx
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-powervr-draw-frag.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-compile-thread.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-cache-userdata.patch"
 
 docker run --rm -e GLIBC_MAX=$GLIBC_MAX -v "$SRC:/w:z" -w /w $IMAGE sh -c '
 set -e
