@@ -1,0 +1,440 @@
+diff --git a/gfx/gl/commands.c b/gfx/gl/commands.c
+index c1f516e..7d78cfa 100644
+--- a/gfx/gl/commands.c
++++ b/gfx/gl/commands.c
+@@ -12,6 +12,7 @@
+ // uniform block, written to the stream when a draw needs them, and go to GGL_PUSH_BINDING.
+ 
+ #include "gl.h"
++#include "../gfx-egl.h"
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -20,6 +21,8 @@
+ // ---- Programs
+ 
+ static GLuint linked(struct GglDev* d, struct GglProg* p, const uint32_t* specs);
++static bool jobDrop(struct GglDev* d, struct GglJob* j);
++static void finish(struct GglDev* d, struct GglProg* p, struct GglLinked* l);
+ 
+ static void parseLayout(struct GglProg* p, const char* layout) {
+ 	for (const char* c = layout; c && *c;) {
+@@ -73,9 +76,11 @@ GfxProgram* gglCreateProgram(GfxDevice* device, const struct GfxProgramInfo* inf
+ 	memcpy(p->bindings, info->bindings, sizeof p->bindings);
+ 	p->constantBytes = info->constantBytes, p->specs = info->specs;
+ 	GGL_LINK(d->programs, p);
+-	// Link it once now, so a program the context can't take fails here and not at its first draw.
++	// Link it once now, so a program the context can't take fails here and not at its first draw. Not
++	// where there's a compile thread: there the link takes seconds, and its specialization may never be
++	// drawn with, so a program that doesn't link fails at its first use instead.
+ 	static const uint32_t none[GFX_SPECS_MAX];
+-	if (!linked(d, p, none)) {
++	if (d->compiler <= 0 && !linked(d, p, none)) {
+ 		gglProgramFree(d, p);
+ 		return NULL;
+ 	}
+@@ -84,6 +89,13 @@ GfxProgram* gglCreateProgram(GfxDevice* device, const struct GfxProgramInfo* inf
+ 
+ void gglProgramFree(struct GglDev* d, struct GglProg* p) {
+ 	for (int i = 0; i < p->linkedCount; ++i) {
++		// A program the compile thread has started is still finished, so it goes to the cache.
++		struct GglLinked* l = &p->linked[i];
++		struct GglJob* const job = l->job;
++		l->job = NULL;
++		if (job && jobDrop(d, job)) {
++			finish(d, p, l);
++		}
+ 		if (d->usedProgram == p->linked[i].name) {
+ 			d->gl.UseProgram(0);
+ 			d->usedProgram = 0;
+@@ -358,9 +370,199 @@ static void flipSet(struct GglDev* d, struct GglLinked* l) {
+ 	}
+ }
+ 
++// Compiles the program's shaders for these defines and links them into program. With check, a shader that
++// doesn't compile fails it here, and false is returned. Otherwise (in the background) any error is left
++// for the link to report.
++static bool build(struct GglDev* d, struct GglProg* p, GLuint program, const char* version, const char* defines, bool check) {
++	static const GLenum kinds[2][2] = { { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER }, { GL_COMPUTE_SHADER, 0 } };
++	GLuint shaders[2] = { 0, 0 };
++	int const count = p->compute ? 1 : 2;
++	for (int i = 0; i < count; ++i) {
++		if (!(shaders[i] = compile(d, p, kinds[p->compute][i], p->glsl[i], version, defines, check))) {
++			for (int j = 0; j < i; ++j) {
++				d->gl.DeleteShader(shaders[j]);
++			}
++			return false;
++		}
++	}
++	for (int i = 0; i < count; ++i) {
++		d->gl.AttachShader(program, shaders[i]);
++	}
++	if (d->binaries) {
++		d->gl.ProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, 1);
++	}
++	d->gl.LinkProgram(program);
++	for (int i = 0; i < count; ++i) {
++		d->gl.DeleteShader(shaders[i]);
++	}
++	return true;
++}
++
++// ---- The compile thread (GglDev's compiler). A job is a program to build there. The caller's thread
++// owns it: the thread only takes it off the queue, builds it and marks it done, under the lock, and the
++// caller frees it once it's done or taken back.
++
++struct GglJob {
++	struct GglProg* p;
++	GLuint program;
++	enum { GGL_JOB_QUEUED, GGL_JOB_RUNNING, GGL_JOB_DONE } state;
++	char version[32];
++	char* defines;
++	struct GglJob* next;
++};
++
++static void* compilerRun(void* arg) {
++	struct GglDev* d = arg;
++	gfxEglUse(d->compilerContext);
++	pthread_mutex_lock(&d->compilerLock);
++	for (;;) {
++		while (!d->jobs && !d->compilerStopping) {
++			pthread_cond_wait(&d->compilerChanged, &d->compilerLock);
++		}
++		struct GglJob* j = d->jobs;
++		if (!j) {
++			break;
++		}
++		d->jobs = j->next, j->state = GGL_JOB_RUNNING;
++		pthread_mutex_unlock(&d->compilerLock);
++		build(d, j->p, j->program, j->version, j->defines, false);
++		// The link is done once its status is known, and the other context sees it once this one's
++		// commands have finished.
++		GLint ok = 0;
++		d->gl.GetProgramiv(j->program, GL_LINK_STATUS, &ok);
++		d->gl.Finish();
++		pthread_mutex_lock(&d->compilerLock);
++		j->state = GGL_JOB_DONE;
++		pthread_cond_broadcast(&d->compilerChanged);
++	}
++	pthread_mutex_unlock(&d->compilerLock);
++	gfxEglRelease(d->compilerContext);
++	return NULL;
++}
++
++// Starts the compile thread if it may run and hasn't yet. Returns whether it's running. The caller's
++// context must be current, since the thread's context shares its objects.
++static bool compilerReady(struct GglDev* d) {
++	if (d->compiler != 1) {
++		return d->compiler == 2;
++	}
++	char error[256] = "";
++	d->compilerContext = gfxEglCreateShared(d->options.getProcAddress, error, sizeof error);
++	if (!d->compilerContext) {
++		gfxLog(&d->base, "GL: programs compile as they're needed (no compile thread: %s)", error);
++		d->compiler = -1;
++		return false;
++	}
++	pthread_mutex_init(&d->compilerLock, NULL);
++	pthread_cond_init(&d->compilerChanged, NULL);
++	if (pthread_create(&d->compilerThread, NULL, compilerRun, d)) {
++		gfxLog(&d->base, "GL: programs compile as they're needed (no compile thread)");
++		pthread_mutex_destroy(&d->compilerLock);
++		pthread_cond_destroy(&d->compilerChanged);
++		gfxEglDestroy(d->compilerContext);
++		d->compilerContext = NULL;
++		d->compiler = -1;
++		return false;
++	}
++	d->compiler = 2;
++	return true;
++}
++
++void gglCompilerStop(struct GglDev* d) {
++	if (d->compiler != 2) {
++		return;
++	}
++	pthread_mutex_lock(&d->compilerLock);
++	d->compilerStopping = true;
++	pthread_cond_broadcast(&d->compilerChanged);
++	pthread_mutex_unlock(&d->compilerLock);
++	pthread_join(d->compilerThread, NULL);
++	pthread_mutex_destroy(&d->compilerLock);
++	pthread_cond_destroy(&d->compilerChanged);
++	gfxEglDestroy(d->compilerContext);
++	d->compilerContext = NULL;
++	d->compiler = 0;
++}
++
++// Queues the program's build, last. Returns NULL if there's no memory for it.
++static struct GglJob* jobQueue(struct GglDev* d, struct GglProg* p, GLuint program, const char* version, const char* defines) {
++	struct GglJob* j = calloc(1, sizeof *j);
++	char* copy = j ? malloc(strlen(defines) + 1) : NULL;
++	if (!copy) {
++		free(j);
++		return NULL;
++	}
++	j->p = p, j->program = program, j->state = GGL_JOB_QUEUED, j->defines = strcpy(copy, defines);
++	snprintf(j->version, sizeof j->version, "%s", version);
++	pthread_mutex_lock(&d->compilerLock);
++	struct GglJob** at = &d->jobs;
++	while (*at) {
++		at = &(*at)->next;
++	}
++	j->next = *at, *at = j;
++	pthread_cond_broadcast(&d->compilerChanged);
++	pthread_mutex_unlock(&d->compilerLock);
++	++d->jobsOut;
++	return j;
++}
++
++// Takes a job off the queue if the thread hasn't started it. Call with the lock held.
++static bool jobTake(struct GglDev* d, struct GglJob* j) {
++	for (struct GglJob** at = &d->jobs; *at; at = &(*at)->next) {
++		if (*at == j) {
++			*at = j->next;
++			return true;
++		}
++	}
++	return false;
++}
++
++static bool jobDone(struct GglDev* d, struct GglJob* j) {
++	pthread_mutex_lock(&d->compilerLock);
++	bool const done = j->state == GGL_JOB_DONE;
++	pthread_mutex_unlock(&d->compilerLock);
++	return done;
++}
++
++// Waits for the job's program. One the thread hasn't started is built here instead, so a draw waits for
++// its own program and not for every one queued before it. The job is freed.
++static void jobWait(struct GglDev* d, struct GglJob* j) {
++	pthread_mutex_lock(&d->compilerLock);
++	bool const taken = jobTake(d, j);
++	while (!taken && j->state != GGL_JOB_DONE) {
++		pthread_cond_wait(&d->compilerChanged, &d->compilerLock);
++	}
++	pthread_mutex_unlock(&d->compilerLock);
++	if (taken) {
++		build(d, j->p, j->program, j->version, j->defines, false);
++	}
++	free(j->defines);
++	free(j);
++	--d->jobsOut;
++}
++
++// Forgets a job whose program is being deleted: off the queue, or waited for if it's being built. Returns
++// whether it was built.
++static bool jobDrop(struct GglDev* d, struct GglJob* j) {
++	pthread_mutex_lock(&d->compilerLock);
++	bool const built = !jobTake(d, j);
++	while (built && j->state != GGL_JOB_DONE) {
++		pthread_cond_wait(&d->compilerChanged, &d->compilerLock);
++	}
++	pthread_mutex_unlock(&d->compilerLock);
++	free(j->defines);
++	free(j);
++	--d->jobsOut;
++	return built;
++}
++
+ // Makes a linked program usable, waiting for it if it's being linked in the background. It's saved to
+ // the cache and its bindings are set. If it failed, it's deleted and name is set to 0.
+ static void finish(struct GglDev* d, struct GglProg* p, struct GglLinked* l) {
++	if (l->job) {
++		jobWait(d, l->job);
++		l->job = NULL;
++	}
+ 	l->pending = false;
+ 	GLint ok = 0;
+ 	d->gl.GetProgramiv(l->name, GL_LINK_STATUS, &ok);
+@@ -380,12 +582,22 @@ static void finish(struct GglDev* d, struct GglProg* p, struct GglLinked* l) {
+ 	flipFound(d, l);
+ }
+ 
++// Finishes the programs the compile thread has done.
++void gglJobsFinish(struct GglDev* d) {
++	for (struct GglProg* p = d->programs; p && d->jobsOut; p = p->next) {
++		for (int i = 0; i < p->linkedCount; ++i) {
++			struct GglLinked* l = &p->linked[i];
++			if (l->job && jobDone(d, l->job)) {
++				finish(d, p, l);
++			}
++		}
++	}
++}
++
+ // Starts the program for these specialization constants. It comes from the cache if it's there, or else
+-// it's compiled and linked, in the background (if background is set and the driver can) or right away.
+-// Returns NULL if it can't be.
++// it's compiled and linked, in the background (if background is set and the driver can, or on the compile
++// thread) or right away. Returns NULL if it can't be.
+ static struct GglLinked* start(struct GglDev* d, struct GglProg* p, const uint32_t* specs, bool background) {
+-	static const GLenum kinds[2][2] = { { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER }, { GL_COMPUTE_SHADER, 0 } };
+-	GLuint shaders[2] = { 0, 0 };
+ 	int const count = p->compute ? 1 : 2;
+ 	// Take the newest of the stages' #version lines (such as "#version 310 es"), each source's first line.
+ 	char version[32] = "";
+@@ -418,34 +630,18 @@ static struct GglLinked* start(struct GglDev* d, struct GglProg* p, const uint32
+ 	p->linked = more;
+ 	GLuint const program = d->gl.CreateProgram();
+ 	bool const loaded = d->binaries && cacheLoad(d, program, key);
+-	bool const later = !loaded && background && d->parallel;
++	struct GglJob* const job = !loaded && background && !d->parallel && compilerReady(d) ? jobQueue(d, p, program, version, defines) : NULL;
++	bool const later = job || (!loaded && background && d->parallel);
+ 	if (loaded) {
+ 		++d->programsLoaded;
+-	} else {
+-		for (int i = 0; i < count; ++i) {
+-			if (!(shaders[i] = compile(d, p, kinds[p->compute][i], p->glsl[i], version, defines, !later))) {
+-				for (int j = 0; j < i; ++j) {
+-					d->gl.DeleteShader(shaders[j]);
+-				}
+-				d->gl.DeleteProgram(program);
+-				return NULL;
+-			}
+-		}
+-		for (int i = 0; i < count; ++i) {
+-			d->gl.AttachShader(program, shaders[i]);
+-		}
+-		if (d->binaries) {
+-			d->gl.ProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, 1);
+-		}
+-		d->gl.LinkProgram(program);
+-		for (int i = 0; i < count; ++i) {
+-			d->gl.DeleteShader(shaders[i]);
+-		}
++	} else if (!job && !build(d, p, program, version, defines, !later)) {
++		d->gl.DeleteProgram(program);
++		return NULL;
+ 	}
+ 	struct GglLinked* l = &p->linked[p->linkedCount++];
+ 	memset(l, 0, sizeof *l);
+ 	memcpy(l->specs, specs, (size_t) p->specs * sizeof *specs);
+-	l->name = program, l->key = key, l->pending = !loaded;
++	l->name = program, l->key = key, l->pending = !loaded, l->job = job;
+ 	if (!indexAdd(p)) {
+ 		gfxFail(&d->base, "out of memory");
+ 	}
+@@ -505,7 +701,11 @@ bool gglPrepared(GfxDevice* device, GfxProgram* program, const struct GfxState*
+ 	}
+ 	if (l->pending) {
+ 		GLint done = 0;
+-		d->gl.GetProgramiv(l->name, GL_COMPLETION_STATUS_KHR, &done);
++		if (l->job) {
++			done = jobDone(d, l->job);
++		} else {
++			d->gl.GetProgramiv(l->name, GL_COMPLETION_STATUS_KHR, &done);
++		}
+ 		if (!done) {
+ 			return false;
+ 		}
+diff --git a/gfx/gl/device.c b/gfx/gl/device.c
+index fd9b563..2bc768a 100644
+--- a/gfx/gl/device.c
++++ b/gfx/gl/device.c
+@@ -133,6 +133,13 @@ GfxDevice* gfxGlCreate(const struct GfxGlOptions* options, char* error, size_t e
+ 	// Link programs in the background for gfxPrepare, on as many of the driver's threads as it likes.
+ 	d->parallel = d->gl.MaxShaderCompilerThreadsKHR &&
+ 	              (gglHas(d, "GL_KHR_parallel_shader_compile") || gglHas(d, "GL_ARB_parallel_shader_compile"));
++	// Without it, PowerVR's compiler takes seconds a program, so those are compiled on a thread of gfx's own
++	// (GglDev's compiler). GFX_GL_COMPILE_THREAD=1 makes it do that on any driver, and 0 never.
++	const char* thread = getenv("GFX_GL_COMPILE_THREAD");
++	if (thread && *thread == '1') {
++		d->parallel = false;
++	}
++	d->compiler = thread ? *thread == '1' : !d->parallel && renderer && strstr(renderer, "PowerVR");
+ 	// Timer queries: timestamps from GL 3.3 or ARB_timer_query, or on GLES from EXT_disjoint_timer_query,
+ 	// whose timestamps may have no bits, leaving time elapsed alone. Mesa gives a GLES context the GL names
+ 	// too, which don't work there, so the EXT ones are loaded.
+@@ -229,6 +236,7 @@ static void destroy(GfxDevice* device) {
+ 	while (d->programs) {
+ 		gglProgramFree(d, d->programs);
+ 	}
++	gglCompilerStop(d);
+ 	gglFramebuffersFree(d);
+ 	while (d->textures) {
+ 		gglTextureFree(d, d->textures);
+diff --git a/gfx/gl/egl.c b/gfx/gl/egl.c
+index 999b838..fa08206 100644
+--- a/gfx/gl/egl.c
++++ b/gfx/gl/egl.c
+@@ -191,8 +191,14 @@ struct GfxEgl* gfxEglCreateShared(void* (*getProc)(const char* name), char* erro
+ 		snprintf(error, errorSize, "the frontend's context isn't an EGL one");
+ 		return failed(g);
+ 	}
++	// A context made with no config (EGL_KHR_no_config_context, as on Mesa's surfaceless platform) has
++	// config ID 0, and the shared one is made the same way.
+ 	EGLint const byId[] = { EGL_CONFIG_ID, configId, EGL_NONE };
+-	g->eglChooseConfig(g->display, byId, &config, 1, &count);
++	if (!configId) {
++		count = 1;
++	} else {
++		g->eglChooseConfig(g->display, byId, &config, 1, &count);
++	}
+ 	EGLint const es[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE };
+ 	EGLint const core[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 3, EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+ 		                    EGL_NONE };
+diff --git a/gfx/gl/gl.h b/gfx/gl/gl.h
+index 5d0e1f4..b050c04 100644
+--- a/gfx/gl/gl.h
++++ b/gfx/gl/gl.h
+@@ -18,6 +18,7 @@
+ #include "../gfx-backend.h"
+ #include "../gfx-gl.h"
+ 
++#include <pthread.h>
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+@@ -334,6 +335,8 @@ struct GglLinked {
+ 	GLuint name;
+ 	bool pending;
+ 	uint64_t key;
++	// Its job on the compile thread while it's pending there (see GglDev's compiler), or NULL.
++	struct GglJob* job;
+ 	// The location of its gfx_flip uniform (-1 if it has none) and the value it's set to (see
+ 	// arqulators-spirv's glsl.cpp).
+ 	GLint flipAt;
+@@ -415,6 +418,21 @@ struct GglDev {
+ 	// gfxPrepare. Its threads are only asked for at the first gfxPrepare, because a driver may keep them
+ 	// as long as the display.
+ 	bool parallel, parallelAsked;
++	// Without that, on a driver whose compiles take seconds (PowerVR), gfxPrepare's programs are compiled
++	// and linked on a thread of gfx's own, with a context sharing the caller's objects, so that a draw
++	// doesn't wait for them (GFX_GL_COMPILE_THREAD=1 or 0 forces it on or off). compiler is 0 for no
++	// thread, 1 for one not started yet (it starts at the first job, while the caller's context is
++	// current), 2 for one running and -1 if it couldn't start. jobs is its queue, oldest first.
++	int compiler;
++	struct GfxEgl* compilerContext;
++	pthread_t compilerThread;
++	pthread_mutex_t compilerLock;
++	pthread_cond_t compilerChanged;
++	bool compilerStopping;
++	struct GglJob* jobs;
++	// The jobs not yet finished here (the caller's thread's count). gfxFlush finishes those done, so a
++	// program nothing has drawn with yet still goes to the cache.
++	int jobsOut;
+ 	int programsLoaded;
+ 
+ 	struct GglBuf* buffers;
+@@ -557,6 +575,8 @@ void gglFlush(GfxDevice* device);
+ void gglFinish(GfxDevice* device);
+ // commands.c
+ void gglProgramFree(struct GglDev* d, struct GglProg* p);
++void gglCompilerStop(struct GglDev* d);
++void gglJobsFinish(struct GglDev* d);
+ void gglPassRestore(struct GglDev* d);
+ // Returns the GL buffer that holds a buffer's byte at offset, and sets at to the offset in it. That's the
+ // buffer's own, or for a stream block without persistent mapping, the buffer of the send it went in.
+diff --git a/gfx/gl/resources.c b/gfx/gl/resources.c
+index 1b1fdaa..a271b99 100644
+--- a/gfx/gl/resources.c
++++ b/gfx/gl/resources.c
+@@ -273,6 +273,7 @@ void gglFlush(GfxDevice* device) {
+ 	turnNext(d);
+ 	d->gl.Flush();
+ 	++d->flushes;
++	gglJobsFinish(d);
+ 	// Running a turn ahead pays when the CPU would wait for the GPU, and costs when it wouldn't: the GPU,
+ 	// less busy, may clock down (freedreno's simple_ondemand), and each flush is a submit of its own.
+ 	++d->modeFlushes;
