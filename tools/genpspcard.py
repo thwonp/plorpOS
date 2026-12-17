@@ -5,7 +5,7 @@
 
 The set's measurements (640x820, card stock (28,31,42), a 12px accent rule at
 y=587) and one flat mark, no strokes: a PSP-3000 seen from the front in the
-accent, with the screen, the round d-pad with its four keys, the nub and the
+accent, with the screen, the four dark d-pad keys, the nub and the
 four face buttons cut out back to the card stock. The label is drawn by
 tools/relabel-cards.py, run after this.
 
@@ -16,9 +16,9 @@ normalised to the body's bounding box (u across, v down, 0..1; right half, from
 the top centre clockwise to the bottom centre). Body 470x195 px = aspect 2.41.
 Everything else is in the same units, measured on the same photo: screen
 u .213-.787, v .067-.851 (57 % x 78 % of the body, thin bezel above, thick
-below); d-pad disc centre (.115,.431) r .0736 of the width, keys at .048 of the
-width from its centre; nub (.115,.752) r .034; face buttons on a diamond
-centred (.896,.431), spacing .0574, r .025. The bottom strip's buttons are left
+below); d-pad keys (no disc) around (.115,.431), .048 of the
+width from it; nub (.115,.752) r .034; face buttons on a diamond
+centred (.896,.431), spacing .0574, r .031. The bottom strip's buttons are left
 out. The accent comes from config/systems-rotate.cfg, the PSP row's home
 (tools/recolor-cards.py keeps the rule in step with it after a change).
 """
@@ -76,14 +76,13 @@ def main():
         x, y = P(u, v)
         c.circle(x, y, r * BW, fill)
 
-    # D-pad: a dark disc, four separate keys (blue) inside it, an arrow on each.
+    # D-pad: four separate dark keys (cut-outs), a blue arrow on each; no disc.
     du, dv = .115, .431
-    disc(du, dv, .0736, stock)
     k, hw, hh = .048, .0205, .0225
     for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
         x, y = P(du + dx * k, dv + dy * k * BW / BH)
         w, h = (hh, hw) if dx else (hw, hh)
-        c.rrect(x - w * BW, y - h * BW, x + w * BW, y + h * BW, 0.009 * BW, acc)
+        c.rrect(x - w * BW, y - h * BW, x + w * BW, y + h * BW, 0.009 * BW, stock)
         s = .0085 * BW
         if dy == -1:
             tri = [(x, y - s), (x + s, y + s * .7), (x - s, y + s * .7)]
@@ -93,30 +92,29 @@ def main():
             tri = [(x - s, y), (x + s * .7, y - s), (x + s * .7, y + s)]
         else:
             tri = [(x + s, y), (x - s * .7, y - s), (x - s * .7, y + s)]
-        c.poly(tri, stock)
+        c.poly(tri, acc)
     # The nub.
     disc(.115, .752, .034, stock)
 
-    # Face buttons: each a dark disc with its own thin ring and its symbol.
-    fu, fv, g, r = .896, .431, .0574, .025
+    # Face buttons: dark discs with plain blue glyphs: triangle top, circle
+    # right, cross bottom, square left.
+    fu, fv, g, r = .896, .431, .0574, .031
     for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
         x, y = P(fu + dx * g, fv + dy * g * BW / BH)
         c.circle(x, y, r * BW, stock)
-        c.circle(x, y, r * BW * .84, acc)
-        c.circle(x, y, r * BW * .76, stock)
-        s = r * BW * .42
+        gl = r * BW * .5
         if dy == -1:
-            c.poly([(x, y - s * 1.1), (x + s, y + s * .8), (x - s, y + s * .8)], acc)
-            c.poly([(x, y - s * .45), (x + s * .5, y + s * .5), (x - s * .5, y + s * .5)], stock)
+            c.poly([(x, y - gl * 1.1), (x + gl, y + gl * .8), (x - gl, y + gl * .8)], acc)
+            c.poly([(x, y - gl * .45), (x + gl * .45, y + gl * .5), (x - gl * .45, y + gl * .5)], stock)
         elif dx == 1:
-            c.circle(x, y, s, acc)
-            c.circle(x, y, s * .62, stock)
+            c.circle(x, y, gl, acc)
+            c.circle(x, y, gl * .62, stock)
         elif dy == 1:
-            q, w = s * .9, s * .32
+            q, w = gl * .9, gl * .32
             c.poly([(x - q, y - q + w), (x - q + w, y - q), (x + q, y + q - w), (x + q - w, y + q)], acc)
             c.poly([(x + q, y - q + w), (x + q - w, y - q), (x - q, y + q - w), (x - q + w, y + q)], acc)
         else:
-            q, w = s * .82, s * .3
+            q, w = gl * .82, gl * .3
             c.rrect(x - q, y - q, x + q, y + q, 1, acc)
             c.rrect(x - q + w, y - q + w, x + q - w, y + q - w, 0, stock)
 
