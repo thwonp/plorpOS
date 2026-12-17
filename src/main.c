@@ -25585,12 +25585,13 @@ static void portmaster_notice(app *a)
 	if ((f = fopen(mark, "w"))) fclose(f);
 }
 
-#if !defined(PLATFORM_MIYOO)
 /* The release notes (plorpos-mjqs): plorpOS/RELEASE-NOTES.txt rides in the update zip, and the first boot of
  * a build whose notes this device has not seen shows them, a page at a time, over the shelf. The db keeps an id
  * of the text, so it is one lookup per boot after that, and no network. Whole thing skipped for an autolaunch.
  * (Replaces the compiled-in armGBA 1.6 notice of 2.0.2's first drafts: the same words now live in the file.) */
-#if defined(PLATFORM_ROTATE)
+#if defined(PLATFORM_MIYOO)
+#define NOTES_PLAT "flip"
+#elif defined(PLATFORM_ROTATE)
 #define NOTES_PLAT "rotate"
 #elif defined(PLATFORM_RGDS)
 #define NOTES_PLAT "rgds"
@@ -25606,6 +25607,7 @@ static void portmaster_notice(app *a)
 #define NOTES_PLAT "brick"
 #endif
 #define NOTES_ROWS 48
+#define NOTES_MAX  24   /* notes (lines of the file) */
 
 static void whats_new(app *a)
 {
@@ -25613,8 +25615,9 @@ static void whats_new(app *a)
 	char path[LIB_PATH], text[RN_MAX], one[CHV_WRAP_COLS * 2];
 	char more[24];
 	menu_row rows[NOTES_ROWS + 2];
+	int nl[NOTES_MAX], starts[NOTES_ROWS + 1];
 	const char *p;
-	int n = 0, page, per, pages, i, id, w;
+	int n = 0, nn = 0, page, per, pages, i, id, w;
 
 	if (!a->running || getenv("TORTOS_AUTOLAUNCH")) return;
 	snprintf(path, sizeof path, "%s/RELEASE-NOTES.txt", P_ROOT);
@@ -25624,7 +25627,7 @@ static void whats_new(app *a)
 	db_set_int(db_dev(), "notes.seen", id);
 	/* One note a line, each wrapped on its own: wrap_text's paragraph gaps would double the height. */
 	w = menu_std_width(a);
-	for (p = text; *p && n < NOTES_ROWS; ) {
+	for (p = text; *p && n < NOTES_ROWS && nn < NOTES_MAX; ) {
 		size_t len = strcspn(p, "\n");
 		char tmp[8][CHV_WRAP_COLS];
 		int k;
@@ -25632,13 +25635,16 @@ static void whats_new(app *a)
 		snprintf(one, sizeof one, "%.*s", (int)len, p);
 		p += len + (p[len] ? 1 : 0);
 		k = wrap_text(ui_font(UI_F_MENU), one, w, tmp, 8);
-		for (i = 0; i < k && n < NOTES_ROWS; i++) memcpy(lines[n++], tmp[i], CHV_WRAP_COLS);
+		nl[nn] = 0;
+		for (i = 0; i < k && n < NOTES_ROWS; i++, nl[nn]++) memcpy(lines[n++], tmp[i], CHV_WRAP_COLS);
+		nn++;
 	}
 	per = menu_notes_fit() - 2;          /* the rule and the footer */
 	if (per < 3) per = 3;
-	pages = (n + per - 1) / per;
+	pages = rn_pages(nl, nn, per, starts, NOTES_ROWS);   /* a note is kept whole unless it is longer than a page */
+	starts[pages] = n;
 	for (page = 0; page < pages; page++) {
-		int from = page * per, cnt = n - from < per ? n - from : per, r = 0;
+		int from = starts[page], cnt = starts[page + 1] - from, r = 0;
 
 		for (i = 0; i < cnt; i++) rows[r++] = (menu_row){ lines[from + i], MENU_BODY_MARK, true };
 		rows[r++] = MENU_RULE;
@@ -25651,7 +25657,6 @@ static void whats_new(app *a)
 		if (!a->running || !a->in.pressed[IN_ACCEPT]) break;   /* B closes the lot */
 	}
 }
-#endif
 
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
@@ -30081,9 +30086,7 @@ int main(int argc, char *argv[])
 #endif
 				/* An update this boot installed has started: its old copy goes. */
 				ota_boot();
-#if !defined(PLATFORM_MIYOO)
 				whats_new(&a);
-#endif
 			}
 			if (g_ft) {
 				bool sys = a.screen == SCREEN_SYSTEMS;

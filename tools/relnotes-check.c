@@ -19,6 +19,20 @@ int main(void)
 	ck(!strcmp(o, "First note.\nBrick only.\nLast\n"), "brick keeps only its own");
 	rn_filter(raw, "rot", o, sizeof o);
 	ck(!strstr(o, "Rotate"), "a name is matched whole");
+	rn_filter("A\n@!flip B\n@brick,h700 C\n@!rotate,flip D\n@flip E\n", "flip", o, sizeof o);
+	ck(!strcmp(o, "A\nE\n"), "@!flip skips flip; lists; @name");
+	rn_filter("A\n@!flip B\n@brick,h700 C\n@!rotate,flip D\n@flip E\n", "h700", o, sizeof o);
+	ck(!strcmp(o, "A\nB\nC\nD\n"), "h700: not-flip, in list, not-rotate/flip");
+	rn_filter("@!flip B\n@brick,h700 C\n", "rotate", o, sizeof o);
+	ck(!strcmp(o, "B\n"), "list excludes unlisted");
+	{
+		int nl[4] = { 4, 3, 5, 1 }, st[8], pg;
+		pg = rn_pages(nl, 4, 6, st, 8);
+		ck(pg == 3 && st[0] == 0 && st[1] == 4 && st[2] == 7, "whole notes per page");
+		nl[0] = 9;
+		pg = rn_pages(nl, 1, 6, st, 8);
+		ck(pg == 2 && st[1] == 6, "a note longer than a page splits");
+	}
 	rn_filter("no newline at end", NULL, o, sizeof o);
 	ck(!strcmp(o, "no newline at end\n"), "last line without newline");
 	ck(rn_filter("", "x", o, sizeof o) == 0 && !o[0], "empty");

@@ -4,6 +4,23 @@
 #include <stdio.h>
 #include <string.h>
 
+/* "name,name" or "!name,name" (k bytes at t): is `plat` on the list, or, with '!', off it. */
+static int tag_match(const char *t, size_t k, const char *plat)
+{
+	int neg = k && *t == '!', hit = 0;
+	size_t pl = plat ? strlen(plat) : 0;
+	const char *end = t + k;
+
+	t += neg;
+	while (t < end) {
+		size_t n = strcspn(t, ",");
+		if (t + n > end) n = (size_t)(end - t);
+		if (n == pl && pl && !strncmp(t, plat, n)) hit = 1;
+		t += n + 1;
+	}
+	return neg ? !hit : hit;
+}
+
 size_t rn_filter(const char *raw, const char *plat, char *out, size_t n)
 {
 	size_t o = 0;
@@ -19,7 +36,7 @@ size_t rn_filter(const char *raw, const char *plat, char *out, size_t n)
 		if (s == e || *s == '#') continue;
 		if (*s == '@') {
 			size_t k = strcspn(s + 1, " \t");
-			if (!plat || strlen(plat) != k || strncmp(s + 1, plat, k)) continue;
+			if (!tag_match(s + 1, k, plat)) continue;
 			s += 1 + k;
 			while (s < e && (*s == ' ' || *s == '\t')) s++;
 			if (s == e) continue;
@@ -53,4 +70,23 @@ int rn_id(const char *text)
 
 	for (; *text; text++) h = (h ^ (unsigned char)*text) * 16777619u;
 	return (int)(h ? h : 1);
+}
+
+int rn_pages(const int *note_lines, int nnotes, int per, int *starts, int max)
+{
+	int pages = 0, fill = 0, row = 0, i, l;
+
+	if (per < 1) per = 1;
+	for (i = 0; i < nnotes; i++) {
+		if (fill && fill + note_lines[i] > per && note_lines[i] <= per) fill = per;   /* whole on the next page */
+		for (l = 0; l < note_lines[i]; l++, row++) {
+			if (!pages || fill >= per) {
+				if (pages < max) starts[pages] = row;
+				pages++;
+				fill = 0;
+			}
+			fill++;
+		}
+	}
+	return pages < max ? pages : max;
 }

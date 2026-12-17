@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* res/RELEASE-NOTES.txt (plorpos-mjqs) as main.c's whats_new() lays it out: each note wrapped on its own to
- * menu_std_width, then paged by menu_notes_fit() - 2. Measured with SDL_ttf and the shipped menu faces at the
+ * menu_std_width, then paged by menu_notes_fit() - 2 with rn_pages (a note stays whole on its page). Measured with SDL_ttf and the shipped menu faces at the
  * sizes ui.c opens them, for every port's screen (the smallest panels first). Fails if the longest device's
- * text needs more than MAX_PAGES pages (one more for the alternate faces, UI Settings > Font), or a line is wider than its room. Same arithmetic as main.c
+ * text needs more than MAX_PAGES pages (two more for the alternate faces, UI Settings > Font), or a line is wider than its room. Same arithmetic as main.c
  * (menu_pad, menu_notes_fit, menu_std_width); keep them together. */
 #include "../src/relnotes.h"
 #include "../src/textwrap.h"
@@ -15,15 +15,18 @@
 #define MAX_PAGES 3
 
 static const struct { const char *name, *plat; int w, h; float size; } PORTS[] = {
-	{ "rg28xx/35xx h/zero 28", "h700",   640, 480, 0.90f },   /* the smallest layout: 4:3, 90 % type */
+	{ "rg28xx/35xx h",         "h700",   640, 480, 0.90f },   /* the smallest layout: 4:3, 90 % type */
 	{ "rg28xx portrait",       "h700",   480, 640, 0.90f },
+	{ "zero 28",               "zero28", 640, 480, 0.90f },
 	{ "rg ds",                 "rgds",   640, 480, 0.90f },
 	{ "gkd",                   "gkd",    640, 480, 1.00f },
+	{ "gkd basedos",           "gkdb",   640, 480, 1.00f },
 	{ "rg sp/34xx sp",         "h700",   720, 480, 1.00f },
 	{ "brick",                 "brick", 1024, 768, 1.00f },
 	{ "brick pro",             "brick", 1024, 768, 0.80f },
 	{ "zero 40",               "zero40", 480, 800, 1.00f },
 	{ "rotate",                "rotate", 720, 720, 0.90f },
+	{ "miyoo flip",            "flip",   752, 560, 1.00f },
 };
 static const struct { const char *file; float scale; } FACES[] = {
 	{ "menu.ttf", 0.98f }, { "josefin.ttf", 1.00f }, { "lato.ttf", 1.03f }, { "jp.ttf", 0.96f },
@@ -68,7 +71,7 @@ int main(void)
 		for (size_t f = 0; f < sizeof FACES / sizeof *FACES; f++) {
 			TTF_Font *menu = open_face(FACES[f].file, 32.0f * 1.15f * 1.34f * FACES[f].scale * PORTS[p].size * ts);
 			TTF_Font *label = open_face("head.ttf", 32.0f * 1.15f * 1.50f * PORTS[p].size * ts);
-			int row_h, pad, head_h, note_h, avail, per, room, rows = 0, pages, bad = 0;
+			int nl[24], nn = 0, starts[64], row_h, pad, head_h, note_h, avail, per, room, rows = 0, pages, bad = 0;
 			const char *s;
 
 			if (!menu || !label) { fprintf(stderr, "font: %s\n", TTF_GetError()); return 1; }
@@ -81,7 +84,7 @@ int main(void)
 			if (per < 3) per = 3;
 			room = 800 - pad * 2;
 			if (room > W - 48 - pad * 2) room = W - 48 - pad * 2;
-			for (s = text; *s; ) {
+			for (s = text; *s && nn < 24; ) {
 				size_t len = strcspn(s, "\n");
 				char one[512], lines[8][TEXTWRAP_LINE];
 				int k;
@@ -91,12 +94,13 @@ int main(void)
 				k = text_wrap(one, room, width, menu, lines, 8);
 				for (int l = 0; l < k; l++) bad += width(menu, lines[l]) > room;
 				rows += k;
+				nl[nn++] = k;
 			}
-			pages = (rows + per - 1) / per;
+			pages = rn_pages(nl, nn, per, starts, 64);
 			if (pages > worst) worst = pages;
-			if (f == 0) printf("  %-22s %-9s room %4d  %2d rows, %d per page = %d pages\n", PORTS[p].name,
-			                   PORTS[p].plat, room, rows, per, pages);
-			if (pages > (f == 0 ? MAX_PAGES : MAX_PAGES + 1) || bad) {
+			if (f == 0) printf("  %-18s %-7s room %4d  %d notes, %2d rows, %d per page = %d pages\n", PORTS[p].name,
+			                   PORTS[p].plat, room, nn, rows, per, pages);
+			if (pages > (f == 0 ? MAX_PAGES : MAX_PAGES + 2) || bad) {
 				printf("!! %s %s: %d pages, %d lines over\n", PORTS[p].name, FACES[f].file, pages, bad);
 				fail++;
 			}
