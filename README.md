@@ -71,7 +71,7 @@ has grown into its own project.
 - **RetroAchievements**, signed in on the device. Sets download once and work
   offline; offline unlocks are sent later.
 - **Nintendo DS** at full speed on every device but the Mini Flip, on
-  **DSperate** v3.3.0 (GBA slot, Rumble Pak, Guitar Grip, analog patches), with
+  **DSperate** v4.6 (GBA slot, Rumble Pak, Guitar Grip, analog patches), with
   **PokeDaisy DS** (Party, Dex, Map, Bag, Guide) per game. Layouts, scaling,
   stylus (touch where there is a screen for it) and microphone.
 - **PortMaster** (unofficial) on every device but the Mini Flip. Report problems

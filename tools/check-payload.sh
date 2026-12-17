@@ -15,7 +15,7 @@
 #   MK_DIR      mk/ of the plorpOS tree whose build scripts hold the pins                   [$RC_DIR/mk]
 #               Pins are READ from the build scripts (arqn64, flycastrophe, ppsspp, fake08, pokedaisy-ds,
 #               dsperate, dsperate-brick), so a re-pin there is picked up here.
-#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_DSPERATE_GKD   override a pin
+#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK   override a pin
 #   KEEP=1      keep the unpacked tree under $WORK
 #   WORK        scratch (default ~/.cache/payload-check; NOT /tmp: it is tmpfs)
 # The Nano zip (PORT nano) is not laid out like a regular payload: only its negative checks run;
@@ -36,9 +36,8 @@ SHA_FLYCASTROPHE=${SHA_FLYCASTROPHE:-$(mkpin build-flycastrophe-core.sh)}
 SHA_PPSSPP=${SHA_PPSSPP:-$(mkpin build-ppsspp-core.sh)}
 SHA_FAKE08=${SHA_FAKE08:-$(mkpin build-fake08.sh)}
 SHA_POKEDAISY_DS=${SHA_POKEDAISY_DS:-$(mkpin build-pokedaisy-ds-core.sh)}  # one build; payload.sh takes it from vendor/cores-brick on every port
-SHA_DSPERATE_GKD=${SHA_DSPERATE_GKD:-$(mkpin build-dsperate.sh)}      # v3.3.0-lr, vendor/cores-gkd + cores-rotate: gkd gkd350based gkdb rgds rotate-update
-SHA_DSPERATE_BRICK=${SHA_DSPERATE_BRICK:-$(mkpin build-dsperate-brick.sh)}  # v4.6.0-lr.1 glibc 2.29, no PGO: brick zero40 zero28 h700
-for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_GKD SHA_DSPERATE_BRICK; do
+SHA_DSPERATE_BRICK=${SHA_DSPERATE_BRICK:-$(mkpin build-dsperate-brick.sh)}  # v4.6.0-lr.1 glibc 2.29, no PGO: the DS shelf core of EVERY port (plorpos-me11.6)
+for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK; do
 	echo "${!v}" | grep -qE '^[0-9a-f]{64}$' || { echo "check-payload: no valid pin for $v (MK_DIR=$MK_DIR); fix MK_DIR or set $v" >&2; exit 2; }
 done
 ROTATE_MIN_MB=${ROTATE_MIN_MB:-115}   # the Rotate update zip is expected ~136 MB (26.1.6 mesa debs + portsmesa.tar.xz inside; no 25.0.7 debs since 2.0.2)
@@ -52,7 +51,7 @@ SUMMARY=()
 pin_for() { # core port -> pinned sha or empty
 	case $1 in arq_n64) echo $SHA_ARQN64;; flycastrophe) echo $SHA_FLYCASTROPHE;; ppsspp) echo $SHA_PPSSPP;;
 		fake08) echo $SHA_FAKE08;; pokedaisy_ds) echo $SHA_POKEDAISY_DS;;
-		dsperate) case $2 in brick|zero40|zero28|h700) echo $SHA_DSPERATE_BRICK;; *) echo $SHA_DSPERATE_GKD;; esac;; esac
+		dsperate) echo $SHA_DSPERATE_BRICK;; esac
 }
 dport_of() { # port -> diatom build dir
 	case $1 in gkd350based|gkdb) echo gkd;; rotate-update) echo rotate;; miyoominiflip) echo miyoo;; *) echo "$1";; esac

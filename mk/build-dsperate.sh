@@ -1,4 +1,11 @@
 #!/bin/sh
+# UNUSED since plorpos-me11.6 (v2.0.2): every port ships the Brick's non-PGO
+# core (mk/build-dsperate-brick.sh, the one with device evidence), so the DS
+# shelf core is byte-identical everywhere and plorpos_files only takes dsperate
+# from vendor/cores-brick. This is the PGO variant of the same v4.6.0-lr.1
+# (GCC 13.3, glibc 2.38) for GKD/RG DS/Rotate, kept as the v2.0.3 candidate; it
+# installs to vendor/cores-dsperate-pgo, which no payload reads.
+#
 # Build the alternative Nintendo DS core, DSperate, for the RG Rotate
 # (plorpos-3yv.80). dsperate-lr is our libretro wrapper; it carries DSperate
 # itself as a submodule pinned to a release, so LR pins both.
@@ -10,7 +17,7 @@
 # without theirs). Ubuntu 24.04's glibc (2.39) is older than trixie's, so the
 # core loads on the card.
 #
-#   mk/build-dsperate.sh      build, install to vendor/cores-rotate and cores-gkd
+#   mk/build-dsperate.sh      build, install to vendor/cores-dsperate-pgo
 #
 # Both devices use the same ARMv8.0 + upstream PGO build. The six-game,
 # three-run A/B found no consistent benefit from -mcpu (plorpos-46o.13);
@@ -22,9 +29,9 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-/tmp/tortos-dsperate}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
-LR=801a2dc2bd9ddc6ec66eefd7b8f621d1d4b8adb6 # DSperate v3.3.0, slot 2 / rumble / grip / analog, frame skip (plorpos-l07)
+LR=aaa949075c23bd361302c24b1e6da1981579f6d8 # v4.6.0-lr.1: DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic; the same pin as mk/build-dsperate-brick.sh (plorpos-me11.6)
 TUNE=
-SHA=ec871ed5ede55c236f52c587197a83ae17fe383ed71df81ade352116b147da00
+SHA=${SHA:-421e24e181e37db84e371ecb6086d9dbf5fa79e27932470fc9c55d1d3848d1ca} # v4.6.0-lr.1 + PGO, GCC 13.3, glibc 2.38; two builds identical
 IMAGE=dsperate-lr-cross
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -55,8 +62,7 @@ if [ "$GOT" != "$SHA" ]; then
 	echo "  Verify the core, then update SHA here." >&2
 	exit 1
 fi
-mkdir -p "$ROOT/vendor/cores-rotate" "$ROOT/vendor/cores-gkd"
-cp "$SO" "$ROOT/vendor/cores-rotate/"
-cp "$SO" "$ROOT/vendor/cores-gkd/"
+mkdir -p "$ROOT/vendor/cores-dsperate-pgo"
+cp "$SO" "$ROOT/vendor/cores-dsperate-pgo/"
 echo "  built  dsperate (dsperate-lr ${LR%${LR#???????}}) + PGO, untuned ARMv8.0"
 echo "  sha256 $GOT"

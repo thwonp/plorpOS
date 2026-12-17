@@ -107,6 +107,9 @@ plorpos_files() {
 		_found=
 		for _d in $_dirs; do
 			[ -f "$_d/${_core}_libretro.so" ] || continue
+			# One DSperate on every port (v4.6.0-lr.1, mk/build-dsperate-brick.sh): never a stale
+			# vendor/cores-gkd or cores-rotate copy (plorpos-me11.6).
+			[ "$_core" != dsperate ] || case $_d in */cores-brick) ;; *) continue ;; esac
 			cp "$_d/${_core}_libretro.so" "$_p/cores/"
 			_found=1
 			break
