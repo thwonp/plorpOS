@@ -57,6 +57,13 @@ stage() {
 		{ echo "no vendor/rotate-mesa26; run mk/fetch-vendor.sh" >&2; exit 1; }
 	mkdir -p "$S/rotate/mesa"
 	cp "$ROOT/vendor/rotate-mesa26/"*.deb "$ROOT/vendor/rotate-mesa26/SHA256SUMS" "$S/rotate/mesa/"
+	# The ports' own Mesa (mk/build-ports-mesa.sh) for cards that have the 25.0.7
+	# one in /usr/lib/plorpos-mesa; session.sh swaps it in once.
+	[ -f "$ROOT/vendor/rotate-mesa/lib/libgallium-26.1.6.so" ] ||
+		{ echo "vendor/rotate-mesa is not Mesa 26.1.6; run mk/build-ports-mesa.sh" >&2; exit 1; }
+	tar -C "$ROOT/vendor/rotate-mesa" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - . |
+		xz -9 -T1 > "$S/rotate/portsmesa.tar.xz"
+	( cd "$S/rotate" && sha256sum portsmesa.tar.xz > portsmesa.tar.xz.sha256 )
 	# PortMaster itself, unpacked on first use (plorpos-3yv.86.4; mk/fetch-vendor.sh).
 	[ -f "$ROOT/vendor/portmaster/PortMaster.zip" ] ||
 		{ echo "no vendor/portmaster/PortMaster.zip; run mk/fetch-vendor.sh" >&2; exit 1; }
