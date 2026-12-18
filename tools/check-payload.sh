@@ -149,7 +149,11 @@ for arg in "$@"; do
 		f=$P/cores/${core}_libretro.so; want=$(pin_for $core $PORT)
 		need=0
 		[ "$PORT" != nano ] && { [ $WANT3 = 1 ] && [ $core != fake08 ] && need=1; awk -F'|' -v c=$core '$1=="sys" && $4==c {f=1} END{exit !f}' "$CFG" && need=1; }
-		if [ -f "$f" ]; then got=$(sha256sum "$f" | cut -d' ' -f1)
+		if [ "$PORT" = miyoominiflip ] && [ $core = fake08 ] && [ -f "$f" ]; then
+			# the Flip's fake08 is its own 32-bit build (mk/flip-cores/build-fake08.sh), pinned by md5 in cores.lock
+			lockmd5=$(awk -F'\t' '$1=="fake08"{print $NF}' "$RC_DIR/mk/flip-cores/cores.lock"); got=$(md5sum "$f" | cut -d' ' -f1)
+			[ -n "$lockmd5" ] && [ "$got" = "$lockmd5" ] && ok "fake08 (Flip armv7 build) md5 $got = cores.lock" || bad "fake08 (Flip armv7 build) md5 $got != cores.lock ${lockmd5:-<none>}"
+		elif [ -f "$f" ]; then got=$(sha256sum "$f" | cut -d' ' -f1)
 			[ "$got" = "$want" ] && ok "$core sha256 ${got:0:12}.. = pin" || bad "$core sha256 $got (md5 $(md5sum "$f" | cut -d' ' -f1)) != pin $want"
 		elif [ $need = 1 ]; then bad "$core core missing from payload (pin ${want:0:12}..)"
 		else ok "$core core not shipped (not required on $PORT)"; fi
