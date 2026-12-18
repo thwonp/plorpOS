@@ -353,19 +353,18 @@ case $PLATFORM in rgds|gkdb|gkd)
 esac
 if [ "$PLATFORM" = rgds ] || [ "$PLATFORM" = gkdb ] || [ "$PLATFORM" = gkd ]; then
 	DSPERATE_DIR=$ROOT/vendor/cores-dsperate-pgo \
-	plorpos_files "$P" "$ROOT/vendor/cores-gkd $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
+	plorpos_files "$P" "$ROOT/vendor/cores-gkd $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
 elif [ "$PLATFORM" = brick ] || [ "$PLATFORM" = zero40 ] || [ "$PLATFORM" = zero28 ]; then
 	# The MagicX boards are the Brick's CPU and C library family: its cores as they are.
 	[ -f "$ROOT/vendor/cores-brick/dsperate_libretro.so" ] ||
 		{ echo "run mk/build-dsperate-brick.sh first" >&2; exit 1; }
-	plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
+	plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
 else
 	# The H700 loads the Brick's DSperate: GCC 10, glibc 2.29 symbols since DSperate 4.x (pow), BaseOS has 2.35.
 	[ "$PLATFORM" != h700 ] || [ -f "$ROOT/vendor/cores-brick/dsperate_libretro.so" ] ||
 		{ echo "run mk/build-dsperate-brick.sh first" >&2; exit 1; }
 	# arq_snes: the SNES shelf's second core everywhere but the Flip (plorpos-lxzb.2.1; mk/fetch-arqsnes-core.sh).
-	# armgba16 everywhere: armGBA v1.6, deprecated, for its old save states (plorpos-mjqs.1; mk/fetch-armgba16-core.sh).
-	if [ "$PLATFORM" = h700 ]; then plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
+	if [ "$PLATFORM" = h700 ]; then plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
 	else plorpos_files "$P" "$ROOT/vendor/cores"; fi
 fi
 plorpos_bios "$P" "$CARD" || exit 1     # Bios/PPSSPP with the PSP shelf (plorpos-0spp.20)

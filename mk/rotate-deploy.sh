@@ -80,7 +80,7 @@ stage() {
 	[ -f "$ROOT/vendor/cores-dsperate-pgo/dsperate_libretro.so" ] ||
 		{ echo "run mk/build-dsperate.sh first (the PGO DSperate)" >&2; exit 1; }
 	DSPERATE_DIR=$ROOT/vendor/cores-dsperate-pgo \
-	plorpos_files "$S" "$ROOT/vendor/cores-rotate $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
+	plorpos_files "$S" "$ROOT/vendor/cores-rotate $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
 	plorpos_tailscale "$S" "$B"
 	plorpos_syncthing "$S"
 	plorpos_unzip "$S"    # the update check's (plorpos-koo): Debian's image has none

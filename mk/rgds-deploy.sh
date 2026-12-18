@@ -86,7 +86,7 @@ case $WHAT in vendor)
 	PGO=$V/cores-dsperate-pgo/dsperate_libretro.so
 	[ -f "$PGO" ] || { echo "no $PGO; run mk/build-dsperate.sh" >&2; exit 1; }
 	put "$PGO" "$RGDS:$P/cores/"
-	put "$V/cores-brick/gambatte_libretro.so" "$V/cores-brick/armgba_libretro.so" "$V/cores-brick/armgba16_libretro.so" \
+	put "$V/cores-brick/gambatte_libretro.so" "$V/cores-brick/armgba_libretro.so" \
 	    "$V/cores-brick/pokedaisy_gba_libretro.so" "$V/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$V/cores-brick/pokedaisy_ds_libretro.so" "$V/cores-brick/arq_snes_libretro.so" \
 	    "$V/cores-brick/yabanjin_libretro.so" "$RGDS:$P/cores/"
