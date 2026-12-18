@@ -124,7 +124,7 @@ plorpos_files() {
 	done
 	if [ -n "$_missing" ]; then
 		echo "payload: systems.cfg needs cores that vendor/ does not have:$_missing" >&2
-		echo "payload: run mk/fetch-vendor.sh (dsperate: mk/build-dsperate.sh for the GKD, RG DS and Rotate, mk/build-dsperate-brick.sh for the rest, armgba16: mk/fetch-armgba16-core.sh, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh, arq_n64: mk/build-arqn64-core.sh, flycastrophe: mk/build-flycastrophe-core.sh, ppsspp: mk/build-ppsspp-core.sh)" >&2
+		echo "payload: run mk/fetch-vendor.sh (dsperate: mk/build-dsperate.sh for the GKD, RG DS and Rotate, mk/build-dsperate-brick.sh for the rest, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh, arq_n64: mk/build-arqn64-core.sh, flycastrophe: mk/build-flycastrophe-core.sh, ppsspp: mk/build-ppsspp-core.sh)" >&2
 		exit 1
 	fi
 }

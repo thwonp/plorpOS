@@ -976,11 +976,10 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	 * core (plorpos-9i7): a recompiler, a frame in under two thirds of mGBA's time on the Brick. It keeps armGBA's file
 	 * name, armgba, so per-game choices stay; v1.6's states are tried in it (Diatom's state-compat, with a rollback and a NOTICE when one
 	 * does not load), copied once from armgba to arqgba (arqgba_states_copy). mGBA stays a third choice, as on the Game Boy shelves, and its states stay in
-	 * the shelf's own folder (`bare`); arqGBA's are in their own, arqgba (persist_folder). armGBA v1.6 is a fourth,
-	 * DEPRECATED (plorpos-mjqs.1): armgba16, so a v1.6 state still loads, from armgba, where v1.6 wrote it. Remove the
-	 * row and its file later: a game set to it then plays on the shelf's default, a shelf set to it on arqGBA. */
+	 * the shelf's own folder (`bare`); arqGBA's are in their own, arqgba (persist_folder). armGBA v1.6 is gone
+	 * (plorpos-lxzb.1): a game or shelf still set to its old name "armgba16" is reset by db_open (drop_armgba16). */
 	{ "armgba", "arqGBA", "pokedaisy_gba", "PokeDaisy", "mgba", ALT_ON_ALL, true, "GBA", "pokedaisy,pokedaisy_armgba", NULL,
-	  "mgba", "mGBA", "armgba16", "armGBA 1.6 (old)" },
+	  "mgba", "mGBA" },
 	/* Gambatte is the Game Boy and Color shelves' core (plorpos-ssa), half mGBA's cost per frame on the Flip
 	 * (plorpos-f1p.77). mGBA stays a third choice, so a game can load the state it left there and save in-game before
 	 * moving on: a state is its emulator's, and mGBA's is the one in the shelf's own folder (`bare`). A game never
@@ -1051,7 +1050,7 @@ static void ds_states_fold(const app *a)
 }
 
 /* armGBA 1.6's states into arqGBA's folder, once per shelf (statemig_copy_once says how): Diatom tries them there now, and
- * "has state" and Resume find them like any other. The source is left as it is for armGBA 1.6 (old). */
+ * "has state" and Resume find them like any other. The source is left as it is. */
 static void arqgba_states_copy(const app *a)
 {
 	char from[LIB_PATH * 2], to[LIB_PATH * 2];
@@ -2819,10 +2818,9 @@ static const char *persist_folder(app *a, int s, const char *file)
 
 	if (k < 0 || !strcmp(core, ALT_CORES[k].bare)) return sc->folder;
 	if (!strcmp(core, ALT_CORES[k].alt) && ALT_CORES[k].folder) f = ALT_CORES[k].folder;
-	/* arqGBA has armGBA's file name, armgba, but armGBA v1.6's states are in armgba and do not load in it: arqGBA's
-	 * go in a folder of their own, so it never writes over one, and v1.6 (armgba16) keeps finding them (plorpos-mjqs.1). */
+	/* arqGBA has armGBA's file name, armgba, but armGBA v1.6's states are in armgba: arqGBA's go in a folder of its
+	 * own, arqgba, so it never writes over one (arqgba_states_copy copies v1.6's in, once). */
 	else if (!strcmp(core, "armgba")) f = "arqgba";
-	else if (!strcmp(core, "armgba16")) f = "armgba";
 	snprintf(buf, sizeof buf, "%s/%s", sc->folder, f);
 	return buf;
 }

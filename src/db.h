@@ -60,6 +60,8 @@ bool db_set_int(db *d, const char *key, int val);
 bool db_del(db *d, const char *key);
 /* Every key that starts with `prefix` (plain text, not a LIKE pattern). */
 bool db_del_prefix(db *d, const char *prefix);
+/* engine.* rows naming the removed core armgba16 are deleted (db_open does it for the device db): the shelf default plays. */
+void db_drop_armgba16(db *d);
 
 /* Every key under a prefix, in key order, until the callback returns false.
  *

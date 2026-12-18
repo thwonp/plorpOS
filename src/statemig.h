@@ -18,7 +18,7 @@ int statemig_fold(const char *from, const char *to);
 /* armGBA 1.6's states into arqGBA's folder (state-compat). Diatom now tries a state another version of the same
  * emulator wrote, but arqGBA looks in its own folder (arqgba) and v1.6's are in armgba.
  * Each regular file of `from` that `to` does not have is COPIED (a .part file renamed in): nothing is overwritten,
- * nothing is deleted, so armGBA 1.6 (old) keeps its originals and a card Syncthing sees gets new files only.
+ * nothing is deleted, so the originals stay where v1.6 wrote them and a card Syncthing sees gets new files only.
  * Once: the file `marker` in `to` says it was done, so a state arqGBA's player deleted does not come back.
  * Returns the number of files copied, or -1 when there was nothing to do (marked already, or no `from`). */
 int statemig_copy_once(const char *from, const char *to, const char *marker);

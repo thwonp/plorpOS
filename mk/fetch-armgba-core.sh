@@ -3,8 +3,8 @@
 # the upstream release build, Arqulation/arqGBA v2.4 (57068b11, 2026-12-11). It is armGBA renamed (MagnominusGit/armGBA
 # now redirects there); plorpOS shipped armGBA v1.6 before. Installed under the old file name, armgba_libretro.so, so
 # the shelf's Core row and per-game choices keep their keys. A v1.6 state does not load in v2.4 (Diatom refuses another
-# core's state), so arqGBA's states have their own folder, arqgba, and v1.6 stays selectable for the old ones
-# (mk/fetch-armgba16-core.sh, plorpos-mjqs.1); in-game saves (.srm) carry over.
+# core's state), so arqGBA's states have their own folder, arqgba, and the launcher copies v1.6's there once
+# (arqgba_states_copy; Diatom's state-compat loads them); in-game saves (.srm) carry over. v1.6 itself is gone (plorpos-lxzb.1).
 # Its aarch64 core needs glibc 2.29, under the Brick's 2.33, so no local build. mGBA stays a selectable Core.
 # Both hashes are pinned: the zip as the release's SHA256SUMS lists it, and the core inside it.
 # Installed to vendor/cores-brick, which every aarch64 payload ships from. GPL-2.0.

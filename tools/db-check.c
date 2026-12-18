@@ -538,6 +538,31 @@ static void a_dump_hides_credentials(void)
 	ck(strstr(buf, plain) != NULL, "and an ordinary setting is untouched");
 }
 
+static void armgba16_is_dropped(void)
+{
+	db *d;
+	char v[64], k[64];
+	int i;
+
+	printf("a game or shelf set to the removed armGBA 1.6 falls back to the default:\n");
+	scrub();
+	d = db_open(DEV, DB_DEVICE);
+	if (!d) { ck(0, "device opens"); return; }
+	db_set_str(d, "engine.GBA/Some Game.gba", "armgba16");
+	db_set_str(d, "engine.GBA/Other.gba", "mgba");
+	db_set_str(d, "engine.GBA", "armgba16");
+	db_set_str(d, "engine.GB", "pokedaisy_gbc");
+	for (i = 0; i < 150; i++) { snprintf(k, sizeof k, "engine.GBA/bulk%03d.gba", i); db_set_str(d, k, "armgba16"); }
+	db_close(d);
+	d = db_open(DEV, DB_DEVICE);   /* the start migration */
+	ck(!db_has(d, "engine.GBA/Some Game.gba"), "per-game armgba16 row gone");
+	ck(!db_has(d, "engine.GBA"), "shelf armgba16 row gone");
+	ck(!db_has(d, "engine.GBA/bulk149.gba") && !db_has(d, "engine.GBA/bulk000.gba"), "150 rows, several passes");
+	ck(db_get_str(d, "engine.GBA/Other.gba", v, sizeof v, "") && !strcmp(v, "mgba"), "other cores' rows kept");
+	ck(db_get_str(d, "engine.GB", v, sizeof v, "") && !strcmp(v, "pokedaisy_gbc"), "other shelves kept");
+	db_close(d);
+}
+
 int main(void)
 {
 	if (!db_available()) {
@@ -558,6 +583,7 @@ int main(void)
 	no_database_is_survivable();
 	every_default_is_readable();
 	a_dump_hides_credentials();
+	armgba16_is_dropped();
 	scrub();
 
 	if (fails) { printf("\n%d FAILED\n", fails); return 1; }

@@ -126,7 +126,7 @@ static const db_default library_defaults[] = {
 	/* arqGBA v2.4 (plorpos-lxzb.6, owner 2026-12-15): full bit depth and bass like
 	 * armGBA 1.6 had, not the GBA speaker's; plorpOS's own hotkeys fast-forward, so
 	 * the core leaves L2/R2 and L3 alone; flash saves skip their per-byte timeout
-	 * (the saved bytes are the same). armGBA 1.6 (old) reads armgba_* keys. */
+	 * (the saved bytes are the same). */
 	{ "coreopt.GBA.arq_gba_gba_audio_output", "disabled" },
 	{ "coreopt.GBA.arq_gba_l2_r2",            "off" },
 	{ "coreopt.GBA.arq_gba_l3_button",        "off" },
@@ -317,6 +317,36 @@ static void drop_turbo(db *d)
 	for (i = 0; i < 16 && keys[i][0]; i++) db_del(d, keys[i]);
 }
 
+/* armGBA 1.6 is gone (plorpos-lxzb.1): a game or shelf whose engine.<TAG>[/<file>] row names its core, "armgba16", loses
+ * the row and plays on the shelf's default, arqGBA. (shelf_core's fallback for an unknown name does the same; this keeps
+ * the db clean.) */
+#define ENGINE_KEY_MAX 512
+
+static bool armgba16_key(const char *key, const char *value, void *ctx)
+{
+	char (*keys)[ENGINE_KEY_MAX] = ctx;
+	size_t i;
+
+	if (strcmp(value, "armgba16")) return true;
+	for (i = 0; i < 64 && keys[i][0]; i++) ;
+	if (i < 64) snprintf(keys[i], ENGINE_KEY_MAX, "%s", key);
+	return i < 63;
+}
+
+void db_drop_armgba16(db *d)
+{
+	static char keys[64][ENGINE_KEY_MAX];
+	int i, pass;
+
+	/* Batches of 64, so a card with more (a whole shelf turned to it) takes a few passes. */
+	for (pass = 0; pass < 16; pass++) {
+		memset(keys, 0, sizeof keys);
+		db_each_prefix(d, "engine.", armgba16_key, keys);
+		for (i = 0; i < 64 && keys[i][0]; i++) db_del(d, keys[i]);
+		if (!keys[63][0]) break;
+	}
+}
+
 db *db_open(const char *path, db_scope scope)
 {
 	db *d;
@@ -370,6 +400,7 @@ db *db_open(const char *path, db_scope scope)
 		if (!db_has(d, def[i].key))
 			db_set_str(d, def[i].key, def[i].value);
 	if (scope == DB_LIBRARY) drop_turbo(d);
+	if (scope == DB_DEVICE) db_drop_armgba16(d);
 #if defined(PLATFORM_RGDS)
 	/* The RG DS was seeded "enabled" (2x) by the line above's table until 2026-12-17, and nothing let anyone change it, so
 	 * a stored "enabled" there is the seed's. Once: native now, and the PlayStation shelf's Resolution row for 2x. */
