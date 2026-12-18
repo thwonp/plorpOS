@@ -2,7 +2,6 @@
 # is kept whole on its page. '@brick,h700 ' = those devices only, '@!flip ' = every device but the Flip
 # (names: see src/relnotes.h). Rewrite for every release; the text itself is what a device remembers.
 @!flip New: N64, Dreamcast, PSP, and Saturn. Heavy games may run slow: try Resolution in the game menu.
-@!flip armGBA is now arqGBA. Existing save states will not load in arqGBA. Override the core to armGBA 1.6 (old) to load an existing state and take a battery save.
 Muse+ - Shuffle all music added.
 @rotate Rotate: Mesa 26 graphics drivers update on first start.
 See the GitHub release notes for all other tweaks, fixes and additions.
