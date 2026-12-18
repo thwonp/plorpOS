@@ -50,12 +50,13 @@ OUTLINE = [(0.5, -0.0023), (0.8207, -0.0017), (0.8336, 0.0073), (0.8538, 0.0561)
 # photo 1008 px group): key width .345/.355 (used .35), depth .40/.385 (used .395),
 # vertical sides for 56 % of the depth, then a chamfer at exactly 45 degrees to
 # the key axis (tip angle 90, measured 41-45), the tip .093/.124 of the group
-# from the centre (used .105). Facing chamfers of neighbouring keys are then
-# parallel lines x+y = -+KTIP, a channel of constant width sqrt(2)*KTIP = .148
-# (measured .13/.175). Outer corners rounded to ~9 % of the key width, tip to a
-# small radius.
-KW, KTIP = .175, .105
-KR_CORNER, KR_SHOULDER, KR_TIP = .031, .03, .014
+# from the centre (used .092 for the unrounded corner; the .05 tip radius pulls
+# the visible tip back to ~.11). Facing chamfers of neighbouring keys are then
+# parallel lines x+y = -+KTIP, a channel of constant width sqrt(2)*KTIP = .130
+# (measured .13/.175). Outer corners rounded to ~9 % of the key width, the tip
+# to a blunt .05 radius (the photos' tips are clearly rounded).
+KW, KTIP = .175, .092
+KR_CORNER, KR_SHOULDER, KR_TIP = .031, .03, .05
 
 
 def rounded(poly, radii, n=8):
