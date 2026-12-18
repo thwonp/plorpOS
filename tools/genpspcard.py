@@ -5,7 +5,7 @@
 
 The set's measurements (640x820, card stock (28,31,42), a 12px accent rule at
 y=587) and one flat mark, no strokes: a PSP-3000 seen from the front in the
-accent, with the screen, the a flat PPSSPP-logo d-pad, the nub and the
+accent, with the screen, four rounded d-pad keys, the nub and the
 four face buttons cut out back to the card stock. The label is drawn by
 tools/relabel-cards.py, run after this.
 
@@ -22,6 +22,7 @@ centred (.896,.431), spacing .0574, r .031. The bottom strip's buttons are left
 out. The accent comes from config/systems-rotate.cfg, the PSP row's home
 (tools/recolor-cards.py keeps the rule in step with it after a change).
 """
+import math
 import os
 import sys
 
@@ -44,19 +45,47 @@ OUTLINE = [(0.5, -0.0023), (0.8207, -0.0017), (0.8336, 0.0073), (0.8538, 0.0561)
            (0.8643, 0.9186), (0.8561, 0.9279), (0.8342, 0.9839), (0.8272, 0.9927),
            (0.8174, 0.9965), (0.5, 0.9971)]
 
-# The PPSSPP logo's d-pad key shape (960x960 source, outer pentagons), turned
-# 13.0 degrees clockwise to undo the logo's tilt (measured on the top key's top
-# edge) so the keys are axis-aligned like the PSP's: flat edge outward, point to
-# the centre, 45 px gap in the source (5 % of the group). Levelled group bbox
-# x 49-911, y 53-912 (862x859, square, centre (480,482.5)).
-KEYS = [[(326, 53), (634, 53), (633, 300), (478, 457), (325, 298)],
-        [(666, 330), (911, 330), (911, 639), (665, 638), (510, 484)],
-        [(479, 509), (633, 666), (632, 912), (323, 911), (324, 664)],
-        [(50, 326), (296, 327), (452, 483), (296, 634), (49, 634)]]
+# D-pad keys, in units of the whole group's width (centre 0,0, up key at the top).
+# Measured on two photos of a real PSP-3000 d-pad: key width .34-.37 (used .34),
+# depth .37-.43 (used .38: the group's half-extent .5 less the inner tip's
+# distance .12), flat outer edge, straight sides, then a chamfer to a blunt tip
+# of 120 degrees (the keys' point faces the centre), corners rounded to 10 % of
+# the key width, and the closest approach of neighbouring keys .076 of the group
+# (the logo's was .052).
+KW, KTIP, KANG, KRAD = .17, .12, 120.0, .034
+
+
+def rounded(poly, r, n=8):
+    """The polygon with each corner replaced by a quadratic arc of radius ~r."""
+    out = []
+    m = len(poly)
+    for i in range(m):
+        p0, v, p1 = poly[i - 1], poly[i], poly[(i + 1) % m]
+        a = (p0[0] - v[0], p0[1] - v[1])
+        b = (p1[0] - v[0], p1[1] - v[1])
+        la, lb = math.hypot(*a), math.hypot(*b)
+        ua, ub = (a[0] / la, a[1] / la), (b[0] / lb, b[1] / lb)
+        phi = math.acos(max(-1, min(1, ua[0] * ub[0] + ua[1] * ub[1])))
+        t = min(r / math.tan(phi / 2), la / 2, lb / 2)
+        st = (v[0] + ua[0] * t, v[1] + ua[1] * t)
+        en = (v[0] + ub[0] * t, v[1] + ub[1] * t)
+        for k in range(n + 1):
+            u = k / n
+            out.append(((1 - u) ** 2 * st[0] + 2 * u * (1 - u) * v[0] + u * u * en[0],
+                        (1 - u) ** 2 * st[1] + 2 * u * (1 - u) * v[1] + u * u * en[1]))
+    return out
+
+
+def dpad_keys():
+    dy = KW / math.tan(math.radians(KANG / 2))
+    up = rounded([(-KW, -.5), (KW, -.5), (KW, -KTIP - dy), (0, -KTIP), (-KW, -KTIP - dy)], KRAD)
+    return [up, [(y, x) for x, y in up], [(-y, x) for x, y in up], [(x, -y) for x, y in up]]
+
+
 # Photo d-pad: the four keys' overall extent is a square .149 of the body width
 # on all three photos, centre (.112,.427); the card keeps .15 at (.115,.431).
 # --tilt=DEG (test only) turns the group from the axis-aligned default.
-DPAD_W, DPAD_U, DPAD_V = .15, .115, .431
+DPAD_W, DPAD_U, DPAD_V = .15, .115, .431   # group width / body width, centre
 
 ASPECT = 470 / 195
 BW = 560
@@ -95,14 +124,12 @@ def main():
         x, y = P(u, v)
         c.circle(x, y, r * BW, fill)
 
-    # D-pad: the logo's four pentagon keys, levelled, flat in the cut-out colour.
+    # D-pad: four separate rounded pentagon keys, flat in the cut-out colour.
     dx0, dy0 = P(DPAD_U, DPAD_V)
-    sc = DPAD_W * BW / 862
-    import math
     t = math.radians(TILT)
     ct, st = math.cos(t), math.sin(t)
-    for key in KEYS:
-        pts = [((x - 480) * sc, (y - 482.5) * sc) for x, y in key]
+    for key in dpad_keys():
+        pts = [(x * DPAD_W * BW, y * DPAD_W * BW) for x, y in key]
         c.poly([(dx0 + x * ct - y * st, dy0 + x * st + y * ct) for x, y in pts], stock)
     # The nub.
     disc(.115, .752, .034, stock)
