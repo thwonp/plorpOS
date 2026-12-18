@@ -5366,7 +5366,8 @@ static void on_cheevo_unlocked(int id)
 	}
 }
 
-/* Diatom's NOTICE: a word for the player that is not an error. Only state_compat_failed is known (a state from another
+/* Body kept to 20 characters: the overlay is 5/6 of the panel wide and ui_fit_text cuts with an ellipsis; the 47-character
+ * sentence was cut at 34 on the Zero 28's 640 px, and the 480 px portraits fit fewer. Diatom's NOTICE: a word for the player that is not an error. Only state_compat_failed is known (a state from another
  * version of the core did not load and was rolled back; the game goes on from its start): the same overlay as the others.
  * Any other code is ignored. */
 static void on_notice(const char *code)
@@ -5375,7 +5376,7 @@ static void on_notice(const char *code)
 
 	if (strcmp(code, "state_compat_failed")) return;
 	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
-	if (notice_render("Save state", "State from an older version could not be loaded", p))
+	if (notice_render("Save state", "Old state not loaded", p))
 		plat_resident_line("OVERLAY\tpath=%s\tms=3500", p);
 }
 
