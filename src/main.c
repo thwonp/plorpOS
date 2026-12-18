@@ -974,8 +974,8 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	 * the folder "pokedaisy" its states are in (`folder`). */
 	/* arqGBA (v2.4, upstream's release build; armGBA renamed, v1.6 before plorpos-lxzb.1) is the Game Boy Advance shelf's
 	 * core (plorpos-9i7): a recompiler, a frame in under two thirds of mGBA's time on the Brick. It keeps armGBA's file
-	 * name, armgba, so per-game choices stay; v1.6's states do not load in it (Diatom refuses
-	 * them, the game starts normally). mGBA stays a third choice, as on the Game Boy shelves, and its states stay in
+	 * name, armgba, so per-game choices stay; v1.6's states are tried in it (Diatom's state-compat, with a rollback and a NOTICE when one
+	 * does not load), copied once from armgba to arqgba (arqgba_states_copy). mGBA stays a third choice, as on the Game Boy shelves, and its states stay in
 	 * the shelf's own folder (`bare`); arqGBA's are in their own, arqgba (persist_folder). armGBA v1.6 is a fourth,
 	 * DEPRECATED (plorpos-mjqs.1): armgba16, so a v1.6 state still loads, from armgba, where v1.6 wrote it. Remove the
 	 * row and its file later: a game set to it then plays on the shelf's default, a shelf set to it on arqGBA. */
@@ -1047,6 +1047,22 @@ static void ds_states_fold(const app *a)
 		snprintf(to, sizeof to, "%s/.tortos/%s", P_SHARED, a->sys.systems[i].folder);
 		snprintf(from, sizeof from, "%s/dsperate", to);
 		statemig_fold(from, to);
+	}
+}
+
+/* armGBA 1.6's states into arqGBA's folder, once per shelf (statemig_copy_once says how): Diatom tries them there now, and
+ * "has state" and Resume find them like any other. The source is left as it is for armGBA 1.6 (old). */
+static void arqgba_states_copy(const app *a)
+{
+	char from[LIB_PATH * 2], to[LIB_PATH * 2];
+
+	for (int i = 0; i < a->sys.count; i++) {
+		int k = alt_core(&a->sys.systems[i]);
+
+		if (k < 0 || strcmp(ALT_CORES[k].core, "armgba")) continue;
+		snprintf(from, sizeof from, "%s/.tortos/%s/armgba", P_SHARED, a->sys.systems[i].folder);
+		snprintf(to, sizeof to, "%s/.tortos/%s/arqgba", P_SHARED, a->sys.systems[i].folder);
+		statemig_copy_once(from, to, ".from-armgba");
 	}
 }
 
@@ -5348,6 +5364,19 @@ static void on_cheevo_unlocked(int id)
 		if (notice_render(head, c && c->title[0] ? c->title : "Unlocked", p))
 			plat_resident_line("OVERLAY\tpath=%s\tms=4000", p);
 	}
+}
+
+/* Diatom's NOTICE: a word for the player that is not an error. Only state_compat_failed is known (a state from another
+ * version of the core did not load and was rolled back; the game goes on from its start): the same overlay as the others.
+ * Any other code is ignored. */
+static void on_notice(const char *code)
+{
+	char p[CFG_STR * 2];
+
+	if (strcmp(code, "state_compat_failed")) return;
+	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
+	if (notice_render("Save state", "State from an older version could not be loaded", p))
+		plat_resident_line("OVERLAY\tpath=%s\tms=3500", p);
 }
 
 /* The Screenshot hotkey's file reached the card (plorpos-gkd.86.2). Like an
@@ -29654,6 +29683,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_unlock(on_cheevo_unlocked);
 		plat_resident_on_shot(on_shot);
 		plat_resident_on_toggle(on_toggle);
+		plat_resident_on_notice(on_notice);
 		plat_resident_on_tick(on_game_tick);
 
 		/* Without this every HTTPS request fails verification, because the
@@ -29770,6 +29800,7 @@ int main(int argc, char *argv[])
 	display_load(&a);
 	shader_load(&a);
 	ds_states_fold(&a);
+	arqgba_states_copy(&a);
 	engine_load(&a);
 	sort_load(&a);
 	sort_all(&a);

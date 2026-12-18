@@ -84,6 +84,23 @@ int main(void)
 	ck(statemig_fold(from, to) == 0, "nothing moves");
 	ck(has(to, "g.auto.state", "melon") && has(to, "g.auto.state.old", "first") && has(from, "g.auto.state", "dsp"), "nothing lost");
 
+	printf("copy once (armGBA 1.6 -> arqGBA):\n");
+	fresh(); rmdir(to);   /* to does not exist yet */
+	snprintf(from, sizeof from, "%s/armgba", root); mkdir(root, 0755); mkdir(from, 0755);
+	snprintf(to, sizeof to, "%s/arqgba", root);
+	put(from, "g.gba.auto.state", "S", 100); put(from, "g.gba.auto.bmp", "B", 100); put(from, "g.gba.1.state", "1", 100);
+	ck(statemig_copy_once("/nonexistent", to, ".m") == -1, "no source: -1");
+	ck(statemig_copy_once(from, to, ".m") == 3, "three copied");
+	ck(has(to, "g.gba.auto.state", "S") && has(to, "g.gba.auto.bmp", "B"), "arrived");
+	ck(has(from, "g.gba.auto.state", "S") && has(from, "g.gba.1.state", "1"), "source untouched");
+	ck(statemig_copy_once(from, to, ".m") == -1, "second run: marked, nothing");
+	{ char p[700]; snprintf(p, sizeof p, "%s/g.gba.1.state", to); unlink(p); }
+	ck(statemig_copy_once(from, to, ".m") == -1 && access(to, F_OK) == 0, "a deleted state does not come back");
+		fresh(); rmdir(to);
+	snprintf(from, sizeof from, "%s/armgba", root); mkdir(from, 0755);
+	put(from, "a.state", "OLD", 100); mkdir(to, 0755); put(to, "a.state", "NEW", 50);
+	ck(statemig_copy_once(from, to, ".m") == 0 && has(to, "a.state", "NEW"), "never overwrites");
+
 	{ char cmd[700]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd); }
 	printf(fails ? "%d FAILED\n" : "ok\n", fails);
 	return fails != 0;

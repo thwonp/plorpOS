@@ -1496,6 +1496,8 @@ void plat_resident_on_unlock(void (*fn)(int id)) { d_on_unlock = fn; }
 
 static void (*d_on_shot)(bool ok, const char *path);
 void plat_resident_on_shot(void (*fn)(bool ok, const char *path)) { d_on_shot = fn; }
+static void (*d_on_notice)(const char *code);
+void plat_resident_on_notice(void (*fn)(const char *code)) { d_on_notice = fn; }
 static void (*d_on_toggle)(const char *name, bool on);
 void plat_resident_on_toggle(void (*fn)(const char *name, bool on)) { d_on_toggle = fn; }
 
@@ -2029,6 +2031,19 @@ static void d_note_shot(const char *l)
 	d_on_shot(ok[4] == '1', path);
 }
 
+/* "NOTICE\tcode=state_compat_failed\tpath=...": the code runs to the next tab or the end. */
+static void d_note_notice(const char *l)
+{
+	const char *c = strstr(l, "code=");
+	char code[48];
+	size_t n;
+
+	if (!c || !d_on_notice) return;
+	n = strcspn(c + 5, "\t");
+	snprintf(code, sizeof code, "%.*s", (int)(n < sizeof code - 1 ? n : sizeof code - 1), c + 5);
+	d_on_notice(code);
+}
+
 /* "TOGGLE\tname=dpadstick\ton=1" */
 static void d_note_toggle(const char *l)
 {
@@ -2549,6 +2564,7 @@ static int diatom_wait(void)
 			else if (strncmp(l, "CHEEVO\t", 7) == 0) d_note_cheevo(l);
 			else if (strncmp(l, "SHOT\t", 5) == 0) d_note_shot(l);
 			else if (strncmp(l, "TOGGLE\t", 7) == 0) d_note_toggle(l);
+			else if (strncmp(l, "NOTICE\t", 7) == 0) d_note_notice(l);
 			else if (strncmp(l, "EXIT", 4) == 0) {
 				/* A crash and a quit arrive on the SAME line, and only the
 				 * reason tells them apart. This threw the line away and
