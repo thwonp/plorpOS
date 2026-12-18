@@ -2,9 +2,7 @@
 # is kept whole on its page. '@brick,h700 ' = those devices only, '@!flip ' = every device but the Flip
 # (names: see src/relnotes.h). Rewrite for every release; the text itself is what a device remembers.
 @!flip New: N64, Dreamcast, PSP, and Saturn. Heavy games may run slow: try Resolution in the game menu.
-@!flip DS is updated with big performance gains.
-@!flip armGBA is arqGBA now. Old save states won't load; X > Game Overrides > Core > armGBA 1.6 (old) still opens them. It goes in a later update.
-Shuffle all music added.
-@!flip States saved in 2.0.2 won't open in older plorpOS.
-@rotate Rotate: Mesa 26 graphics drivers install on first start. Going back to 2.0.1 keeps them.
-See the GitHub release notes for other tweaks, fixes and additions.
+@!flip armGBA is now arqGBA. Existing save states will not load in arqGBA. Override the core to armGBA 1.6 (old) to load an existing state and take a battery save.
+Muse+ - Shuffle all music added.
+@rotate Rotate: Mesa 26 graphics drivers update on first start.
+See the GitHub release notes for all other tweaks, fixes and additions.
