@@ -28,7 +28,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cardlib as L
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(L.ROOT, "res", "cards", "classic", "PSP.png")
+TILT = 0.0
+for _a in sys.argv[1:]:
+    if _a.startswith("--tilt="):
+        TILT = float(_a[7:])
+_args = [a for a in sys.argv[1:] if not a.startswith("--")]
+OUT = _args[0] if _args else os.path.join(L.ROOT, "res", "cards", "classic", "PSP.png")
 
 OUTLINE = [(0.5, -0.0023), (0.8207, -0.0017), (0.8336, 0.0073), (0.8538, 0.0561),
            (0.8654, 0.0706), (0.8779, 0.0756), (0.9286, 0.0829), (0.9424, 0.0908),
@@ -39,17 +44,19 @@ OUTLINE = [(0.5, -0.0023), (0.8207, -0.0017), (0.8336, 0.0073), (0.8538, 0.0561)
            (0.8643, 0.9186), (0.8561, 0.9279), (0.8342, 0.9839), (0.8272, 0.9927),
            (0.8174, 0.9965), (0.5, 0.9971)]
 
-# The PPSSPP logo's d-pad (960x960 source): each key's outer pentagon, in
-# source pixels, group bbox x 26-935, y 30-936 (centre 480.5,483), so 909 wide.
-# Measured: the keys' outer edges run at 13.0 deg (top key's top edge
-# (233,99)-(533,30)), i.e. the group is turned 13 deg counter-clockwise; each key
-# is 300x~245 px upright (width x height), a rectangle with its inner end cut to
-# a point (the tip toward the centre), the gap between neighbours 45 px (5 % of
-# the group width).
-KEYS = [[(233, 99), (533, 30), (588, 270), (472, 458), (287, 338)],
-        [(627, 292), (866, 237), (935, 538), (695, 593), (509, 477)],
-        [(485, 509), (670, 627), (725, 867), (423, 936), (369, 694)],
-        [(26, 427), (266, 372), (453, 489), (335, 672), (94, 727)]]
+# The PPSSPP logo's d-pad key shape (960x960 source, outer pentagons), turned
+# 13.0 degrees clockwise to undo the logo's tilt (measured on the top key's top
+# edge) so the keys are axis-aligned like the PSP's: flat edge outward, point to
+# the centre, 45 px gap in the source (5 % of the group). Levelled group bbox
+# x 49-911, y 53-912 (862x859, square, centre (480,482.5)).
+KEYS = [[(326, 53), (634, 53), (633, 300), (478, 457), (325, 298)],
+        [(666, 330), (911, 330), (911, 639), (665, 638), (510, 484)],
+        [(479, 509), (633, 666), (632, 912), (323, 911), (324, 664)],
+        [(50, 326), (296, 327), (452, 483), (296, 634), (49, 634)]]
+# Photo d-pad: the four keys' overall extent is a square .149 of the body width
+# on all three photos, centre (.112,.427); the card keeps .15 at (.115,.431).
+# --tilt=DEG (test only) turns the group from the axis-aligned default.
+DPAD_W, DPAD_U, DPAD_V = .15, .115, .431
 
 ASPECT = 470 / 195
 BW = 560
@@ -88,12 +95,15 @@ def main():
         x, y = P(u, v)
         c.circle(x, y, r * BW, fill)
 
-    # D-pad: the PPSSPP logo's four pentagon keys (flat, in the cut-out colour),
-    # rotated 13 degrees counter-clockwise as in the logo, 15 % of the width.
-    dx0, dy0 = P(.115, .431)
-    sc = .15 * BW / 909
+    # D-pad: the logo's four pentagon keys, levelled, flat in the cut-out colour.
+    dx0, dy0 = P(DPAD_U, DPAD_V)
+    sc = DPAD_W * BW / 862
+    import math
+    t = math.radians(TILT)
+    ct, st = math.cos(t), math.sin(t)
     for key in KEYS:
-        c.poly([(dx0 + (x - 480.5) * sc, dy0 + (y - 483) * sc) for x, y in key], stock)
+        pts = [((x - 480) * sc, (y - 482.5) * sc) for x, y in key]
+        c.poly([(dx0 + x * ct - y * st, dy0 + x * st + y * ct) for x, y in pts], stock)
     # The nub.
     disc(.115, .752, .034, stock)
 
