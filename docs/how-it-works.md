@@ -264,7 +264,10 @@ makers|Arcade|Nintendo|Sega|...
 
 ### Nintendo DS options
 
-DSperate (dsperate-lr v4.6.0-lr.1 on every device but the Flip,
+DSperate (dsperate-lr v4.6.0-lr.1 on every device but the Flip: the PGO build on the GKD,
+GKD BasedOS, RG DS and Rotate, the non-PGO glibc 2.29 build on the Brick, Brick Pro, H700,
+Zero 40 and Zero 28 (the Brick's glibc 2.33 cannot load the PGO one; without PGO the RG DS
+uses about twice the CPU in MKDS, so the PGO build goes wherever it loads),
 [README](https://github.com/thwonp/dsperate-lr#core-options)). No menu yet
 (plorpos-l07.6): set `coreopt.NDS.<option>` rows, which apply to every DS game.
 Default first.

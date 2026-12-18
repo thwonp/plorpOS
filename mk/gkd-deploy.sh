@@ -91,14 +91,19 @@ case $WHAT in boot)
 esac
 case $WHAT in vendor)
 	put "$ROOT/vendor/cores/"* "$GKD:$P/cores/"
-	# The GKD's own builds; DSperate itself comes from cores-brick below (one core everywhere).
+	# The GKD's own builds (cores-gkd holds melondsds; a 3.3.0 dsperate left there is pushed first and
+	# overwritten by the PGO 4.6 below, plorpos-me11.6).
 	put "$ROOT/vendor/cores-gkd/"* "$GKD:$P/cores/"
+	# DSperate 4.6, the PGO build (mk/build-dsperate.sh; GKD glibc 2.40/2.41, it needs 2.38).
+	PGO=$ROOT/vendor/cores-dsperate-pgo/dsperate_libretro.so
+	[ -f "$PGO" ] || { echo "no $PGO; run mk/build-dsperate.sh" >&2; exit 1; }
+	put "$PGO" "$GKD:$P/cores/"
 	# The GB/GBC and GBA defaults since plorpos-881, built for every aarch64
 	# port (mk/build-gambatte-core.sh, mk/fetch-armgba-core.sh), and the
 	# PokeDaisy cores the Core rows switch to (ALT_CORES): mk/payload.sh ships
 	# them all to the GKD from cores-brick too - without them a game turned to
 	# PokeDaisy fails with core_missing (plorpos-49j).
-	put "$ROOT/vendor/cores-brick/dsperate_libretro.so" "$ROOT/vendor/cores-brick/gambatte_libretro.so" "$ROOT/vendor/cores-brick/armgba_libretro.so" "$ROOT/vendor/cores-brick/armgba16_libretro.so" \
+	put "$ROOT/vendor/cores-brick/gambatte_libretro.so" "$ROOT/vendor/cores-brick/armgba_libretro.so" "$ROOT/vendor/cores-brick/armgba16_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_gba_libretro.so" "$ROOT/vendor/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_ds_libretro.so" "$ROOT/vendor/cores-brick/arq_snes_libretro.so" \
 	    "$ROOT/vendor/cores-brick/yabanjin_libretro.so" "$GKD:$P/cores/"

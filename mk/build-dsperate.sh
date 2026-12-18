@@ -1,13 +1,15 @@
 #!/bin/sh
-# UNUSED since plorpos-me11.6 (v2.0.2): every port ships the Brick's non-PGO
-# core (mk/build-dsperate-brick.sh, the one with device evidence), so the DS
-# shelf core is byte-identical everywhere and plorpos_files only takes dsperate
-# from vendor/cores-brick. This is the PGO variant of the same v4.6.0-lr.1
-# (GCC 13.3, glibc 2.38) for GKD/RG DS/Rotate, kept as the v2.0.3 candidate; it
-# installs to vendor/cores-dsperate-pgo, which no payload reads.
+# The PGO DSperate 4.6.0-lr.1: ships on the GKD, GKD BasedOS, RG DS and Rotate
+# (plorpos-me11.6), whose firmware glibc is 2.40, 2.41, 2.44 (ROCKNIX; the owner brief, not in the repo notes) and 2.41. The core
+# needs glibc 2.38, which the Brick (2.33) and H700 (2.35) lack; they and the Zero 40/28
+# (no PGO evidence there) keep the non-PGO build, mk/build-dsperate-brick.sh.
+# Why PGO: on the RG DS (MKDS race, same fps) 4.6 without PGO used ~250 % system CPU
+# and ran ~3 C hotter; PGO 4.6 ~130-150 %, like 3.3.0 PGO.
+# Installs to vendor/cores-dsperate-pgo, which mk/payload.sh (gkd, gkdb, rgds),
+# mk/rotate-deploy.sh and the deploy scripts read through DSPERATE_DIR.
 #
-# Build the alternative Nintendo DS core, DSperate, for the RG Rotate
-# (plorpos-3yv.80). dsperate-lr is our libretro wrapper; it carries DSperate
+# Build the Nintendo DS core, DSperate (first for the RG Rotate, plorpos-3yv.80).
+# dsperate-lr is our libretro wrapper; it carries DSperate
 # itself as a submodule pinned to a release, so LR pins both.
 #
 # PGO: DSperate commits a GCC profile with each release and the wrapper's
@@ -27,7 +29,7 @@
 # Needs: docker (podman), network for the first clone. ~5 minutes.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SRC=${SRC:-/tmp/tortos-dsperate}
+SRC=${SRC:-$HOME/.cache/tortos-dsperate-pgo}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
 LR=aaa949075c23bd361302c24b1e6da1981579f6d8 # v4.6.0-lr.1: DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic; the same pin as mk/build-dsperate-brick.sh (plorpos-me11.6)
 TUNE=

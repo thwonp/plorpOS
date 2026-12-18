@@ -14,8 +14,10 @@
 #   DIATOM_ELF_<port>  override of one expected diatom path (port with - as _, e.g. DIATOM_ELF_rotate)
 #   MK_DIR      mk/ of the plorpOS tree whose build scripts hold the pins                   [$RC_DIR/mk]
 #               Pins are READ from the build scripts (arqn64, flycastrophe, ppsspp, fake08, pokedaisy-ds,
-#               dsperate, dsperate-brick), so a re-pin there is picked up here.
-#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK   override a pin
+#               dsperate = PGO, dsperate-brick = non-PGO), so a re-pin there is picked up here.
+#               DSperate has two pins by port class (plorpos-me11.6): PGO (build-dsperate.sh) on gkd, gkdb/gkd350based, rgds,
+#               rotate, rotate-update; non-PGO (build-dsperate-brick.sh) on every other port. The wrong class fails.
+#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_DSPERATE_PGO   override a pin
 #   KEEP=1      keep the unpacked tree under $WORK
 #   WORK        scratch (default ~/.cache/payload-check; NOT /tmp: it is tmpfs)
 # The Nano zip (PORT nano) is not laid out like a regular payload: only its negative checks run;
@@ -36,8 +38,9 @@ SHA_FLYCASTROPHE=${SHA_FLYCASTROPHE:-$(mkpin build-flycastrophe-core.sh)}
 SHA_PPSSPP=${SHA_PPSSPP:-$(mkpin build-ppsspp-core.sh)}
 SHA_FAKE08=${SHA_FAKE08:-$(mkpin build-fake08.sh)}
 SHA_POKEDAISY_DS=${SHA_POKEDAISY_DS:-$(mkpin build-pokedaisy-ds-core.sh)}  # one build; payload.sh takes it from vendor/cores-brick on every port
-SHA_DSPERATE_BRICK=${SHA_DSPERATE_BRICK:-$(mkpin build-dsperate-brick.sh)}  # v4.6.0-lr.1 glibc 2.29, no PGO: the DS shelf core of EVERY port (plorpos-me11.6)
-for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK; do
+SHA_DSPERATE_BRICK=${SHA_DSPERATE_BRICK:-$(mkpin build-dsperate-brick.sh)}  # v4.6.0-lr.1 glibc 2.29, no PGO: the DS shelf core of every port but the four below (plorpos-me11.6)
+SHA_DSPERATE_PGO=${SHA_DSPERATE_PGO:-$(mkpin build-dsperate.sh)}  # v4.6.0-lr.1 PGO, GCC 13, glibc 2.38: GKD, GKD BasedOS, RG DS, Rotate (firmware glibc >= 2.40)
+for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_DSPERATE_PGO; do
 	echo "${!v}" | grep -qE '^[0-9a-f]{64}$' || { echo "check-payload: no valid pin for $v (MK_DIR=$MK_DIR); fix MK_DIR or set $v" >&2; exit 2; }
 done
 ROTATE_MIN_MB=${ROTATE_MIN_MB:-115}   # the Rotate update zip is expected ~136 MB (26.1.6 mesa debs + portsmesa.tar.xz inside; no 25.0.7 debs since 2.0.2)
@@ -51,7 +54,7 @@ SUMMARY=()
 pin_for() { # core port -> pinned sha or empty
 	case $1 in arq_n64) echo $SHA_ARQN64;; flycastrophe) echo $SHA_FLYCASTROPHE;; ppsspp) echo $SHA_PPSSPP;;
 		fake08) echo $SHA_FAKE08;; pokedaisy_ds) echo $SHA_POKEDAISY_DS;;
-		dsperate) echo $SHA_DSPERATE_BRICK;; esac
+		dsperate) case ${2:-} in gkd|gkd350based|gkdb|rgds|rotate|rotate-update) echo $SHA_DSPERATE_PGO;; *) echo $SHA_DSPERATE_BRICK;; esac;; esac
 }
 dport_of() { # port -> diatom build dir
 	case $1 in gkd350based|gkdb) echo gkd;; rotate-update) echo rotate;; miyoominiflip) echo miyoo;; *) echo "$1";; esac
@@ -154,7 +157,9 @@ for arg in "$@"; do
 			lockmd5=$(awk -F'\t' '$1=="fake08"{print $NF}' "$RC_DIR/mk/flip-cores/cores.lock"); got=$(md5sum "$f" | cut -d' ' -f1)
 			[ -n "$lockmd5" ] && [ "$got" = "$lockmd5" ] && ok "fake08 (Flip armv7 build) md5 $got = cores.lock" || bad "fake08 (Flip armv7 build) md5 $got != cores.lock ${lockmd5:-<none>}"
 		elif [ -f "$f" ]; then got=$(sha256sum "$f" | cut -d' ' -f1)
-			[ "$got" = "$want" ] && ok "$core sha256 ${got:0:12}.. = pin" || bad "$core sha256 $got (md5 $(md5sum "$f" | cut -d' ' -f1)) != pin $want"
+			if [ "$got" = "$want" ]; then ok "$core sha256 ${got:0:12}.. = pin"
+			else other=; [ $core = dsperate ] && { [ "$got" = "$SHA_DSPERATE_PGO" ] || [ "$got" = "$SHA_DSPERATE_BRICK" ]; } && other=" (the other DSperate class: $([ "$want" = "$SHA_DSPERATE_PGO" ] && echo "non-PGO on a PGO port" || echo "PGO on a non-PGO port"))"
+				bad "$core sha256 $got (md5 $(md5sum "$f" | cut -d' ' -f1)) != pin $want$other"; fi
 		elif [ $need = 1 ]; then bad "$core core missing from payload (pin ${want:0:12}..)"
 		else ok "$core core not shipped (not required on $PORT)"; fi
 	done

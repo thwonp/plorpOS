@@ -76,6 +76,10 @@ stage() {
 	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" > "$S/systems.cfg"
 	# Its own cores first (vendor/cores-rotate). PokeDaisy DS is no shelf's core
 	# but the Nintendo DS shelf's Core row switches to it (main.c ALT_CORES).
+	# DSperate: the PGO build (mk/build-dsperate.sh; Rotate glibc 2.41, it needs 2.38), plorpos-me11.6.
+	[ -f "$ROOT/vendor/cores-dsperate-pgo/dsperate_libretro.so" ] ||
+		{ echo "run mk/build-dsperate.sh first (the PGO DSperate)" >&2; exit 1; }
+	DSPERATE_DIR=$ROOT/vendor/cores-dsperate-pgo \
 	plorpos_files "$S" "$ROOT/vendor/cores-rotate $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba armgba16 arq_snes"
 	plorpos_tailscale "$S" "$B"
 	plorpos_syncthing "$S"

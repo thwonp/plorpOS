@@ -85,11 +85,11 @@ Release payloads are built with `DIATOM_ELF` from diatom main: the Brick's Ninte
 | Device | Sysroot | Extra prerequisites | Build and package |
 |---|---|---|---|
 | TrimUI Brick / Brick Pro | `mk/fetch-sysroot.sh` (adb) | `mk/build-dsperate-brick.sh`, `mk/build-pmtools-brick.sh`, `mk/build-unzip.sh` | `make && make payload` -> `out/sd/`, `out/plorpOS-v<VER>-brick.zip` |
-| GKD 350H Ultra (BasedOS) | `mk/fetch-gkdb-sysroot.sh`: the fork's Buildroot output (`BR_OUT`) and the H700's sysroot for Muse+'s FFmpeg; no device | `mk/build-dsperate-brick.sh`, `mk/build-melondsds.sh` (-> `vendor/cores-gkd`); `mk/build-curl-zero40.sh`; the H700's `mk/build-pmtools-h700.sh` and `make PLATFORM=h700`; diatom's GKD build | `make PLATFORM=gkdb && make PLATFORM=gkdb payload` -> `out/gkdb/`, zip |
-| GKD 350H Ultra (ROCKNIX, not released in 2.0) | `mk/fetch-gkd-sysroot.sh` (ssh) | `mk/build-dsperate-brick.sh`, `mk/build-melondsds.sh` (-> `vendor/cores-gkd`) | `make PLATFORM=gkd && make PLATFORM=gkd payload` -> `out/gkd/` (development only, no zip) |
-| Anbernic RG DS (ROCKNIX) | `mk/fetch-rgds-sysroot.sh` (ssh) | `mk/build-dsperate-brick.sh`, `mk/build-melondsds.sh` (-> `vendor/cores-gkd`), `mk/fetch-rgds-adbd.sh` | `make PLATFORM=rgds && make PLATFORM=rgds payload` -> `out/rgds/card`, zip; then `mk/rgds-image.sh <ROCKNIX RK3566 image>` (card image; the base is `ROCKNIX-RK3566.aarch64-20261101-Specific.img.gz` from the ROCKNIX/distribution release `20261101`, gunzipped) |
+| GKD 350H Ultra (BasedOS) | `mk/fetch-gkdb-sysroot.sh`: the fork's Buildroot output (`BR_OUT`) and the H700's sysroot for Muse+'s FFmpeg; no device | `mk/build-dsperate.sh` (PGO), `mk/build-melondsds.sh` (-> `vendor/cores-gkd`); `mk/build-curl-zero40.sh`; the H700's `mk/build-pmtools-h700.sh` and `make PLATFORM=h700`; diatom's GKD build | `make PLATFORM=gkdb && make PLATFORM=gkdb payload` -> `out/gkdb/`, zip |
+| GKD 350H Ultra (ROCKNIX, not released in 2.0) | `mk/fetch-gkd-sysroot.sh` (ssh) | `mk/build-dsperate.sh` (PGO), `mk/build-melondsds.sh` (-> `vendor/cores-gkd`) | `make PLATFORM=gkd && make PLATFORM=gkd payload` -> `out/gkd/` (development only, no zip) |
+| Anbernic RG DS (ROCKNIX) | `mk/fetch-rgds-sysroot.sh` (ssh) | `mk/build-dsperate.sh` (PGO), `mk/build-melondsds.sh` (-> `vendor/cores-gkd`), `mk/fetch-rgds-adbd.sh` | `make PLATFORM=rgds && make PLATFORM=rgds payload` -> `out/rgds/card`, zip; then `mk/rgds-image.sh <ROCKNIX RK3566 image>` (card image; the base is `ROCKNIX-RK3566.aarch64-20261101-Specific.img.gz` from the ROCKNIX/distribution release `20261101`, gunzipped) |
 | Anbernic H700 (BaseOS) | `mk/fetch-h700-sysroot.sh` (~10 min) | `mk/build-dsperate-brick.sh`, `mk/build-pmtools-h700.sh`, `mk/build-sdl2-armhf.sh` | `make PLATFORM=h700 && make PLATFORM=h700 payload` -> `out/h700/`, zip |
-| RG Rotate | `mk/fetch-rotate-sysroot.sh` | `mk/build-dsperate-brick.sh`, `mk/build-melondsds.sh` (-> `vendor/cores-rotate`), `mk/build-unzip.sh`; image: `mk/build-ports-mesa.sh` | `make PLATFORM=rotate`, then `mk/rotate-deploy.sh package` (update zip) and `mk/rotate-image.sh` (card image) |
+| RG Rotate | `mk/fetch-rotate-sysroot.sh` | `mk/build-dsperate.sh` (PGO), `mk/build-melondsds.sh` (-> `vendor/cores-rotate`), `mk/build-unzip.sh`; image: `mk/build-ports-mesa.sh` | `make PLATFORM=rotate`, then `mk/rotate-deploy.sh package` (update zip) and `mk/rotate-image.sh` (card image) |
 | Miyoo Mini Flip | `mk/fetch-miyoo-sysroot.sh` | `docker build -t miyoo-toolchain -f mk/miyoo-toolchain.Dockerfile mk`; cores: `sh mk/flip-cores/build-all.sh` | `make PLATFORM=miyoo`, then `mk/miyoo-deploy.sh package` and `verify` |
 | MagicX Zero 40 (oakMOSS) | the Brick's, `mk/fetch-sysroot.sh`; and the H700's (`mk/fetch-h700-sysroot.sh`) for Muse+'s FFmpeg | `mk/build-dsperate-brick.sh`, `mk/build-dropbear-zero40.sh`, `mk/build-curl-zero40.sh`, `mk/build-lib32-zero40.sh`, `mk/build-pmtools-h700.sh zero40`; diatom `make PORT=zero40` | `make PLATFORM=zero40 && make PLATFORM=zero40 payload` -> `out/zero40/`, zip |
 | MagicX Zero 28 (oakMOSS) | as the Zero 40 | as the Zero 40 (the oakMOSS tools in `build/zero40/` serve both); diatom `make PORT=zero28` | `make PLATFORM=zero28 && make PLATFORM=zero28 payload` -> `out/zero28/`, zip |
@@ -155,9 +155,21 @@ releases by these rules, so every release follows them:
 1. **Cores.** Run the fetch and build scripts in the table above and the
    first-time `make vendor` (`mk/fetch-vendor.sh`, which also pulls the Rotate's
    Mesa debs into `vendor/rotate-mesa26/`). Each build script checks its core's
-   sha256 against its pin (DSperate included, `mk/build-dsperate-brick.sh` too) and refuses a mismatch: arqN64, Flycastrophe and
+   sha256 against its pin (both DSperate builds included, see the next paragraph) and refuses a mismatch: arqN64, Flycastrophe and
    PPSSPP are reproducible, so a mismatch means the image, the source or a patch
    changed. Rotate also needs the ports' Mesa: `mk/build-ports-mesa.sh`.
+
+   **DSperate has two builds, one per port class** (v4.6.0-lr.1 both, plorpos-me11.6).
+   The **PGO** build (`mk/build-dsperate.sh` -> `vendor/cores-dsperate-pgo/`; GCC 13 and
+   DSperate's committed profile, glibc symbols up to 2.38) ships on the **GKD, GKD BasedOS,
+   RG DS and Rotate**, whose firmware glibc is 2.40, 2.41, 2.44 (ROCKNIX) and 2.41. It
+   holds the CPU use of DSperate 3.3.0 (PGO) on the RG DS: MKDS about 130-150 % system CPU,
+   against about 250 % for 4.6 without PGO, at the same fps. The **non-PGO** glibc 2.29
+   build (`mk/build-dsperate-brick.sh` -> `vendor/cores-brick/`) ships on **every other
+   port** (Brick, Brick Pro, H700, Zero 40, Zero 28; the Flip has none): the Brick's
+   glibc 2.33 cannot load the 2.38 PGO build. `plorpos_files` reads dsperate from one
+   directory (`DSPERATE_DIR`, set per port in `mk/payload.sh` and `mk/rotate-deploy.sh`),
+   never from `vendor/cores-gkd` or `cores-rotate`, so no 3.3.0 copy left there can win.
 2. **Diatom.** Build it from diatom main for every port and pass it as
    `DIATOM_ELF`. The default (`../diatom`) is whatever that checkout has.
 3. **Payload.** `make PLATFORM=<port> && make PLATFORM=<port> payload`, one per
@@ -172,7 +184,8 @@ releases by these rules, so every release follows them:
    `DIATOM_DIR=<diatom worktree> tools/check-payload.sh out/*.zip` (`nano=<zip>`
    for the Nano). It fails on a core that is not the build script's pinned
    sha256 (arqN64, Flycastrophe, PPSSPP, fake08, PokeDaisy DS, DSperate per
-   family), a dropped shelf, a core that matches no `vendor/` build, missing
+   port class: the PGO pin on the GKD, RG DS and Rotate, the non-PGO pin elsewhere; the
+   other class's build fails), a dropped shelf, a core that matches no `vendor/` build, missing
    `Bios/PPSSPP` assets, a `plorpOS/diatom` that is not the intended build
    (md5), junk files, and for the Rotate the Mesa debs and `portsmesa.tar.xz`.
    Pins are read from `mk/build-*.sh`; a re-pin there is picked up. The Nano is

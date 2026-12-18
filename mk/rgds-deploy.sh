@@ -81,7 +81,12 @@ case $WHAT in vendor)
 	# a worktree has no vendor/ of its own (mk/fetch-vendor.sh).
 	V=${VENDOR:-$ROOT/vendor}
 	put "$V/cores/"* "$V/cores-gkd/"* "$RGDS:$P/cores/"
-	put "$V/cores-brick/dsperate_libretro.so" "$V/cores-brick/gambatte_libretro.so" "$V/cores-brick/armgba_libretro.so" "$V/cores-brick/armgba16_libretro.so" \
+	# DSperate 4.6, the PGO build (mk/build-dsperate.sh; ROCKNIX glibc 2.44, it needs 2.38), pushed after any
+	# 3.3.0 copy cores-gkd may hold (plorpos-me11.6).
+	PGO=$V/cores-dsperate-pgo/dsperate_libretro.so
+	[ -f "$PGO" ] || { echo "no $PGO; run mk/build-dsperate.sh" >&2; exit 1; }
+	put "$PGO" "$RGDS:$P/cores/"
+	put "$V/cores-brick/gambatte_libretro.so" "$V/cores-brick/armgba_libretro.so" "$V/cores-brick/armgba16_libretro.so" \
 	    "$V/cores-brick/pokedaisy_gba_libretro.so" "$V/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$V/cores-brick/pokedaisy_ds_libretro.so" "$V/cores-brick/arq_snes_libretro.so" \
 	    "$V/cores-brick/yabanjin_libretro.so" "$RGDS:$P/cores/"
