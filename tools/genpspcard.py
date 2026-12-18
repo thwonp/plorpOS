@@ -46,20 +46,24 @@ OUTLINE = [(0.5, -0.0023), (0.8207, -0.0017), (0.8336, 0.0073), (0.8538, 0.0561)
            (0.8174, 0.9965), (0.5, 0.9971)]
 
 # D-pad keys, in units of the whole group's width (centre 0,0, up key at the top).
-# Measured on two photos of a real PSP-3000 d-pad: key width .34-.37 (used .34),
-# depth .37-.43 (used .38: the group's half-extent .5 less the inner tip's
-# distance .12), flat outer edge, straight sides, then a chamfer to a blunt tip
-# of 120 degrees (the keys' point faces the centre), corners rounded to 10 % of
-# the key width, and the closest approach of neighbouring keys .076 of the group
-# (the logo's was .052).
-KW, KTIP, KANG, KRAD = .17, .12, 120.0, .034
+# Measured on two photos of a real PSP-3000 d-pad (7.png 232 px group, the pink
+# photo 1008 px group): key width .345/.355 (used .35), depth .40/.385 (used .395),
+# vertical sides for 56 % of the depth, then a chamfer at exactly 45 degrees to
+# the key axis (tip angle 90, measured 41-45), the tip .093/.124 of the group
+# from the centre (used .105). Facing chamfers of neighbouring keys are then
+# parallel lines x+y = -+KTIP, a channel of constant width sqrt(2)*KTIP = .148
+# (measured .13/.175). Outer corners rounded to ~9 % of the key width, tip to a
+# small radius.
+KW, KTIP = .175, .105
+KR_CORNER, KR_SHOULDER, KR_TIP = .031, .03, .014
 
 
-def rounded(poly, r, n=8):
-    """The polygon with each corner replaced by a quadratic arc of radius ~r."""
+def rounded(poly, radii, n=8):
+    """The polygon with corner i replaced by a quadratic arc of radius ~radii[i]."""
     out = []
     m = len(poly)
     for i in range(m):
+        r = radii[i]
         p0, v, p1 = poly[i - 1], poly[i], poly[(i + 1) % m]
         a = (p0[0] - v[0], p0[1] - v[1])
         b = (p1[0] - v[0], p1[1] - v[1])
@@ -77,8 +81,9 @@ def rounded(poly, r, n=8):
 
 
 def dpad_keys():
-    dy = KW / math.tan(math.radians(KANG / 2))
-    up = rounded([(-KW, -.5), (KW, -.5), (KW, -KTIP - dy), (0, -KTIP), (-KW, -KTIP - dy)], KRAD)
+    sy = -KTIP - KW          # where the sides end and the 45-degree chamfer starts
+    up = rounded([(-KW, -.5), (KW, -.5), (KW, sy), (0, -KTIP), (-KW, sy)],
+                 [KR_CORNER, KR_CORNER, KR_SHOULDER, KR_TIP, KR_SHOULDER])
     return [up, [(y, x) for x, y in up], [(-y, x) for x, y in up], [(x, -y) for x, y in up]]
 
 
