@@ -3,6 +3,8 @@
 #define TORTOS_OTA_H
 #include <stdbool.h>
 
+#include "otawarn.h"
+
 /* Check for update (plorpos-koo): Network Services finds the newest stable
  * release on GitHub with this port's zip, downloads it, and has
  * plorpOS/ota.sh unpack it; the next boot swaps it in (the launch scripts run
@@ -54,6 +56,7 @@ typedef enum {
 typedef struct {
 	ota_phase phase;
 	char      ver[24];        /* the release found */
+	char      warn[OTAWARN_MAX + 1]; /* its warning (or an in-between one) to show before the download; "" = none */
 	long long size;           /* its zip, bytes */
 	long long got;            /* downloaded so far */
 	bool      verifying;      /* OTA_STAGING: checking the checksum */

@@ -137,6 +137,21 @@ releases by these rules, so every release follows them:
   has its own port's zip, so a release for some ports only is fine.
 - A `SHA256SUMS` beside them, covering every asset:
   `cd out && sha256sum plorpOS-v<VER>-*.zip > SHA256SUMS`.
+- **A save-state warning, when the release needs one** (plorpos-lmh.4). The
+  device shows it before it downloads. Put one line at the very top of the
+  release description (the first 8 KB are read):
+
+  ```
+  <!-- plorpos-warn: Save states from v2.0.2 and older will not load in this version: finish the game and save in-game first. -->
+  ```
+
+  One comment, one line, plain text, at most 300 bytes (longer is cut); GitHub
+  does not show the comment on the release page, so repeat the warning in the
+  visible notes. A device that skips releases (2.0.2 straight to 2.0.4) shows
+  the newest warning among the releases it would skip, so a state-breaking
+  release keeps its line only while a device may still be older than it.
+  Without the line nothing changes. It only reaches devices already on 2.0.2 or
+  later; 2.0.2 itself carries none.
 - A port that needs a new card image for this release (a new kernel, say)
   gets no zip in it, so no device updates to it over Wi-Fi.
 - Other downloads keep names outside that pattern: the card images
@@ -193,6 +208,9 @@ releases by these rules, so every release follows them:
    the card's `plorpOS/LICENSE-arqn64.txt`, `LICENSE-flycastrophe.txt` and
    `LICENSE-ppsspp.txt` (look by hand).
 6. **Zips and tag:** the rules above (names, `SHA256SUMS`, tag, pre-release).
+   Does this release change what older saves or save states can do (a core
+   swap, a state format, a new core version)? Then its description starts with
+   the `plorpos-warn` line (see Releases above).
 7. **Docs.** `THIRD-PARTY-LICENSES.md` names every patch in `mk/patches/`;
    release notes say which beads shipped.
 
@@ -213,7 +231,7 @@ without anyone noticing.
 |---|---|
 | Menus and screens | `check-menus` (what each menu contains in a given state, no renderer), `check-controls`, `check-hkbind`, `check-btnmap`, `check-shaderlist`, `check-gamelist`, `check-sort`, `check-sysorder`, `check-titles`, `check-paused` |
 | Settings and device state | `check-db`, `check-stats`, `check-clock`, `check-idle`, `check-battery`, `check-audioout`, `check-gbpal` |
-| Network and file server | `check-hare`, `check-httpd`, `check-xfer`, `check-bt`, `check-ota` |
+| Network and file server | `check-hare`, `check-httpd`, `check-xfer`, `check-bt`, `check-ota`, `check-otawarn` |
 | Achievements | `check-cheevos`, `check-rahash`, `check-raset` (C and Python agree; `raset` needs `RA_USER`/`RA_PASS`, skips without) |
 | Box art | `check-artscrape`, `check-artrun`, `check-ss` |
 | Muse+ | `check-muselib`, `check-musequeue`, `check-museart`, `check-playlist`, `check-podfeed`, `check-jellyfin` |

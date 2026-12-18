@@ -9624,6 +9624,46 @@ static const char *ota_error_text(const ota_job *j, char *buf, size_t n)
 	return buf;
 }
 
+/* The release's warning (otawarn.h), wrapped, over the shelf, with the
+ * question under it: Download or Cancel, Cancel first under the cursor. Only
+ * ever asked of a release that carries one. */
+static int wrap_text(TTF_Font *f, const char *src, int w, char out[][96], int max);
+
+static bool ota_warn_confirm(app *a, const char *warn, const char *question)
+{
+	char lines[10][96];
+	menu_row rows[16];
+	ui_pace pace = {0};
+	int n, i, sel;
+
+	n = wrap_text(ui_font(UI_F_MENU), warn, menu_std_width(a), lines, 10);
+	for (i = 0; i < n; i++) rows[i] = MENU_BODY(lines[i]);
+	rows[n++] = MENU_RULE;
+	rows[n++] = MENU_NOTE(question);
+	rows[n++] = (menu_row){ "Download", NULL, true };
+	rows[n++] = (menu_row){ "Cancel", NULL, true };
+	sel = n - 1;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	for (;;) {
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) { a->running = false; return false; }
+		if (power_check(a) == PWR_POWEROFF) { power_off(a); return false; }
+		if (menu_leaving(a)) return false;
+		if (in_repeat(&a->in, IN_UP) || in_repeat(&a->in, IN_DOWN)) sel = sel == n - 1 ? n - 2 : n - 1;
+		if (a->in.pressed[IN_ACCEPT]) return sel == n - 2;
+		if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		tick_tint(a);
+		draw_shelf(a);
+		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+		SDL_RenderFillRect(a->r, NULL);
+		menu_draw(a, "Before you update", rows, n, sel, 0, MENU_ACCENT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+}
+
 static void ota_restart(app *a)
 {
 	FILE *f;
@@ -9656,7 +9696,12 @@ static void ota_screen(app *a)
 		if (j.phase == OTA_ERROR) { muse_toast(ota_error_text(&j, err, sizeof err)); break; }
 		if (j.phase == OTA_FOUND) {
 			snprintf(msg, sizeof msg, "Install v%s (%lld MB)?", j.ver, (j.size + 524288) / 1048576);
-			if (!confirm_panel(a, head, msg, "Download")) break;
+			if (j.warn[0]) {
+				/* A release warns first (a changed save format, say), before any download. */
+				if (!ota_warn_confirm(a, j.warn, msg)) break;
+			} else if (!confirm_panel(a, head, msg, "Download")) {
+				break;
+			}
 			ota_download(&j);
 			continue;
 		}

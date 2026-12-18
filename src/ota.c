@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "net.h"
+#include "otawarn.h"
 #include "platform.h"
 #include "rajson.h"
 
@@ -129,11 +130,16 @@ void ota_check(ota_job *j)
 }
 
 /* The newest release that is neither a draft nor a pre-release and has this
- * port's zip. GitHub lists them newest first. */
+ * port's zip. GitHub lists them newest first. The warning (otawarn.h) is the
+ * first one in any such release newer than this build, so a device skipping
+ * v2.0.3 for v2.0.4 still hears v2.0.3's. Release bodies are read from their
+ * first OTA_BODY bytes: the line goes at the top. */
+#define OTA_BODY 8192
+
 static void pick(ota_job *j)
 {
 	static const char pre[] = "plorpOS-v", suf[] = "-" OTA_PORT ".zip";
-	char *text = NULL, name[96], ver[24], path[600];
+	char *text = NULL, name[96], ver[24], path[600], *body = NULL;
 	long len;
 	jsv root, it = {0}, rel, v, assets, ai, as;
 	FILE *f = fopen(REL_JSON, "rb");
@@ -149,15 +155,17 @@ static void pick(ota_job *j)
 	if (f) fclose(f);
 	unlink(REL_JSON);
 	if (!text) { fail(j, "fetch"); return; }
+	body = malloc(OTA_BODY);       /* NULL: no warnings, nothing else changes */
 
 	root = js_root(text, (size_t)len);
 	while (js_next(root, &it, &rel)) {
 		bool zip = false;
+		char sums[sizeof j->sums_url] = "", url[sizeof j->url] = "", cname[sizeof j->name] = "";
+		long long size = 0;
 
 		if (js_member(rel, "draft", &v) && js_is_true(v)) continue;
 		if (js_member(rel, "prerelease", &v) && js_is_true(v)) continue;
 		if (!js_member(rel, "assets", &assets)) continue;
-		j->sums_url[0] = '\0';
 		ai = (jsv){0};
 		while (js_next(assets, &ai, &as)) {
 			size_t n;
@@ -166,7 +174,7 @@ static void pick(ota_job *j)
 			n = strlen(name);
 			if (!strcmp(name, "SHA256SUMS")) {
 				if (js_member(as, "browser_download_url", &v))
-					js_str(v, j->sums_url, sizeof j->sums_url);
+					js_str(v, sums, sizeof sums);
 				continue;
 			}
 			if (zip || n <= sizeof pre - 1 + sizeof suf - 1 || strncmp(name, pre, sizeof pre - 1)
@@ -176,15 +184,26 @@ static void pick(ota_job *j)
 			if (n >= sizeof ver || memchr(name + sizeof pre - 1, '-', n)) continue;
 			memcpy(ver, name + sizeof pre - 1, n);
 			ver[n] = '\0';
-			if (!js_member(as, "browser_download_url", &v) || !js_str(v, j->url, sizeof j->url))
+			if (!js_member(as, "browser_download_url", &v) || !js_str(v, url, sizeof url))
 				continue;
-			snprintf(j->name, sizeof j->name, "%s", name);
-			snprintf(j->ver, sizeof j->ver, "%s", ver);
-			j->size = js_member(as, "size", &v) ? js_int(v) : 0;
+			snprintf(cname, sizeof cname, "%s", name);
+			size = js_member(as, "size", &v) ? js_int(v) : 0;
 			zip = true;
 		}
-		if (zip) break;
+		if (!zip) continue;
+		if (!j->name[0]) {                           /* the release to install */
+			snprintf(j->name, sizeof j->name, "%s", cname);
+			snprintf(j->ver, sizeof j->ver, "%s", ver);
+			snprintf(j->url, sizeof j->url, "%s", url);
+			snprintf(j->sums_url, sizeof j->sums_url, "%s", sums);
+			j->size = size;
+		}
+		/* Only what this build would be updating past; older ones end the scan. */
+		if (ver_cmp(ver, TORTOS_VERSION) <= 0 || j->warn[0]) break;
+		if (body && js_member(rel, "body", &v) && js_str(v, body, OTA_BODY))
+			otawarn_find(body, j->warn, sizeof j->warn);
 	}
+	free(body);
 	free(text);
 	if (!j->name[0] || ver_cmp(j->ver, TORTOS_VERSION) <= 0) {
 		fprintf(stderr, "ota: up to date (v%s; newest with a %s zip: %s)\n",
@@ -193,7 +212,7 @@ static void pick(ota_job *j)
 		return;
 	}
 	if (!j->sums_url[0] || j->size <= 0) { fail(j, "fetch"); return; }
-	fprintf(stderr, "ota: v%s available (%lld bytes)\n", j->ver, j->size);
+	fprintf(stderr, "ota: v%s available (%lld bytes)%s\n", j->ver, j->size, j->warn[0] ? ", with a warning" : "");
 	/* Downloaded and unpacked already, then left for later: ready as it is. */
 	dir_path(path, sizeof path, "ready");
 	if ((f = fopen(path, "r"))) {

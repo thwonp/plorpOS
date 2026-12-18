@@ -29,7 +29,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
-        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig hooks storeprobe deploy restart logs
+        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig hooks storeprobe deploy restart logs
 
 ifeq ($(PLATFORM),gkd)
 all: build/gkd/tortos.elf build/gkd/muse build/gkd/musectl build/gkd/portfullscreen.so
@@ -62,7 +62,7 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
-         check-playlist check-podfeed check-ota check-ota-names check-emptywrap check-rg check-eq \
+         check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
          check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig
 
 check:
@@ -1084,6 +1084,15 @@ check-ota:
 # Each port's update check finds its own release zip, and only it (plorpos-fbay)
 check-ota-names:
 	@sh tools/ota-names-check.sh
+
+# The pre-update warning in a release body (plorpos-lmh.4)
+check-otawarn: build-native/otawarn-check
+	@./build-native/otawarn-check
+
+build-native/otawarn-check: tools/otawarn-check.c src/otawarn.c src/otawarn.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/otawarn-check.c src/otawarn.c
 
 # tools/check-payload.sh against a tiny good and a corrupted payload
 check-payload-selftest:
