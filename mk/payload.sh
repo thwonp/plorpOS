@@ -344,15 +344,7 @@ GLES_GKD=${GLES_GKD:-1}
 # list with the Rotate's card, plorpos-3yv.89). The GKD has the Rotate's DS
 # and Ports shelves too, its own builds of their cores first, and PokeDaisy DS
 # for the DS shelf's Core row (plorpos-oe0.44).
-# DSperate 4.6 per port (plorpos-me11.6): the GKD, GKD BasedOS and RG DS (firmware glibc 2.40, 2.41, 2.44) take the
-# PGO build (vendor/cores-dsperate-pgo, mk/build-dsperate.sh, needs glibc 2.38); the Rotate does the same in
-# mk/rotate-deploy.sh. Every other port keeps the Brick's non-PGO glibc 2.29 build (vendor/cores-brick).
-case $PLATFORM in rgds|gkdb|gkd)
-	[ -f "$ROOT/vendor/cores-dsperate-pgo/dsperate_libretro.so" ] ||
-		{ echo "run mk/build-dsperate.sh first (the PGO DSperate for the GKD, RG DS and Rotate)" >&2; exit 1; }
-esac
 if [ "$PLATFORM" = rgds ] || [ "$PLATFORM" = gkdb ] || [ "$PLATFORM" = gkd ]; then
-	DSPERATE_DIR=$ROOT/vendor/cores-dsperate-pgo \
 	plorpos_files "$P" "$ROOT/vendor/cores-gkd $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
 elif [ "$PLATFORM" = brick ] || [ "$PLATFORM" = zero40 ] || [ "$PLATFORM" = zero28 ]; then
 	# The MagicX boards are the Brick's CPU and C library family: its cores as they are.

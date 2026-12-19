@@ -10,10 +10,6 @@
 #   P            the plorpOS folder being built, its systems.cfg already in it
 #   COREDIRS     folders to take cores from, the first that has one wins
 #   EXTRA_CORES  cores no shelf names but the launcher can switch to (ALT_CORES)
-#   DSPERATE_DIR (environment) the one folder dsperate_libretro.so is taken from, whatever COREDIRS
-#                holds: vendor/cores-dsperate-pgo (mk/build-dsperate.sh, GCC 13, glibc 2.38) for the
-#                GKD, GKD BasedOS, RG DS and Rotate, whose firmware glibc is >= 2.40; vendor/cores-brick
-#                (mk/build-dsperate-brick.sh, glibc 2.29, no PGO) otherwise, the default (plorpos-me11.6).
 # plorpos_tailscale P B - Tailscale (plorpos-8ns): the one start script every
 # port shares and the tailscaled built for this one (mk/build-tailscale.sh),
 # with its licences. Every card with Wi-Fi but the Flip's, for now.
@@ -109,13 +105,11 @@ plorpos_files() {
 	               "$_p/systems.cfg" | sort -u) $_extra; do
 		[ "$_core" = portmaster ] && continue
 		_found=
-		_cd=$_dirs
-		# DSperate (v4.6.0-lr.1) comes from DSPERATE_DIR only: PGO on the GKD/RG DS/Rotate, the Brick's
-		# non-PGO build elsewhere. Never a stale vendor/cores-gkd or cores-rotate 3.3.0 copy, never the
-		# other class's build (plorpos-me11.6).
-		[ "$_core" != dsperate ] || _cd=${DSPERATE_DIR:-$ROOT/vendor/cores-brick}
-		for _d in $_cd; do
+		for _d in $_dirs; do
 			[ -f "$_d/${_core}_libretro.so" ] || continue
+			# One DSperate on every port (v4.6.0-lr.1, mk/build-dsperate-brick.sh): never a stale
+			# vendor/cores-gkd or cores-rotate copy (plorpos-me11.6).
+			[ "$_core" != dsperate ] || case $_d in */cores-brick) ;; *) continue ;; esac
 			cp "$_d/${_core}_libretro.so" "$_p/cores/"
 			_found=1
 			break
@@ -124,7 +118,7 @@ plorpos_files() {
 	done
 	if [ -n "$_missing" ]; then
 		echo "payload: systems.cfg needs cores that vendor/ does not have:$_missing" >&2
-		echo "payload: run mk/fetch-vendor.sh (dsperate: mk/build-dsperate.sh for the GKD, RG DS and Rotate, mk/build-dsperate-brick.sh for the rest, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh, arq_n64: mk/build-arqn64-core.sh, flycastrophe: mk/build-flycastrophe-core.sh, ppsspp: mk/build-ppsspp-core.sh)" >&2
+		echo "payload: run mk/fetch-vendor.sh (dsperate: mk/build-dsperate-brick.sh, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh, arq_n64: mk/build-arqn64-core.sh, flycastrophe: mk/build-flycastrophe-core.sh, ppsspp: mk/build-ppsspp-core.sh)" >&2
 		exit 1
 	fi
 }

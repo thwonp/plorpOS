@@ -1,10 +1,6 @@
 #!/bin/sh
-# Build the NON-PGO Nintendo DS core, DSperate, for the plain Brick (plorpos-reo.21).
-# Ships on the Brick, Brick Pro, H700, Zero 40 and Zero 28 (plorpos-me11.6); the GKD,
-# GKD BasedOS, RG DS and Rotate ship the PGO build, mk/build-dsperate.sh.
-# Same dsperate-lr wrapper as mk/build-dsperate.sh, a different toolchain: the
-# Brick's firmware glibc is 2.33, and the GCC13/Ubuntu 24.04 build that serves
-# the GKD, RG DS and Rotate needs 2.38. Our own tortos-toolchain (Debian, GCC 10)
+# Build the Nintendo DS core, DSperate, for the plain Brick (plorpos-reo.21).
+# Shipped on every port. The Brick's firmware glibc is 2.33, so our own tortos-toolchain (Debian, GCC 10)
 # loads: DSperate 4.x needs glibc 2.29 (pow), 3.x needed 2.17. GCC 10 cannot use DSperate's committed PGO
 # profile (made with GCC 13), so this core is built without it. DSperate's
 # profile for GCC 10.5.0 does apply to our 10.2.1 (0 functions lost theirs, with
@@ -21,7 +17,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-dsperate-brick}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
-LR=${LR:-aaa949075c23bd361302c24b1e6da1981579f6d8} # v4.6.0-lr.1: DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic (plorpos-me11.7); the core of Brick, Brick Pro, H700, Zero 40, Zero 28; GKD, GKD BasedOS, RG DS and Rotate ship the PGO variant, mk/build-dsperate.sh (plorpos-me11.6)
+LR=${LR:-aaa949075c23bd361302c24b1e6da1981579f6d8} # v4.6.0-lr.1: DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic (plorpos-me11.7); the shipped core of EVERY port (GKD, RG DS and Rotate too, plorpos-me11.6)
 SHA=43478f1072402d6713e74372b7e1ca21db5e6c52754a6b4c4503bf457b337c50 # the core this LR + toolchain image builds; tools/check-payload.sh reads it from here
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 TUNE=${TUNE--mcpu=cortex-a53}
