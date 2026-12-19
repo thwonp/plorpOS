@@ -15,7 +15,7 @@
 #   MK_DIR      mk/ of the plorpOS tree whose build scripts hold the pins                   [$RC_DIR/mk]
 #               Pins are READ from the build scripts (arqn64, flycastrophe, ppsspp, fake08, pokedaisy-ds,
 #               dsperate, dsperate-brick), so a re-pin there is picked up here.
-#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700   override a pin
+#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700 SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS   override a pin
 #   KEEP=1      keep the unpacked tree under $WORK
 #   WORK        scratch (default ~/.cache/payload-check; NOT /tmp: it is tmpfs)
 # The Nano zip (PORT nano) is not laid out like a regular payload: only its negative checks run;
@@ -38,6 +38,11 @@ SHA_FAKE08=${SHA_FAKE08:-$(mkpin build-fake08.sh)}
 SHA_POKEDAISY_DS=${SHA_POKEDAISY_DS:-$(mkpin build-pokedaisy-ds-core.sh)}  # one build; payload.sh takes it from vendor/cores-brick on every port
 SDLPIN=$(sed -n 's/^SDL_OUT_SHA=\([0-9a-f]\{64\}\).*/\1/p' "$MK_DIR/fetch-h700-sysroot.sh" 2>/dev/null | head -1)
 SHA_SDL_H700=${SHA_SDL_H700:-$SDLPIN}                                   # h700 lib/libSDL2-2.0.so.0 (mk/fetch-h700-sysroot.sh builds it; a checkout's sysroot copy can be stale)
+# Zero 40 / Zero 28 PortMaster runtimes: mk/build-lib32-zero40.sh and mk/build-pmtools-h700.sh zero40 pull Debian bookworm
+# packages with apt at build time (unpinned: glibc deb12u14 -> u15 changed them on 2026-12-18), so the field-proven v2.0.1
+# files are shipped instead (copied into build/zero40/) and pinned here (sha256; identical in the 2.0.1 zero28 and zero40 zips).
+SHA_ZERO_LIB32=${SHA_ZERO_LIB32:-d990e1b105f13d9b6fe64addf4aa02b5bb4fecfc8ca10cf85de9fe983dc0ba7b}      # md5 eed57753
+SHA_ZERO_PMTOOLS=${SHA_ZERO_PMTOOLS:-e9b205e0cbab9ec069e81ef9313421fb52426e4c15b21bc45e57b449ef4000d3}   # md5 ae440291
 SHA_DSPERATE_BRICK=${SHA_DSPERATE_BRICK:-$(mkpin build-dsperate-brick.sh)}  # v4.6.0-lr.1 glibc 2.29, no PGO: the DS shelf core of EVERY port (plorpos-me11.6)
 for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700; do
 	echo "${!v}" | grep -qE '^[0-9a-f]{64}$' || { echo "check-payload: no valid pin for $v (MK_DIR=$MK_DIR); fix MK_DIR or set $v" >&2; exit 2; }
@@ -223,6 +228,15 @@ for arg in "$@"; do
 		done
 		g=$(sha256sum "$P/lib/libSDL2-2.0.so.0" 2>/dev/null | cut -d' ' -f1)
 		[ "$g" = "$SHA_SDL_H700" ] && ok "lib/libSDL2-2.0.so.0 sha256 ${g:0:12}.. = pin" || bad "lib/libSDL2-2.0.so.0 sha256 ${g:-none} != pin $SHA_SDL_H700 (stale sysroot-h700?)"
+	fi
+
+	# ---- Zero 40 / 28: the v2.0.1 PortMaster runtimes, not a late apt rebuild --------------------------
+	if [ "$PORT" = zero40 ] || [ "$PORT" = zero28 ]; then
+		for pair in "lib32:$SHA_ZERO_LIB32" "pmtools:$SHA_ZERO_PMTOOLS"; do
+			f=$P/$PORT/portmaster/${pair%%:*}.squashfs; want=${pair#*:}
+			g=$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1)
+			[ "$g" = "$want" ] && ok "$PORT/portmaster/${pair%%:*}.squashfs sha256 ${g:0:12}.. = v2.0.1 pin" || bad "$PORT/portmaster/${pair%%:*}.squashfs sha256 ${g:-missing} != v2.0.1 pin $want (a rebuild from live Debian apt? copy the 2.0.1 file into build/zero40/)"
+		done
 	fi
 
 	# ---- leftovers and junk -------------------------------------------------
