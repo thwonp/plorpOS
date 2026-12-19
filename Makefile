@@ -955,9 +955,10 @@ check-coreopt: tools/coreopt-count.c src/db.c src/game_menu.c src/platform.h FOR
 		  && ./build-native/coreopt-count $$name || fail=1; \
 	done; exit $$fail
 
-# The H700-only DS thread seed (plorpos-oe0.53): present on the BaseOS H700 family, absent on every other port.
-H700SEED_PORTS = h700:yes:-DPLATFORM_H700 rotate:no:'-DPLATFORM_H700 -DPLATFORM_ROTATE' miyoo:no:'-DPLATFORM_H700 -DPLATFORM_MIYOO' \
-  brick:no:-DPLATFORM_BRICK gkd:no:-DPLATFORM_GKD rgds:no:'-DPLATFORM_GKD -DPLATFORM_RGDS' gkdb:no:'-DPLATFORM_GKD -DPLATFORM_BASEDOS' \
+# The per-platform DS thread seed: layout on the BaseOS H700 family (plorpos-oe0.53), free on the GKD 350H
+# BasedOS build (plorpos-me11.6), absent on every other port (value or "no" per port).
+H700SEED_PORTS = h700:layout:-DPLATFORM_H700 rotate:no:'-DPLATFORM_H700 -DPLATFORM_ROTATE' miyoo:no:'-DPLATFORM_H700 -DPLATFORM_MIYOO' \
+  brick:no:-DPLATFORM_BRICK gkd:no:-DPLATFORM_GKD rgds:no:'-DPLATFORM_GKD -DPLATFORM_RGDS' gkdb:free:'-DPLATFORM_GKD -DPLATFORM_BASEDOS' \
   zero40:no:'-DPLATFORM_OAKMOSS -DPLATFORM_ZERO40' zero28:no:'-DPLATFORM_OAKMOSS -DPLATFORM_ZERO28'
 check-h700seed: tools/h700seed-check.c src/db.c FORCE
 	@mkdir -p build-native; fail=0; for p in $(H700SEED_PORTS); do \

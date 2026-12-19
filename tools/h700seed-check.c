@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* The H700-only DS thread seed (plorpos-oe0.53): coreopt.NDS.dsperate_threads=layout. Built by
- * `make check-h700seed` once per port with its PLATFORM_ defines and the expectation as argv[1]
- * ("yes" or "no"). Asserts the seed exists on the ports that want it and nowhere else, that it
+/* The per-platform DS thread seed: coreopt.NDS.dsperate_threads=layout on the H700 family (plorpos-oe0.53),
+ * =free on the GKD 350H/BasedOS (plorpos-me11.6). Built by `make check-h700seed` once per port with its
+ * PLATFORM_ defines and the expected value as argv[1] ("layout", "free" or "no" for no seed). Asserts the seed exists on the ports that want it and nowhere else, that it
  * reaches a card whose library db already exists (no row), that it never overwrites a saved
  * choice, and that it is the exact key/value DSperate and PokeDaisy DS declare. Links src/db.c, not SDL. */
 #include "../src/db.h"
@@ -24,7 +24,9 @@ static void scrub(void)
 
 int main(int argc, char **argv)
 {
-	int want = argc > 1 && !strcmp(argv[1], "yes");
+	const char *val = argc > 1 ? argv[1] : "no";   /* the seeded value, or "no" */
+	int want = strcmp(val, "no") != 0;
+	const char *other = !strcmp(val, "free") ? "layout" : "free";
 	char v[32];
 	db *d;
 
@@ -33,7 +35,7 @@ int main(int argc, char **argv)
 	ck(d != NULL, "fresh library opens");
 	if (!d) return 1;
 	ck(db_get_str(d, KEY, v, sizeof v, NULL) == want, want ? "fresh card has the seed" : "no seed on this port");
-	if (want) ck(!strcmp(v, "layout"), "seed value is exactly layout");
+	if (want) ck(!strcmp(v, val), "seed value is the expected one");
 	/* An existing card: the row is absent (as every H700 card's is), then the next open seeds it. */
 	db_close(d);
 	scrub();
@@ -44,11 +46,11 @@ int main(int argc, char **argv)
 	ck(db_get_str(d, KEY, v, sizeof v, NULL) == want, "reopened existing card: seeded iff this port wants it");
 	/* A saved choice survives every later open. */
 	if (want) {
-		db_set_str(d, KEY, "free");
+		db_set_str(d, KEY, other);
 		db_close(d);
 		d = db_open(LIB, DB_LIBRARY);
 		db_get_str(d, KEY, v, sizeof v, "");
-		ck(!strcmp(v, "free"), "a saved free is not overwritten");
+		ck(!strcmp(v, other), "a saved choice is not overwritten");
 	}
 	db_close(d);
 	scrub();

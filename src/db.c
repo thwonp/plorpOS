@@ -223,6 +223,13 @@ static const db_default library_defaults[] = {
 	 * open, so it also reaches an existing card and never overwrites a saved choice. */
 	{ "coreopt.NDS.dsperate_threads",                  "layout" },
 #endif
+#if defined(PLATFORM_GKD) && defined(PLATFORM_BASEDOS) && !defined(PLATFORM_RGDS)
+	/* The GKD 350H Ultra on BasedOS (plorpos-me11.6). DSperate 4.x's default dsperate_threads=layout pins the
+	 * aux/2D-A/2D-B/emu threads to the first four cpus, which on the RK3576 are the LITTLE A53s (cpu4-7 are the
+	 * A72s): MKDS ran ~32 fps, vs 59.83 with the pinning released. "free" is also PokeDaisy DS's own default. Seeded
+	 * only when absent, at every open, so existing cards get it and a saved choice is never overwritten. */
+	{ "coreopt.NDS.dsperate_threads",                  "free" },
+#endif
 #if defined(PLATFORM_GKD)
 	/* No panel on the GKD (plorpos-46o.4): "touch" is still the pointer,
 	 * which Diatom moves with the stick and presses with Stylus - R2,
