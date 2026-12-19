@@ -107,7 +107,7 @@ No save states or rewind.
   a new game stutters briefly for its first minute. After that they load from
   the device's own `.userdata/` (not synced) at once.
 - Dreamcast starts at 320x240, half its own resolution: the GPU can't keep
-  up at full resolution. **Resolution** in the in-game menu can raise it.
+  up at full resolution. **Resolution** (game shelf X menu > Game Overrides, or shelf menu > Defaults) can raise it.
 - Heavy N64, Dreamcast and PSP games may run below full speed.
 - The plain Brick has no sticks: bind **D-pad as Stick** in Hotkeys for N64, Dreamcast and PSP games.
 - Saving a state mid-game (a Save slot, Quick Save) on the PSP or Dreamcast freezes the game for 2-8 seconds.

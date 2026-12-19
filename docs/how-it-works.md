@@ -227,6 +227,8 @@ makers|Arcade|Nintendo|Sega|...
 | DS Layout / Display | `display.<TAG>` / `dsfill` | `dsfill.<TAG>.<rom>`, `dsswap.<TAG>.<rom>` | device |
 | Shader | `shader.<TAG>` | `shader.<TAG>.<rom>` | device |
 | Core | `engine.<TAG>` | `engine.<TAG>/<rom>` | device |
+| Resolution (N64, DC, PSP, PS1 on RG DS/GKD) | `coreopt.<TAG>.<option>` (library) | `res.<TAG>.<rom>` = the core's value | device |
+| Edge Coverage (N64) | `coreopt..arq_n64_gl_coverage` (library) | `edge.<TAG>.<rom>` = the core's value | device |
 | Hotkeys + Button Mapping | `hotkey.<TAG>`, `btnmap.<TAG>` | `ghotkey.<TAG>/<rom>` + `gbtnmap.<TAG>/<rom>` (written together) | library |
 | Palette | `palettedef.<TAG>` (Auto) | `palette.<TAG>.<rom>` | library |
 | Turbo | `turbomap.<TAG>` | `turbomap.<TAG>/<rom>` | library |

@@ -736,6 +736,17 @@ static void game_dmode_save(app *a, int sys, const game_entry *g, int k)
 	db_set_str(db_dev(), key, DMODES[k].name);
 }
 
+/* A game's own Resolution or Edge Coverage (res.<TAG>.<rom> / edge.<TAG>.<rom>, device db): the core's value, kept only
+ * while the list knows it. NULL: the shelf's. Launch sends it after the shelf's rows (core_setting_game_opt), so it wins. */
+static const char *game_res_value(app *a, int sys, const game_entry *g, const core_setting *cs)
+{
+	static char v[32];
+	char key[LIB_PATH + 48];
+
+	ovr_key(key, sizeof key, cs && cs->res ? "res" : "edge", a, sys, g);
+	return cs && db_get_str(db_dev(), key, v, sizeof v, NULL) && core_setting_index(cs, v) >= 0 ? v : NULL;
+}
+
 static int game_shader(app *a, int sys, const game_entry *g)
 {
 	char key[LIB_PATH + 48], name[SL_NAME];
@@ -863,12 +874,12 @@ static const char *coreset_stored(const core_setting *cs)
 }
 
 /* A stored value the list does not know is returned as it is, from a buffer: one per row, since a menu holds both of an
- * N64 shelf's values at once and the second read must not overwrite the first. */
+ * N64 shelf's values at once (Resolution, Edge Coverage) and the second read must not overwrite the first. */
 static const char *coreset_value(const core_setting *cs)
 {
 	static char keep[2][32];
 	const char *stored = coreset_stored(cs), *name = core_setting_name(cs, stored);
-	int slot = cs == core_setting_for(cs->tag, 0) ? 0 : 1;
+	int slot = cs->res ? 0 : 1;
 
 	if (name != stored) return name;
 	snprintf(keep[slot], sizeof keep[slot], "%s", stored);
@@ -8805,12 +8816,10 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.fill       = ds_fill_shown(sc->tag) ? ds_fill_label() : NULL;
 		u.palette    = gb_palette_tag(sc->tag) ? gbpal_label(palette_default_of(sc->tag)) : NULL;
 		{
-			for (int i = 0; i < 2; i++) {
-				const core_setting *cs = core_setting_for(sc->tag, i);
+			const core_setting *res = core_setting_res(sc->tag), *edge = core_setting_other(sc->tag);
 
-				u.coreset_label[i] = cs ? cs->label : NULL;
-				u.coreset_value[i] = cs ? coreset_value(cs) : NULL;
-			}
+			u.res  = res ? coreset_value(res) : NULL;
+			u.edge = edge ? coreset_value(edge) : NULL;
 		}
 		u.overrides  = !is_ports(sc);
 		u.ports      = is_ports(sc);
@@ -9040,6 +9049,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_HOTKEYS] = { { "ghotkey", "gbtnmap" }, '/', true },
 	[SR_PALETTE] = { { "palette" }, '.', true },
 	[SR_TURBO]   = { { "turbomap" }, '/', true },
+	[SR_RES]     = { { "res", "edge" }, '.', false },
 };
 
 /* The file names a kind's rows are for, collected by db_each_prefix. */
@@ -11130,7 +11140,7 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, fill, shader, gov, pal;
+	int core, dmode, res, edge, fill, shader, gov, pal;
 	bool hotkeys, turbo, pal_shown;
 	go_row ids[GO_ROWS];
 } go_ctx;
@@ -11155,6 +11165,13 @@ static void go_refresh(go_ctx *c)
 	/* A DS's swap is part of its layout: either row makes it the game's. */
 	ovr_key(key, sizeof key, "display", a, c->owner, g);
 	c->dmode = db_has(db_dev(), key) ? game_dmode(a, c->owner, g) : -1;
+	{
+		const core_setting *cs = core_setting_res(s->tag);
+
+		c->res = core_setting_index(cs, game_res_value(a, c->owner, g, cs));   /* -1: Shelf Default */
+		cs = core_setting_other(s->tag);
+		c->edge = core_setting_index(cs, game_res_value(a, c->owner, g, cs));
+	}
 	ovr_key(key, sizeof key, "dsswap", a, c->owner, g);
 	if (c->dmode < 0 && is_nds_tag(s->tag) && db_has(db_dev(), key)) c->dmode = game_dmode(a, c->owner, g);
 	ovr_key(key, sizeof key, "dsfill", a, c->owner, g);
@@ -11186,6 +11203,15 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.core = k >= 0 && c->core >= 0 ? alt_core_label(k, c->core) : NULL;
 	u.nds = is_nds_tag(s->tag);
 	u.dmode = c->dmode >= 0 ? DMODES[c->dmode].label : NULL;
+	{
+		const core_setting *cs = core_setting_res(s->tag);
+
+		u.res_shown = cs != NULL;
+		u.res = cs && c->res >= 0 ? cs->name[c->res] : NULL;
+		cs = core_setting_other(s->tag);
+		u.edge_shown = cs != NULL;
+		u.edge = cs && c->edge >= 0 ? cs->name[c->edge] : NULL;
+	}
 	u.fill_shown = ds_fill_shown(s->tag);
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
 	u.shaders = a->shaders.count > 1;
@@ -11243,6 +11269,19 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		db_del(db_dev(), key_);
 		if (v >= 0) game_dmode_save(a, c->owner, g, v);
 		else { ovr_key(key_, sizeof key_, "display", a, c->owner, g); db_del(db_dev(), key_); }
+		break;
+	}
+	case GO_RES:
+	case GO_EDGE: {
+		bool res = c->ids[sel] == GO_RES;
+		const core_setting *cs = res ? core_setting_res(s->tag) : core_setting_other(s->tag);
+
+		if (!cs) break;
+		for (n = 0; n < cs->n; n++) opts[n] = n;
+		v = go_step(opts, n, res ? c->res : c->edge, d);
+		ovr_key(key_, sizeof key_, res ? "res" : "edge", a, c->owner, g);
+		if (v >= 0) db_set_str(db_dev(), key_, cs->val[v]);
+		else db_del(db_dev(), key_);
 		break;
 	}
 	case GO_FILL: {
@@ -12225,7 +12264,8 @@ static int menu_shelf_width(app *a)
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
 				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
 				      : ids[j] == SD_PALETTE ? GBPAL_COUNT : ids[j] == SD_FILL ? 3
-				      : ids[j] >= SD_CORESET ? core_setting_for(a->sys.systems[i].tag, ids[j] - SD_CORESET)->n
+				      : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->n
+				      : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_CORE ? (c >= 0 ? alt_n(c) : is_pico8(&a->sys.systems[i]) ? 2 : 0) : 0;
 				const char *keep = d[j].value;
 
@@ -12235,7 +12275,8 @@ static int menu_shelf_width(app *a)
 					           : ids[j] == SD_GOVERNOR ? GOV_NAME[k]
 					           : ids[j] == SD_PALETTE ? gbpal_label(k)
 					           : ids[j] == SD_FILL ? FILL_LABEL[k]
-					           : ids[j] >= SD_CORESET ? core_setting_for(a->sys.systems[i].tag, ids[j] - SD_CORESET)->name[k]
+					           : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->name[k]
+					           : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->name[k]
 					           : c >= 0 ? alt_core_label(c, k) : ENGINE_LABEL(k);
 					mw = menu_measure(d, dn, dh);
 					if (mw > w) w = mw;
@@ -15775,9 +15816,9 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 		if (d) palette_default_save(sc->tag, (palette_default_of(sc->tag) + d + GBPAL_COUNT) % GBPAL_COUNT);
 		else default_palette_screen(a, sys);
 		break;
-	case SD_CORESET:
-	case SD_CORESET2: {
-		const core_setting *cs = core_setting_for(sc->tag, c->ids[sel] - SD_CORESET);
+	case SD_RES:
+	case SD_EDGE: {
+		const core_setting *cs = c->ids[sel] == SD_RES ? core_setting_res(sc->tag) : core_setting_other(sc->tag);
 
 		if (cs) coreset_step(cs, d ? d : 1);
 		break;
@@ -16902,17 +16943,6 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 			u.stylus = db_get_int(db_dev(), "stylusstick", 1) ? "Right Stick" : "Left Stick";
 	}
 #endif
-	{
-		sysview *sv = &a->view[a->sys_cursor];
-		int o = shelf_owner(a, a->sys_cursor, sv->cursor);
-
-		for (int i = 0; i < 2; i++) {
-			const core_setting *cs = core_setting_for(a->sys.systems[o].tag, i);
-
-			u.coreset_label[i] = cs ? cs->label : NULL;
-			u.coreset_value[i] = cs ? coreset_value(cs) : NULL;
-		}
-	}
 	u.disc   = g_disc.count > 1 ? g_disc.label : NULL;
 	u.earned = chv_earned();
 	u.total  = chv_count();
@@ -23823,17 +23853,6 @@ static int gm_width(app *a)
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
-	for (int i = 0; i < 2; i++) {
-		sysview *sv = &a->view[a->sys_cursor];
-		const core_setting *cs = core_setting_for(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag, i);
-
-		for (k = 0; cs && rows[GM_CORESET + i].live && k < cs->n; k++) {
-			int mw;
-			rows[GM_CORESET + i].value = cs->name[k];
-			mw = gm_measure(rows);
-			if (mw > w) w = mw;
-		}
-	}
 	/* And every shader name, for the same reason: picking one must not
 	 * resize the panel the player comes back to. */
 	for (k = 0; k < a->shaders.count && rows[GM_SHADER].live; k++) {
@@ -24528,15 +24547,6 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 
 		db_set_int(db_dev(), "stylusstick", right);
 		plat_resident_line("SETSTYLUSSTICK\tstick=%s", right ? "right" : "left");
-		return MENU_STAY;
-	}
-	/* The core's own setting (Dreamcast Resolution, N64 Edge Coverage): kept now, read by the core at its next launch -
-	 * none of the three cores re-creates its renderer under a running game, so there is nothing to send it. */
-	if ((sel == GM_CORESET || sel == GM_CORESET2) && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
-		sysview *sv = &a->view[a->sys_cursor];
-		const core_setting *cs = core_setting_for(a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag, sel - GM_CORESET);
-
-		if (cs) coreset_step(cs, key == IN_LEFT ? -1 : 1);
 		return MENU_STAY;
 	}
 	if (key != IN_ACCEPT) return MENU_STAY;
@@ -25995,9 +26005,9 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[20 + 2 * PLAT_COREOPT_MAX + 6];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	char *argv[20 + 2 * PLAT_COREOPT_MAX + 10];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
 	                                * and --disc (plorpos-gkd.47) */
-	char palp[64] = "", palc[64] = "";
+	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
 	bool resident = false, want_menu, native;
@@ -26023,6 +26033,13 @@ static void launch_one(app *a)
 		int pal = palette_of(a, o, &v->list.items[v->cursor]);
 		if (pal >= 0) gbpal_opts(pal, !strcmp(shelf_core(a, o, romfile), "gambatte"),
 		                         palp, sizeof palp, palc, sizeof palc);
+	}
+	{
+		const core_setting *cs = core_setting_res(s->tag);
+
+		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), resp, sizeof resp);
+		cs = core_setting_other(s->tag);
+		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), edgp, sizeof edgp);
 	}
 	disc = disc_of(a, o, &v->list.items[v->cursor]);
 	/* Each shelf's saves in a folder named as its Roms folder, so the same
@@ -26225,7 +26242,7 @@ static void launch_one(app *a)
 			.resume = gs_auto_resume() ? st : NULL, .exit_state = st,
 			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
-			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL },
+			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
 			/* The mode is Diatom's own global and survives from the last
@@ -26532,7 +26549,7 @@ static void launch_one(app *a)
 		 * the same whether the resident was up or the fallback ran it. */
 		{
 			int ci;
-			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 5; ci++) {   /* room for the palette's two pairs and NULL */
+			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 9; ci++) {   /* room for the palette's two pairs, the Resolution and NULL */
 				argv[n++] = (char *)"--core-option";
 				argv[n++] = (char *)plat_coreopt(s->tag, ci);
 			}
@@ -26541,6 +26558,8 @@ static void launch_one(app *a)
 			argv[n++] = (char *)"--core-option"; argv[n++] = palp;
 			argv[n++] = (char *)"--core-option"; argv[n++] = palc;
 		}
+		if (resp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = resp; }
+		if (edgp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = edgp; }   /* after the shelf's: the game's own wins */
 		argv[n] = NULL;
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));
 		if (!a->running) return;

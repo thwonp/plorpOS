@@ -105,27 +105,27 @@ static const core_setting CORE_SETTINGS[] = {
 	/* Every row's list stops at what the weakest device that has the core can push at a playable speed; a higher one is
 	 * for a player who wants it. Defaults are the cores' own (db.c has the A133P's 320x240). */
 	/* Flycastrophe renders at the height in the option; 640x480 is its own default, and 320x240 is the A133P's (db.c). */
-	{ "DC", "Resolution (next launch)", "coreopt.DC.reicast_internal_resolution", "640x480", 3,
-	  { "320x240", "640x480", "960x720" }, { "320x240", "640x480", "960x720" } },
+	{ "DC", "Resolution", "coreopt.DC.reicast_internal_resolution", "640x480", 3,
+	  { "320x240", "640x480", "960x720" }, { "320x240", "640x480", "960x720" }, true },
 #if defined(PLATFORM_GKD)
 	/* PCSX-ReARMed's 2x 3D (neon_enhancement_enable). Native is the core's own default; the GKD's seed is "enabled" (db.c),
 	 * and the RG DS, which shares this build, starts native with this row to pick 2x (plorpos-0spp.40). The A53 and
 	 * Allwinner ports have no row: native is what their GPUs hold. */
-	{ "PS", "Resolution (next launch)", "coreopt.PS.pcsx_rearmed_neon_enhancement_enable", "disabled", 2,
-	  { "disabled", "enabled" }, { "Native", "2x" } },
+	{ "PS", "Resolution", "coreopt.PS.pcsx_rearmed_neon_enhancement_enable", "disabled", 2,
+	  { "disabled", "enabled" }, { "Native", "2x" }, true },
 #endif
 	/* arqN64's GL scale (arq_n64_resolution; its Auto fits the display, which is not a number to pick). Native is its own
 	 * default and nothing is shipped over it. */
-	{ "N64", "Resolution (next launch)", "coreopt..arq_n64_resolution", "1", 3,
-	  { "1", "2", "3" }, { "Native", "2x", "3x" } },
+	{ "N64", "Resolution", "coreopt..arq_n64_resolution", "1", 3,
+	  { "1", "2", "3" }, { "Native", "2x", "3x" }, true },
 	/* On, Auto of arqN64's own list is left out: it is Native only and not the player's question. Global key, seeded
 	 * "disabled" (db.c), so no row is added. */
-	{ "N64", "Edge Coverage (next launch)", "coreopt..arq_n64_gl_coverage", "disabled", 2,
-	  { "disabled", "enabled" }, { "Off", "On" } },
+	{ "N64", "Edge Coverage", "coreopt..arq_n64_gl_coverage", "disabled", 2,
+	  { "disabled", "enabled" }, { "Off", "On" }, false },
 	/* PPSSPP's own default is 1x (480x272); no row is shipped over it. Named by the size: "3x (1440x816)" is wider than
 	 * the panel on a 1024-unit screen (menu_std_width), and the value would be cut. */
-	{ "PSP", "Resolution (next launch)", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 3,
-	  { "480x272", "960x544", "1440x816" }, { "480x272", "960x544", "1440x816" } },
+	{ "PSP", "Resolution", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 3,
+	  { "480x272", "960x544", "1440x816" }, { "480x272", "960x544", "1440x816" }, true },
 };
 
 const core_setting *core_setting_for(const char *tag, int n)
@@ -137,12 +137,42 @@ const core_setting *core_setting_for(const char *tag, int n)
 	return NULL;
 }
 
+const core_setting *core_setting_res(const char *tag)
+{
+	const core_setting *cs;
+	int i;
+
+	for (i = 0; (cs = core_setting_for(tag, i)); i++) if (cs->res) return cs;
+	return NULL;
+}
+
+const core_setting *core_setting_other(const char *tag)
+{
+	const core_setting *cs;
+	int i;
+
+	for (i = 0; (cs = core_setting_for(tag, i)); i++) if (!cs->res) return cs;
+	return NULL;
+}
+
 static int cs_index(const core_setting *cs, const char *stored)
 {
 	int i;
 
-	for (i = 0; stored && i < cs->n; i++) if (!strcmp(stored, cs->val[i])) return i;
+	for (i = 0; cs && stored && i < cs->n; i++) if (!strcmp(stored, cs->val[i])) return i;
 	return -1;
+}
+
+int core_setting_index(const core_setting *cs, const char *value) { return cs_index(cs, value); }
+
+bool core_setting_game_opt(const core_setting *cs, const char *game_value, char *out, size_t n)
+{
+	/* "coreopt.<tag>.<option>": the option is what follows the second dot (the tag may be empty). */
+	const char *opt = strchr(cs->key + strlen("coreopt."), '.');
+
+	if (!opt || cs_index(cs, game_value) < 0) return false;
+	snprintf(out, n, "%s=%s", opt + 1, game_value);
+	return true;
 }
 
 const char *core_setting_name(const core_setting *cs, const char *stored)
@@ -171,6 +201,8 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 	}
 	ids[n] = GO_CORE;    out[n++] = (menu_row){ "Core", V(u->core), u->core_live };
 	ids[n] = GO_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", V(u->dmode), true };
+	if (u->res_shown) { ids[n] = GO_RES; out[n++] = (menu_row){ "Resolution", V(u->res), true }; }
+	if (u->edge_shown) { ids[n] = GO_EDGE; out[n++] = (menu_row){ "Edge Coverage", V(u->edge), true }; }
 	if (u->fill_shown) { ids[n] = GO_FILL; out[n++] = (menu_row){ "Display", V(u->fill), true }; }
 #if defined(PLATFORM_RGDS)
 	/* Both panels, always, on the RG DS: nothing to lay out or fit (plorpos-rgds.18.1). */
@@ -190,7 +222,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
 		"Continue", "Save", "Load", "Display Mode", "Display", SHADER_LABEL, "Palette", "Disc",
-		"Achievements", "Hotkeys", "Stylus Stick", "", "", "Reset", "Save and Quit"
+		"Achievements", "Hotkeys", "Stylus Stick", "Reset", "Save and Quit"
 	};
 	int i;
 
@@ -224,11 +256,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	/* Under Hotkeys, where Stylus Mode is bound: which stick is the stylus. */
 	out[GM_STYLUS].value = u->stylus ? u->stylus : "None";
 	out[GM_STYLUS].live  = u->stylus != NULL;
-	/* Under Stylus Stick, only on a system whose core has one (plorpos-0spp.27, .18). */
-	for (i = 0; i < 2; i++) {
-		if (u->coreset_label[i]) out[GM_CORESET + i] = (menu_row){ u->coreset_label[i], u->coreset_value[i], true };
-		else out[GM_CORESET + i].live = false;
-	}
+	/* No core graphics rows here: Resolution and Edge Coverage are chosen in Game Overrides and the shelf's Defaults. */
 
 	/* Most of a library has no set, and a row that says so plainly is better
 	 * than one that is missing: "none" answers the question the player opened
@@ -249,7 +277,7 @@ int gm_compact(menu_row *rows, int n, int *ids)
 	int i, k = 0;
 
 	for (i = 0; i < n; i++) {
-		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_DISC || i == GM_STYLUS || i == GM_CORESET || i == GM_CORESET2) && !rows[i].live)
+		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_DISC || i == GM_STYLUS) && !rows[i].live)
 			continue;
 		rows[k] = rows[i];
 		ids[k++] = i;

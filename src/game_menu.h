@@ -107,8 +107,11 @@ int gi_rows(menu_row *out, const game_info *gi, bool net);
  * core option's own row in the library database (`key`, the coreopt.* rows the
  * launcher passes at every launch) and so read by the core at its next launch.
  * All three GL cores read these when their renderer is created and size
- * the picture then, so no SETOPT could change a game already running. Shown in the in-game menu and <Shelf>
- * Defaults, the same value in both. */
+ * the picture then, so no SETOPT could change a game already running.
+ *
+ * Both are edited with no game running - <Shelf> Defaults and a game's Game Overrides, each under Display Mode, Resolution
+ * then Edge Coverage - and are not in the in-game menu. The game's own is db_dev's res.<TAG>.<rom> / edge.<TAG>.<rom>, a
+ * core value; it beats the shelf's, which beats the built-in one. */
 typedef struct {
 	const char *tag;             /* the system */
 	const char *label;           /* the row */
@@ -117,10 +120,19 @@ typedef struct {
 	int         n;
 	const char *val[3];          /* the core's values... */
 	const char *name[3];         /* ...and what the row says for each */
+	bool        res;             /* the system's Resolution; else the other one (Edge Coverage) */
 } core_setting;
 
 /* The system's i'th setting (0, 1); NULL: no more. */
 const core_setting *core_setting_for(const char *tag, int i);
+/* The system's Resolution, and its other setting (N64's Edge Coverage); NULL: none. */
+const core_setting *core_setting_res(const char *tag);
+const core_setting *core_setting_other(const char *tag);
+/* A game's own value for `cs` (NULL: none, or not one of the list's) as the "option=value" a launch sends after the
+ * shelf's rows, so it wins over them. False, and `out` untouched, when the game has no usable value. */
+bool core_setting_game_opt(const core_setting *cs, const char *game_value, char *out, size_t n);
+/* The index into cs->val of `value`; -1: NULL or not in the list. */
+int core_setting_index(const core_setting *cs, const char *value);
 /* The row's value for what the database holds (NULL: no row): its name, or the value itself if the list does not know it. */
 const char *core_setting_name(const core_setting *cs, const char *stored);
 /* The value after `stored` in the list, d steps on. */
@@ -132,13 +144,15 @@ const char *core_setting_step(const core_setting *cs, const char *stored, int d)
  * its own, else that one. Core is greyed where the shelf has one core (and on
  * PICO-8); Display (the DS's fill), Shader and Palette are there only where
  * they mean something, as in the in-game menu. */
-typedef enum { GO_CORE, GO_DISPLAY, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE,
+typedef enum { GO_CORE, GO_DISPLAY, GO_RES, GO_EDGE, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE,
                GO_ROWS } go_row;
 
 /* Each value NULL for the shelf's default, else the game's own label. */
 typedef struct {
 	const char *core;     bool core_live;   /* a shelf with more than one core */
 	const char *dmode;    bool nds;         /* the DS: the mode row is Layout */
+	const char *res;      bool res_shown;   /* the system's Resolution (core_setting_res): N64, Dreamcast, PSP, PS1 on the RG DS/GKD */
+	const char *edge;     bool edge_shown;  /* N64's Edge Coverage (core_setting_other) */
 	const char *fill;     bool fill_shown;  /* the DS's Display, where the panel has more than one */
 	const char *shader;   bool shaders;     /* a list to pick from */
 	const char *governor; bool governors;   /* the launcher sets one (H700 family, plorpos-6u0z) */
@@ -160,7 +174,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids);
 
 typedef enum {
 	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_DISC,
-	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_CORESET, GM_CORESET2, GM_RESET, GM_QUIT,
+	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_QUIT,
 	GM_ROWS
 } gm_row;
 
@@ -173,7 +187,6 @@ typedef struct {
 	bool        shaders;  /* a list to pick from - the GKD's, never a Brick's */
 	const char *palette;  /* this game's palette; NULL: not a Game Boy game (plorpos-gkd.76) */
 	const char *stylus;   /* "Left Stick"|"Right Stick"; NULL: not a DS game on a unit with two sticks (plorpos-reo.21.7) */
-	const char *coreset_label[2], *coreset_value[2]; /* the system's core settings (core_setting_for); NULL: none */
 	const char *disc;     /* "Disc N"; NULL: not an .m3u, or nothing to swap (plorpos-gkd.47) */
 	int         earned;
 	int         total;    /* 0: this game has no achievement set */

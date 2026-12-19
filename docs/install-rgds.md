@@ -126,7 +126,7 @@ with no authorisation. It stays on across restarts until you turn it off.
 
 Shared notes: [guide](guide.md#nintendo-64). Bonus systems: most games run at
 full speed, the heaviest may not (God of War on the PSP about 32 fps). No
-rewind. **Resolution** in the in-game menu steps down for speed.
+rewind. **Resolution** (game shelf X menu > Game Overrides, or shelf menu > Defaults) steps down for speed.
 
 ### Ports
 
