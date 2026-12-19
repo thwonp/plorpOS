@@ -94,7 +94,7 @@ def dpad_keys():
 DPAD_W, DPAD_U, DPAD_V = .15, .115, .431   # group width / body width, centre
 
 ASPECT = 470 / 195
-BW = 560
+BW = 512
 BH = BW / ASPECT
 X0, Y0 = 320 - BW / 2, 298 - BH / 2
 

@@ -63,7 +63,7 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig
+         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -975,6 +975,10 @@ build-native/gpufloor-check: tools/gpufloor-check.c src/gpufloor.c src/gpufloor.
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -DPLATFORM_GKD \
 	      -o $@ tools/gpufloor-check.c src/gpufloor.c
+
+# Portrait widening stretches columns x=55 / x=584 of every classic card: they must be flat.
+check-cardslice:
+	@python3 tools/cardslice-check.py
 
 # System Order over the shipped systems.cfg (plorpos-xpt.9).
 check-sysorder: build-native/sysorder-check
