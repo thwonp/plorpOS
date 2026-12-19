@@ -122,8 +122,8 @@ is in the [main guide](docs/guide.md).
 
 - BIOS files go loose in `Bios/`, except the Dreamcast's (`Bios/dc/`).
 - Nintendo 64, Dreamcast and PSP are bonus systems: most games run at full
-  speed, the heaviest may not. **Resolution** in the in-game menu steps down
-  for speed.
+  speed, the heaviest may not. **Resolution** (game shelf X menu > Game Overrides, or
+  shelf menu > Defaults) steps down for speed.
 - Dreamcast works without a BIOS (a built-in one takes over). Each game gets
   its own memory card in `Saves/Dreamcast/`, named by the disc's ID.
 - PSP saves go in `Saves/PSP/` (a PSP's `PSP/SAVEDATA`, so saves copy straight

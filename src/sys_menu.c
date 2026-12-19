@@ -365,6 +365,9 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	ids[n] = SD_CORE;    out[n++] = (menu_row){ "Core", u->engine ? u->engine : b->b, u->engine != NULL };
 	/* A port draws itself: no mode or shader of the launcher's ever reaches it. */
 	if (!u->ports) { ids[n] = SD_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", u->dmode, true }; }
+	/* N64, Dreamcast, PSP and the RG DS/GKD's PS1: the core's render size, read at the game's next launch. */
+	if (u->res) { ids[n] = SD_RES; out[n++] = (menu_row){ "Resolution", u->res, true }; }
+	if (u->edge) { ids[n] = SD_EDGE; out[n++] = (menu_row){ "Edge Coverage", u->edge, true }; }
 	/* The DS's Display, only where the panel has more than one. */
 	if (u->fill) { ids[n] = SD_FILL; out[n++] = (menu_row){ "Display", u->fill, true }; }
 #if defined(PLATFORM_RGDS)
@@ -380,8 +383,6 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	if (u->governor) { ids[n] = SD_GOVERNOR; out[n++] = (menu_row){ "Governor", u->governor, true }; }
 	if (u->overrides) { ids[n] = SD_HOTKEYS; out[n++] = (menu_row){ "Hotkeys", NULL, true }; }
 	if (u->palette)   { ids[n] = SD_PALETTE; out[n++] = (menu_row){ "Palette", u->palette, true }; }
-	for (int i = 0; i < 2; i++)
-		if (u->coreset_label[i]) { ids[n] = (sd_row)(SD_CORESET + i); out[n++] = (menu_row){ u->coreset_label[i], u->coreset_value[i], true }; }
 	return n;
 }
 
@@ -426,11 +427,11 @@ int sys_menu_reset_build(const sys_ui *u, const int *count, menu_row *out, sr_ro
                          menu_bufs *b, const char **heading)
 {
 	static const char *const L[SR_ROWS] = {
-		"Core", "Display Mode", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments"
+		"Core", "Display Mode", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments", "Resolution"
 	};
 	/* A kind that can never be set here is left out, unless a card from
 	 * another build or an older one left rows of it behind. */
-	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, u->governor != NULL, true, u->palette != NULL, true };
+	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL };
 	int n = 0, k;
 
 	/* A shelf diatom does not play (Ports) resets its games' governors only. */

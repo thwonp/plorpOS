@@ -132,7 +132,7 @@ full speed, the heaviest may not. No rewind.
 
 - While an N64 game runs, the GPU is held at its top clock; it is released
   when the game quits.
-- **Resolution** in the in-game menu steps down for speed.
+- **Resolution** (game shelf X menu > Game Overrides, or shelf menu > Defaults) steps down for speed.
 
 ### Native PICO-8
 

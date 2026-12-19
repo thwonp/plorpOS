@@ -94,7 +94,7 @@ not the PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
   a new game stutters briefly for its first minute. After that they load from
   the device's own `.userdata/` (not synced) at once.
 - Dreamcast starts at 320x240, half its own resolution: the GPU can't keep
-  up at full resolution. **Resolution** in the in-game menu can raise it.
+  up at full resolution. **Resolution** (game shelf X menu > Game Overrides, or shelf menu > Defaults) can raise it.
 - Heavy N64, Dreamcast and PSP games may run below full speed.
 
 # Adding Content

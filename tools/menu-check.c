@@ -641,13 +641,35 @@ static void system_menu(void)
 		   "Governor between Shader and Hotkeys");
 		u.governor = NULL;
 
-		/* A system's core setting (plorpos-0spp.27, .18): the last row. */
-		u.coreset_label[0] = "Resolution (next launch)"; u.coreset_value[0] = "Native";
-		u.coreset_label[1] = "Edge Coverage (next launch)"; u.coreset_value[1] = "Off";
+		/* A system's core settings (plorpos-0spp.27, .18, .27 follow-up): directly under Display Mode, Resolution
+		 * then Edge Coverage, and no "(next launch)" - nothing is running when they are edited. */
+		u.res = "Native"; u.edge = "Off";
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
-		ck(n == 6 && ids[4] == SD_CORESET && ids[5] == SD_CORESET2 && rows[5].live && !strcmp(val(&rows[5]), "Off"),
-		   "a Nintendo 64 shelf's Resolution and Edge Coverage, last");
-		u.coreset_label[0] = u.coreset_label[1] = u.coreset_value[0] = u.coreset_value[1] = NULL;
+		ck(n == 6 && ids[1] == SD_DISPLAY && ids[2] == SD_RES && ids[3] == SD_EDGE && ids[4] == SD_SHADER &&
+		   rows[2].live && !strcmp(rows[2].label, "Resolution") && !strcmp(val(&rows[2]), "Native") &&
+		   rows[3].live && !strcmp(rows[3].label, "Edge Coverage") && !strcmp(val(&rows[3]), "Off"),
+		   "a Nintendo 64 shelf's Resolution and Edge Coverage sit under Display Mode");
+		u.edge = NULL; u.res = "640x480";
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(n == 5 && ids[2] == SD_RES && ids[3] == SD_SHADER, "a Dreamcast/PSP shelf has Resolution alone");
+		u.nds = true; u.fill = "Stretch"; u.res = "Native";
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(ids[1] == SD_DISPLAY && ids[2] == SD_RES && ids[3] == SD_FILL, "PS1 on the RG DS: Resolution directly under Layout");
+		u.nds = false; u.fill = NULL;
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		for (int i = 0; i < n; i++) ck(!strstr(rows[i].label, "next launch"), "no row says (next launch)");
+		u.res = NULL;
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(n == 4 && ids[2] == SD_SHADER, "no Resolution row on a shelf whose core has none");
+		{
+			sr_row rids[SR_MENU_ROWS];
+			int cnt[SR_ROWS] = { 0 };
+
+			cnt[SR_RES] = 2;
+			n = sys_menu_reset_build(&u, cnt, rows, rids, &b, &heading);
+			ck(rids[n - 1] == SR_RES && !strcmp(rows[n - 1].label, "Resolution") && !strcmp(val(&rows[n - 1]), "2"),
+			   "Reset Overrides lists a game's own Resolution/Edge Coverage while any is left");
+		}
 	}
 
 	/* The core settings: what a database row says, and the step to the next. */
@@ -669,6 +691,45 @@ static void system_menu(void)
 		ck(!strcmp(core_setting_step(n64, NULL, 1), "enabled") && !strcmp(core_setting_step(n64, "enabled", 1), "disabled"),
 		   "and turns over");
 		ck(!strcmp(core_setting_name(n64, "auto"), "auto"), "an Auto set by hand still reads as itself");
+		ck(core_setting_res("N64") == core_setting_for("N64", 0) && core_setting_res("N64")->res &&
+		   core_setting_other("N64") == n64 && !n64->res && !core_setting_other("DC") && !core_setting_other("PSP") &&
+		   core_setting_res("DC") == dc && core_setting_res("PSP") == psp && !core_setting_res("NES") &&
+		   !core_setting_res(NULL), "Resolution on N64/DC/PSP; Edge Coverage on N64 only");
+		ck(!strcmp(core_setting_res("N64")->label, "Resolution") && !strcmp(n64->label, "Edge Coverage"),
+		   "labels carry no (next launch)");
+	}
+
+	/* A game's own value, and the order a launch applies them (plorpos-0spp.27 follow-up). */
+	{
+		const core_setting *dc = core_setting_res("DC"), *n64r = core_setting_res("N64"), *n64e = core_setting_other("N64");
+		char o[96] = "keep";
+		/* What the core ends up with: the launch sends the shelf's rows (or the built-in value when there are none),
+		 * then the game's own - the last SETOPT/--core-option for a key wins. */
+		struct { char key[40]; char val[24]; } cur = { "", "" };
+		const char *game[] = { NULL, "320x240", "1280x960" };
+		const char *shelf[] = { NULL, "960x720" };
+		const char *want[3][2] = { { "640x480", "960x720" }, { "320x240", "320x240" }, { "640x480", "960x720" } };
+
+		printf("game resolution precedence:\n");
+		for (int g = 0; g < 3; g++)
+			for (int sh = 0; sh < 2; sh++) {
+				const char *eq;
+
+				snprintf(cur.val, sizeof cur.val, "%s", dc->dflt);             /* built-in */
+				if (shelf[sh]) snprintf(cur.val, sizeof cur.val, "%s", shelf[sh]);   /* shelf default */
+				if (core_setting_game_opt(dc, game[g], o, sizeof o) && (eq = strchr(o, '=')))
+					snprintf(cur.val, sizeof cur.val, "%s", eq + 1);              /* per-game */
+				ck(!strcmp(cur.val, want[g][sh]), "game beats shelf default beats built-in; a value off the list is ignored");
+			}
+		ck(core_setting_game_opt(dc, "320x240", o, sizeof o) && !strcmp(o, "reicast_internal_resolution=320x240"),
+		   "Dreamcast: the core's own option name and value");
+		ck(core_setting_game_opt(n64r, "2", o, sizeof o) && !strcmp(o, "arq_n64_resolution=2"), "N64 Resolution: a global-tag key");
+		ck(core_setting_game_opt(n64e, "enabled", o, sizeof o) && !strcmp(o, "arq_n64_gl_coverage=enabled"), "N64 Edge Coverage");
+		strcpy(o, "keep");
+		ck(!core_setting_game_opt(dc, NULL, o, sizeof o) && !core_setting_game_opt(dc, "", o, sizeof o) &&
+		   !core_setting_game_opt(n64e, "2", o, sizeof o) && !strcmp(o, "keep"), "no row, empty or foreign value: nothing sent");
+		ck(core_setting_index(dc, "640x480") == 1 && core_setting_index(dc, NULL) == -1 && core_setting_index(NULL, "x") == -1,
+		   "index into the list, -1 for default");
 	}
 
 	/* The governor table (plorpos-6u0z): ondemand where every core measured
@@ -1208,6 +1269,21 @@ static void game_overrides(void)
 	   "Layout, then Display");
 
 	memset(&u, 0, sizeof u);
+	u.dmode = "Aspect"; u.res_shown = true; u.edge_shown = true; u.edge = "On";
+	n = go_rows(&u, rows, ids);
+	printf("game overrides, an N64 game:\n");
+	ck(n == 5 && ids[1] == GO_DISPLAY && ids[2] == GO_RES && ids[3] == GO_EDGE && ids[4] == GO_HOTKEYS &&
+	   !strcmp(rows[2].label, "Resolution") && !strcmp(rows[2].value, GO_DEFAULT) && rows[2].live &&
+	   !strcmp(rows[3].label, "Edge Coverage") && !strcmp(rows[3].value, "On"),
+	   "Resolution, Edge Coverage under Display Mode; Shelf Default until the game has its own");
+	u.edge_shown = false; u.res = "2x";
+	n = go_rows(&u, rows, ids);
+	ck(n == 4 && ids[2] == GO_RES && !strcmp(rows[2].value, "2x"), "a Dreamcast/PSP game: Resolution alone, its own value");
+	u.res_shown = false;
+	n = go_rows(&u, rows, ids);
+	ck(n == 3, "no Resolution on a shelf without one");
+
+	memset(&u, 0, sizeof u);
 	u.turbo = true;
 	n = go_rows(&u, rows, ids);
 	printf("game overrides, a game with its own turbo only:\n");
@@ -1248,19 +1324,16 @@ static void ingame_rows(void)
 	u.dmode = "Native"; u.earned = 12; u.total = 40;
 	u.nds = false; u.fill = NULL;
 	u.shader = "Real LCD"; u.shaders = true; u.palette = "GB Pocket";
-	u.disc = "Disc 2"; u.stylus = NULL; u.coreset_label[0] = u.coreset_label[1] = u.coreset_value[0] = u.coreset_value[1] = NULL;
+	u.disc = "Disc 2"; u.stylus = NULL;
 	n = gm_rows(&u, rows, &b);
 
 	printf("in-game menu, a game with a set:\n");
 	ck(n == GM_ROWS, "every row is built");
-	ck(GM_STYLUS == GM_HOTKEYS + 1 && GM_CORESET == GM_STYLUS + 1 && GM_CORESET2 == GM_CORESET + 1 && GM_RESET == GM_CORESET2 + 1 && !rows[GM_STYLUS].live,
-	   "Stylus Stick, then the core's setting, sit between Hotkeys and Reset, passed over when they do not apply");
-	ck(!rows[GM_CORESET].live, "no core setting on most systems");
-	u.coreset_label[0] = "Resolution (next launch)"; u.coreset_value[0] = "640x480";
-	gm_rows(&u, rows, &b);
-	ck(rows[GM_CORESET].live && !strcmp(rows[GM_CORESET].label, "Resolution (next launch)") &&
-	   !strcmp(val(&rows[GM_CORESET]), "640x480"), "a Dreamcast game's Resolution says so and is a stop");
-	u.coreset_label[0] = u.coreset_label[1] = u.coreset_value[0] = u.coreset_value[1] = NULL;
+	ck(GM_STYLUS == GM_HOTKEYS + 1 && GM_RESET == GM_STYLUS + 1 && !rows[GM_STYLUS].live,
+	   "Stylus Stick sits between Hotkeys and Reset, passed over when it does not apply");
+	for (k = 0; k < n; k++)
+		ck(!strstr(rows[k].label, "Resolution") && !strstr(rows[k].label, "Edge") && !strstr(rows[k].label, "next launch"),
+		   "no in-game row is a core graphics setting or says (next launch)");
 	u.stylus = "Right Stick";
 	gm_rows(&u, rows, &b);
 	ck(rows[GM_STYLUS].live && !strcmp(val(&rows[GM_STYLUS]), "Right Stick"), "and says which stick when it does");
@@ -1302,7 +1375,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[GM_HOTKEYS].label, "Hotkeys"), "Hotkeys is there");
 	ck(rows[GM_HOTKEYS].live, "and is reachable");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 4, "every row but Stylus Stick, the core's settings and the DS's Display (not a DS game) is a stop");
+	ck(k == GM_ROWS - 2, "every row but Stylus Stick and the DS's Display (not a DS game) is a stop");
 
 	u.earned = 0; u.total = 0;
 	n = gm_rows(&u, rows, &b);
@@ -1310,7 +1383,7 @@ static void ingame_rows(void)
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "none"), "Achievements says none");
 	ck(!rows[GM_CHEEVOS].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 5, "so the cursor steps over it");
+	ck(k == GM_ROWS - 3, "so the cursor steps over it");
 	ck(!holds(got, k, GM_CHEEVOS), "and never rests on it");
 	ck(holds(got, k, GM_QUIT) && holds(got, k, GM_CONTINUE),
 	   "the rows either side of it still work");
@@ -1342,7 +1415,7 @@ static void ingame_rows(void)
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 7, "Display (the DS's), Shader, Palette, Disc, Stylus Stick and the core's settings are not drawn at all");
+		ck(m == GM_ROWS - 5, "Display (the DS's), Shader, Palette, Disc, Stylus Stick are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1359,14 +1432,14 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_PALETTE &&
+		ck(m == GM_ROWS - 3 && ids[GM_PALETTE - 1] == GM_PALETTE &&
 		   ids[GM_DISC - 1] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Disc");
 
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_DISC &&
+		ck(m == GM_ROWS - 3 && ids[GM_PALETTE - 1] == GM_DISC &&
 		   !strcmp(rows[GM_PALETTE - 1].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
 	}

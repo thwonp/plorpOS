@@ -171,7 +171,7 @@ static inline sm_row sm_row_at(bool reset, int i) { return (sm_row)(!reset && i 
  * than one; Palette a Game Boy shelf's; Hotkeys (Turbo Assignments inside it,
  * plorpos-5tm.26) only where diatom plays. sys_menu_defaults_build says which
  * rows are there. */
-typedef enum { SD_CORE, SD_DISPLAY, SD_FILL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE, SD_CORESET, SD_CORESET2,
+typedef enum { SD_CORE, SD_DISPLAY, SD_RES, SD_EDGE, SD_FILL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE,
                SD_ROWS } sd_row;
 
 /* The CPU governor a game plays at (plorpos-6u0z): the H700 family pinned
@@ -189,7 +189,7 @@ int     gov_find(const char *name);   /* -1 for a name not in GOV_NAME */
 /* Reset Overrides (plorpos-bn9.3): one row per kind of per-game setting,
  * each with how many games on the shelf have one. Display covers the DS's
  * fill and swap too, Hotkeys the Button Mapping. */
-typedef enum { SR_CORE, SR_DISPLAY, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO,
+typedef enum { SR_CORE, SR_DISPLAY, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES,
                SR_ROWS,
                SR_ALL = SR_ROWS   /* Reset All, the top row (plorpos-bn9.24): every kind at once */
 } sr_row;
@@ -351,7 +351,8 @@ typedef struct {
 	 * the same, as on the Brick (plorpos-6ei.13, .17). */
 	bool        nds;
 	const char *palette;     /* a Game Boy shelf's Default Palette; NULL elsewhere */
-	const char *coreset_label[2], *coreset_value[2];   /* the core's setting the player may change (game_menu.h core_setting); NULL elsewhere */
+	const char *res;         /* the shelf's Resolution (game_menu.h core_setting_res); NULL elsewhere */
+	const char *edge;        /* N64's Edge Coverage (core_setting_other); NULL elsewhere */
 	bool        overrides;   /* diatom plays this shelf: Reset Overrides, Hotkeys and Turbo are listed */
 	bool        ports;       /* Ports: run natively, so no Display Mode or Shader in its Defaults */
 	bool        core_game;   /* a game here can pick its own core (main.c ALT_CORES; not PICO-8) */
