@@ -279,6 +279,8 @@ void musec_on_arrive(void (*fn)(const char *sink));
 /* The queue's track `i` in PLAY order - shuffled, the i-th to be heard -
  * relative to the music root, or NULL past either end. */
 const char *musec_track(int i);
+/* Changes when the queue is replaced, including same-length replacements. */
+unsigned musec_queue_generation(void);
 
 /* What plays when this track finishes, or NULL when that is nothing or not yet
  * decided - see muq_upcoming. For "Next:", which has to follow the mode. */

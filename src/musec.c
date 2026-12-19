@@ -46,6 +46,7 @@ static int     g_art_head, g_art_n;
 
 static char  **g_q;                 /* the queue, relative paths, ours */
 static int     g_qn;
+static unsigned g_queue_generation;
 static muq     g_order;             /* which of them plays when: the mode */
 static muq_mode g_mode = MUQ_IN_ORDER;
 static int     g_pending;           /* a PLAY waiting for the connection */
@@ -995,6 +996,7 @@ static void queue_set(const char *const *paths, int n, int start, double at, boo
 {
 	int i, k = 0;
 
+	g_queue_generation++;
 	for (i = 0; i < g_qn; i++) free(g_q[i]);
 	free(g_q);
 	g_q = calloc((size_t)(n > 0 ? n : 1), sizeof *g_q);
@@ -1582,6 +1584,11 @@ bool musec_artist_take(char *dir, size_t dn, char *name, size_t nn)
 	g_art_head = (g_art_head + 1) % ARTIST_RING;
 	g_art_n--;
 	return true;
+}
+
+unsigned musec_queue_generation(void)
+{
+	return g_queue_generation;
 }
 
 const char *musec_track(int i)
