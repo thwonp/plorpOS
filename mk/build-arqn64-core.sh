@@ -15,7 +15,7 @@
 #                                                  sync-mounted card (a cold first exit took 18-26 s): the compile
 #                                                  thread is paused at the first gglDestroyProgram and resumed by the
 #                                                  next gglCreateProgram (plorpos-0spp.33)
-# The first two are offered upstream; drop them when a release has them. Release build as upstream's package/cores/build.sh
+# The first two are meant to go upstream once they are stable (not offered yet); drop them if a release has them. Release build as upstream's package/cores/build.sh
 # (GPU renderer on GLES, aarch64 JIT), zlib built in, stripped, in the tortos-toolchain image plus a host compiler
 # (mk/toolchain-arqn64.Dockerfile). GPL-2.0-or-later (THIRD-PARTY-LICENSES.md). Installed to vendor/cores-brick.
 #
