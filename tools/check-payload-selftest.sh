@@ -22,9 +22,11 @@ printf 'sys|Nintendo 64|arq_n64\nsys|Dreamcast|flycastrophe\nsys|PSP|ppsspp\n' |
 for f in tortos.elf diatom tailscaled syncthing; do echo "$f" >"$P/$f"; done
 for f in compat.ini font_atlas.zim ppge_atlas.zim gamecontrollerdb.txt flash0/f lang/l shaders/s; do echo "$f" >"$V/ppsspp-assets/$f"; done
 mkdir -p "$C/Bios"; cp -r "$V/ppsspp-assets" "$C/Bios/PPSSPP"
+mkdir -p "$P/lib" "$P/lib32"; echo "libSDL2 SDL_PANEL_CCW" >"$P/lib/libSDL2-2.0.so.0"; echo "libSDL2 SDL_PANEL_CCW 32" >"$P/lib32/libSDL2-2.0.so.0"
 sha() { sha256sum "$P/cores/${1}_libretro.so" | cut -d' ' -f1; }
 export RC_DIR=$T/rc MK_DIR=$T/mk WORK=$T/work DIATOM_ELF_h700=$P/diatom
 export SHA_ARQN64=$(sha arq_n64) SHA_FLYCASTROPHE=$(sha flycastrophe) SHA_PPSSPP=$(sha ppsspp)
+export SHA_SDL_H700=$(sha256sum "$P/lib/libSDL2-2.0.so.0" | cut -d' ' -f1)
 export SHA_POKEDAISY_DS=$(sha pokedaisy_ds) SHA_DSPERATE_BRICK=$(sha dsperate) SHA_FAKE08=$(sha dsperate)
 
 echo "check-payload self-test"
@@ -33,9 +35,19 @@ echo corrupt >>"$P/cores/dsperate_libretro.so"
 expect 1 "corrupted core fails" "$CHK" h700="$C"
 cp "$V/cores-brick/dsperate_libretro.so" "$P/cores/"
 expect 0 "restored payload passes again" "$CHK" h700="$C"
+cp "$P/lib/libSDL2-2.0.so.0" "$T/sdl.good"; echo "libSDL2 stale" >"$P/lib/libSDL2-2.0.so.0"
+expect 1 "stale/unpatched h700 SDL (no SDL_PANEL_CCW, wrong pin) fails" "$CHK" h700="$C"
+cp "$T/sdl.good" "$P/lib/libSDL2-2.0.so.0"
+echo "lib32 stale" >"$P/lib32/libSDL2-2.0.so.0"
+expect 1 "h700 lib32 SDL without SDL_PANEL_CCW fails" "$CHK" h700="$C"
+echo "libSDL2 SDL_PANEL_CCW 32" >"$P/lib32/libSDL2-2.0.so.0"
+echo "libSDL2 SDL_PANEL_CCW but not the pinned build" >"$P/lib/libSDL2-2.0.so.0"
+expect 1 "h700 SDL with PANEL but off the pin fails" "$CHK" h700="$C"
+cp "$T/sdl.good" "$P/lib/libSDL2-2.0.so.0"
+expect 0 "good SDL restored passes" "$CHK" h700="$C"
 sed -i '/Dreamcast/d' "$P/systems.cfg"
 expect 1 "dropped shelf fails" "$CHK" h700="$C"
-rm -rf "$T/rc/vendor"; unset SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08
+rm -rf "$T/rc/vendor"; unset SHA_SDL_H700 SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08
 # every pin must parse from the real mk/: exit 1 (artifact missing), never 2 (no pin)
 MK_DIR=$ROOT/mk expect 1 "all pins parse from mk/" "$CHK" h700="$T/none"
 [ $FAIL = 0 ] && echo "ok: check-payload self-test passed" || { echo "check-payload self-test FAILED" >&2; exit 1; }

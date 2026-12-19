@@ -24,7 +24,7 @@ W=$R/build/$PORT/tailscale-src
 F=$DL/tailscale-$VER.tar.gz
 KEEP=cli,osrouter,nattraversal,udptransport,dns,linuxdnsfight,iptables,portmapper,ipnbus,health,useroutes,netstack
 case $PORT in
-gkd) KEEP=$KEEP,outboundproxy ;;
+gkd | gkdb) KEEP=$KEEP,outboundproxy ;;   # gkdb is PLATFORM_GKD too: it needs the userspace proxy build (v2.0.1 shipped it)
 rotate | rgds) KEEP=$KEEP,resolved ;;
 esac
 O=$R/build/$PORT
