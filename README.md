@@ -108,7 +108,7 @@ is in the [main guide](docs/guide.md).
 | Sega Genesis | `Roms/Genesis` | `.md` `.gen` `.bin` `.smd` `.32x` `.zip` | PicoDrive | - |
 | Sega 32X | `Roms/Genesis` or `Roms/32X` | `.32x` `.zip` | PicoDrive | - |
 | Sega CD | `Roms/Genesis` or `Roms/Sega CD` | `.chd` `.cue` `.m3u` | PicoDrive | `bios_CD_U.bin`, `bios_CD_E.bin`, `bios_CD_J.bin` |
-| Sega Saturn | `Roms/Saturn` | `.chd` `.cue` `.iso` `.ccd` `.mds` `.m3u` | Yabanjin (not on the Miyoo Flip or RG Nano) | `sega_101.bin` (Japan) or `mpr-17933.bin` (USA/Europe), required; the core picks by the disc's region and falls back to the other |
+| Sega Saturn | `Roms/Saturn` | `.chd` `.cue` `.iso` `.ccd` `.mds` `.m3u` | Yabanjin (not on the Miyoo Flip or RG Nano) | A real BIOS is required: `sega_101.bin` (Japan) or `mpr-17933.bin` (USA/Europe). The core picks by the disc's region and falls back to the other; a single BIOS of either region, or any of them renamed `saturn_bios.bin`, also works |
 | Sega Dreamcast | `Roms/Dreamcast` | `.chd` `.gdi` `.cdi` `.cue` `.m3u` | Flycastrophe (every device but the Miyoo Mini Flip and RG Nano). Heaviest games may run below full speed | None needed: `dc_boot.bin` and `dc_flash.bin` in `Bios/dc/` are used if present |
 | Sega Master System | `Roms/Master System` | `.sms` `.zip` | PicoDrive | - |
 | Sega Game Gear | `Roms/Game Gear` | `.gg` `.zip` | PicoDrive | - |

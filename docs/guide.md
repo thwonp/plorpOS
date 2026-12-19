@@ -479,6 +479,18 @@ Hotkeys**).
   synced) and later starts are quick.
 - No rewind. Save states work.
 
+### Sega Saturn
+
+- `.chd`, `.cue`, `.iso`, `.ccd`, `.mds` or `.m3u` in `Roms/Saturn/`.
+- A real Saturn BIOS is required in `Bios/` (Yabanjin does not run a built-in
+  one). Either `sega_101.bin` (Japan) or `mpr-17933.bin` (USA/Europe) works: the
+  game's region picks the matching file, and the other one is used when it is
+  missing. One file of either region is enough. A BIOS of any region renamed
+  `saturn_bios.bin` is also accepted. If there is none, the core says which
+  names to add.
+- On every device but the Mini Flip and RG Nano.
+- Button defaults are in the Controls section above.
+
 ### Dreamcast
 
 - `.chd`, `.gdi`, `.cdi`, `.cue` or `.m3u` in `Roms/Dreamcast/`.
