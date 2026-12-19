@@ -54,6 +54,11 @@ DL=${DL:-/tmp/tortos-h700-sysroot-dl}   # outside any git tree: the SDL patch is
 
 SDL_VER=2.30.8
 SDL_SHA=380c295ea76b9bd72d90075793971c8bcb232ba0a69a9b14da4ae8f603350058
+# sha256 of the stripped libSDL2-2.0.so.0 this script builds (SDL 2.30.8 + mk/patches/sdl2-h700.patch, the
+# tortos-toolchain image): reproducible, identical to the v2.0.1 release's (md5 fa9ce946). tools/check-payload.sh
+# reads it: an h700 payload whose SDL is not this one (a stale or unpatched sysroot-h700: no SDL_PANEL_CCW, the
+# RG28XX shelf drawn unturned) fails the release. Re-pin here when the image or the patch changes on purpose.
+SDL_OUT_SHA=e24c2fa0811d7ea082f92fba212d383ed87484bcc42bedcd5e72fea145559daa
 IMG_VER=2.6.3
 IMG_SHA=931c9be5bf1d7c8fae9b7dc157828b7eee874e23c7f24b44ba7eff6b4836312c
 TTF_VER=2.20.2
@@ -182,6 +187,9 @@ for l in libSDL2-2.0.so.0 libSDL2_image-2.0.so.0 libSDL2_ttf-2.0.so.0 \
 done
 EOF
 
+got=$(shasum -a 256 "$OUT/usr/lib/libSDL2-2.0.so.0" | cut -d' ' -f1)
+[ "$got" = "$SDL_OUT_SHA" ] || { echo "!! libSDL2 sha256 $got, expected $SDL_OUT_SHA (toolchain image or patch changed? verify, then re-pin SDL_OUT_SHA)" >&2; exit 1; }
+grep -aq SDL_PANEL_CCW "$OUT/usr/lib/libSDL2-2.0.so.0" || { echo "!! libSDL2 has no SDL_PANEL_CCW: mk/patches/sdl2-h700.patch did not take" >&2; exit 1; }
 # BaseOS is glibc 2.35 and the bullseye image cannot emit newer than 2.31;
 # check anyway, as fbneo's script does, so a toolchain change cannot slip by.
 for l in libSDL2-2.0.so.0 libSDL2_image-2.0.so.0 libSDL2_ttf-2.0.so.0 \

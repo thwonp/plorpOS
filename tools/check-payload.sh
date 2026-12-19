@@ -15,7 +15,7 @@
 #   MK_DIR      mk/ of the plorpOS tree whose build scripts hold the pins                   [$RC_DIR/mk]
 #               Pins are READ from the build scripts (arqn64, flycastrophe, ppsspp, fake08, pokedaisy-ds,
 #               dsperate, dsperate-brick), so a re-pin there is picked up here.
-#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK   override a pin
+#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700   override a pin
 #   KEEP=1      keep the unpacked tree under $WORK
 #   WORK        scratch (default ~/.cache/payload-check; NOT /tmp: it is tmpfs)
 # The Nano zip (PORT nano) is not laid out like a regular payload: only its negative checks run;
@@ -36,8 +36,10 @@ SHA_FLYCASTROPHE=${SHA_FLYCASTROPHE:-$(mkpin build-flycastrophe-core.sh)}
 SHA_PPSSPP=${SHA_PPSSPP:-$(mkpin build-ppsspp-core.sh)}
 SHA_FAKE08=${SHA_FAKE08:-$(mkpin build-fake08.sh)}
 SHA_POKEDAISY_DS=${SHA_POKEDAISY_DS:-$(mkpin build-pokedaisy-ds-core.sh)}  # one build; payload.sh takes it from vendor/cores-brick on every port
+SDLPIN=$(sed -n 's/^SDL_OUT_SHA=\([0-9a-f]\{64\}\).*/\1/p' "$MK_DIR/fetch-h700-sysroot.sh" 2>/dev/null | head -1)
+SHA_SDL_H700=${SHA_SDL_H700:-$SDLPIN}                                   # h700 lib/libSDL2-2.0.so.0 (mk/fetch-h700-sysroot.sh builds it; a checkout's sysroot copy can be stale)
 SHA_DSPERATE_BRICK=${SHA_DSPERATE_BRICK:-$(mkpin build-dsperate-brick.sh)}  # v4.6.0-lr.1 glibc 2.29, no PGO: the DS shelf core of EVERY port (plorpos-me11.6)
-for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK; do
+for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700; do
 	echo "${!v}" | grep -qE '^[0-9a-f]{64}$' || { echo "check-payload: no valid pin for $v (MK_DIR=$MK_DIR); fix MK_DIR or set $v" >&2; exit 2; }
 done
 ROTATE_MIN_MB=${ROTATE_MIN_MB:-115}   # the Rotate update zip is expected ~136 MB (26.1.6 mesa debs + portsmesa.tar.xz inside; no 25.0.7 debs since 2.0.2)
@@ -208,6 +210,19 @@ for arg in "$@"; do
 	else [ -f "$P/tortos.elf" ] && ok "launcher tortos.elf present" || bad "no launcher plorpOS/tortos.elf"; fi
 	if [ "$PORT" != miyoominiflip ] && [ "$PORT" != nano ]; then
 		for f in tailscaled syncthing; do [ -f "$P/$f" ] && ok "$f present" || bad "$f missing"; done
+	fi
+
+	# ---- H700: the patched SDL (RG28XX turned panel) -------------------------
+	# sysroot-h700 is gitignored and copied between checkouts; a stale one ships an SDL without
+	# SDL_PANEL_CCW and the RG28XX shelf is drawn unturned. Exact pin + string check.
+	if [ "$PORT" = h700 ]; then
+		for l in lib/libSDL2-2.0.so.0 lib32/libSDL2-2.0.so.0; do
+			if [ ! -f "$P/$l" ]; then bad "$l missing from the h700 payload"
+			elif grep -aq SDL_PANEL_CCW "$P/$l"; then ok "$l has SDL_PANEL_CCW (RG28XX panel turn)"
+			else bad "$l has NO SDL_PANEL_CCW: stale/unpatched SDL (rebuild sysroot-h700: mk/fetch-h700-sysroot.sh; lib32: mk/build-sdl2-armhf.sh)"; fi
+		done
+		g=$(sha256sum "$P/lib/libSDL2-2.0.so.0" 2>/dev/null | cut -d' ' -f1)
+		[ "$g" = "$SHA_SDL_H700" ] && ok "lib/libSDL2-2.0.so.0 sha256 ${g:0:12}.. = pin" || bad "lib/libSDL2-2.0.so.0 sha256 ${g:-none} != pin $SHA_SDL_H700 (stale sysroot-h700?)"
 	fi
 
 	# ---- leftovers and junk -------------------------------------------------
