@@ -205,7 +205,7 @@ static bool slow(void)
 /* The decision first, always, with the very parameters of the start: without
  * it the start answers 400 as often as not. The playlist's segments need no
  * token, only the session's name, so the player is given none. */
-static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub, long start_ms,
+static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub,
                      vsrv_sess *s, char *url, size_t n, char *why, size_t wn)
 {
 	char base[256], prof[1400], *q = malloc(3000), *path = malloc(3100), *b = NULL;
@@ -221,11 +221,11 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 	net_urlencode(PROFILE, prof, sizeof prof);
 	snprintf(q, 3000, "hasMDE=1&path=%%2Flibrary%%2Fmetadata%%2F%ld&mediaIndex=%d&partIndex=0&protocol=hls&fastSeek=1"
 	         "&directPlay=0&directStream=1&directStreamAudio=1&videoResolution=%dx%d&maxVideoBitrate=%d"
-	         "&videoQuality=100&subtitles=%s&audioBoost=100&location=%s&offset=%ld"
+	         "&videoQuality=100&subtitles=%s&audioBoost=100&location=%s&offset=0"
 	         "&session=%s&X-Plex-Session-Identifier=%s&X-Plex-Client-Identifier=%s&X-Plex-Product=plorpOS"
 	         "&X-Plex-Platform=Chrome&X-Plex-Client-Profile-Extra=%s",
 	         key(id), mi, c->w, c->h, c->kbps, sub && !sub[0] ? "none" : "burn", local ? "lan" : "wan",
-	         start_ms / 1000, s->sid, s->sid, plex_client(), prof);
+	         s->sid, s->sid, plex_client(), prof);
 	snprintf(path, 3100, "/video/:/transcode/universal/decision?%s", q);
 	code = plex_call(path, &b, &len, 30);
 	if (code == 200 && b && container(b, len, &mc)) {

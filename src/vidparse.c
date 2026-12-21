@@ -107,12 +107,15 @@ bool vp_jf_item(jsv o, bool mixed, vid_item *it)
 	str(o, "Type", type, sizeof type);
 	str(o, "Id", it->id, sizeof it->id);
 	str(o, "LocationType", loc, sizeof loc);
-	if (!it->id[0] || !strcmp(loc, "Virtual")) return false;
+	if (!it->id[0]) return false;
 	if (!strcmp(type, "Movie")) it->kind = VK_MOVIE;
 	else if (!strcmp(type, "Series")) it->kind = VK_SHOW;
 	else if (!strcmp(type, "Season")) it->kind = VK_SEASON;
 	else if (!strcmp(type, "Episode")) it->kind = VK_EPISODE;
 	else return false;
+	/* An episode or film known but not there. A season is "virtual" merely
+	 * for having no folder of its own: it stays unless it is empty. */
+	if (!strcmp(loc, "Virtual") && (it->kind != VK_SEASON || num(o, "ChildCount") <= 0)) return false;
 	str(o, "Name", it->title, sizeof it->title);
 	it->year = (int)num(o, "ProductionYear");
 	it->dur_ms = (long)(num(o, "RunTimeTicks") / 10000);

@@ -56,7 +56,9 @@ typedef struct {
 	char proxy[96];      /* http proxy for it, "" none */
 	char session[64];    /* the server's name for this play, "" for a file */
 	bool converted;      /* the server is converting: one audio track, subtitles burned in */
-	long start_ms, dur_ms;
+	long start_ms;       /* where the player seeks to, on the item's own timeline (0: its beginning).
+	                      * A converted url is always the whole item too: nothing is offset. */
+	long dur_ms;
 	char sub[128];       /* a subtitle file to load beside it, "" none */
 	bool sub_on;         /* and show it from the start */
 } vid_play;

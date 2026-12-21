@@ -180,7 +180,7 @@ static bool slow(void) { return false; }
 
 /* Every subtitle burned in, by its index; MediaSourceId always, or the server
  * uses the first track whatever was asked. */
-static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub, long start_ms,
+static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub,
                      vsrv_sess *s, char *url, size_t n, char *why, size_t wn)
 {
 	char path[160], body[2000], base[256], err[48], *turl = NULL, *b = NULL;
@@ -192,7 +192,7 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 	(void)mi;
 	snprintf(path, sizeof path, "/Items/%s/PlaybackInfo?userId=%s", id, jellyfin_user_id());
 	snprintf(body, sizeof body,
-	         "{\"UserId\":\"%s\",\"MediaSourceId\":\"%s\",\"MaxStreamingBitrate\":%ld,\"StartTimeTicks\":%lld,"
+	         "{\"UserId\":\"%s\",\"MediaSourceId\":\"%s\",\"MaxStreamingBitrate\":%ld,"
 	         "\"SubtitleStreamIndex\":%d,\"EnableDirectPlay\":false,\"EnableDirectStream\":false,"
 	         "\"AllowVideoStreamCopy\":false,\"AllowAudioStreamCopy\":false,"
 	         "\"DeviceProfile\":{\"MaxStreamingBitrate\":%ld,\"DirectPlayProfiles\":[],"
@@ -206,7 +206,7 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 	         "{\"Format\":\"ass\",\"Method\":\"Encode\"},{\"Format\":\"ssa\",\"Method\":\"Encode\"},"
 	         "{\"Format\":\"vtt\",\"Method\":\"Encode\"},{\"Format\":\"pgssub\",\"Method\":\"Encode\"},"
 	         "{\"Format\":\"dvdsub\",\"Method\":\"Encode\"}]}}",
-	         jellyfin_user_id(), m->id, bps, (long long)start_ms * 10000, sub && sub[0] ? atoi(sub) : -1, bps, c->w, c->h);
+	         jellyfin_user_id(), m->id, bps, sub && sub[0] ? atoi(sub) : -1, bps, c->w, c->h);
 	code = jellyfin_call("POST", path, body, &b, &len, 30);
 	if (code != 200) goto out;
 	code = -1;
@@ -286,30 +286,38 @@ static int late(const char *id, vsrv_late what, long at_ms, long len_ms, long wh
  * Nothing follows the specials. */
 static int next(const char *id, vid_item *out)
 {
-	char path[260], show[48] = "", *b = NULL;
+	char path[400], show[48] = "", season[48] = "", *b = NULL;
 	vid_item me, *r = NULL;
 	jsv e;
-	int code, made = 0, got = 0, total = 0, i;
+	int code, made = 0, got = 0, total = 0, i, n;
 
 	snprintf(path, sizeof path, "/Items/%s?userId=%s", id, jellyfin_user_id());
 	if (get(path, &b, &e, &code, 15)) {
 		field(e, "SeriesId", show, sizeof show);
+		field(e, "SeasonId", season, sizeof season);
 		if (!vp_jf_item(e, false, &me) || !show[0]) code = 404;
 	}
 	free(b);
 	if (code != 200) return code;
-	snprintf(path, sizeof path, "/Shows/%s/Episodes?userId=%s&startItemId=%s&limit=12" ART, show, jellyfin_user_id(), id);
-	if ((code = listing(path, false, &r, &made, &got, &total)) == 200) {
-		code = 404;
-		for (i = 0; i < made; i++) {
+	/* Its own season first: a server with a large library took 2.8 s over a
+	 * whole show and 0.1 s over a season. The show is asked at a season's end. */
+	for (int whole = 0; whole < 2; whole++) {
+		if (!whole && !season[0]) continue;
+		n = snprintf(path, sizeof path, "/Shows/%s/Episodes?userId=%s&startItemId=%s&limit=12" ART, show, jellyfin_user_id(), id);
+		if (!whole) snprintf(path + n, sizeof path - n, "&seasonId=%s", season);
+		code = listing(path, false, &r, &made, &got, &total);
+		for (i = 0; code == 200 && i < made; i++) {
 			if (!strcmp(r[i].id, id) || (!me.season) != (!r[i].season)) continue;
 			*out = r[i];
-			code = 200;
-			break;
+			free(r);
+			return 200;
 		}
+		free(r);
+		r = NULL;
+		made = got = total = 0;
+		if (code != 200) return code;
 	}
-	free(r);
-	return code;
+	return 404;
 }
 
 static bool downloads(void)

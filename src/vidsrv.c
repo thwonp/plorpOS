@@ -1003,8 +1003,15 @@ static int sub_tracks(vsrv *v, const vp_media *m, const vp_sub *on, bool direct,
 }
 
 /* A conversion asked for, its media playlist's address in `url`. The session
- * is on record from the moment it may be running. */
-static int conv_open(vsrv *v, const char *id, const vp_media *m, int mi, const char *sub, long start_ms,
+ * is on record from the moment it may be running.
+ *
+ * It is never told a place to start from: both servers start wherever the
+ * first segment asked for is. Told one, Plex answers the segments before it
+ * with empty ones and then hangs when the first it made is asked for again,
+ * which is what a player opening the list and seeking does (71-100 s without
+ * a picture on the GKD, 4 s without a place); Jellyfin refuses segments whose
+ * address carries one. */
+static int conv_open(vsrv *v, const char *id, const vp_media *m, int mi, const char *sub,
                      vsrv_sess *s, char *url, size_t n, char *why, size_t wn, const volatile int *cancel)
 {
 	char *master = (char *)malloc(4096), *text = NULL, uri[2400];
@@ -1013,7 +1020,7 @@ static int conv_open(vsrv *v, const char *id, const vp_media *m, int mi, const c
 	why[0] = '\0';
 	memset(s, 0, sizeof *s);
 	if (!master) return -1;
-	code = v->o->open(id, m, mi, vid_caps(), sub, start_ms, s, master, 4096, why, wn);
+	code = v->o->open(id, m, mi, vid_caps(), sub, s, master, 4096, why, wn);
 	s->conv = true;
 	if (code == 200) {
 		live_add(v, s->sid);
@@ -1061,11 +1068,7 @@ static void do_play(vsrv *v, vjob *j)
 		vsrv_new_sid(s.sid, sizeof s.sid);
 		code = v->o->direct(j->id, &m[mi], s.sid, p.url, sizeof p.url) ? 200 : 0;
 	} else
-		/* From the beginning whatever the place: the player opens the first
-		 * segment before it seeks to start_ms, and Plex answers those before
-		 * an offset with empty ones (a player then plays the start of the
-		 * film believing it is elsewhere). The seek costs about 2 s. */
-		code = conv_open(v, j->id, &m[mi], mi, u && !file ? u->id : "", 0, &s, p.url, sizeof p.url,
+		code = conv_open(v, j->id, &m[mi], mi, u && !file ? u->id : "", &s, p.url, sizeof p.url,
 		                 why, sizeof why, NULL);
 	if (code != 200) goto out;
 	if (beside && v->o->sub(j->id, &m[mi], beside, url, sizeof url)) {
@@ -1658,7 +1661,7 @@ static bool append(int fd, const char *seg, long long *added)
 
 /* The conversion's segments one after another into one .ts. Every few of them
  * the file is flushed and the journal says how far it is good; a later run
- * cuts it back to there and asks for a conversion from that segment on. */
+ * cuts it back to there and asks a new conversion for that segment on. */
 static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char *sub, const char *part)
 {
 	char idx[1010], why[160], seg[128], *url = malloc(2400), *uri = malloc(2400), *at = malloc(4096);
@@ -1688,7 +1691,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 		res = DL_FAIL;
 		goto out;
 	}
-	code = conv_open(v, d->it.id, m, mi, sub, start, &s, url, 2400, why, sizeof why, &v->dl_stop);
+	code = conv_open(v, d->it.id, m, mi, sub, &s, url, 2400, why, sizeof why, &v->dl_stop);
 	if (code == 200) code = fetch_text(v, url, &text, 40, &v->dl_stop);
 	if (v->dl_stop) { res = DL_CANCEL; goto out; }
 	if (code != 200) {

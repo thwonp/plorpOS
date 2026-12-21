@@ -56,9 +56,11 @@ static void jf_items(void)
 	CHECK(vp_jf_item(J("{\"Name\":\"M\",\"Id\":\"m1\",\"Type\":\"Movie\",\"ProductionYear\":2001,\"UserData\":{\"Played\":true},"
 	                   "\"ImageTags\":{}}"), false, &it) && it.kind == VK_MOVIE && it.watched && it.year == 2001 && !it.thumb[0], "film");
 	CHECK(!vp_jf_item(J("{\"Name\":\"Gone\",\"Id\":\"e2\",\"Type\":\"Episode\",\"LocationType\":\"Virtual\"}"), false, &it), "a missing episode");
-	CHECK(vp_jf_item(J("{\"Name\":\"Season 1\",\"Id\":\"x\",\"Type\":\"Season\",\"IndexNumber\":1,\"ChildCount\":6,\"SeriesId\":\"s1\","
+	CHECK(vp_jf_item(J("{\"Name\":\"Season 1\",\"Id\":\"x\",\"Type\":\"Season\",\"IndexNumber\":1,\"ChildCount\":6,\"SeriesId\":\"s1\",\"LocationType\":\"Virtual\","
 	                   "\"SeriesName\":\"Show\",\"SeriesPrimaryImageTag\":\"st\"}"), false, &it) && it.season == 1 && it.count == 6 &&
-	      !strcmp(it.thumb, "s1/st"), "season without its own art");
+	      !strcmp(it.thumb, "s1/st"), "season without its own art or folder");
+	CHECK(!vp_jf_item(J("{\"Name\":\"Season 9\",\"Id\":\"y\",\"Type\":\"Season\",\"IndexNumber\":9,\"ChildCount\":0,"
+	                    "\"LocationType\":\"Virtual\"}"), false, &it), "a season with nothing in it");
 }
 
 static void rows(void)

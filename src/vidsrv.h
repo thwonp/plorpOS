@@ -63,10 +63,10 @@ typedef struct {
 	bool (*direct)(const char *id, const vp_media *m, const char *sid, char *url, size_t n);
 	bool (*file)(const char *id, const vp_media *m, char *url, size_t n);
 	bool (*slow)(void);                  /* the way there is a relay: nothing is played as it is */
-	/* A conversion to the caps' box from start_ms, asked for; s->sid is set
+	/* A conversion to the caps' box, of the whole item, asked for; s->sid is set
 	 * (made here or the server's), url: its master playlist. sub: NULL the
 	 * server's choice, "" none, else a vp_sub id, burned in. */
-	int  (*open)(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub, long start_ms,
+	int  (*open)(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub,
 	             vsrv_sess *s, char *url, size_t n, char *why, size_t wn);
 	int  (*close)(const char *sid);
 	/* A subtitle as a file. */
