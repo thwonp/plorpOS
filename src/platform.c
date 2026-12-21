@@ -625,10 +625,11 @@ static int lv_hold_wait(const lv_hold *h)
 }
 #endif
 
-#if !defined(PLAT_PIPEWIRE)
-/* Where native PICO-8's sound goes, for pico8sdl.so's watcher to follow
- * (plorpos-7ny.35): "-" nothing, "" the default device, else the headset's
- * PCM and its link id - a headset that went and came back reopens. tmpfs. */
+/* Where a child's sound goes, for native PICO-8's pico8sdl.so
+ * (plorpos-7ny.35) and the video player (plorpos-b94k.2) to follow: "-"
+ * nothing, "" the default device, else the headset's PCM and its link id - a
+ * headset that went and came back reopens. tmpfs. Under PipeWire the streams
+ * move by themselves, and the player only learns from it that a headset went. */
 #define PICO8_AUDIO     "/tmp/plorpos-pico8-audio"       /* tools/pico8sdl.c's too */
 #define PICO8_AUDIO_NOW "/tmp/plorpos-pico8-audio-now"   /* what it has open */
 
@@ -655,6 +656,11 @@ void plat_child_audio_reset(void)
 	pa_said[0] = '\0';
 }
 
+/* plat_run_own_menu's: for the next run, and of this one. */
+static bool own_menu_next, run_own_menu;
+void plat_run_own_menu(void) { own_menu_next = true; }
+
+#if !defined(PLAT_PIPEWIRE)
 /* Before the menu freezes it: a headset PICO-8 holds is let go first, so Muse
  * started from the menu can have it - a bluealsa PCM takes one opener, and a
  * frozen process lets go of nothing. Costs the menu one headset close, only
@@ -668,7 +674,10 @@ static void child_audio_release(void)
 	if (!f) return;
 	if (!fgets(now, sizeof now, f)) now[0] = '\0';
 	fclose(f);
-	if (!now[0] || now[0] == '-' || now[0] == '\t') return;   /* nothing, or the codec */
+	if (!now[0] || now[0] == '-') return;
+	/* PICO-8 shares the codec; the video player opens it as Muse does, and
+	 * on the H700 only one of them can have it. */
+	if (now[0] == '\t' && !run_own_menu) return;
 	/* The Bricks name the codec (AOUT_CODEC_PCM): dmix shares it, so there is
 	 * nothing to let go of and no reason to keep the menu waiting for it. */
 	if (AOUT_CODEC_PCM[0] && !strncmp(now, AOUT_CODEC_PCM "\t", sizeof AOUT_CODEC_PCM))
@@ -681,7 +690,7 @@ static void child_audio_release(void)
 		fclose(f);
 		if (now[0] == '-') break;
 	}
-	fprintf(stderr, "run: headset %s in %u ms\n",
+	fprintf(stderr, "run: sound %s in %u ms\n",
 	        now[0] == '-' ? "let go" : "NOT let go", plat_now_ms() - t0);
 }
 #endif
@@ -789,6 +798,8 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	char **env = child_environ(envkv);
 	int status = 0;
 
+	run_own_menu = own_menu_next;
+	own_menu_next = false;
 	if (!env) return -1;
 	run_power_pressed = false;
 	run_asleep_ms = 0;
@@ -1017,7 +1028,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				bool tap = menu_held && !menu_spent;
 
 				menu_held = false;
-				if (!tap) continue;
+				if (!tap || run_own_menu) continue;
 			}
 			if (ev.type == EV_KEY && ev.code == menu_code && ev.value == menu_value) {
 				struct timespec now;

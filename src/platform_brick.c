@@ -886,6 +886,9 @@ static bool raw_pad_event(const struct input_event *ev, in_state *st)
 	int code = raw_code(ev->code);
 
 	if (code < 0) return true;
+	/* The Zeros' volume keys are on this node: poll_raw_fd's to read, where
+	 * Menu held makes them brightness and the Menu a chord. */
+	if (code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN) return false;
 	for (i = 0; i < sizeof codes / sizeof codes[0]; i++)
 		if (code == codes[i]) {
 			int d = joy_dir((int)i);
@@ -973,6 +976,22 @@ static void set_dirs(in_state *st)
 		set_btn(st, (in_button)(IN_SLEFT + i), stick_dir[i]);
 		set_btn(st, (in_button)(IN_RSLEFT + i), rstick_dir[i]);
 	}
+}
+
+/* Raw, as under native PICO-8's menu: SDL's joystick would cost a player its
+ * first 100 ms and say nothing more. */
+bool plat_pad_init(void)
+{
+	raw_pad = true;
+	return plat_input_init() && fd_joy >= 0;
+}
+
+void plat_pad_poll(in_state *st)
+{
+	memset(st->pressed, 0, sizeof st->pressed);
+	poll_raw_fd(fd_keys, st);
+	poll_raw_fd(fd_joy, st);
+	menu_filter(st);
 }
 
 void plat_input_poll(in_state *st)
