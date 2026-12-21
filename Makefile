@@ -63,7 +63,8 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice
+         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice \
+         check-video
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -1052,6 +1053,26 @@ build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.
 	      -o $@ tools/playlist-check.c src/playlist.c src/muselib.c
 
 # Podcast feeds and OPML (plorpos-7ni.2): the reader's edge cases.
+# Video (plorpos-b94k): names and headers, the card's library on a card made
+# in /tmp, and what the screens and the player's files say.
+check-video: build-native/vidparse-check build-native/vidlocal-check build-native/vidui-check
+	@./build-native/vidparse-check
+	@./build-native/vidlocal-check
+	@./build-native/vidui-check
+
+build-native/vidparse-check: tools/vidparse-check.c src/vidparse.c src/vidparse.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidparse-check.c src/vidparse.c
+
+build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidparse.c src/vid.h src/db.c src/atomic.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidlocal-check.c src/vidlocal.c \
+	      src/vidparse.c src/db.c src/atomic.c -ldl -lpthread
+
+build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vid.h src/menu.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c
+
 check-podfeed: build-native/podfeed-check
 	@./build-native/podfeed-check
 

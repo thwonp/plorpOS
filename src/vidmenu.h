@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef TORTOS_VIDMENU_H
+#define TORTOS_VIDMENU_H
+
+#include "menu.h"
+#include "vid.h"
+
+/* What Video's screens and menus say (ADR-0001: no renderer, no device), held
+ * by tools/vidui-check.c. */
+
+/* A list row, its dim end, and up to three lines under the poster. */
+void vm_row(const vid_item *it, vid_list_kind k, char *title, size_t nt, char *value, size_t nv);
+int  vm_under(const vid_item *it, vid_list_kind k, char out[][160], int max);
+/* "S2 E5 - Halloween"; "" for a movie. The player's second line, and Up Next's. */
+void vm_episode(const vid_item *it, char *out, size_t n);
+/* "2 h 16 min", "24 min", "45 s". */
+void vm_time(long ms, char *out, size_t n);
+
+/* The empty list: a line a phrase (text_wrap). */
+typedef enum { VSRC_LOCAL, VSRC_PLEX, VSRC_JELLYFIN, VSRC_COUNT } vm_src;
+const char *vm_src_name(vm_src s);
+const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const char *why);
+
+/* An item's menu (X). */
+typedef enum { VMI_RESUME, VMI_START, VMI_SUBS, VMI_WATCHED, VMI_DL_ORIG, VMI_DL_CONV, VMI_DL_CANCEL,
+               VMI_DELETE, VMI_COUNT } vm_item_row;
+typedef struct {
+	const vid_item *it;
+	bool can_subs, can_dl, can_del;    /* what the source offers */
+	const char *subs;                  /* the choice, "Off"; NULL still asking */
+	char head[700], time[48];
+} vm_item_ui;
+/* ids[i]: what row i is, VMI_COUNT for one to read. */
+int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, const char **heading);
+
+/* Video's own menu (MENU). */
+typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
+typedef struct {
+	vm_src src;
+	bool servers;                      /* Plex and Jellyfin are built in */
+	bool signed_in;                    /* to src */
+	int quality;
+	const char *slang, *alang;         /* "" the file's own, "off" none */
+	bool autonext;
+	char dl[96];                       /* downloads under way, "" none */
+} vm_set_ui;
+int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading);
+
+const char *vm_quality(int q);
+
+/* The languages offered. A code the player kept that is not among them is
+ * shown as it is. */
+int vm_langs(void);
+const char *vm_lang_code(int i);           /* "eng" */
+const char *vm_lang_name(const char *code);   /* takes "en" and "eng" */
+int vm_lang_at(const char *code);          /* -1 not among them */
+
+#endif

@@ -19,16 +19,17 @@ typedef enum { VK_MOVIE, VK_SHOW, VK_SEASON, VK_EPISODE } vid_kind;
 
 typedef struct {
 	vid_kind kind;
-	char id[160];        /* the source's own: a card path, a ratingKey, a Jellyfin id */
+	char id[512];        /* the source's own: a card path, a ratingKey, a Jellyfin id */
 	char title[256];     /* an episode's own title */
 	char show[160];      /* an episode's or season's show, "" for a movie */
-	char thumb[320];     /* what vid_src.poster takes; "" for none */
+	char thumb[512];     /* what vid_src.poster takes; "" for none */
 	int  year;           /* 0 unknown */
 	int  season, episode;   /* 0 unknown; season 0 of a known episode is Specials */
 	int  count;          /* a show's or season's episodes, 0 unknown */
 	long dur_ms, at_ms;  /* 0 unknown; where it was left, 0 at the start */
 	bool watched;
 	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched */
+	bool heavy;          /* a card file known to be over vid_caps_device(): it may play in jerks */
 } vid_item;
 
 typedef enum {
@@ -48,7 +49,12 @@ typedef struct {
 	int kbps;            /* and its bit rate */
 	int h264_h, hevc_h;  /* the tallest picture decoded smoothly, 0 none */
 } vid_caps_t;
-const vid_caps_t *vid_caps(void);
+const vid_caps_t *vid_caps(void);          /* with the Stream Quality chosen */
+const vid_caps_t *vid_caps_device(void);   /* the device's own */
+/* Stream Quality: 0 the original where the device plays it, 1 and 2 always
+ * converted, at half and a quarter of the bit rate. From the main thread. */
+#define VID_QUALITIES 3
+void vid_caps_quality(int q);
 
 /* One play, ready for the player. Holds a secret (url): never logged. */
 typedef struct {
@@ -74,6 +80,11 @@ typedef struct vid_src {
 	/* A poster as a file on the card: true with its path when it is there,
 	 * else it is fetched and a later call finds it. */
 	bool (*poster)(const vid_item *it, char *path, size_t n);
+
+	/* The subtitles the server can put in the picture: the count (0 none),
+	 * -1 still asking, call again. NULL where they are not chosen here:
+	 * a file's own are picked in the player. */
+	int (*subs)(const vid_item *it, vid_track *out, int max);
 
 	/* The play: asked (sub: a vid_track id, "" for none, NULL for the
 	 * server's own choice), then polled: 0 waiting, 1 ready, -1 failed. */

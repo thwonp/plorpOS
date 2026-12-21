@@ -1,0 +1,250 @@
+/* SPDX-License-Identifier: MIT */
+/* The Local source (src/vidlocal.c) on a card made here: what is found and in
+ * what order, posters, Continue Watching, places kept across a restart, the
+ * next episode, deleting, and the kept table shown before the walk is done. */
+#include "../src/db.h"
+#include "../src/vid.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+void vid_local_init(const char *card, const char *shared);
+const vid_caps_t *vid_caps_device(void) { static const vid_caps_t c = { 1024, 576, 3500, 720, 480 }; return &c; }
+
+static int fails, runs;
+#define OK(c, ...) do { runs++; if (!(c)) { fails++; printf("  !! %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static char T[64];
+static const vid_item *R;
+static int N;
+
+static void put(const char *rel, const char *text)
+{
+	char p[512];
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/card/Videos/%s", T, rel);
+	for (char *c = p + strlen(T) + 1; *c; c++) if (*c == '/') { *c = 0; mkdir(p, 0755); *c = '/'; }
+	if ((f = fopen(p, "w"))) { fputs(text, f); fclose(f); }
+}
+
+static bool there(const char *rel)
+{
+	char p[512];
+
+	snprintf(p, sizeof p, "%s/card/Videos/%s", T, rel);
+	return access(p, F_OK) == 0;
+}
+
+static vid_state get(vid_list_kind k, const char *parent, bool refresh)
+{
+	unsigned gen;
+	vid_state s = VS_WAIT;
+
+	vid_local()->ask(k, parent, refresh);
+	for (int i = 0; i < 2000; i++) {
+		s = vid_local()->poll(&R, &N, &gen);
+		if (s == VS_DONE || s == VS_FAILED) break;
+		usleep(1000);
+	}
+	return s;
+}
+
+static const char *all(void)
+{
+	static char b[2048];
+
+	b[0] = 0;
+	for (int i = 0; i < N; i++) { strcat(b, R[i].title); strcat(b, i + 1 < N ? "|" : ""); }
+	return b;
+}
+#define IS(want) OK(!strcmp(all(), want), "[%s] not [%s]", all(), want)
+
+static vid_item row(const char *title)
+{
+	static const vid_item none;
+
+	for (int i = 0; i < N; i++) if (!strcmp(R[i].title, title)) return R[i];
+	OK(false, "no row %s in [%s]", title, all());
+	return none;
+}
+
+static void play(const vid_item *it, long at, long len, bool done)
+{
+	vid_play p;
+
+	vid_local()->play_ask(it, it->at_ms, NULL);
+	OK(vid_local()->play_poll(&p) == 1 && strstr(p.url, it->id), "play %s", it->id);
+	vid_local()->report(it, &p, false, at / 2, len);
+	vid_local()->stopped(it, &p, at, len, done);
+}
+
+static void init(void)
+{
+	char a[128], b[128], l[128], e[128];
+
+	snprintf(a, sizeof a, "%s/dev.db", T);
+	snprintf(l, sizeof l, "%s/lib.db", T);
+	snprintf(e, sizeof e, "%s/boot.env", T);
+	db_init(a, l, e);
+	snprintf(a, sizeof a, "%s/card", T);
+	snprintf(b, sizeof b, "%s/shared", T);
+	mkdir(b, 0755);
+	vid_local_init(a, b);
+}
+
+/* Another start of the launcher. Its first poll must have the rows already
+ * kept, while files changed since are found by the walk after it. */
+static int second(void)
+{
+	unsigned gen;
+	bool early = false;
+
+	init();
+	vid_local()->ask(VL_MOVIES, "", false);
+	for (int i = 0; i < 2000; i++) {
+		vid_state s = vid_local()->poll(&R, &N, &gen);
+
+		if (s == VS_MORE && N) early = true;
+		if (s == VS_DONE) break;
+		usleep(200);
+	}
+	(void)early;                      /* a fast disk may finish the walk first */
+	IS("Alien|Heat|The Matrix|New One");
+	OK(row("Heat").at_ms == 1000000 && row("Heat").dur_ms == 6000000, "Heat's place: %ld", row("Heat").at_ms);
+	OK(row("Alien").watched, "Alien is seen");
+	return fails;
+}
+
+int main(int argc, char **argv)
+{
+	vid_item x, y;
+	char p[512];
+
+	if (!db_available()) { printf("vidlocal-check: no sqlite\n"); return 77; }
+	if (argc > 1) { snprintf(T, sizeof T, "%s", argv[1]); return second() ? 1 : 0; }
+	strcpy(T, "/tmp/vidlocal-XXXXXX");
+	if (!mkdtemp(T)) return 1;
+	init();
+
+	OK(get(VL_MOVIES, "", false) == VS_DONE && N == 0 && !vid_local()->ready(), "an empty card");
+	OK(!vid_local()->why()[0], "and no failure: %s", vid_local()->why());
+
+	put("Movies/The Matrix (1999).mkv", "x");
+	put("Movies/The Matrix (1999).jpg", "x");
+	put("Movies/Heat (1995)/heat.1995.1080p.mkv", "x");
+	put("Movies/Heat (1995)/heat-sample.mkv", "x");
+	put("Movies/Heat (1995)/Folder.JPG", "x");
+	put("Movies/Alien.1979.720p.BluRay.mkv", "x");
+	put("Movies/Alien.1979.720p.BluRay.srt", "x");
+	put("Movies/._Alien.mkv", "x");
+	put("Movies/notes.txt", "x");
+	put("Movies/bad\nname.mkv", "x");
+	put("TV Shows/The Office (2005)/Season 1/The Office - S01E01 - Pilot.mkv", "x");
+	put("TV Shows/The Office (2005)/Season 1/The Office - S01E02 - Diversity Day.mkv", "x");
+	put("TV Shows/The Office (2005)/Season 1/poster.png", "x");
+	put("TV Shows/The Office (2005)/Season 2/02x01 The Dundies.mkv", "x");
+	put("TV Shows/The Office (2005)/Season 10/10x01 Far.mkv", "x");
+	put("TV Shows/The Office (2005)/Specials/S00E01 - Webisode.mkv", "x");
+	put("TV Shows/The Office (2005)/Bonus/Gag Reel.mkv", "x");
+	put("TV Shows/The Office (2005)/poster.jpg", "x");
+	put("TV Shows/Firefly/01 - Serenity.mkv", "x");
+	put("TV Shows/Firefly/02 - The Train Job.mkv", "x");
+	put("TV Shows/Loose Show S03E04.mkv", "x");
+
+	OK(get(VL_MOVIES, "", true) == VS_DONE, "movies");
+	IS("Alien|Heat|The Matrix");
+	OK(vid_local()->ready(), "ready");
+	x = row("The Matrix");
+	OK(x.year == 1999 && x.kind == VK_MOVIE && vid_local()->poster(&x, p, sizeof p) && strstr(p, "(1999).jpg"), "its poster");
+	x = row("Heat");
+	OK(vid_local()->poster(&x, p, sizeof p) && strstr(p, "Folder.JPG"), "the folder's poster");
+	x = row("Alien");
+	OK(!vid_local()->poster(&x, p, sizeof p), "no poster");
+
+	get(VL_SHOWS, "", false);
+	IS("Firefly|Loose Show|The Office");
+	x = row("The Office");
+	OK(x.count == 6 && x.year == 2005 && !x.watched && x.thumb[0], "the show: %d %d", x.count, x.year);
+	get(VL_SEASONS, x.id, false);
+	IS("Season 1|Season 2|Season 10|Specials|Bonus");
+	y = row("Season 1");
+	OK(y.count == 2 && strstr(y.thumb, "Season 1/poster.png"), "its own poster: %s", y.thumb);
+	x = row("Season 2");
+	OK(strstr(x.thumb, "(2005)/poster.jpg"), "the show's: %s", x.thumb);
+	get(VL_EPISODES, y.id, false);
+	IS("Pilot|Diversity Day");
+	x = row("Pilot");
+	OK(x.season == 1 && x.episode == 1 && !strcmp(x.show, "The Office"), "S1E1 of %s", x.show);
+
+	/* Continue Watching: a part-seen episode, then the one after a seen one */
+	get(VL_CONTINUE, "", false);
+	OK(N == 0, "nothing begun: [%s]", all());
+	play(&x, 600000, 1300000, false);
+	get(VL_CONTINUE, "", false);
+	IS("Pilot");
+	OK(R[0].at_ms == 600000 && R[0].dur_ms == 1300000, "its place");
+	x = R[0];
+	play(&x, 1290000, 1300000, true);
+	get(VL_CONTINUE, "", false);
+	IS("Diversity Day");
+	OK(R[0].at_ms == 0, "from its start");
+	x = R[0];
+	vid_local()->next_ask(&x);
+	OK(vid_local()->next_poll(&y) == 1 && !strcmp(y.title, "The Dundies") && y.season == 2, "next: %s", y.title);
+	get(VL_EPISODES, "TV Shows/The Office (2005)|Bonus", false);
+	x = row("Gag Reel");
+	vid_local()->next_ask(&x);
+	OK(vid_local()->next_poll(&y) == -1, "none after the last");
+	get(VL_EPISODES, "TV Shows/Firefly|", false);
+	IS("Serenity|The Train Job");
+
+	sleep(1);
+	get(VL_MOVIES, "", false);
+	x = row("Heat");
+	play(&x, 1000000, 6000000, false);
+	x = row("The Matrix");
+	play(&x, 9000, 6000000, false);              /* nine seconds: not begun */
+	x = row("Alien");
+	vid_local()->set_watched(&x, true);
+	get(VL_CONTINUE, "", false);
+	IS("Heat|Diversity Day");
+
+	/* deleting: the file and what is named after it, nothing else */
+	get(VL_MOVIES, "", false);
+	x = row("The Matrix");
+	OK(vid_local()->del(&x), "del");
+	get(VL_MOVIES, "", false);
+	IS("Alien|Heat");
+	for (int i = 0; i < 1000 && there("Movies/The Matrix (1999).jpg"); i++) usleep(1000);
+	OK(!there("Movies/The Matrix (1999).mkv") && !there("Movies/The Matrix (1999).jpg") && there("Movies/Heat (1995)/Folder.JPG"),
+	   "what is left");
+	snprintf(x.id, sizeof x.id, "Movies/../../dev.db");
+	OK(!vid_local()->del(&x), "a path out of Videos is refused");
+	vid_local()->play_ask(&y, 0, NULL);
+	snprintf(y.id, sizeof y.id, "Movies/gone.mkv");
+	vid_local()->play_ask(&y, 0, NULL);
+	{ vid_play pl; OK(vid_local()->play_poll(&pl) == -1 && vid_local()->why()[0], "a file gone"); }
+
+	usleep(200000);                               /* the walk after the deletion, and its table */
+	put("Movies/New One.mkv", "x");
+	put("Movies/The Matrix (1999).mkv", "x");
+	db_shutdown();
+	{
+		char cmd[256];
+		int st;
+
+		snprintf(cmd, sizeof cmd, "%s %s", argv[0], T);
+		st = system(cmd);
+		OK(st == 0, "the second start");
+		snprintf(cmd, sizeof cmd, "rm -rf %s", T);
+		if (system(cmd) != 0) printf("  could not clean %s\n", T);
+	}
+	if (fails) { printf("vidlocal-check: %d of %d FAILED\n", fails, runs); return 1; }
+	printf("vidlocal-check: %d cases\n", runs);
+	return 0;
+}
