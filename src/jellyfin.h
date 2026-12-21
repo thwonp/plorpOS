@@ -43,4 +43,18 @@ int  jellyfin_libraries_poll(void);
 const char *jellyfin_library_at(int i);
 void jellyfin_library_pick(int i);
 
+/* For Video (plorpos-b94k.5): the same account, address and Offline Mode, with
+ * no music library needed. _where, _call: they block, a worker's only. _call
+ * answers with the HTTP status, 0 for no answer, and leaves *body NULL
+ * without one. _auth, _token: secrets, never logged or kept. */
+bool jellyfin_has_server(void);       /* signed in to a server */
+const char *jellyfin_server_id(void);
+const char *jellyfin_user_id(void);
+const char *jellyfin_device(void);
+const char *jellyfin_token(void);
+void jellyfin_auth(char *hdr, size_t n);
+bool jellyfin_where(char *base, size_t n);
+void jellyfin_no_answer(void);        /* a request of its own got none: the address is looked for again */
+int  jellyfin_call(const char *method, const char *path, const char *json, char **body, size_t *len, int timeout_s);
+
 #endif

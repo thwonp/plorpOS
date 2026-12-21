@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <signal.h>
@@ -284,24 +285,30 @@ int net_fetch(const char *url, const char *method, const char *const *headers, i
 }
 
 static int fetch(const char *url, const char *method, const char *const *headers, int nh,
-                 const char *body, const char *out_path, const char *hdr_path,
+                 const char *body, const char *out_path, const char *hdr_path, long long from, int *rc,
                  int connect_s, int timeout_s, const volatile int *cancel);
 
 int net_fetch_body(const char *url, const char *method, const char *const *headers, int nh,
                    const char *body, const char *out_path, int connect_s, int timeout_s,
                    const volatile int *cancel)
 {
-	return fetch(url, method, headers, nh, body, out_path, NULL, connect_s, timeout_s, cancel);
+	return fetch(url, method, headers, nh, body, out_path, NULL, 0, NULL, connect_s, timeout_s, cancel);
 }
 
 int net_fetch_hdr(const char *url, const char *out_path, const char *hdr_path,
                   int connect_s, const volatile int *cancel)
 {
-	return fetch(url, "GET", NULL, 0, NULL, out_path, hdr_path, connect_s, 0, cancel);
+	return fetch(url, "GET", NULL, 0, NULL, out_path, hdr_path, 0, NULL, connect_s, 0, cancel);
+}
+
+int net_fetch_from(const char *url, const char *const *headers, int nh, const char *out_path,
+                   long long from, int *rc, int connect_s, int timeout_s, const volatile int *cancel)
+{
+	return fetch(url, "GET", headers, nh, NULL, out_path, NULL, from, rc, connect_s, timeout_s, cancel);
 }
 
 static int fetch(const char *url, const char *method, const char *const *headers, int nh,
-                 const char *body, const char *out_path, const char *hdr_path,
+                 const char *body, const char *out_path, const char *hdr_path, long long from, int *rc,
                  int connect_s, int timeout_s, const volatile int *cancel)
 {
 	char cfg[128];
@@ -312,6 +319,7 @@ static int fetch(const char *url, const char *method, const char *const *headers
 	char got[8];
 	ssize_t r;
 
+	if (rc) *rc = -1;
 	if (!bin) return -1;
 	tmp_config(cfg, sizeof cfg);
 	fd = open(cfg, O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -320,6 +328,7 @@ static int fetch(const char *url, const char *method, const char *const *headers
 	fprintf(f, "silent\nfail\nlocation\n");
 	fprintf(f, "write-out = "); cfg_quote(f, "%{http_code}"); fputc('\n', f);
 	fprintf(f, "output = "); cfg_quote(f, out_path); fputc('\n', f);
+	if (from > 0) fprintf(f, "continue-at = %lld\n", from);
 	if (hdr_path) { fprintf(f, "dump-header = "); cfg_quote(f, hdr_path); fputc('\n', f); }
 	if (connect_s > 0) fprintf(f, "connect-timeout = %d\n", connect_s);
 	if (timeout_s > 0) fprintf(f, "max-time = %d\n", timeout_s);
@@ -348,6 +357,9 @@ static int fetch(const char *url, const char *method, const char *const *headers
 		int devnull = open("/dev/null", O_RDWR);
 
 		if (devnull >= 0) { dup2(devnull, 0); dup2(devnull, 2); close(devnull); }
+		/* One that may append to a file goes with the launcher: left over
+		 * from a crash it would write into the same file as the next one. */
+		if (rc) prctl(PR_SET_PDEATHSIG, SIGKILL);
 		dup2(pfd[1], 1);
 		close(pfd[0]); close(pfd[1]);
 		execv(bin, argv);
@@ -369,6 +381,7 @@ static int fetch(const char *url, const char *method, const char *const *headers
 	close(pfd[0]);
 	if (r > 0) { got[r] = '\0'; code = atoi(got); }
 	else code = 0;
+	if (rc && st != -1 && WIFEXITED(st)) *rc = WEXITSTATUS(st);
 	if (st == -1) return -1;
 	return code;
 }

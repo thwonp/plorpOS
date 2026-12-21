@@ -207,4 +207,16 @@ bool plex_download_take_changed(void);
 /* True once after a download failed (not cancelled). */
 bool plex_download_take_failed(void);
 
+/* For Video (plorpos-b94k.4): the same account, server, address and Offline
+ * Mode, with no music library needed. _where and _call block: a worker's only.
+ * _call answers with the HTTP status, 0 for no answer, and leaves *body NULL
+ * without one. _auth: a secret, never logged or kept. */
+bool plex_has_server(void);           /* signed in, server chosen */
+const char *plex_client(void);
+void plex_identity(char *out, size_t n);          /* the server and account, to tell caches apart */
+void plex_auth(char *hdr, size_t n);              /* the token's header line */
+bool plex_where(char *base, size_t n, bool *local, bool *relay);
+int  plex_call(const char *path, char **body, size_t *len, int timeout_s);
+void plex_no_answer(void);            /* a request of its own got none: the address is looked for again */
+
 #endif
