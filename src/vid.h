@@ -19,16 +19,17 @@ typedef enum { VK_MOVIE, VK_SHOW, VK_SEASON, VK_EPISODE } vid_kind;
 
 typedef struct {
 	vid_kind kind;
-	char id[160];        /* the source's own: a card path, a ratingKey, a Jellyfin id */
+	char id[512];        /* the source's own: a card path, a ratingKey, a Jellyfin id */
 	char title[256];     /* an episode's own title */
 	char show[160];      /* an episode's or season's show, "" for a movie */
-	char thumb[320];     /* what vid_src.poster takes; "" for none */
+	char thumb[512];     /* what vid_src.poster takes; "" for none */
 	int  year;           /* 0 unknown */
 	int  season, episode;   /* 0 unknown; season 0 of a known episode is Specials */
 	int  count;          /* a show's or season's episodes, 0 unknown */
 	long dur_ms, at_ms;  /* 0 unknown; where it was left, 0 at the start */
 	bool watched;
 	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched (0 in VL_DOWNLOADS: given up, why() says it) */
+	bool heavy;          /* a card file known to be over vid_caps_device(): it may play in jerks */
 } vid_item;
 
 typedef enum {
@@ -47,8 +48,14 @@ typedef struct {
 	int w, h;            /* the converted picture's box: the panel */
 	int kbps;            /* and its bit rate */
 	int h264_h, hevc_h;  /* the tallest picture decoded smoothly, 0 none */
+	int h264_kbps, hevc_kbps;   /* and the most bits a second of it */
 } vid_caps_t;
-const vid_caps_t *vid_caps(void);
+const vid_caps_t *vid_caps(void);          /* with the Stream Quality chosen */
+const vid_caps_t *vid_caps_device(void);   /* the device's own */
+/* Stream Quality: 0 the original where the device plays it, 1 and 2 always
+ * converted, at half and a quarter of the bit rate. From the main thread. */
+#define VID_QUALITIES 3
+void vid_caps_quality(int q);
 
 /* One play, ready for the player. Holds a secret (url): never logged. */
 typedef struct {
@@ -117,5 +124,8 @@ const vid_src *vid_jellyfin(void);
 /* card: the card's root; shared: P_SHARED. Sources sign in through Muse's
  * plex_* and jellyfin_* and share its account, address and tailnet address. */
 void vid_init(const char *card, const char *shared);
+/* The server a card file was downloaded from, with the item it is there, or
+ * NULL: a play of it from Local is told to that server too. */
+const vid_src *vid_server_of(const char *path, vid_item *out);
 
 #endif

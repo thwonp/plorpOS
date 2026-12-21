@@ -6,6 +6,7 @@
  * Nothing here chooses a subtitle or audio track on the server: that choice is
  * the user's in every Plex app. A conversion burns in the one already chosen
  * there, or none. */
+#if !defined(PLATFORM_MIYOO)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -357,3 +358,5 @@ const vid_src *vid_server_of(const char *path, vid_item *out)
 	if (V && vsrv_owns_file(V, path, out)) return &SRC;
 	return vid_jellyfin_owns(path, out) ? vid_jellyfin() : NULL;
 }
+
+#endif

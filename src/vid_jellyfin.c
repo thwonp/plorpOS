@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Jellyfin's films and shows (plorpos-b94k.5): the requests behind vidsrv.c,
  * over Muse's sign-in (jellyfin.h). Written against 12.4.0. */
+#if !defined(PLATFORM_MIYOO)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -349,3 +350,5 @@ VSRV_SRC(V, "Jellyfin");
 void vid_jellyfin_init(const char *card, const char *shared) { V = vsrv_new(&OPS, card, shared); }
 const vid_src *vid_jellyfin(void) { return &SRC; }
 bool vid_jellyfin_owns(const char *path, vid_item *out) { return V && vsrv_owns_file(V, path, out); }
+
+#endif

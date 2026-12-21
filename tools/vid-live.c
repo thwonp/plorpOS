@@ -28,8 +28,9 @@
 #include "../src/plex.h"
 #include "../src/vidsrv.h"
 
-static vid_caps_t CAPS = { 640, 480, 1500, 1080, 720 };
+static vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000 };
 const vid_caps_t *vid_caps(void) { return &CAPS; }
+const vid_caps_t *vid_caps_device(void) { return &CAPS; }
 
 static const vid_src *S;
 static unsigned t0;

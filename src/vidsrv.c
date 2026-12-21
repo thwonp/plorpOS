@@ -7,6 +7,7 @@
  * in the order they were asked, one for downloads, and coverq's for posters.
  * `mu` guards what they share; it is never held over a request or a slow
  * write. The rows shown belong to the main thread alone. */
+#if !defined(PLATFORM_MIYOO)
 #include "vidsrv.h"
 
 #include <dirent.h>
@@ -72,7 +73,7 @@ struct vsrv {
 	/* the list shown: the main thread's */
 	vid_item *rows; int n, cap;
 	unsigned gen, dl_seen;
-	vid_list_kind kind; char parent[160];
+	vid_list_kind kind; char parent[512];
 	vid_state st;
 	bool ask_wait, ask_refresh;
 	/* what its thread has read since the last poll, under mu */
@@ -98,7 +99,7 @@ struct vsrv {
 	vid_track tracks[VP_SUBS + 1]; int ntracks;
 	volatile int play_off;         /* the play being opened is not wanted any more */
 	bool playing_conv;             /* a conversion is being watched: downloads' wait */
-	char rp_id[160], rp_sid[64]; bool rp_paused; unsigned rp_ms;   /* the main thread's */
+	char rp_id[512], rp_sid[64]; bool rp_paused; unsigned rp_ms;   /* the main thread's */
 	unsigned quiet_ms;             /* a report found no server then: none for a while */
 
 	/* Up Next */
@@ -116,7 +117,7 @@ struct vsrv {
 	pthread_cond_t dcv;
 	dl_t *dl; int ndl, cdl;
 	unsigned dl_gen;
-	char dl_id[160]; char dl_part[1000]; long long dl_size; int dl_pct; int dl_done;
+	char dl_id[512]; char dl_part[1000]; long long dl_size; int dl_pct; int dl_done;
 	bool dl_wait_net;
 	volatile int dl_stop;
 	bool kicked;
@@ -326,7 +327,7 @@ static int cache_read(vsrv *v, const char *path, vid_item **out, unsigned long l
 {
 	FILE *f = fopen(path, "r");
 	struct stat st;
-	char line[1200];
+	char line[1800];
 	vid_item *r = NULL;
 	int n = 0, cap = 0, want = 0, i, k;
 
@@ -396,7 +397,7 @@ static int from_here(vsrv *v, vid_list_kind k, vid_item **out)
 	return n;
 }
 
-typedef struct { vsrv *v; unsigned seq; vid_list_kind k; char parent[160]; bool refresh; } ask_t;
+typedef struct { vsrv *v; unsigned seq; vid_list_kind k; char parent[512]; bool refresh; } ask_t;
 
 static void list_read(vsrv *v, const ask_t *a)
 {
@@ -695,7 +696,7 @@ static dl_t *dl_push(vsrv *v)
 
 static void dl_load(vsrv *v)
 {
-	char p[760], line[1700];
+	char p[760], line[2400];
 	FILE *f;
 
 	dl_file(v, p, sizeof p);
@@ -1015,7 +1016,7 @@ static int sub_tracks(vsrv *v, const vp_media *m, const vp_sub *on, bool direct,
  * which is what a player opening the list and seeking does (71-100 s without
  * a picture on the GKD, 4 s without a place); Jellyfin refuses segments whose
  * address carries one. */
-static int conv_open(vsrv *v, const char *id, const vp_media *m, int mi, const char *sub,
+static int conv_open(vsrv *v, const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub,
                      vsrv_sess *s, char *url, size_t n, char *why, size_t wn, const volatile int *cancel)
 {
 	char *master = (char *)malloc(4096), *text = NULL, uri[2400];
@@ -1024,7 +1025,7 @@ static int conv_open(vsrv *v, const char *id, const vp_media *m, int mi, const c
 	why[0] = '\0';
 	memset(s, 0, sizeof *s);
 	if (!master) return -1;
-	code = v->o->open(id, m, mi, vid_caps(), sub, s, master, 4096, why, wn);
+	code = v->o->open(id, m, mi, c, sub, s, master, 4096, why, wn);
 	s->conv = true;
 	if (code == 200) {
 		live_add(v, s->sid);
@@ -1052,6 +1053,7 @@ static void do_play(vsrv *v, vjob *j)
 	const vp_sub *u = NULL, *beside = NULL;
 	char show[320], why[160] = "", url[1200];
 	const char *px;
+	vid_caps_t c;
 	int code = -1, nm = 0, mi, i, nt = 0;
 	bool direct = false, file = false, wanted;
 
@@ -1064,7 +1066,8 @@ static void do_play(vsrv *v, vjob *j)
 	if (code == 200 && !nm) { code = -1; snprintf(why, sizeof why, "The server has no file for this"); }
 	LOCK(); wanted = j->seq == v->pseq; UNLOCK();
 	if (code != 200 || !wanted) goto out;
-	mi = vp_pick(m, nm, vid_caps(), &direct);
+	c = *vid_caps();
+	mi = vp_pick(m, nm, &c, &direct);
 	if (v->o->slow()) direct = false;
 	u = sub_pick(v, &m[mi], j->has_sub ? j->sub : NULL, direct, &file);
 	nt = sub_tracks(v, &m[mi], u, direct, t);
@@ -1076,7 +1079,7 @@ static void do_play(vsrv *v, vjob *j)
 		vsrv_new_sid(s.sid, sizeof s.sid);
 		code = v->o->direct(j->id, &m[mi], s.sid, p.url, sizeof p.url) ? 200 : 0;
 	} else
-		code = conv_open(v, j->id, &m[mi], mi, u && !file ? u->id : "", &s, p.url, sizeof p.url,
+		code = conv_open(v, j->id, &m[mi], mi, &c, u && !file ? u->id : "", &s, p.url, sizeof p.url,
 		                 why, sizeof why, &v->play_off);
 	if (code != 200) goto out;
 	if (beside && v->o->sub(j->id, &m[mi], beside, url, sizeof url)) {
@@ -1689,7 +1692,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 	was = msrv_slurp(idx, &sl);
 	if (!was || !vp_journal(was, size_of(part), &nseg, &next, &len, &start)) { nseg = next = 0; len = 0; start = 0; }
 	free(was);
-	if (!room_for(v, (long long)vid_caps()->kbps * 125 * ((m->dur_ms - start) / 1000 + 1))) {
+	if (!room_for(v, (long long)vid_caps_device()->kbps * 125 * ((m->dur_ms - start) / 1000 + 1))) {
 		why_set(v, "Not enough space on the card");
 		res = DL_FAIL;
 		goto out;
@@ -1700,7 +1703,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 		res = DL_FAIL;
 		goto out;
 	}
-	code = conv_open(v, d->it.id, m, mi, sub, &s, url, 2400, why, sizeof why, &v->dl_stop);
+	code = conv_open(v, d->it.id, m, mi, vid_caps_device(), sub, &s, url, 2400, why, sizeof why, &v->dl_stop);
 	if (code == 200) code = fetch_text(v, url, &text, 40, &v->dl_stop);
 	if (v->dl_stop) { res = DL_CANCEL; goto out; }
 	if (code != 200) {
@@ -1794,7 +1797,7 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 		goto out;
 	}
 	if (!v->o->downloads()) { why_set(v, "This server does not allow downloads"); res = DL_FAIL; goto out; }
-	mi = vp_pick(m, nm, vid_caps(), &direct);
+	mi = vp_pick(m, nm, vid_caps_device(), &direct);     /* Stream Quality is not for copies */
 	if (!d->orig) direct = false;                  /* else the original, if the device plays it */
 	LOCK(); yield = v->playing_conv; UNLOCK();
 	if (!direct && yield) { res = DL_WAIT; goto out; }
@@ -1868,7 +1871,7 @@ static void *dl_main(void *arg)
 {
 	vsrv *v = arg;
 	int fails = 0;
-	char last[160] = "";
+	char last[512] = "";
 
 	for (;;) {
 		dl_t *d = malloc(sizeof *d), *x;
@@ -2111,3 +2114,5 @@ vsrv *vsrv_new(const vsrv_ops *ops, const char *card, const char *shared)
 	v->late = access(p, F_OK) == 0;
 	return v;
 }
+
+#endif

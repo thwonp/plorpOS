@@ -49,6 +49,7 @@ void texload_forget(void);
  * must decode it itself. A full queue is not a failure: it returns true and
  * the card is simply asked for again next frame, which is the whole point of
  * asking being cheap. */
+#define TEXLOAD_VIDEO (-3)   /* `sys` for Video's posters, which also come back no larger than they are drawn */
 bool texload_want(int sys, int idx, const char *first, const char *second);
 
 /* One finished decode, or false if none is ready. The caller owns `surf` and

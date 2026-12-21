@@ -5,6 +5,10 @@
 #include "atomic.h"
 #include "db.h"
 #include "platform.h"
+#ifdef VID_STUB                 /* the host's alone: src/vidstub.c */
+void vidstub_poll(in_state *st);
+void vidstub_present(SDL_Renderer *r);
+#endif
 #include "audioout.h"
 
 #include <dlfcn.h>
@@ -359,6 +363,9 @@ void plat_present(SDL_Renderer *r)
 {
 #ifdef UI_TOUCH
 	ui_hit_frame();   /* a tap now means what this frame shows (the Zero 40) */
+#endif
+#ifdef VID_STUB
+	vidstub_present(r);
 #endif
 	SDL_RenderPresent(r);
 #ifdef __linux__
@@ -1074,6 +1081,9 @@ void plat_input_poll(in_state *st)
 	touch_poll(st);      /* before menu_filter: three fingers are a Menu tap */
 #endif
 	menu_filter(st);
+#ifdef VID_STUB
+	vidstub_poll(st);
+#endif
 }
 
 #if defined(__linux__) && !defined(PLATFORM_OAKMOSS)   /* the LEDs' helpers */

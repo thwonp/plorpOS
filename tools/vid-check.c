@@ -82,7 +82,7 @@ static void rows(void)
 	CHECK(vp_iso("") == 0, "no date");
 }
 
-static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720 };
+static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000 };
 
 static void media(void)
 {
@@ -113,6 +113,12 @@ static void media(void)
 	      "jellyfin: %s %s %d %ld", m[0].container, m[0].vcodec, m[0].kbps, m[0].dur_ms);
 	CHECK(m[0].nsub == 1 && m[0].sub[0].chosen && m[0].sub[0].external, "its subtitle");
 	CHECK(vp_direct(&m[0], &CAPS), "plays as it is");
+	{
+		vid_caps_t less = CAPS;
+
+		less.h264_h = less.hevc_h = 0;           /* a lower Stream Quality */
+		CHECK(!vp_direct(&m[0], &less), "converted for less traffic");
+	}
 }
 
 static void decision(void)
@@ -130,6 +136,8 @@ static void decision(void)
 		{ "a dvd's folder", { .container = "", .vcodec = "mpeg2video", .w = 720, .h = 480, .depth = 8, .fps = 30, .parts = 1 }, false },
 		{ "interlaced", { .container = "ts", .vcodec = "h264", .w = 1920, .h = 1080, .depth = 8, .fps = 25, .parts = 1, .interlaced = true }, false },
 		{ "in two files", { .container = "avi", .vcodec = "mpeg4", .w = 640, .h = 360, .depth = 8, .fps = 24, .parts = 2 }, false },
+		{ "720p60 h264", { .container = "mkv", .vcodec = "h264", .w = 1280, .h = 720, .depth = 8, .fps = 59.94, .parts = 1 }, true },
+		{ "720p hevc of 6 Mbit/s", { .container = "mkv", .vcodec = "hevc", .w = 1280, .h = 720, .depth = 8, .fps = 24, .kbps = 6000, .parts = 1 }, false },
 		{ "a disc's bit rate", { .container = "mkv", .vcodec = "h264", .w = 1920, .h = 1080, .depth = 8, .fps = 24, .kbps = 32000, .parts = 1 }, false },
 		{ "size unknown", { .container = "mkv", .vcodec = "h264", .depth = 8, .parts = 1 }, false },
 	};

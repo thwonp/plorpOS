@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* See vidparse.h. */
+#if !defined(PLATFORM_MIYOO)
 #include "vidparse.h"
+
+#include "vidname.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -94,8 +97,7 @@ bool vp_plex_item(jsv o, bool mixed, vid_item *it)
 /* "<item id>/<tag>" of a picture, "" without one. */
 static void jf_thumb(const char *id, const char *tag, char *out, size_t n)
 {
-	if (id[0] && tag[0]) snprintf(out, n, "%s/%s", id, tag);
-	else out[0] = '\0';
+	if (!id[0] || !tag[0] || snprintf(out, n, "%s/%s", id, tag) >= (int)n) out[0] = '\0';
 }
 
 bool vp_jf_item(jsv o, bool mixed, vid_item *it)
@@ -338,30 +340,21 @@ const char *vp_ext(const char *c)
 	return "";
 }
 
-/* The heaviest file streamed as it is: past this it is a disc's own bit rate,
- * more than was tried on the devices and than Wi-Fi can be trusted with. */
-#define DIRECT_KBPS 25000
-
+/* The device's limits are vn_heavy's, the same for a file on the card. What it
+ * lets pass as unknown is converted here, and so is what no device was tried
+ * with: VP9 and AV1, 10-bit H.264, HDR, interlaced, a film in several files. */
 bool vp_direct(const vp_media *m, const vid_caps_t *c)
 {
 	bool hevc = !strcasecmp(m->vcodec, "hevc") || !strcasecmp(m->vcodec, "h265");
-	bool light = !strcasecmp(m->vcodec, "h264") || !strncasecmp(m->vcodec, "mpeg", 4) ||
-	             !strncasecmp(m->vcodec, "msmpeg4", 7) || !strcasecmp(m->vcodec, "vp8");
-	int cap = hevc ? c->hevc_h : light ? c->h264_h : 0;
-	double tall = m->h, load;
+	bool h264 = !strcasecmp(m->vcodec, "h264");
+	bool old = !strncasecmp(m->vcodec, "mpeg", 4) || !strncasecmp(m->vcodec, "msmpeg4", 7) || !strcasecmp(m->vcodec, "vp8");
+	vn_probe_t p = { .w = m->w, .h = m->h, .codec = hevc ? VC_HEVC : h264 ? VC_H264 : VC_OTHER,
+	                 .fps = (int)(m->fps + 0.5), .ten = m->depth > 8 };
 
-	if (!cap || m->parts != 1 || !vp_ext(m->container)[0] || m->hdr || m->interlaced || m->w <= 0 || m->h <= 0)
+	if (!(hevc || h264 || old) || m->parts != 1 || !vp_ext(m->container)[0] || m->hdr || m->interlaced ||
+	    m->w <= 0 || m->h <= 0 || m->depth > 10 || (m->depth > 8 && !hevc))
 		return false;
-	if (m->kbps > DIRECT_KBPS || m->depth > 10 || (m->depth > 8 && !hevc)) return false;
-	/* As tall as a 16:9 picture of its width: a wide film's 1920x800 is no
-	 * lighter than its codec's 1080 for being cropped, or barely. */
-	if (m->w * 9.0 / 16 > tall) tall = m->w * 9.0 / 16;
-	load = tall * tall;
-	/* 10 bits cost what 8 do at 1.5 times the height (RG34XXSP and Brick Pro,
-	 * 2026-12-21: 720p10 as 1080p8), and more frames cost by their number. */
-	if (m->depth > 8) load *= 2.25;
-	if (m->fps > 31) load *= m->fps / 30;
-	return load <= (double)cap * cap * 1.03;      /* 1088 lines are 1080p too */
+	return !vn_heavy(&p, m->kbps, c);
 }
 
 int vp_pick(const vp_media *m, int n, const vid_caps_t *c, bool *direct)
@@ -524,3 +517,5 @@ bool vp_journal(const char *text, long long have, int *nseg, int *next, long lon
 	}
 	return ok;
 }
+
+#endif

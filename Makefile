@@ -63,7 +63,8 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice
+         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice \
+         check-video
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -530,13 +531,13 @@ check-vid: build-native/vid-check
 
 # The server video sources' replies, play decision, playlists, names and
 # download journal (plorpos-b94k.4-.6).
-build-native/vid-check: tools/vid-check.c src/vidparse.c src/rajson.c FORCE
+build-native/vid-check: tools/vid-check.c src/vidparse.c src/vidname.c src/rajson.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/vid-check.c src/vidparse.c src/rajson.c
+	      -o $@ tools/vid-check.c src/vidparse.c src/vidname.c src/rajson.c
 
 # The same sources against a real server, by hand: see tools/vid-live.c.
-VID_LIVE_SRC := src/vidsrv.c src/vid_plex.c src/vid_jellyfin.c src/vidparse.c src/plex.c src/plexparse.c \
+VID_LIVE_SRC := src/vidsrv.c src/vid_plex.c src/vid_jellyfin.c src/vidparse.c src/vidname.c src/plex.c src/plexparse.c \
 	src/jellyfin.c src/jfparse.c src/msrv.c src/net.c src/urlenc.c src/rajson.c src/coverq.c src/atomic.c \
 	src/tailscale.c src/muselib.c src/playlist.c
 build-native/vid-live: tools/vid-live.c $(VID_LIVE_SRC) FORCE
@@ -583,9 +584,9 @@ check-menus: build-native/menu-check
 # three lines at most, each inside the list - SDL_ttf and the shipped fonts.
 check-emptywrap: build-native/emptywrap-check
 	@./build-native/emptywrap-check
-build-native/emptywrap-check: tools/emptywrap-check.c src/textwrap.c src/textwrap.h src/muse_empty.h FORCE
+build-native/emptywrap-check: tools/emptywrap-check.c src/vidmenu.c src/vidmenu.h src/textwrap.c src/textwrap.h src/muse_empty.h FORCE
 	@mkdir -p build-native
-	@cc -std=c11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c \
+	@cc -std=gnu11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c src/vidmenu.c \
 		$$(pkg-config --cflags --libs SDL2_ttf) -lm
 
 # Muse's parametric EQ (plorpos-3rzo): a squig.link/AutoEQ profile parses to
@@ -1071,6 +1072,26 @@ build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.
 	      -o $@ tools/playlist-check.c src/playlist.c src/muselib.c
 
 # Podcast feeds and OPML (plorpos-7ni.2): the reader's edge cases.
+# Video (plorpos-b94k): names and headers, the card's library on a card made
+# in /tmp, and what the screens and the player's files say.
+check-video: build-native/vidname-check build-native/vidlocal-check build-native/vidui-check
+	@./build-native/vidname-check
+	@./build-native/vidlocal-check
+	@./build-native/vidui-check
+
+build-native/vidname-check: tools/vidname-check.c src/vidname.c src/vidname.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidname-check.c src/vidname.c
+
+build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidname.c src/vid.h src/db.c src/atomic.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidlocal-check.c src/vidlocal.c \
+	      src/vidname.c src/db.c src/atomic.c -ldl -lpthread
+
+build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vid.h src/menu.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c
+
 check-podfeed: build-native/podfeed-check
 	@./build-native/podfeed-check
 
