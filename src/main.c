@@ -1076,6 +1076,27 @@ static void arqgba_states_copy(const app *a)
 	}
 }
 
+/* A Saves folder for every shelf that keeps its saves there, so saves from another device have somewhere to go before a game
+ * has run here: a new card has them (mk/plorpos-files.sh), one updated from an older version does not (plorpos-me34). PSP
+ * saves go one deeper, in SAVEDATA, which PPSSPP makes only when a game saves. */
+static void save_dirs_ensure(const app *a)
+{
+	char d[LIB_PATH * 2];
+
+	snprintf(d, sizeof d, "%s/Saves", P_CARD);
+	mkdir(d, 0755);
+	for (int i = 0; i < a->sys.count; i++) {
+		const system_cfg *s = &a->sys.systems[i];
+
+		if (!s->folder[0] || is_ports(s) || is_muse(s) || !strcmp(s->tag, "FAV")) continue;
+		snprintf(d, sizeof d, "%s/Saves/%s", P_CARD, s->folder);
+		mkdir(d, 0755);
+		if (strcmp(s->tag, "PSP")) continue;
+		snprintf(d, sizeof d, "%s/Saves/%s/SAVEDATA", P_CARD, s->folder);
+		mkdir(d, 0755);
+	}
+}
+
 /* engine.<TAG>/<file>: a game turned to a core of its own. No row = the shelf's default, engine.<TAG> (plorpos-bn9.3). */
 static void engine_game_key(char *out, size_t n, const system_cfg *s, const char *file)
 {
@@ -29821,6 +29842,7 @@ int main(int argc, char *argv[])
 		lib_cache_use(true);
 	}
 #endif
+	save_dirs_ensure(&a);   /* before the scan, which drops the shelves with no games */
 	scan_all(&a, true);
 	lib_cache_use(false);
 	t_mark("library scan");
