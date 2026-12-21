@@ -28,7 +28,7 @@ typedef struct {
 	int  count;          /* a show's or season's episodes, 0 unknown */
 	long dur_ms, at_ms;  /* 0 unknown; where it was left, 0 at the start */
 	bool watched;
-	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched */
+	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched (0 in VL_DOWNLOADS: given up, why() says it) */
 } vid_item;
 
 typedef enum {

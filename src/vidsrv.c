@@ -96,6 +96,7 @@ struct vsrv {
 	vid_play pout;
 	vsrv_sess cur;
 	vid_track tracks[VP_SUBS + 1]; int ntracks;
+	volatile int play_off;         /* the play being opened is not wanted any more */
 	bool playing_conv;             /* a conversion is being watched: downloads' wait */
 	char rp_id[160], rp_sid[64]; bool rp_paused; unsigned rp_ms;   /* the main thread's */
 	unsigned quiet_ms;             /* a report found no server then: none for a while */
@@ -527,6 +528,9 @@ static void list_start(vsrv *v)
 	v->st = VS_FAILED;
 }
 
+/* vid_item's dl. One given up is neither here nor coming: it can be asked for again. */
+static signed char dl_mark(const dl_t *d) { return d->st == 'D' ? 1 : d->st == 'Q' ? 2 : 0; }
+
 static int cmp_here(const void *pa, const void *pb)
 {
 	const vid_item *a = pa, *b = pb;
@@ -552,7 +556,7 @@ static void rows_from_downloads(vsrv *v)
 	}
 	for (d = 0; d < v->ndl && v->n < v->cap; d++) {
 		v->rows[v->n] = v->dl[d].it;
-		v->rows[v->n++].dl = v->dl[d].st == 'D' ? 1 : 2;
+		v->rows[v->n++].dl = dl_mark(&v->dl[d]);
 	}
 	v->dl_seen = v->dl_gen;
 	UNLOCK();
@@ -596,7 +600,7 @@ static void dress(vsrv *v, int from, bool fresh)
 			vid_item *r = &v->rows[i];
 
 			if (strcmp(r->id, x->it.id)) continue;
-			r->dl = x->st == 'D' ? 1 : 2;
+			r->dl = dl_mark(x);
 			if (fresh && !v->late) { x->it.at_ms = r->at_ms; x->it.watched = r->watched; }
 			else if (v->late) { r->at_ms = x->it.at_ms; r->watched = x->it.watched; }
 		}
@@ -1051,7 +1055,11 @@ static void do_play(vsrv *v, vjob *j)
 	int code = -1, nm = 0, mi, i, nt = 0;
 	bool direct = false, file = false, wanted;
 
-	if (!m || !it || !t) goto out;
+	LOCK();
+	wanted = j->seq == v->pseq;
+	if (wanted) v->play_off = 0;
+	UNLOCK();
+	if (!m || !it || !t || !wanted) goto out;
 	code = v->o->item(j->id, it, show, sizeof show, m, VP_MEDIA, &nm);
 	if (code == 200 && !nm) { code = -1; snprintf(why, sizeof why, "The server has no file for this"); }
 	LOCK(); wanted = j->seq == v->pseq; UNLOCK();
@@ -1069,7 +1077,7 @@ static void do_play(vsrv *v, vjob *j)
 		code = v->o->direct(j->id, &m[mi], s.sid, p.url, sizeof p.url) ? 200 : 0;
 	} else
 		code = conv_open(v, j->id, &m[mi], mi, u && !file ? u->id : "", &s, p.url, sizeof p.url,
-		                 why, sizeof why, NULL);
+		                 why, sizeof why, &v->play_off);
 	if (code != 200) goto out;
 	if (beside && v->o->sub(j->id, &m[mi], beside, url, sizeof url)) {
 		snprintf(p.sub, sizeof p.sub, "/tmp/tortos-v%s-sub.%s", v->o->tag, beside->ext);
@@ -1172,6 +1180,7 @@ static void play_end(vsrv *v, bool close)
 
 	LOCK();
 	v->pseq++;
+	v->play_off = 1;
 	if (close && v->pst == 1 && v->cur.conv) snprintf(sid, sizeof sid, "%s", v->cur.sid);
 	v->pst = 0;
 	v->playing_conv = false;
@@ -1323,7 +1332,7 @@ static void do_next(vsrv *v, vjob *j)
 		if (st == 1) {
 			dl_t *d = dl_find(v, it.id);
 
-			it.dl = !d ? 0 : d->st == 'D' ? 1 : 2;
+			it.dl = d ? dl_mark(d) : 0;
 			v->nout = it;
 		}
 		v->nst = st;
