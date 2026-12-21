@@ -1,0 +1,1037 @@
+/* SPDX-License-Identifier: MIT */
+/* The video player (plorpos-b94k.2): a program of its own, run by the
+ * launcher the way a port is, with a session file as its only argument
+ * (session.h). libmpv decodes in software and draws through its OpenGL render
+ * API into a window of the device's own SDL2.
+ *
+ * Two threads. The first has the window, the GL context and the pad, and
+ * waits on nothing but the screen. The second, `control`, has every other
+ * libmpv call, the display, the sound's device and the status file. Between
+ * them: a small queue of button presses one way, mpv's wakeup the other.
+ *
+ * While it runs plat_run (platform.c) has power, sleep, the lid, the levels
+ * and Menu held down, as for any port, and freezes this process for them. */
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/eventfd.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <SDL.h>
+#include <mpv/client.h>
+#include <mpv/render_gl.h>
+
+#include "../platform.h"
+#include "player.h"
+#ifdef VIDEO_HOST
+#include "host.h"
+#endif
+
+#define OSD_MS      3000
+#define TOAST_MS    2000
+#define GIVE_UP_MS  30000      /* to load, or to come back after a drop */
+#define STALE_MS    20000      /* asleep this long: the server's connection is not trusted */
+
+static vp_session ses;
+static mpv_handle *mpv;
+static mpv_render_context *rctx;
+static int wake_fd = -1;
+static atomic_bool leaving;            /* control -> window: close */
+static atomic_int exit_code;
+static atomic_int win_w, win_h;
+static atomic_int redraws;             /* frames to draw again though mpv has none */
+static volatile sig_atomic_t got_term, got_cont;
+static atomic_llong last_beat;         /* the window loop's clock before a freeze */
+
+static long long ms_now(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_BOOTTIME, &t);         /* counts a suspend */
+	return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+static void poke(void)
+{
+	uint64_t one = 1;
+
+	if (write(wake_fd, &one, sizeof one) < 0) { }
+}
+
+/* ---- presses, window -> control ---- */
+
+typedef struct { enum { E_PRESS, E_THAW } kind; in_button b; int n; long ms; } vp_event;
+
+static vp_event queue[32];
+static int q_in, q_out;
+static pthread_mutex_t q_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void q_put(vp_event e)
+{
+	pthread_mutex_lock(&q_mu);
+	if ((q_in + 1) % 32 != q_out) { queue[q_in] = e; q_in = (q_in + 1) % 32; }
+	pthread_mutex_unlock(&q_mu);
+	mpv_wakeup(mpv);
+}
+
+static bool q_take(vp_event *e)
+{
+	bool got = false;
+
+	pthread_mutex_lock(&q_mu);
+	if (q_in != q_out) { *e = queue[q_out]; q_out = (q_out + 1) % 32; got = true; }
+	pthread_mutex_unlock(&q_mu);
+	return got;
+}
+
+/* ---- control: what is going on ---- */
+
+static struct {
+	enum { LOADING, PLAYING, WAITING /* to load again */ } st;
+	bool played;                   /* a frame has been shown since the start */
+	bool paused, stale;
+	long at, len;
+	long long t_load, t_retry, t_stall, t_lost;
+	long lost_at;                  /* where the connection dropped */
+	vp_err err;                    /* what mpv's log has said since the load */
+
+	bool seeking;                  /* one is on its way */
+	long want, sent;               /* where to; -1 nowhere */
+	long long t_seek;
+
+	long long bar_until, toast_until;
+	char toast[120];
+	bool menu, menu_paused;        /* open; it paused the video */
+	int menu_sel;
+	bool fill;
+	double sub_delay;
+
+	char alang[64], slang[64];     /* as last chosen */
+	bool next;
+	bool over;                     /* the last status is written */
+	char what[64];                 /* "h264 1280x720", and frames dropped, for the log */
+	int64_t drops[2];
+} c;
+
+static double pd(const char *name)
+{
+	double v = NAN;
+
+	mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &v);
+	return v;
+}
+
+static int64_t pi(const char *name, int64_t none)
+{
+	int64_t v = none;
+
+	return mpv_get_property(mpv, name, MPV_FORMAT_INT64, &v) < 0 ? none : v;
+}
+
+static bool pf(const char *name)
+{
+	int v = 0;
+
+	mpv_get_property(mpv, name, MPV_FORMAT_FLAG, &v);
+	return v != 0;
+}
+
+static void set(const char *name, const char *v) { mpv_set_property_string(mpv, name, v); }
+
+static void toast(const char *fmt, const char *a)
+{
+	snprintf(c.toast, sizeof c.toast, fmt, a);
+	c.toast_until = ms_now() + TOAST_MS;
+}
+
+static void show_bar(void) { c.bar_until = ms_now() + OSD_MS; }
+
+/* A paused picture keeps its bar until B takes it away. */
+static bool bar_shown(void) { return c.bar_until > ms_now() || (c.paused && c.bar_until); }
+
+static void finish(vp_state s, vp_err why)
+{
+	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "" };
+
+	if (c.over) return;
+	c.over = true;
+	/* A file cut off half way ends too, but where it stopped. */
+	if (s == VP_ENDED && c.len > 0 && !vp_cut_short(c.at, c.len)) st.at_ms = c.len;
+	if (s == VP_FAILED) st.why = vp_err_text(why);
+	snprintf(st.alang, sizeof st.alang, "%s", c.alang);
+	snprintf(st.slang, sizeof st.slang, "%s", c.slang);
+	vp_status_write(ses.status, &st);
+	/* One line a run, and nothing in it that says what was watched. */
+	fprintf(stderr, "video: %s%s%s at %ld s, %s, dropped %lld decoding %lld showing\n",
+	        s == VP_FAILED ? "failed: " : s == VP_ENDED ? "ended" : "left",
+	        st.why ? st.why : "", c.next ? " for the next" : "", st.at_ms / 1000,
+	        c.what[0] ? c.what : "no picture", (long long)c.drops[0], (long long)c.drops[1]);
+	atomic_store(&exit_code, s == VP_FAILED ? 1 : 0);
+	atomic_store(&leaving, true);
+	poke();
+}
+
+static void load(long at)
+{
+	const char *cmd[] = { "loadfile", ses.url, "replace", NULL };
+	char s[32];
+
+	snprintf(s, sizeof s, "%ld.%03ld", at / 1000, at % 1000);
+	set("start", s);
+	c.st = LOADING;
+	c.at = at;
+	c.seeking = false;
+	c.want = -1;
+	c.stale = false;
+	c.err = VP_E_NONE;
+	c.t_stall = 0;
+	c.t_load = ms_now();
+	if (mpv_command_async(mpv, 0, cmd) < 0) finish(VP_FAILED, VP_E_FORMAT);
+}
+
+static void set_pause(bool on)
+{
+	c.paused = on;
+	set("pause", on ? "yes" : "no");
+	show_bar();
+	if (!on && c.stale) load(c.at);
+}
+
+/* The stream broke after it had played: from the same place, for a while. */
+static void lost(void)
+{
+	long long now = ms_now();
+
+	if (!c.t_lost) { c.t_lost = now; c.lost_at = c.at; }
+	if (now - c.t_lost > GIVE_UP_MS) { finish(VP_FAILED, VP_E_LOST); return; }
+	c.st = WAITING;
+	c.seeking = false;
+	if (c.want >= 0) { c.at = c.want; c.want = -1; }
+	c.t_retry = now + 2000;
+}
+
+/* ---- control: seeking ----
+ *
+ * To key frames: the decoder has no time to spare for the frames between.
+ * One at a time - each may cost a server a new start - and presses made
+ * meanwhile move the place it goes to next, which the bar shows at once. */
+
+static void seek_send(void)
+{
+	char by[32];
+	double at = pd("time-pos");
+	const char *cmd[] = { "seek", by, "relative+keyframes", NULL };
+
+	if (isnan(at)) at = c.at / 1000.0;
+	/* Relative: mpv then lands past the mark going forward and before it
+	 * going back, so no press is swallowed by the frame it started on. */
+	snprintf(by, sizeof by, "%.3f", c.want / 1000.0 - at);
+	c.sent = c.want;
+	c.seeking = true;
+	c.t_seek = ms_now();
+	mpv_command_async(mpv, 0, cmd);
+}
+
+static void seek_by(long ms)
+{
+	if (c.st != PLAYING) return;
+	c.want = vp_seek_clamp(c.want >= 0 ? c.want : c.at, ms, c.len);
+	show_bar();
+	if (c.stale) { c.at = c.want; load(c.want); return; }
+	if (!c.seeking) seek_send();
+}
+
+static void chapter_by(int d)
+{
+	int64_t n = pi("chapters", 0), at = pi("chapter", -1);
+	char key[48], s[32], *name;
+
+	if (c.st != PLAYING) return;
+	if (n < 2) { seek_by(d * 60000L); return; }
+	if (c.seeking || c.stale) return;
+	/* Back goes to this chapter's start first, unless it is just past it. */
+	snprintf(key, sizeof key, "chapter-list/%d/time", (int)(at < 0 ? 0 : at));
+	if (d < 0 && at >= 0 && c.at / 1000.0 - pd(key) > 5) d = 0;
+	at += d;
+	if (at < 0) at = 0;
+	if (at >= n) { toast("%s", "Last chapter"); return; }
+	snprintf(key, sizeof key, "chapter-list/%d/time", (int)at);
+	c.want = c.sent = (long)(pd(key) * 1000);
+	c.seeking = true;
+	c.t_seek = ms_now();
+	snprintf(s, sizeof s, "%d", (int)at);
+	mpv_set_property_async(mpv, 0, "chapter", MPV_FORMAT_STRING, &(char *){ s });
+	snprintf(key, sizeof key, "chapter-list/%d/title", (int)at);
+	name = mpv_get_property_string(mpv, key);
+	if (name && name[0]) toast("%s", name);
+	else {
+		snprintf(s, sizeof s, "Chapter %d of %d", (int)at + 1, (int)n);
+		toast("%s", s);
+	}
+	mpv_free(name);
+	show_bar();
+}
+
+/* ---- control: tracks ---- */
+
+typedef struct { int64_t id; char lang[32], name[80]; bool on; } track;
+
+/* The tracks of one kind ("audio", "sub") as the menu names them. */
+static int tracks(const char *type, track *t, int max)
+{
+	int n = 0, all = (int)pi("track-list/count", 0);
+	char key[64];
+
+	for (int i = 0; i < all && n < max; i++) {
+		char *ty, *lang, *title;
+		const char *known;
+
+#define KEY(f) (snprintf(key, sizeof key, "track-list/%d/" f, i), key)
+		ty = mpv_get_property_string(mpv, KEY("type"));
+		if (!ty || strcmp(ty, type)) { mpv_free(ty); continue; }
+		mpv_free(ty);
+		t[n].id = pi(KEY("id"), 0);
+		t[n].on = pf(KEY("selected"));
+		lang = mpv_get_property_string(mpv, KEY("lang"));
+		title = mpv_get_property_string(mpv, KEY("title"));
+#undef KEY
+		snprintf(t[n].lang, sizeof t[n].lang, "%s", lang ? lang : "");
+		known = vp_lang_name(lang);
+		/* "English", "English (Commentary)", "Commentary", "Track 2" */
+		if (known && title && title[0] && strcasecmp(title, known) && strcasecmp(title, lang))
+			snprintf(t[n].name, sizeof t[n].name, "%s (%s)", known, title);
+		else if (known) snprintf(t[n].name, sizeof t[n].name, "%s", known);
+		else if (title && title[0]) snprintf(t[n].name, sizeof t[n].name, "%s", title);
+		else if (lang && lang[0]) snprintf(t[n].name, sizeof t[n].name, "%s", lang);
+		else snprintf(t[n].name, sizeof t[n].name, "Track %d", n + 1);
+		mpv_free(lang);
+		mpv_free(title);
+		n++;
+	}
+	return n;
+}
+
+static const char *track_now(const char *type, char *out, size_t cap)
+{
+	track t[32];
+	int n = tracks(type, t, 32);
+
+	snprintf(out, cap, "Off");
+	for (int i = 0; i < n; i++) if (t[i].on) snprintf(out, cap, "%s", t[i].name);
+	return out;
+}
+
+/* The next track (or, d < 0, the one before); subtitles have "off" too. */
+static void track_step(bool sub, int d, bool say)
+{
+	track t[32];
+	int n = tracks(sub ? "sub" : "audio", t, 32), at = -1, stops = sub ? n + 1 : n;
+	char id[24];
+
+	if (ses.converted) { toast("%s", "The server sends one track"); return; }
+	if (c.st != PLAYING) return;
+	if (!n || (!sub && n < 2)) {
+		if (say) toast("%s", sub ? "No subtitles" : n ? "Only one audio track" : "No sound in this video");
+		return;
+	}
+	for (int i = 0; i < n; i++) if (t[i].on) at = i;
+	if (at < 0) at = sub ? n : 0;               /* n: off */
+	at = (at + d + stops) % stops;
+	if (at == n) {
+		set("sid", "no");
+		snprintf(c.slang, sizeof c.slang, "off");
+		if (say) toast("%s", "Subtitles: Off");
+		return;
+	}
+	snprintf(id, sizeof id, "%lld", (long long)t[at].id);
+	if (sub) {
+		/* The one face here with kana in it; libass takes one per file. */
+		set("sub-font", vp_same_lang(t[at].lang, "ja") ? "Kosugi Maru" : "Lato");
+		snprintf(c.slang, sizeof c.slang, "%s", t[at].lang);
+	} else snprintf(c.alang, sizeof c.alang, "%s", t[at].lang);
+	set(sub ? "sid" : "aid", id);
+	if (say) toast(sub ? "Subtitles: %s" : "Audio: %s", t[at].name);
+}
+
+/* ---- control: the menu ---- */
+
+typedef enum { M_RESUME, M_AUDIO, M_SUBS, M_DELAY, M_ASPECT, M_NEXT, M_RESTART, M_QUIT } row_id;
+
+static int menu_rows(row_id *r)
+{
+	bool tr = c.st == PLAYING && !ses.converted;
+	track t[2];
+	int n = 0;
+
+	r[n++] = M_RESUME;
+	if (tr && tracks("audio", t, 2) > 1) r[n++] = M_AUDIO;
+	if (tr && tracks("sub", t, 2) > 0) {
+		r[n++] = M_SUBS;
+		if (pi("sid", 0) > 0) r[n++] = M_DELAY;
+	}
+	r[n++] = M_ASPECT;
+	if (ses.has_next) r[n++] = M_NEXT;
+	r[n++] = M_RESTART;
+	r[n++] = M_QUIT;
+	return n;
+}
+
+static void menu_open(void)
+{
+	c.menu = true;
+	c.menu_sel = 0;
+	c.menu_paused = !c.paused;
+	if (c.menu_paused) { c.paused = true; set("pause", "yes"); }
+}
+
+static void menu_close(bool resume)
+{
+	c.menu = false;
+	c.bar_until = 0;
+	if (resume || c.menu_paused) set_pause(false);
+	else show_bar();
+}
+
+static void delay_by(int d)
+{
+	char s[24];
+
+	c.sub_delay = round((c.sub_delay + d * 0.1) * 10) / 10;
+	if (fabs(c.sub_delay) > 60) c.sub_delay = copysign(60, c.sub_delay);
+	snprintf(s, sizeof s, "%.1f", c.sub_delay);
+	set("sub-delay", s);
+}
+
+static void menu_press(in_button b, int n)
+{
+	row_id r[VP_MENU_MAX];
+	int count = menu_rows(r), d = b == IN_LEFT ? -1 : 1;
+
+	if (c.menu_sel >= count) c.menu_sel = count - 1;
+	switch (b) {
+	case IN_UP:   if (!n || c.menu_sel) c.menu_sel = (c.menu_sel + count - 1) % count; return;
+	case IN_DOWN: if (!n || c.menu_sel < count - 1) c.menu_sel = (c.menu_sel + 1) % count; return;
+	case IN_BACK: case IN_MENU: if (!n) menu_close(false); return;
+	case IN_START: if (!n) menu_close(true); return;
+	case IN_LEFT: case IN_RIGHT: case IN_ACCEPT: break;
+	default: return;
+	}
+	if (n && r[c.menu_sel] != M_DELAY) return;
+	switch (r[c.menu_sel]) {           /* the rows with a value: Left, Right and A */
+	case M_AUDIO:  track_step(false, d, false); return;
+	case M_SUBS:   track_step(true, d, false); return;
+	case M_DELAY:  delay_by(d); return;
+	case M_ASPECT: c.fill = !c.fill; set("panscan", c.fill ? "1.0" : "0.0"); return;
+	default: break;
+	}
+	if (b != IN_ACCEPT) return;
+	switch (r[c.menu_sel]) {
+	case M_RESUME: menu_close(true); break;
+	case M_NEXT:   c.next = true; finish(c.paused && !c.menu_paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE); break;
+	case M_RESTART:
+		c.stale = c.stale || c.st != PLAYING;
+		c.at = 0;
+		if (!c.stale) { c.want = 0; if (!c.seeking) seek_send(); }
+		menu_close(true);
+		break;
+	default:       finish(VP_PAUSED, VP_E_NONE); break;
+	}
+}
+
+static void press(in_button b, int n)
+{
+	if (c.menu) { menu_press(b, n); return; }
+	if (n && b != IN_LEFT && b != IN_RIGHT && b != IN_L1 && b != IN_R1) return;   /* held */
+	switch (b) {
+	case IN_ACCEPT: case IN_START: set_pause(!c.paused); break;
+	case IN_BACK:
+		if (c.st == PLAYING && bar_shown()) c.bar_until = 0;
+		else finish(c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE);
+		break;
+	case IN_LEFT:  seek_by(-vp_seek_step(n)); break;
+	case IN_RIGHT: seek_by(vp_seek_step(n)); break;
+	case IN_L1:    seek_by(-300000); break;
+	case IN_R1:    seek_by(300000); break;
+	case IN_UP:    chapter_by(1); break;
+	case IN_DOWN:  chapter_by(-1); break;
+	case IN_X:     track_step(true, 1, true); break;
+	case IN_Y:     track_step(false, 1, true); break;
+	case IN_MENU:  menu_open(); break;
+	default: break;
+	}
+}
+
+/* ---- control: the sound's device ---- */
+
+static struct { char raw[200]; bool named, none, open; long long t_try; } snd;
+
+static void sound_to(const char *dev)
+{
+	char d[200];
+
+	snprintf(d, sizeof d, "alsa/%s", dev[0] ? dev : "default");
+	set("audio-device", d);
+}
+
+static void sound_tick(void)
+{
+	vp_sink k;
+	char raw[200];
+	bool was_named = snd.named;
+
+	if (!vp_sink_read(&k, raw, sizeof raw)) return;
+	if (strcmp(raw, snd.raw)) {
+		snprintf(snd.raw, sizeof snd.raw, "%s", raw);
+		snd.none = k.none;
+		snd.named = k.named;
+		snd.open = false;
+		snd.t_try = 0;
+		/* Muse took the sound, or the headset went: paused either way, and
+		 * it stays so, as Muse does. */
+		if (k.none && !c.paused) { set_pause(true); c.menu_paused = false; }
+		else if (was_named && !k.named && !k.none) {
+			if (!c.paused || (c.menu && c.menu_paused)) { set_pause(true); c.menu_paused = false; }
+			toast("%s", "Headphones disconnected");
+		}
+#ifndef PLAT_PIPEWIRE
+		if (k.none) set("ao", "null");
+		else {
+			sound_to(k.dev);
+			set("ao", "alsa");
+		}
+#endif
+	}
+#ifndef PLAT_PIPEWIRE
+	/* What is open, said when it is; one that will not open is asked again:
+	 * a headset may still be coming up, or its PCM held by the last user. */
+	if (!snd.open && ms_now() >= snd.t_try) {
+		char *ao = mpv_get_property_string(mpv, "current-ao");
+		bool null = !ao || !strcmp(ao, "null");
+
+		if (null == snd.none) { snd.open = true; vp_sink_now(snd.none ? NULL : snd.raw); }
+		else if (ao && !snd.none) mpv_command_string(mpv, "ao-reload");
+		mpv_free(ao);
+		snd.t_try = ms_now() + (snd.none ? 0 : 500);
+	}
+#endif
+}
+
+/* ---- control: the loop ---- */
+
+static void on_log(const mpv_event_log_message *m)
+{
+	/* Never printed: any line may hold the address. The first that says
+	 * something is kept, as a kind of failure. */
+	vp_err e = vp_err_from_log(m->text);
+
+#ifdef VIDEO_HOST                          /* never in a device's build */
+	if (getenv("VIDEO_LOG")) fprintf(stderr, "[%s] %s", m->prefix, m->text);
+#endif
+	if (e != VP_E_NONE && (c.err == VP_E_NONE || c.err == VP_E_OPEN)) c.err = e;
+}
+
+static void on_end(const mpv_event_end_file *f)
+{
+	bool remote = vp_remote(ses.url);
+
+	if (f->reason == MPV_END_FILE_REASON_EOF && c.played) {
+		if (remote && vp_cut_short(c.at, c.len)) lost();
+		else finish(VP_ENDED, VP_E_NONE);
+	} else if (f->reason == MPV_END_FILE_REASON_ERROR || f->reason == MPV_END_FILE_REASON_EOF) {
+		if (remote && c.played) lost();
+		else finish(VP_FAILED, !remote || c.err == VP_E_NONE ||
+		            (f->error == MPV_ERROR_UNKNOWN_FORMAT && c.err == VP_E_OPEN)
+		            ? VP_E_FORMAT : c.err);
+	}
+}
+
+static void on_restart(void)
+{
+	double at = pd("time-pos");
+
+	c.st = PLAYING;
+	if (!c.played) {
+		char *codec = mpv_get_property_string(mpv, "video-format");
+
+		if (codec) snprintf(c.what, sizeof c.what, "%s %dx%d", codec, (int)pi("width", 0), (int)pi("height", 0));
+		mpv_free(codec);
+		c.played = true;
+		if (!c.bar_until) show_bar();
+	}
+	if (!isnan(at)) c.at = (long)(at * 1000);
+	c.t_stall = 0;
+	if (c.seeking && c.want != c.sent) { seek_send(); return; }
+	c.seeking = false;
+	c.want = -1;
+}
+
+static void on_thaw(long asleep)
+{
+	/* Slept, or a screen of the launcher's was up: paused at the place, with
+	 * the bar to say so. Drawn a few times, as that screen may have drawn
+	 * over every buffer. */
+	if (vp_remote(ses.url) && asleep > STALE_MS) c.stale = true;
+	if (c.menu) c.menu_paused = false;
+	if (!c.paused) set_pause(true);
+	show_bar();
+	atomic_store(&redraws, 4);
+	poke();
+}
+
+/* The clocks: position, loads and stalls that take too long. */
+static void watch(void)
+{
+	long long now = ms_now();
+	double at = pd("time-pos"), len = pd("duration");
+	bool stalled;
+
+	if (!isnan(len) && len > 0) c.len = (long)(len * 1000);
+	if (c.st == WAITING) {
+		if (now >= c.t_retry) load(c.at);
+		return;
+	}
+	if (c.st == LOADING) {
+		if (now - (c.t_lost ? c.t_lost : c.t_load) > GIVE_UP_MS)
+			finish(VP_FAILED, c.played ? VP_E_LOST : vp_remote(ses.url) ? VP_E_OPEN : VP_E_FORMAT);
+		return;
+	}
+	if (!isnan(at) && !c.seeking) c.at = (long)(at * 1000);
+	c.drops[0] = pi("decoder-frame-drop-count", 0);
+	c.drops[1] = pi("frame-drop-count", 0);
+	/* Back for good only once past where it dropped: a server that cuts off
+	 * at one place must not be asked for it for ever. */
+	if (c.t_lost && c.at > c.lost_at + 10000) c.t_lost = 0;
+	stalled = pf("paused-for-cache") || c.seeking;
+	if (!stalled) c.t_stall = 0;
+	else if (!c.t_stall) c.t_stall = now;
+	else if (now - c.t_stall > GIVE_UP_MS) {
+		if (vp_remote(ses.url)) finish(VP_FAILED, VP_E_LOST);
+		else { c.seeking = false; c.want = -1; }
+	}
+}
+
+static const char *busy_text(void)
+{
+	long long now = ms_now();
+
+	if (c.t_lost && c.st != PLAYING) return "Reconnecting";
+	if (c.st != PLAYING) return "Loading";
+	/* Not for a seek or a hiccup that is over before it can be read. */
+	if (c.t_stall && now - c.t_stall > 600) return now - c.t_stall > 6000 ? "Waiting for the server" : "Buffering";
+	return NULL;
+}
+
+static void draw(void)
+{
+	static char last[24000], text[24000];
+	static int last_w, last_h;
+	static bool up;
+	vp_osd o = { 0 };
+	row_id r[VP_MENU_MAX];
+	int ux, uy;
+
+	o.w = atomic_load(&win_w);
+	o.h = atomic_load(&win_h);
+	if (o.w < 1 || o.h < 1) return;
+	o.bar = bar_shown() || c.st == LOADING || c.st == WAITING;
+	o.paused = c.paused;
+	o.busy = busy_text();
+	o.title = ses.title;
+	o.subtitle = ses.subtitle;
+	o.at_ms = c.want >= 0 ? c.want : c.at;
+	o.len_ms = c.len;
+	if (c.toast_until > ms_now()) o.toast = c.toast;
+	if (c.menu) {
+		static const char *const names[] = { "Resume", "Audio", "Subtitles", "Subtitle Delay",
+		                                     "Aspect", "Next Episode", "Start Over", "Quit" };
+
+		o.menu_n = menu_rows(r);
+		if (c.menu_sel >= o.menu_n) c.menu_sel = o.menu_n - 1;
+		o.menu_sel = c.menu_sel;
+		for (int i = 0; i < o.menu_n; i++) {
+			o.menu[i].label = names[r[i]];
+			if (r[i] == M_AUDIO) track_now("audio", o.menu[i].value, sizeof o.menu[i].value);
+			if (r[i] == M_SUBS) track_now("sub", o.menu[i].value, sizeof o.menu[i].value);
+			if (r[i] == M_DELAY) snprintf(o.menu[i].value, sizeof o.menu[i].value, "%+.1f s",
+			                              c.sub_delay == 0 ? 0.0 : c.sub_delay);
+			if (r[i] == M_ASPECT) snprintf(o.menu[i].value, sizeof o.menu[i].value, "%s",
+			                               c.fill ? "Fill" : "Fit");
+		}
+	}
+	/* Subtitles stand clear of the bar while it is up. */
+	if (up != (o.bar && !o.menu_n)) { up = !up; set("sub-pos", up ? "74" : "100"); }
+	vp_osd_draw(&o, text, sizeof text);
+	if (o.w != last_w || o.h != last_h)
+		/* mpv sizes subtitles by the height, which a portrait panel has more of. */
+		set("sub-scale", o.h > o.w ? "0.75" : "1.0");
+	if (!strcmp(text, last) && o.w == last_w && o.h == last_h) return;
+	strcpy(last, text);
+	last_w = o.w;
+	last_h = o.h;
+	vp_osd_size(o.w, o.h, &ux, &uy);
+	{
+		char *keys[] = { "name", "id", "format", "data", "res_x", "res_y" };
+		mpv_node v[6] = {
+			{ .u.string = "osd-overlay", .format = MPV_FORMAT_STRING },
+			{ .u.int64 = 1, .format = MPV_FORMAT_INT64 },
+			{ .u.string = text[0] ? "ass-events" : "none", .format = MPV_FORMAT_STRING },
+			{ .u.string = text, .format = MPV_FORMAT_STRING },
+			{ .u.int64 = ux, .format = MPV_FORMAT_INT64 },
+			{ .u.int64 = uy, .format = MPV_FORMAT_INT64 },
+		};
+		mpv_node_list l = { 6, v, keys };
+		mpv_node cmd = { .u.list = &l, .format = MPV_FORMAT_NODE_MAP };
+
+		mpv_command_node_async(mpv, 0, &cmd);
+	}
+}
+
+static void say(void)
+{
+	static vp_status last = { .state = -1 };
+	static long long next;
+	vp_status s = { c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
+	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "" };
+
+	snprintf(s.alang, sizeof s.alang, "%s", c.alang);
+	snprintf(s.slang, sizeof s.slang, "%s", c.slang);
+	if (ms_now() < next && s.state == last.state && !strcmp(s.alang, last.alang) &&
+	    !strcmp(s.slang, last.slang)) return;
+	vp_status_write(ses.status, &s);
+	last = s;
+	next = ms_now() + 1000;
+}
+
+static void *control(void *arg)
+{
+	long long next = 0;
+
+	(void)arg;
+	c.want = -1;
+	c.len = ses.dur_ms;
+	snprintf(c.alang, sizeof c.alang, "%s", ses.alang);
+	snprintf(c.slang, sizeof c.slang, "%s", ses.slang);
+	c.at = ses.start_ms;
+	if (c.len && c.at > c.len - 5000) c.at = 0;
+	if (!vp_remote(ses.url) && access(ses.url, R_OK) != 0) { finish(VP_FAILED, VP_E_FILE); return NULL; }
+	/* Frames for "Loading" before there is a picture. Only now: it needs the
+	 * render context, which main has made since mpv started. */
+	set("force-window", "immediate");
+	load(c.at);
+	while (!c.over) {
+		mpv_event *e = mpv_wait_event(mpv, 0.05);
+		vp_event ev;
+
+		switch (e->event_id) {
+		case MPV_EVENT_LOG_MESSAGE: on_log(e->data); break;
+		case MPV_EVENT_PLAYBACK_RESTART: on_restart(); break;
+		case MPV_EVENT_END_FILE: on_end(e->data); break;
+		case MPV_EVENT_SHUTDOWN: got_term = 1; break;
+		default: break;
+		}
+		if (got_term) finish(c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE);
+		while (!c.over && q_take(&ev)) {
+			if (ev.kind == E_THAW) on_thaw(ev.ms);
+			else press(ev.b, ev.n);
+		}
+		if (c.over) break;
+		if (ms_now() >= next) { next = ms_now() + 100; watch(); }
+		if (c.over) break;
+		sound_tick();
+		draw();
+		say();
+	}
+	return NULL;
+}
+
+/* ---- the window ---- */
+
+static void on_update(void *ctx) { (void)ctx; poke(); }
+static void on_term(int s) { (void)s; got_term = 1; }
+static void on_cont(int s) { (void)s; got_cont = 1; }
+/* The way out took too long (a server that does not answer): the status is
+ * written and the picture gone, so nothing is lost by leaving now. */
+static void on_alarm(int s) { (void)s; _exit(atomic_load(&exit_code)); }
+
+static void *gl_proc(void *ctx, const char *name) { (void)ctx; return SDL_GL_GetProcAddress(name); }
+
+static void die(const char *what, const char *why)
+{
+	vp_status s = { .state = VP_FAILED, .at_ms = ses.start_ms, .len_ms = ses.dur_ms,
+	                .why = "The video player couldn't start." };
+
+	fprintf(stderr, "video: %s: %s\n", what, why);
+	snprintf(s.alang, sizeof s.alang, "%s", ses.alang);
+	snprintf(s.slang, sizeof s.slang, "%s", ses.slang);
+	vp_status_write(ses.status, &s);
+	_exit(1);
+}
+
+static void opt(const char *k, const char *v)
+{
+	int rc = mpv_set_option_string(mpv, k, v);
+
+	if (rc < 0) die(k, mpv_error_string(rc));
+}
+
+/* libass loads a whole folder of fonts, and the card's lie among much else:
+ * a folder of links to the ones this needs. */
+#define FONT_DIR "/tmp/plorpos-video-fonts"
+static void fonts(void)
+{
+	static const char *const names[] = { "menu.ttf", "head.ttf", "lato.ttf", "jp.ttf" };
+	char dir[512], from[560], to[80], *slash;
+	const char *env = getenv("VIDEO_FONTS");
+	ssize_t n = readlink("/proc/self/exe", dir, sizeof dir - 1);
+
+	dir[n > 0 ? n : 0] = '\0';
+	if ((slash = strrchr(dir, '/'))) *slash = '\0';
+	if (env) snprintf(dir, sizeof dir, "%s", env);
+	mkdir(FONT_DIR, 0755);
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+		snprintf(from, sizeof from, "%s/%s", dir, names[i]);
+		snprintf(to, sizeof to, FONT_DIR "/%s", names[i]);
+		unlink(to);
+		if (symlink(from, to) != 0) fprintf(stderr, "video: %s: %s\n", to, strerror(errno));
+	}
+}
+
+static void mpv_setup(void)
+{
+	/* A server's drop is waited out inside FFmpeg first: each part is asked
+	 * for again after 0, 1 and 3 s, and one part up to eight times. */
+	static const char retry[] = "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4";
+	char s[200];
+
+	if (!(mpv = mpv_create())) die("mpv", "no memory");
+	opt("config", "no");
+	opt("terminal", "no");
+	opt("input-default-bindings", "no");
+	opt("input-vo-keyboard", "no");
+	opt("vo", "libmpv");
+	opt("hwdec", "no");
+	opt("profile", "fast");
+	opt("idle", "yes");
+	opt("audio-display", "no");
+	opt("osd-level", "0");
+	/* A start in the middle: to the frame for a stream, which is loaded again
+	 * after a sleep and must not jump back a whole segment, and is small
+	 * enough to decode the way there quickly. A file on the card may be
+	 * 1080p: it starts at the key frame before. */
+	opt("hr-seek", vp_remote(ses.url) ? "absolute" : "no");
+	opt("demuxer-max-bytes", "32MiB");
+	opt("demuxer-max-back-bytes", "8MiB");
+	opt("cache-pause-wait", "2");
+
+	opt("sub-font-provider", "none");
+	opt("sub-fonts-dir", FONT_DIR);
+	opt("sub-font", "Lato");
+	opt("sub-font-size", "46");
+	opt("sub-auto", "exact");          /* Film.srt and Film.en.srt beside Film.mkv */
+	opt("osd-font-provider", "none");
+	opt("osd-fonts-dir", FONT_DIR);
+	opt("osd-font", "Kosugi Maru");    /* for what the display's own faces lack */
+
+	opt("user-agent", "plorpOS");
+	opt("network-timeout", "20");
+	opt("tls-verify", "yes");
+	if (ses.ca[0]) opt("tls-ca-file", ses.ca);
+	if (ses.proxy[0]) opt("http-proxy", ses.proxy);
+	opt("stream-lavf-o", retry);
+	snprintf(s, sizeof s, "%s,seg_max_retry=8", retry);
+	opt("demuxer-lavf-o", s);
+
+	opt("audio-channels", "stereo");
+	opt("audio-fallback-to-null", "yes");   /* no sound to be had: the picture still plays */
+#ifdef VIDEO_HOST
+	opt("ao", getenv("VIDEO_AO") ? getenv("VIDEO_AO") : "null");
+#else
+	opt("ao", "alsa");
+#endif
+	snprintf(s, sizeof s, "alsa/%s", ses.sink[0] ? ses.sink : "default");
+	opt("audio-device", s);
+	if (ses.alang[0]) opt("alang", ses.alang);
+	if (!strcmp(ses.slang, "off")) opt("sid", "no");
+	else if (ses.slang[0]) {
+		opt("slang", ses.slang);
+		if (vp_same_lang(ses.slang, "ja")) opt("sub-font", "Kosugi Maru");
+	}
+
+	mpv_request_log_messages(mpv, "warn");  /* for on_log alone */
+	if (mpv_initialize(mpv) < 0) die("mpv", "would not start");
+}
+
+static SDL_Window *window(SDL_GLContext *gc)
+{
+	SDL_DisplayMode m;
+
+	if (SDL_GetDesktopDisplayMode(0, &m) != 0) die("display", SDL_GetError());
+#ifdef VIDEO_HOST
+	host_size(&m.w, &m.h);
+#endif
+	for (int es = 3; es >= 2; es--) {
+		SDL_Window *w;
+
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, es);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
+		/* The name must not be the launcher's or Diatom's: the RG DS's sway
+		 * places a child's window by not being one of those. */
+		w = SDL_CreateWindow("Video", 0, 0, m.w, m.h, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN
+#ifndef VIDEO_HOST
+		                     | SDL_WINDOW_FULLSCREEN_DESKTOP
+#endif
+		                     );
+		if (w && (*gc = SDL_GL_CreateContext(w))) return w;
+		if (w) SDL_DestroyWindow(w);
+	}
+	die("window", SDL_GetError());
+	return NULL;
+}
+
+/* The buttons that repeat while held, and since when they are. */
+static void pad(in_state *st)
+{
+	static const in_button held[] = { IN_LEFT, IN_RIGHT, IN_UP, IN_DOWN, IN_L1, IN_R1 };
+	static struct { long long next; int n; } rep[6];
+	long long now = ms_now();
+
+	plat_pad_poll(st);
+	for (int b = 0; b < IN_POWER; b++)
+		if (st->pressed[b]) q_put((vp_event){ E_PRESS, (in_button)b, 0, 0 });
+	for (int i = 0; i < 6; i++) {
+		if (st->pressed[held[i]] || !st->down[held[i]]) { rep[i].next = now + 400; rep[i].n = 0; continue; }
+		if (now < rep[i].next) continue;
+		q_put((vp_event){ E_PRESS, held[i], ++rep[i].n, 0 });
+		rep[i].next = now + (held[i] == IN_L1 || held[i] == IN_R1 ? 400 : 150);
+	}
+}
+
+int main(int argc, char **argv)
+{
+	struct sigaction sa = { .sa_handler = on_term };
+	mpv_opengl_init_params gi = { .get_proc_address = gl_proc };
+	mpv_render_param rp[] = { { MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_OPENGL },
+	                          { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gi }, { 0 } };
+	const char *turned = getenv("SDL_PANEL_CCW"), *pre = getenv("LD_PRELOAD");
+	in_state st = { 0 };
+	SDL_GLContext gc;
+	SDL_Window *w;
+	pthread_t th;
+	int rc;
+
+	if (argc != 2) { fprintf(stderr, "usage: plorpos-video SESSION\n"); return 1; }
+	/* The RG28XX's panel stands on its side: a program that draws with GL
+	 * itself is turned by glrot.so, as its ports are (pm-run.sh). */
+	if (turned && !strcmp(turned, "90") && !(pre && strstr(pre, "glrot"))) {
+		char v[512];
+
+		snprintf(v, sizeof v, "libglrot.so%s%s", pre ? ":" : "", pre ? pre : "");
+		setenv("LD_PRELOAD", v, 1);
+		execv("/proc/self/exe", argv);
+	}
+	/* Not for this program's children, of which there are none, but a core
+	 * file would hold the address. */
+	setenv("MALI_WAYLAND_AFBC", "0", 0);       /* as the launcher's own window */
+	if (!vp_session_read(argv[1], &ses)) die("session", "unreadable");
+
+	wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGHUP, &sa, NULL);
+	sa.sa_handler = on_cont;
+	sigaction(SIGCONT, &sa, NULL);
+	sa.sa_handler = on_alarm;
+	sigaction(SIGALRM, &sa, NULL);
+	signal(SIGPIPE, SIG_IGN);
+
+	fonts();
+	mpv_setup();                       /* before SDL: it wants the C locale */
+	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+	SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
+	if (SDL_Init(SDL_INIT_VIDEO) != 0) die("SDL", SDL_GetError());
+	w = window(&gc);
+	SDL_ShowCursor(SDL_DISABLE);
+	SDL_GL_SetSwapInterval(1);
+	if (!plat_pad_init()) fprintf(stderr, "video: no pad\n");
+	plat_input_flush();                /* the press that started this */
+	if ((rc = mpv_render_context_create(&rctx, mpv, rp)) < 0) die("render", mpv_error_string(rc));
+	mpv_render_context_set_update_callback(rctx, on_update, NULL);
+	{
+		int ww, wh;
+
+		SDL_GL_GetDrawableSize(w, &ww, &wh);
+		atomic_store(&win_w, ww);
+		atomic_store(&win_h, wh);
+	}
+	atomic_store(&last_beat, ms_now());
+	if (pthread_create(&th, NULL, control, NULL) != 0) die("thread", strerror(errno));
+
+	while (!atomic_load(&leaving)) {
+		struct pollfd p = { .fd = wake_fd, .events = POLLIN };
+		SDL_Event e;
+		uint64_t v;
+		int ww, wh, flip = 1, block = 0;
+		bool frame;
+
+		poll(&p, 1, 15);
+		if (read(wake_fd, &v, sizeof v) < 0) { }
+		if (got_cont) {
+			got_cont = 0;
+			memset(&st, 0, sizeof st);
+			plat_input_flush();        /* what was pressed was not for this */
+			q_put((vp_event){ E_THAW, IN_NONE, 0, (long)(ms_now() - atomic_load(&last_beat)) });
+		}
+		atomic_store(&last_beat, ms_now());
+		while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) { got_term = 1; mpv_wakeup(mpv); }
+		pad(&st);
+		/* Asked every time: under sway the window gets its size later. */
+		SDL_GL_GetDrawableSize(w, &ww, &wh);
+		if (ww != atomic_load(&win_w) || wh != atomic_load(&win_h)) {
+			atomic_store(&win_w, ww);
+			atomic_store(&win_h, wh);
+			atomic_store(&redraws, 2);
+		}
+		frame = mpv_render_context_update(rctx) & MPV_RENDER_UPDATE_FRAME;
+		if (!frame && atomic_load(&redraws) <= 0) {
+#ifdef VIDEO_HOST
+			host_idle(ww, wh);
+#endif
+			continue;
+		}
+		if (!frame) atomic_fetch_sub(&redraws, 1);
+		mpv_opengl_fbo fbo = { .fbo = 0, .w = ww, .h = wh };
+		mpv_render_param dp[] = { { MPV_RENDER_PARAM_OPENGL_FBO, &fbo }, { MPV_RENDER_PARAM_FLIP_Y, &flip },
+		                          { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block }, { 0 } };
+		mpv_render_context_render(rctx, dp);
+#ifdef VIDEO_HOST
+		host_frame(ww, wh);
+#endif
+		SDL_GL_SwapWindow(w);
+		mpv_render_context_report_swap(rctx);
+	}
+
+	alarm(2);
+	pthread_join(th, NULL);
+	set("ao", "null");                 /* the sound's device is free for Muse */
+	vp_sink_forget();
+	mpv_render_context_free(rctx);
+	SDL_GL_DeleteContext(gc);
+	SDL_DestroyWindow(w);
+	SDL_Quit();
+	mpv_terminate_destroy(mpv);
+	return atomic_load(&exit_code);
+}

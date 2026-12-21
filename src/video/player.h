@@ -1,0 +1,87 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef VIDEO_PLAYER_H
+#define VIDEO_PLAYER_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* The video player's own parts (plorpos-b94k.2). session.h has what it shares
+ * with the launcher. session.c and osd.c touch neither mpv nor SDL, so
+ * tools/video-check.c can test them. */
+
+/* ---- session.c ---- */
+
+typedef struct {
+	char url[4096];              /* secret: never logged, shown or passed on */
+	char proxy[160], title[256], subtitle[256];
+	char sink[160], ca[512], alang[64], slang[64], status[256];
+	long start_ms, dur_ms;
+	bool converted, has_next;
+} vp_session;
+
+/* Reads the file and unlinks it, whether or not it was any good. */
+bool vp_session_read(const char *path, vp_session *s);
+
+typedef enum { VP_LOADING, VP_PLAYING, VP_PAUSED, VP_ENDED, VP_FAILED } vp_state;
+
+typedef struct {
+	vp_state state;
+	long at_ms, len_ms;
+	const char *why;             /* one of session.c's or player.c's sentences */
+	bool next;
+	char alang[64], slang[64];
+} vp_status;
+
+bool vp_status_write(const char *path, const vp_status *s);
+
+bool vp_remote(const char *url);
+
+/* Why a video would not play, in words with no address in them. A log line
+ * only picks one: its own text goes nowhere. */
+typedef enum { VP_E_NONE, VP_E_OPEN, VP_E_LOST, VP_E_GONE, VP_E_REFUSED, VP_E_CERT, VP_E_FORMAT, VP_E_FILE } vp_err;
+vp_err vp_err_from_log(const char *text);
+const char *vp_err_text(vp_err e);
+
+/* How far the n-th step of a held Left or Right goes, in ms (0 the press). */
+long vp_seek_step(int n);
+/* Where `from` + `by` lands in a video `len` long (0 unknown): never before
+ * the start, and never so near the end that it would finish by itself. */
+long vp_seek_clamp(long from, long by, long len);
+/* A stream that ended at `at` of `len` was cut off, not finished. */
+bool vp_cut_short(long at, long len);
+
+void vp_time(char *out, size_t n, long ms);     /* 4:07, 1:02:03 */
+const char *vp_lang_name(const char *code);     /* "eng" -> "English"; NULL unknown */
+bool vp_same_lang(const char *a, const char *b);   /* "en" and "eng" are */
+
+/* ---- osd.c ---- */
+
+#define VP_MENU_MAX 9
+
+typedef struct {
+	int w, h;                    /* the window, in pixels */
+	bool bar;                    /* title, bar and times */
+	bool paused;
+	const char *busy;            /* "Loading", "Buffering"... in the middle, or NULL */
+	const char *title, *subtitle;
+	long at_ms, len_ms;
+	const char *toast;           /* or NULL */
+	int menu_n, menu_sel;        /* 0 rows: no menu */
+	struct { const char *label; char value[80]; bool adjusts; } menu[VP_MENU_MAX];
+} vp_osd;
+
+/* The units osd.c draws in: 480 to the window's shorter side. */
+void vp_osd_size(int w, int h, int *ux, int *uy);
+/* One ASS event per line, for mpv's osd-overlay. "" when nothing shows. */
+void vp_osd_draw(const vp_osd *o, char *out, size_t n);
+
+/* ---- audio.c: where the launcher says the sound is ---- */
+
+typedef struct { bool none, named; char dev[160]; } vp_sink;
+/* False when it has not said (no file). */
+bool vp_sink_read(vp_sink *out, char *raw, size_t n);
+bool vp_sink_parse(const char *line, vp_sink *out);
+void vp_sink_now(const char *raw);   /* what is open, for plat_run; NULL nothing */
+void vp_sink_forget(void);           /* at the end: the file goes */
+
+#endif
