@@ -176,6 +176,21 @@ every frame (diatom
 - RA's `Warning: Unknown Emulator` entry (unregistered client) is dropped, never
   stored.
 
+# Video
+
+- A source (`src/vid.h`) lists and prepares: the card (`src/vidlocal.c`), Plex,
+  Jellyfin. Every call returns at once and is polled. The screens are
+  `src/vid_ui.h`, a part of `main.c`; their words are `src/vidmenu.c`.
+- A play is a program of its own, run as a port is. The launcher writes
+  `/tmp/plorpos-video.session` (0600: it can hold a server's token; the player
+  deletes it) and reads the player's status file back on its tick
+  (`src/video/session.h`). Neither the address nor a token is logged or in argv.
+- Places and watched marks of card files are in `tortos.db` (`vid.p.<path>`),
+  written every 30 s of a play, at a pause and at its end.
+- What a device decodes is one table, `src/vidcaps.c`.
+- `TORTOS_KEYS` and made-up servers for the host build: `src/vidstub.c`
+  (`VID_STUB=1`), never in a device build.
+
 # Settings
 
 ### Two databases
