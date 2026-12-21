@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef VIDEO_SESSION_H
+#define VIDEO_SESSION_H
+
+/* What passes between the launcher and the player (plorpos-b94k): two small
+ * files, one written by each side, in tmpfs, 0600. key=value lines, a value to
+ * the end of its line; unknown keys are ignored.
+ *
+ * The launcher writes the session before the run and passes its path as the
+ * player's only argument. The address is a secret: the player reads the file,
+ * unlinks it, and never logs or prints it.
+ *
+ *   url=  proxy=  title=  subtitle=  (second line: "S2 E5 - Name")
+ *   start_ms=  dur_ms=  (0 unknown)
+ *   converted=0|1       one audio track, subtitles in the picture: no track menu
+ *   has_next=0|1        the menu offers Next Episode
+ *   sink=               ALSA device, "" the default
+ *   ca=                 certificate bundle
+ *   alang=  slang=      preferred languages, "" none; slang "off": no subtitles
+ *   status=             where the player writes its own file
+ *
+ * The player's status file, replaced whole by rename once a second and at
+ * every change:
+ *
+ *   state=loading|playing|paused|ended|failed
+ *   at_ms=  len_ms=
+ *   why=                failed: one short sentence, no address in it
+ *   next=0|1            left through Next Episode
+ *   alang=  slang=      as last chosen, to be kept
+ *
+ * Exit status: 0 left or ended, 1 failed (state says which). */
+
+#endif

@@ -1,0 +1,112 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef TORTOS_VID_H
+#define TORTOS_VID_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Video (plorpos-b94k): movies and shows from the card, Plex and Jellyfin.
+ *
+ * Three parts meet here. A SOURCE (vid_src) lists and prepares; the launcher's
+ * screens show what it lists; the PLAYER (src/video/) is a program of its own,
+ * run the way a port is, with the launcher's tick reading back where it is.
+ *
+ * Every source call returns at once. A list is asked for, then polled each
+ * frame; it grows while pages come in, so a long library shows its first page
+ * straight away. Nothing here touches SDL. */
+
+typedef enum { VK_MOVIE, VK_SHOW, VK_SEASON, VK_EPISODE } vid_kind;
+
+typedef struct {
+	vid_kind kind;
+	char id[160];        /* the source's own: a card path, a ratingKey, a Jellyfin id */
+	char title[256];     /* an episode's own title */
+	char show[160];      /* an episode's or season's show, "" for a movie */
+	char thumb[320];     /* what vid_src.poster takes; "" for none */
+	int  year;           /* 0 unknown */
+	int  season, episode;   /* 0 unknown; season 0 of a known episode is Specials */
+	int  count;          /* a show's or season's episodes, 0 unknown */
+	long dur_ms, at_ms;  /* 0 unknown; where it was left, 0 at the start */
+	bool watched;
+	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched */
+} vid_item;
+
+typedef enum {
+	VL_CONTINUE,         /* in progress and next up, newest first */
+	VL_MOVIES, VL_SHOWS,
+	VL_SEASONS,          /* parent: a show's id */
+	VL_EPISODES,         /* parent: a season's id */
+	VL_DOWNLOADS         /* this source's copies on the card */
+} vid_list_kind;
+
+typedef enum { VS_WAIT, VS_MORE, VS_DONE, VS_FAILED } vid_state;   /* MORE: some rows, still reading */
+
+/* What the panel and CPU can take: a file inside it is played as it is, over
+ * it the server converts. From vid_caps() for this device. */
+typedef struct {
+	int w, h;            /* the converted picture's box: the panel */
+	int kbps;            /* and its bit rate */
+	int h264_h, hevc_h;  /* the tallest picture decoded smoothly, 0 none */
+} vid_caps_t;
+const vid_caps_t *vid_caps(void);
+
+/* One play, ready for the player. Holds a secret (url): never logged. */
+typedef struct {
+	char url[2400];      /* a path or an address */
+	char proxy[96];      /* http proxy for it, "" none */
+	char session[64];    /* the server's name for this play, "" for a file */
+	bool converted;      /* the server is converting: one audio track, subtitles burned in */
+	long start_ms, dur_ms;
+} vid_play;
+
+typedef struct { char id[48], label[96]; bool on; } vid_track;   /* a subtitle or audio choice */
+
+typedef struct vid_src {
+	const char *name;    /* "Local", "Plex", "Jellyfin" */
+	bool (*ready)(void);           /* signed in, or something on the card */
+	const char *(*why)(void);      /* the last failure, in the user's words; "" none */
+
+	/* The list. A second ask drops the first. `rows` is the source's, good
+	 * until the next poll or ask; `gen` changes when its rows do. */
+	void (*ask)(vid_list_kind k, const char *parent, bool refresh);
+	vid_state (*poll)(const vid_item **rows, int *n, unsigned *gen);
+
+	/* A poster as a file on the card: true with its path when it is there,
+	 * else it is fetched and a later call finds it. */
+	bool (*poster)(const vid_item *it, char *path, size_t n);
+
+	/* The play: asked (sub: a vid_track id, "" for none, NULL for the
+	 * server's own choice), then polled: 0 waiting, 1 ready, -1 failed. */
+	void (*play_ask)(const vid_item *it, long start_ms, const char *sub);
+	int  (*play_poll)(vid_play *out);
+	void (*play_cancel)(void);
+
+	/* Where it is, each second while it plays; the source paces what it sends. */
+	void (*report)(const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);
+	/* It ended: the server's conversion is stopped and the last place sent.
+	 * Never blocks the caller; `done` past 90 %. */
+	void (*stopped)(const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done);
+	void (*set_watched)(const vid_item *it, bool on);
+
+	/* The episode after this one, for Up Next: 0 waiting, 1 found, -1 none. */
+	void (*next_ask)(const vid_item *it);
+	int  (*next_poll)(vid_item *out);
+
+	/* Downloads; NULL on Local, except del, which removes a file. */
+	void (*dl_add)(const vid_item *it, bool original);   /* else converted to the panel */
+	void (*dl_cancel)(const vid_item *it);
+	bool (*del)(const vid_item *it);
+	bool (*dl_status)(char *out, size_t n);   /* "2 of 5, 40%"; false when idle */
+
+	void (*tick)(void);   /* the main loop's, and the tick while a video plays */
+} vid_src;
+
+const vid_src *vid_local(void);
+const vid_src *vid_plex(void);
+const vid_src *vid_jellyfin(void);
+
+/* card: the card's root; shared: P_SHARED. Sources sign in through Muse's
+ * plex_* and jellyfin_* and share its account, address and tailnet address. */
+void vid_init(const char *card, const char *shared);
+
+#endif
