@@ -18,6 +18,12 @@ CFLAGS := -DTORTOS_VERSION='"$(VERSION)"' -O1 -g -Wall -Wextra -Wno-unused-param
           $(shell pkg-config --cflags $(PKGS))
 LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
 
+# VID_STUB=1: Video's made-up servers and scripted keys (src/vidstub.c), for
+# mk/shots.sh. The host's alone; pass a VERSION of its own with it.
+ifdef VID_STUB
+CFLAGS += -DVID_STUB
+endif
+
 # The same generated header the device build uses, for the same reason, so the
 # host build can talk to ScreenScraper too. See mk/cross.mk.
 CREDS := $(BUILD)/ss_creds.h
