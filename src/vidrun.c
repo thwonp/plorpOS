@@ -31,8 +31,9 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 	put(f, "title", s->title);
 	put(f, "subtitle", s->subtitle);
 	fprintf(f, "start_ms=%ld\ndur_ms=%ld\nconverted=%d\nhas_next=%d\n", p->start_ms, p->dur_ms, p->converted, s->has_next);
+	put(f, "sub", p->sub);
+	fprintf(f, "sub_on=%d\n", p->sub_on);
 	put(f, "sink", s->sink);
-	put(f, "sink_file", s->sink_file);
 	put(f, "ca", s->ca);
 	put(f, "alang", s->alang);
 	put(f, "slang", s->slang);
@@ -46,8 +47,8 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 bool vr_read(const char *path, vr_status *out)
 {
 	static const struct { const char *w; vr_state s; } W[] = {
-		{ "loading", VR_LOADING }, { "playing", VR_PLAYING }, { "paused", VR_PAUSED },
-		{ "ended", VR_ENDED }, { "failed", VR_FAILED },
+		{ "loading", VPL_LOADING }, { "playing", VPL_PLAYING }, { "paused", VPL_PAUSED },
+		{ "ended", VPL_ENDED }, { "failed", VPL_FAILED },
 	};
 	char l[512];
 	vr_status st = { 0 };
@@ -70,7 +71,7 @@ bool vr_read(const char *path, vr_status *out)
 		else if (!strcmp(l, "slang"))    snprintf(st.slang, sizeof st.slang, "%.31s", v);
 	}
 	fclose(f);
-	if (st.state == VR_NONE) return false;
+	if (st.state == VPL_NONE) return false;
 	if (st.at_ms < 0) st.at_ms = 0;
 	if (st.len_ms < 0) st.len_ms = 0;
 	*out = st;
@@ -81,7 +82,7 @@ bool vr_done(const vr_status *st, long len_ms)
 {
 	long len = st->len_ms > 0 ? st->len_ms : len_ms;
 
-	if (st->state == VR_FAILED) return false;
+	if (st->state == VPL_FAILED) return false;
 	if (len > 0) return st->at_ms > len - len / 10;
-	return st->state == VR_ENDED;
+	return st->state == VPL_ENDED;
 }

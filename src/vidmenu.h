@@ -27,7 +27,6 @@ typedef enum { VMI_RESUME, VMI_START, VMI_SUBS, VMI_WATCHED, VMI_DL_ORIG, VMI_DL
 typedef struct {
 	const vid_item *it;
 	bool can_subs, can_dl, can_del;    /* what the source offers */
-	const char *subs;                  /* the choice, "Off"; NULL still asking */
 	char head[700], time[48];
 } vm_item_ui;
 /* ids[i]: what row i is, VMI_COUNT for one to read. */

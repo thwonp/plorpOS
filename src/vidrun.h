@@ -10,14 +10,14 @@
 typedef struct {
 	const char *title, *subtitle;      /* any may be NULL */
 	bool has_next;
-	const char *sink, *sink_file, *ca, *alang, *slang, *status;
+	const char *sink, *ca, *alang, *slang, *status;
 } vr_session;
 
 /* 0600, and new: a file or link already there is removed, never written
  * through. False when it cannot be written; the file is then gone. */
 bool vr_write(const char *path, const vid_play *p, const vr_session *s);
 
-typedef enum { VR_NONE, VR_LOADING, VR_PLAYING, VR_PAUSED, VR_ENDED, VR_FAILED } vr_state;
+typedef enum { VPL_NONE, VPL_LOADING, VPL_PLAYING, VPL_PAUSED, VPL_ENDED, VPL_FAILED } vr_state;
 typedef struct {
 	vr_state state;
 	long at_ms, len_ms;

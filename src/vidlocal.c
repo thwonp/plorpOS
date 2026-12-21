@@ -5,7 +5,7 @@
 
 #include "atomic.h"
 #include "db.h"
-#include "vidparse.h"
+#include "vidname.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -49,7 +49,7 @@ typedef struct {
 	int64_t size;
 	long mtime;
 	bool probed, solo;          /* solo: the only video in a movie's folder, so named by it */
-	vp_probe_t p;
+	vn_probe_t p;
 	/* from the name, not kept */
 	bool ep;
 	char *title, *show, *show_title, *sea;   /* sea: "2", or the folder's name */
@@ -143,15 +143,15 @@ static const char *base(const char *p) { const char *s = strrchr(p, '/'); return
 /* Everything a path says: called for a file just found and for a kept one. */
 static void name_it(ent *e)
 {
-	vp_name n;
+	vn_name n;
 
 	if (!strncmp(e->rel, ROOT_SHOWS "/", sizeof ROOT_SHOWS)) {
 		const char *in = e->rel + sizeof ROOT_SHOWS, *sl = strchr(in, '/');
 		char dir[512], sea[256] = "";
-		vp_name s;
+		vn_name s;
 
 		e->ep = true;
-		vp_episode(base(e->rel), &n);
+		vn_episode(base(e->rel), &n);
 		e->title = strdup(n.title);
 		e->ep_no = n.episode;
 		if (sl) {
@@ -164,7 +164,7 @@ static void name_it(ent *e)
 			snprintf(dir, sizeof dir, "%s", n.show[0] ? n.show : n.title);
 			for (char *c = dir; *c; c++) if (*c == '/') *c = ' ';
 		}
-		vp_movie(dir, &s);                   /* "The Office (2005)" */
+		vn_movie(dir, &s);                   /* "The Office (2005)" */
 		e->show_title = strdup(s.title);
 		e->show_year = s.year ? s.year : n.year;
 		{
@@ -175,7 +175,7 @@ static void name_it(ent *e)
 		}
 		/* The folder says the season, else the name does. */
 		{
-			int k = sea[0] ? vp_season(sea) : n.season;
+			int k = sea[0] ? vn_season(sea) : n.season;
 			char key[256];
 
 			if (k >= 0) snprintf(key, sizeof key, "%d", k);
@@ -189,8 +189,8 @@ static void name_it(ent *e)
 		char dir[512];
 
 		snprintf(dir, sizeof dir, "%.*s", (int)(base(e->rel) - e->rel - 1), e->rel);
-		vp_movie(base(dir), &n);
-	} else vp_movie(base(e->rel), &n);
+		vn_movie(base(dir), &n);
+	} else vn_movie(base(e->rel), &n);
 	e->title = strdup(n.title);
 	e->year = n.year;
 }
@@ -202,14 +202,14 @@ static int ent_cmp(const void *a, const void *b)
 
 	if (x->ep != y->ep) return x->ep - y->ep;
 	if (x->ep) {
-		if ((c = vp_cmp(x->show_title, y->show_title))) return c;
+		if ((c = vn_cmp(x->show_title, y->show_title))) return c;
 		if ((c = strcmp(x->show, y->show))) return c;
 		if (x->sea_no != y->sea_no) return x->sea_no < y->sea_no ? -1 : 1;
-		if ((c = vp_cmp(x->sea, y->sea))) return c;
+		if ((c = vn_cmp(x->sea, y->sea))) return c;
 		/* no number: after the ones with */
 		if (x->ep_no != y->ep_no) return !x->ep_no ? 1 : !y->ep_no ? -1 : x->ep_no < y->ep_no ? -1 : 1;
 	} else {
-		if ((c = vp_cmp(x->title, y->title))) return c;
+		if ((c = vn_cmp(x->title, y->title))) return c;
 		if (x->year != y->year) return x->year - y->year;
 	}
 	return strcmp(x->rel, y->rel);
@@ -225,12 +225,12 @@ static char *tab_text(const tab *t, size_t *n)
 	FILE *f = open_memstream(&buf, n);
 
 	if (!f) return NULL;
-	fprintf(f, "plorpos-video 1\n");
+	fprintf(f, "plorpos-video 2\n");
 	for (int i = 0; i < t->n; i++) {
 		const ent *e = &t->e[i];
 
-		fprintf(f, "V %lld %ld %d %d %d %d %d %ld\t%s\t%s\n", (long long)e->size, e->mtime, e->probed, e->solo,
-		        e->p.w, e->p.h, (int)e->p.codec, e->p.dur_ms, e->rel, e->poster ? e->poster : "");
+		fprintf(f, "V %lld %ld %d %d %d %d %d %ld %d %d\t%s\t%s\n", (long long)e->size, e->mtime, e->probed, e->solo,
+		        e->p.w, e->p.h, (int)e->p.codec, e->p.dur_ms, e->p.fps, e->p.ten, e->rel, e->poster ? e->poster : "");
 	}
 	for (int i = 0; i < t->nd; i++) fprintf(f, "D\t%s\t%s\n", t->d[i].dir, t->d[i].poster);
 	if (fclose(f) != 0) { free(buf); return NULL; }
@@ -250,24 +250,24 @@ static tab *tab_parse(char *text)
 
 	if (!t) return NULL;
 	line = strtok_r(text, "\n", &sv);
-	if (!line || strcmp(line, "plorpos-video 1")) return t;
+	if (!line || strcmp(line, "plorpos-video 2")) return t;
 	while ((line = strtok_r(NULL, "\n", &sv))) {
 		char *a = strchr(line, '\t'), *b = a ? strchr(a + 1, '\t') : NULL;
 		long long size;
 		long mt, dur;
-		int pr, solo, w, h, c;
+		int pr, solo, w, h, c, fps, ten;
 		ent *e;
 
 		if (!b) continue;
 		*a++ = *b++ = '\0';
 		if (line[0] == 'D') { tab_dir(t, a, b); continue; }
-		if (sscanf(line, "V %lld %ld %d %d %d %d %d %ld", &size, &mt, &pr, &solo, &w, &h, &c, &dur) != 8 ||
+		if (sscanf(line, "V %lld %ld %d %d %d %d %d %ld %d %d", &size, &mt, &pr, &solo, &w, &h, &c, &dur, &fps, &ten) != 10 ||
 		    !safe_rel(a) || !(e = tab_add(t))) continue;
 		e->size = size;
 		e->mtime = mt;
 		e->probed = pr;
 		e->solo = solo;
-		e->p = (vp_probe_t){ .w = w, .h = h, .dur_ms = dur, .codec = (vp_codec)c };
+		e->p = (vn_probe_t){ .w = w, .h = h, .dur_ms = dur, .codec = (vn_codec)c, .fps = fps, .ten = ten != 0 };
 		e->rel = strdup(a);
 		e->poster = *b ? strdup(b) : NULL;
 		name_it(e);
@@ -311,7 +311,7 @@ static bool extra(const char *name)
 {
 	static const char *const W[] = { "sample", "trailer", "samples", "trailers" };
 	size_t n = strlen(name), k;
-	const char *dot = vp_is_video(name) ? strrchr(name, '.') : NULL;
+	const char *dot = vn_is_video(name) ? strrchr(name, '.') : NULL;
 
 	if (dot) n = (size_t)(dot - name);
 	for (size_t i = 0; i < sizeof W / sizeof *W; i++) {
@@ -346,7 +346,7 @@ static bool list(const char *rel, names *vid, names *img, names *sub)
 		}
 		if (extra(de->d_name)) continue;
 		if (dir) names_add(sub, de->d_name);
-		else if (vp_is_video(de->d_name)) names_add(vid, de->d_name);
+		else if (vn_is_video(de->d_name)) names_add(vid, de->d_name);
 		else if (image(de->d_name)) names_add(img, de->d_name);
 	}
 	closedir(d);
@@ -534,7 +534,7 @@ static void *scan_main(void *arg)
 			if (t->e[i].probed) continue;
 			while (g_playing) usleep(500000);
 			snprintf(full, sizeof full, "%s/%s", g_root, t->e[i].rel);
-			(void)vp_probe(full, &t->e[i].p);
+			(void)vn_probe(full, &t->e[i].p);
 			t->e[i].probed = true;
 			news++;
 		}
@@ -731,7 +731,7 @@ static bool fill(vid_item *o, const ent *e)
 	}
 	o->dur_ms = e->p.dur_ms ? e->p.dur_ms : p ? p->dur : 0;
 	if (p) { o->at_ms = p->at; o->watched = p->watched; }
-	o->heavy = vp_heavy(&e->p, c->h264_h, c->hevc_h);
+	o->heavy = vn_heavy(&e->p, c->h264_h, c->hevc_h);
 	thumb(o, e, true);
 	return true;
 }
@@ -1015,7 +1015,7 @@ static bool l_del(const vid_item *it)
 	int i;
 
 	snprintf(p, sizeof p, "%s/%s", g_root, it->id);
-	if (!safe_rel(it->id) || !vp_is_video(base(p)) || (access(p, F_OK) == 0 && access(p, W_OK) != 0) || !(arg = strdup(p)))
+	if (!safe_rel(it->id) || !vn_is_video(base(p)) || (access(p, F_OK) == 0 && access(p, W_OK) != 0) || !(arg = strdup(p)))
 		return false;
 	if (!spawn(del_main, arg)) { free(arg); return false; }
 	snprintf(p, sizeof p, KEY "%s", it->id);

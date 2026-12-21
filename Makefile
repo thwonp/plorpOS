@@ -565,9 +565,9 @@ check-menus: build-native/menu-check
 # three lines at most, each inside the list - SDL_ttf and the shipped fonts.
 check-emptywrap: build-native/emptywrap-check
 	@./build-native/emptywrap-check
-build-native/emptywrap-check: tools/emptywrap-check.c src/textwrap.c src/textwrap.h src/muse_empty.h FORCE
+build-native/emptywrap-check: tools/emptywrap-check.c src/vidmenu.c src/vidmenu.h src/textwrap.c src/textwrap.h src/muse_empty.h FORCE
 	@mkdir -p build-native
-	@cc -std=c11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c \
+	@cc -std=gnu11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c src/vidmenu.c \
 		$$(pkg-config --cflags --libs SDL2_ttf) -lm
 
 # Muse's parametric EQ (plorpos-3rzo): a squig.link/AutoEQ profile parses to
@@ -1055,19 +1055,19 @@ build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.
 # Podcast feeds and OPML (plorpos-7ni.2): the reader's edge cases.
 # Video (plorpos-b94k): names and headers, the card's library on a card made
 # in /tmp, and what the screens and the player's files say.
-check-video: build-native/vidparse-check build-native/vidlocal-check build-native/vidui-check
-	@./build-native/vidparse-check
+check-video: build-native/vidname-check build-native/vidlocal-check build-native/vidui-check
+	@./build-native/vidname-check
 	@./build-native/vidlocal-check
 	@./build-native/vidui-check
 
-build-native/vidparse-check: tools/vidparse-check.c src/vidparse.c src/vidparse.h FORCE
+build-native/vidname-check: tools/vidname-check.c src/vidname.c src/vidname.h FORCE
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidparse-check.c src/vidparse.c
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidname-check.c src/vidname.c
 
-build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidparse.c src/vid.h src/db.c src/atomic.c FORCE
+build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidname.c src/vid.h src/db.c src/atomic.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidlocal-check.c src/vidlocal.c \
-	      src/vidparse.c src/db.c src/atomic.c -ldl -lpthread
+	      src/vidname.c src/db.c src/atomic.c -ldl -lpthread
 
 build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vid.h src/menu.h FORCE
 	@mkdir -p build-native

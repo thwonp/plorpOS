@@ -55,15 +55,15 @@ static void items(void)
 	OK(!strcmp(labels(r, n), "Play|Mark Watched|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
 	u.it = &e; u.can_del = false; u.can_dl = u.can_subs = true;
 	n = vm_item_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Resume|Play from Start|Subtitles|Mark Watched|Download Original|Download for This Device"),
+	OK(!strcmp(labels(r, n), "Resume|Play from Start|Play with Subtitles|Mark Watched|Download Original|Download for This Device"),
 	   "server: %s", labels(r, n));
-	OK(!r[2].live && !strcmp(r[0].value, "10:00") && !strcmp(h, "The Office\nS2 E5 - Halloween"), "%s", h);
-	e.dl = 2; u.can_del = true; u.subs = "Off";
+	OK(!strcmp(r[0].value, "10:00") && !strcmp(h, "The Office\nS2 E5 - Halloween"), "%s", h);
+	e.dl = 2; u.can_del = true;
 	n = vm_item_build(&u, r, id, 16, &h);
-	OK(id[4] == VMI_DL_CANCEL && n == 5 && r[2].live, "coming down: %s", labels(r, n));
+	OK(id[4] == VMI_DL_CANCEL && n == 5 , "coming down: %s", labels(r, n));
 	e.dl = 1; e.at_ms = 0; e.watched = true;
 	n = vm_item_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Play|Subtitles|Mark Unwatched|Delete"), "on the card: %s", labels(r, n));
+	OK(!strcmp(labels(r, n), "Play|Play with Subtitles|Mark Unwatched|Delete"), "on the card: %s", labels(r, n));
 }
 
 static void settings(void)
@@ -74,11 +74,11 @@ static void settings(void)
 	const char *h;
 	int n = vm_set_build(&u, r, id, 16, &h);
 
-	OK(!strcmp(labels(r, n), "Rescan Folder|Subtitles|Audio Language|Autoplay Next Episode"), "no servers: %s", labels(r, n));
+	OK(!strcmp(labels(r, n), "Rescan Folder|Subtitles|Audio|Autoplay Next"), "no servers: %s", labels(r, n));
 	u.servers = true; u.src = VSRC_PLEX; u.slang = "off"; u.alang = "ja";
 	strcpy(u.dl, "1 of 2, 40%");
 	n = vm_set_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Source|Refresh|Stream Quality|Subtitles|Audio Language|Autoplay Next Episode|Sign In|-|1 of 2, 40%"),
+	OK(!strcmp(labels(r, n), "Source|Refresh|Stream Quality|Subtitles|Audio|Autoplay Next|Sign In|-|1 of 2, 40%"),
 	   "Plex: %s", labels(r, n));
 	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "Best") && !strcmp(r[3].value, "Off") && !strcmp(r[4].value, "Japanese"),
 	   "%s %s", r[3].value, r[4].value);
@@ -119,11 +119,11 @@ static void files(void)
 	if ((f = fopen(p, "w"))) { fputs("state=pl", f); fclose(f); }
 	OK(!vr_read(p, &st) && st.at_ms == 42, "cut short: as it was");
 	if ((f = fopen(p, "w"))) { fputs("state=paused\nat_ms=950\nlen_ms=1000\nnew=1\nnext=1\nslang=eng\n", f); fclose(f); }
-	OK(vr_read(p, &st) && st.state == VR_PAUSED && st.at_ms == 950 && st.next && !strcmp(st.slang, "eng"), "read");
+	OK(vr_read(p, &st) && st.state == VPL_PAUSED && st.at_ms == 950 && st.next && !strcmp(st.slang, "eng"), "read");
 	OK(vr_done(&st, 0), "95 %% is done");
 	st.at_ms = 900;
 	OK(!vr_done(&st, 0), "90 %% is not past it");
-	st.at_ms = 950; st.state = VR_FAILED;
+	st.at_ms = 950; st.state = VPL_FAILED;
 	OK(!vr_done(&st, 0), "a failure is never done");
 	unlink(p); unlink(q); rmdir(dir);
 }

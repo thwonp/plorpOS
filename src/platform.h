@@ -151,6 +151,12 @@ bool plat_input_init(void);
 void plat_input_quit(void);
 void plat_input_poll(in_state *st);
 void plat_input_flush(void);
+/* The buttons alone, for a program that plat_run runs (the video player,
+ * plorpos-b94k.2): the same nodes and the same Menu rules, but no SDL events,
+ * touch, power, lid or sound, which are the launcher's while it runs.
+ * plat_input_flush goes with either. */
+bool plat_pad_init(void);
+void plat_pad_poll(in_state *st);
 bool in_repeat(in_state *st, in_button b);
 
 /* Tell the input layer the process is going away. The next plat_input_poll
@@ -178,6 +184,10 @@ typedef bool (*run_tick_fn)(void *ctx);
  * array of "KEY=value" strings. */
 int  plat_run(char *const argv[], const char *const envkv[], const char *workdir,
               run_menu_fn on_menu, run_tick_fn on_tick, void *ctx);
+/* The next plat_run's child has a menu of its own on Menu (the video player,
+ * plorpos-b94k.2): a tap is the child's, and only a hold or an edge swipe
+ * freezes it under on_menu. Levels and power stay plat_run's. */
+void plat_run_own_menu(void);
 bool plat_run_power_pressed(void);
 /* An analogue trigger's evdev event (ABS_Z, ABS_RZ) as a button: past the
  * middle of the range fd's node reports (plorpos-wjw.6). */
@@ -214,13 +224,11 @@ bool plat_resident_ready(void);
 /* The same, for a launch: a Diatom that is up but still starting gets up to
  * 8 s to say READY rather than 400 ms (plorpos-7ny.34). */
 bool plat_resident_ready_wait(void);
-#if !defined(PLAT_PIPEWIRE)
-/* Native PICO-8's sound device, followed by pico8sdl.so: NULL nothing, "" the
- * default, else a PCM name with the headset's link id (plorpos-7ny.35, the
- * Brick's plorpos-cdd). */
+/* A child's sound device, followed by native PICO-8's pico8sdl.so and by the
+ * video player: NULL nothing, "" the default, else a PCM name with the
+ * headset's link id (plorpos-7ny.35, the Brick's plorpos-cdd). */
 void plat_child_audio(const char *dev, const char *link);
 void plat_child_audio_reset(void);
-#endif
 #if defined(PLATFORM_H700)
 /* An SDL game-controller mapping for the pad, as SDL_GAMECONTROLLERCONFIG
  * wants it, for native PICO-8 (plorpos-7ny.41). */

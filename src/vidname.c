@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include "vidparse.h"
+#include "vidname.h"
 
 #include <ctype.h>
 #include <fcntl.h>
@@ -45,7 +45,7 @@ static const char *ext_of(const char *name)
 	return dot && dot != name && IN(dot + 1, strlen(dot + 1), EXTS) ? dot : NULL;
 }
 
-bool vp_is_video(const char *name)
+bool vn_is_video(const char *name)
 {
 	return name[0] != '.' && ext_of(name) != NULL;
 }
@@ -163,7 +163,7 @@ static void squeeze(char *s)
 	trim(s);
 }
 
-void vp_movie(const char *name, vp_name *out)
+void vn_movie(const char *name, vn_name *out)
 {
 	char s[256];
 	bool dotted;
@@ -286,7 +286,7 @@ static bool marker(const char *s, int *sea, int *ep, const char **from, const ch
 	return false;
 }
 
-void vp_episode(const char *name, vp_name *out)
+void vn_episode(const char *name, vn_name *out)
 {
 	char s[256], t[256];
 	const char *from, *to;
@@ -310,9 +310,9 @@ void vp_episode(const char *name, vp_name *out)
 		memmove(s, s + cut, strlen(s + cut) + 1);
 	}
 	if (!marker(s, &out->season, &out->episode, &from, &to)) {
-		vp_name m;
+		vn_name m;
 
-		vp_movie(name, &m);
+		vn_movie(name, &m);
 		snprintf(out->title, sizeof out->title, "%s", m.title);
 		return;
 	}
@@ -329,7 +329,7 @@ void vp_episode(const char *name, vp_name *out)
 	else snprintf(out->title, sizeof out->title, "Special");
 }
 
-int vp_season(const char *folder)
+int vn_season(const char *folder)
 {
 	static const char *const W[] = { "season", "series", "staffel", "saison", "temporada", "s" };
 	const char *p, *q;
@@ -362,7 +362,7 @@ static const char *article(const char *s)
 	return s;
 }
 
-int vp_cmp(const char *a, const char *b)
+int vn_cmp(const char *a, const char *b)
 {
 	const char *x = article(a), *y = article(b);
 
@@ -390,7 +390,19 @@ int vp_cmp(const char *a, const char *b)
 
 /* ---- the header ------------------------------------------------------------ */
 
-typedef struct { int fd; int64_t size; int reads; } file;
+typedef struct {
+	int fd; int64_t size; int reads;
+	uint32_t scale; bool pic;       /* mp4: the track being walked: its clock, and that it is the picture */
+} file;
+
+/* Ten bits a sample, from the decoder's own record: an hvcC's depth, an avcC's
+ * High 10 profile. */
+static bool rec_ten(vn_codec c, const unsigned char *r, size_t n)
+{
+	return c == VC_HEVC ? n > 17 && (r[17] & 7) > 0 : c == VC_H264 && n > 1 && r[1] == 110;
+}
+
+static int fps_of(double f) { return f > 0 && f < 1000 ? (int)(f + 0.5) : 0; }
 
 /* Every read is counted: a damaged file ends the walk, not the scan. */
 static bool rd(file *f, int64_t at, void *buf, size_t n)
@@ -407,9 +419,9 @@ static uint64_t be(const unsigned char *p, int n)
 	return v;
 }
 
-static vp_codec fourcc(const unsigned char *p)
+static vn_codec fourcc(const unsigned char *p)
 {
-	static const struct { char c[5]; vp_codec k; } T[] = {
+	static const struct { char c[5]; vn_codec k; } T[] = {
 		{ "avc1", VC_H264 }, { "avc3", VC_H264 }, { "hvc1", VC_HEVC }, { "hev1", VC_HEVC },
 		{ "dvh1", VC_HEVC }, { "dvhe", VC_HEVC }, { "vp09", VC_VP9 }, { "av01", VC_AV1 },
 	};
@@ -419,7 +431,7 @@ static vp_codec fourcc(const unsigned char *p)
 }
 
 /* MP4 boxes from `at` to `end`; the ones that matter are walked into. */
-static void mp4(file *f, int64_t at, int64_t end, int depth, vp_probe_t *o)
+static void mp4(file *f, int64_t at, int64_t end, int depth, vn_probe_t *o)
 {
 	unsigned char h[16], b[40];
 
@@ -435,6 +447,7 @@ static void mp4(file *f, int64_t at, int64_t end, int depth, vp_probe_t *o)
 		in = at + head;
 		if (!memcmp(h + 4, "moov", 4) || !memcmp(h + 4, "trak", 4) || !memcmp(h + 4, "mdia", 4) ||
 		    !memcmp(h + 4, "minf", 4) || !memcmp(h + 4, "stbl", 4)) {
+			if (!memcmp(h + 4, "trak", 4)) { f->scale = 0; f->pic = false; }
 			mp4(f, in, at + size, depth + 1, o);
 			if (!memcmp(h + 4, "moov", 4)) return;
 		} else if (!memcmp(h + 4, "mvhd", 4) && rd(f, in, b, 32)) {
@@ -446,15 +459,33 @@ static void mp4(file *f, int64_t at, int64_t end, int depth, vp_probe_t *o)
 			/* version, count, then the first entry: size, name, 6 zero, ref, 16
 			 * reserved, width, height. A sound track's has no size there, so
 			 * only a known picture codec, or one with a likely size, counts. */
-			vp_codec c = fourcc(b + 12);
+			vn_codec c = fourcc(b + 12);
 			int w, hh;
 			unsigned char wh[4];
 
 			if (rd(f, in + 8 + 32, wh, 4)) {
 				w = (int)be(wh, 2);
 				hh = (int)be(wh + 2, 2);
-				if (c != VC_OTHER || !memcmp(b + 12, "mp4v", 4)) { o->codec = c; o->w = w; o->h = hh; }
+				if (c != VC_OTHER || !memcmp(b + 12, "mp4v", 4)) {
+					unsigned char x[256];
+					int64_t from = in + 8 + 86;
+					size_t n = at + size - from > (int64_t)sizeof x ? sizeof x : at + size > from ? (size_t)(at + size - from) : 0;
+
+					o->codec = c; o->w = w; o->h = hh;
+					f->pic = true;
+					/* its record is among the first boxes in the entry */
+					if (n > 8 && rd(f, from, x, n))
+						for (size_t i = 0; i + 4 < n; i++)
+							if (!memcmp(x + i, "hvcC", 4) || !memcmp(x + i, "avcC", 4)) {
+								o->ten = rec_ten(c, x + i + 4, n - i - 4);
+								break;
+							}
+				}
 			}
+		} else if (!memcmp(h + 4, "mdhd", 4) && rd(f, in, b, 24)) {
+			f->scale = (uint32_t)(b[0] == 1 ? be(b + 20, 4) : be(b + 12, 4));
+		} else if (!memcmp(h + 4, "stts", 4) && f->pic && !o->fps && rd(f, in, b, 16)) {
+			if (be(b + 12, 4)) o->fps = fps_of((double)f->scale / (double)be(b + 12, 4));
 		}
 		at += size;
 	}
@@ -482,9 +513,9 @@ static int vint(file *f, int64_t at, bool keep, int64_t *v)
 	return n;
 }
 
-typedef struct { double dur; uint64_t scale; int type, w, h; vp_codec c; } mkv_t;
+typedef struct { double dur; uint64_t scale, frame; int type, w, h; vn_codec c; unsigned char rec[18]; size_t nrec; } mkv_t;
 
-static void mkv(file *f, int64_t at, int64_t end, int depth, mkv_t *m, vp_probe_t *o)
+static void mkv(file *f, int64_t at, int64_t end, int depth, mkv_t *m, vn_probe_t *o)
 {
 	while (at < end && depth < 5) {
 		int64_t id, size;
@@ -500,16 +531,26 @@ static void mkv(file *f, int64_t at, int64_t end, int depth, mkv_t *m, vp_probe_
 			if (id == 0x18538067) return;
 		} else if (id == 0xAE) {                            /* one track */
 			m->type = m->w = m->h = 0;
+			m->frame = 0;
+			m->nrec = 0;
 			m->c = VC_UNKNOWN;
 			mkv(f, at, at + size, depth + 1, m, o);
-			if (m->type == 1 && !o->w) { o->w = m->w; o->h = m->h; o->codec = m->c; }
-		} else if ((id == 0x83 || id == 0xB0 || id == 0xBA || id == 0x2AD7B1) && size > 0 && size <= 8 &&
+			if (m->type == 1 && !o->w) {
+				o->w = m->w; o->h = m->h; o->codec = m->c;
+				o->fps = m->frame ? fps_of(1e9 / (double)m->frame) : 0;
+				o->ten = rec_ten(m->c, m->rec, m->nrec);
+			}
+		} else if (id == 0x63A2 && size > 1) {              /* the decoder's record */
+			m->nrec = size < (int64_t)sizeof m->rec ? (size_t)size : sizeof m->rec;
+			if (!rd(f, at, m->rec, m->nrec)) m->nrec = 0;
+		} else if ((id == 0x83 || id == 0xB0 || id == 0xBA || id == 0x2AD7B1 || id == 0x23E383) && size > 0 && size <= 8 &&
 		           rd(f, at, v, (size_t)size)) {
 			uint64_t x = be(v, (int)size);
 
 			if (id == 0x83) m->type = (int)x;
 			else if (id == 0xB0) m->w = (int)x;
 			else if (id == 0xBA) m->h = (int)x;
+			else if (id == 0x23E383) m->frame = x;
 			else m->scale = x;
 		} else if (id == 0x4489 && (size == 4 || size == 8) && rd(f, at, v, (size_t)size)) {
 			uint64_t x = be(v, (int)size);
@@ -526,7 +567,7 @@ static void mkv(file *f, int64_t at, int64_t end, int depth, mkv_t *m, vp_probe_
 	}
 }
 
-bool vp_probe(const char *path, vp_probe_t *out)
+bool vn_probe(const char *path, vn_probe_t *out)
 {
 	unsigned char h[12];
 	struct stat st;
@@ -551,11 +592,13 @@ bool vp_probe(const char *path, vp_probe_t *out)
 	return out->w > 0 && out->h > 0;
 }
 
-bool vp_heavy(const vp_probe_t *p, int h264_h, int hevc_h)
+bool vn_heavy(const vn_probe_t *p, int h264_h, int hevc_h)
 {
-	int lines = p->h > p->w * 9 / 16 ? p->h : p->w * 9 / 16;
+	int lines = p->h > p->w * 9 / 16 ? p->h : p->w * 9 / 16, max;
 
 	if (p->w <= 0 || p->codec == VC_UNKNOWN) return false;
-	/* 16 over: an encoder rounds 1080 up to 1088 */
-	return lines > (p->codec == VC_H264 || p->codec == VC_OTHER ? h264_h : hevc_h) + 16;
+	max = p->codec == VC_H264 || p->codec == VC_OTHER ? h264_h : hevc_h;
+	if (p->ten) max = max * 2 / 3;
+	if (p->fps > 31 && max > 720) max = 720;
+	return lines > max + 16;                /* an encoder rounds 1080 up to 1088 */
 }

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-/* src/vidparse.c offline: names as files really carry them, and the header
+/* src/vidname.c offline: names as files really carry them, and the header
  * walk on MP4 and MKV files made here, whole, cut short and nonsense.
  * Given paths, prints what it reads from them instead. */
-#include "../src/vidparse.h"
+#include "../src/vidname.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,11 +120,11 @@ static void mk_mkv(const char *codec, int w, int h)
 	u(0x1F43B675, 4); u(0x01FFFFFFFFFFFFFFull, 8);
 }
 
-static bool probe(int n, vp_probe_t *o)
+static bool probe(int n, vn_probe_t *o)
 {
-	char p[] = "/tmp/vidparse-XXXXXX";
+	char p[] = "/tmp/vidname-XXXXXX";
 	int fd = mkstemp(p);
-	bool ok = fd >= 0 && write(fd, buf, (size_t)n) == n && vp_probe(p, o);
+	bool ok = fd >= 0 && write(fd, buf, (size_t)n) == n && vn_probe(p, o);
 
 	if (fd >= 0) { close(fd); unlink(p); }
 	return ok;
@@ -132,55 +132,64 @@ static bool probe(int n, vp_probe_t *o)
 
 int main(int argc, char **argv)
 {
-	vp_name n;
-	vp_probe_t o;
+	vn_name n;
+	vn_probe_t o;
 
 	if (argc > 1) {
 		for (int i = 1; i < argc; i++) {
-			bool ok = vp_probe(argv[i], &o);
+			bool ok = vn_probe(argv[i], &o);
 
-			printf("%s: %s %dx%d codec %d, %ld ms\n", argv[i], ok ? "ok" : "--", o.w, o.h, o.codec, o.dur_ms);
+			printf("%s: %s %dx%d codec %d, %ld ms, %d fps%s\n", argv[i], ok ? "ok" : "--", o.w, o.h, o.codec, o.dur_ms, o.fps,
+			       o.ten ? ", 10-bit" : "");
 		}
 		return 0;
 	}
 	for (size_t i = 0; i < sizeof MOVIES / sizeof *MOVIES; i++) {
-		vp_movie(MOVIES[i].in, &n);
+		vn_movie(MOVIES[i].in, &n);
 		OK(!strcmp(n.title, MOVIES[i].title) && n.year == MOVIES[i].year, "%s: [%s] %d", MOVIES[i].in, n.title, n.year);
 	}
 	for (size_t i = 0; i < sizeof EPS / sizeof *EPS; i++) {
-		vp_episode(EPS[i].in, &n);
+		vn_episode(EPS[i].in, &n);
 		OK(!strcmp(n.title, EPS[i].title) && !strcmp(n.show, EPS[i].show) && n.season == EPS[i].season &&
 		   n.episode == EPS[i].ep, "%s: [%s] [%s] %d %d", EPS[i].in, n.title, n.show, n.season, n.episode);
 	}
 	for (size_t i = 0; i < sizeof SEASONS / sizeof *SEASONS; i++)
-		OK(vp_season(SEASONS[i].in) == SEASONS[i].n, "%s: %d", SEASONS[i].in, vp_season(SEASONS[i].in));
-	OK(vp_is_video("a.MKV") && vp_is_video("a.b.mp4") && !vp_is_video("a.srt") && !vp_is_video("mkv") &&
-	   !vp_is_video("._a.mkv") && !vp_is_video(".mkv") && !vp_is_video("a.mkv.part"), "vp_is_video");
-	OK(vp_cmp("The Office", "Office Space") < 0 && vp_cmp("Episode 2", "Episode 10") < 0 && vp_cmp("a", "B") < 0 &&
-	   vp_cmp("x 007", "x 7") != 0 && vp_cmp("same", "same") == 0, "vp_cmp");
+		OK(vn_season(SEASONS[i].in) == SEASONS[i].n, "%s: %d", SEASONS[i].in, vn_season(SEASONS[i].in));
+	OK(vn_is_video("a.MKV") && vn_is_video("a.b.mp4") && !vn_is_video("a.srt") && !vn_is_video("mkv") &&
+	   !vn_is_video("._a.mkv") && !vn_is_video(".mkv") && !vn_is_video("a.mkv.part"), "vn_is_video");
+	OK(vn_cmp("The Office", "Office Space") < 0 && vn_cmp("Episode 2", "Episode 10") < 0 && vn_cmp("a", "B") < 0 &&
+	   vn_cmp("x 007", "x 7") != 0 && vn_cmp("same", "same") == 0, "vn_cmp");
 
 	mk_mp4("avc1", 1920, 1080);
 	OK(probe(len, &o) && o.w == 1920 && o.h == 1080 && o.codec == VC_H264 && o.dur_ms == 5400000,
 	   "mp4: %dx%d %d %ld", o.w, o.h, o.codec, o.dur_ms);
-	OK(vp_heavy(&o, 720, 480) && !vp_heavy(&o, 1080, 480), "h264 1080 against 720, 1080");
+	OK(vn_heavy(&o, 720, 480) && !vn_heavy(&o, 1080, 480), "h264 1080 against 720, 1080");
 	for (int k = 0; k < len; k++) (void)probe(k, &o);       /* cut anywhere: no hang, no crash */
 	for (int k = 0; k < len; k++) { unsigned char was = buf[k]; buf[k] ^= 0xFF; (void)probe(len, &o); buf[k] = was; }
 	mk_mp4("hvc1", 1920, 800);
-	OK(probe(len, &o) && o.codec == VC_HEVC && vp_heavy(&o, 1080, 720) && !vp_heavy(&o, 0, 1080), "a wide hevc");
+	OK(probe(len, &o) && o.codec == VC_HEVC && vn_heavy(&o, 1080, 720) && !vn_heavy(&o, 0, 1080), "a wide hevc");
 	mk_mkv("V_MPEG4/ISO/AVC", 1280, 720);
 	OK(probe(len, &o) && o.w == 1280 && o.h == 720 && o.codec == VC_H264 && o.dur_ms == 5400000,
 	   "mkv: %dx%d %d %ld", o.w, o.h, o.codec, o.dur_ms);
-	OK(!vp_heavy(&o, 720, 0), "h264 720 against 720");
+	OK(!vn_heavy(&o, 720, 0), "h264 720 against 720");
 	for (int k = 0; k < len; k++) (void)probe(k, &o);
 	for (int k = 0; k < len; k++) { unsigned char was = buf[k]; buf[k] ^= 0xFF; (void)probe(len, &o); buf[k] = was; }
 	mk_mkv("V_MPEGH/ISO/HEVC", 1280, 720);
-	OK(probe(len, &o) && vp_heavy(&o, 1080, 480), "hevc 720 against 480");
+	OK(probe(len, &o) && vn_heavy(&o, 1080, 480), "hevc 720 against 480");
 	mk_mkv("V_AV1", 1280, 720);
-	OK(probe(len, &o) && o.codec == VC_AV1 && vp_heavy(&o, 1080, 480), "av1 is held to hevc's limit");
+	OK(probe(len, &o) && o.codec == VC_AV1 && vn_heavy(&o, 1080, 480), "av1 is held to hevc's limit");
+	o = (vn_probe_t){ .w = 1280, .h = 720, .codec = VC_HEVC, .fps = 24, .ten = true };
+	OK(vn_heavy(&o, 1080, 720) && !vn_heavy(&o, 1080, 1080), "10-bit 720 against 720, 1080");
+	o = (vn_probe_t){ .w = 1920, .h = 1080, .codec = VC_H264, .fps = 60 };
+	OK(vn_heavy(&o, 1080, 720), "1080 at 60");
+	o.fps = 30;
+	OK(!vn_heavy(&o, 1080, 720), "1080 at 30");
+	o = (vn_probe_t){ .w = 1280, .h = 720, .codec = VC_H264, .fps = 60 };
+	OK(!vn_heavy(&o, 1080, 720), "720 at 60");
 	memset(buf, 0, sizeof buf);
-	OK(!probe(100, &o) && !vp_heavy(&o, 0, 0), "zeros: unknown, and not heavy");
+	OK(!probe(100, &o) && !vn_heavy(&o, 0, 0), "zeros: unknown, and not heavy");
 
-	if (fails) { printf("vidparse-check: %d of %d FAILED\n", fails, runs); return 1; }
-	printf("vidparse-check: %d names and headers\n", runs);
+	if (fails) { printf("vidname-check: %d of %d FAILED\n", fails, runs); return 1; }
+	printf("vidname-check: %d names and headers\n", runs);
 	return 0;
 }
