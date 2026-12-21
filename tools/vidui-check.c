@@ -1,0 +1,139 @@
+/* SPDX-License-Identifier: MIT */
+/* Video without a screen or a player (ADR-0001): what its rows and menus say
+ * (src/vidmenu.c), and the two files that pass between launcher and player
+ * (src/vidrun.c). */
+#include "../src/vidmenu.h"
+#include "../src/vidrun.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int fails, runs;
+#define OK(c, ...) do { runs++; if (!(c)) { fails++; printf("  !! %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static const char *labels(const menu_row *r, int n)
+{
+	static char b[512];
+
+	b[0] = 0;
+	for (int i = 0; i < n; i++) { strcat(b, r[i].label ? r[i].label : "-"); if (i + 1 < n) strcat(b, "|"); }
+	return b;
+}
+
+static void items(void)
+{
+	vid_item m = { .kind = VK_MOVIE, .title = "The Matrix", .year = 1999, .dur_ms = 8160000 };
+	vid_item e = { .kind = VK_EPISODE, .title = "Halloween", .show = "The Office", .season = 2, .episode = 5,
+	               .dur_ms = 1320000, .at_ms = 600000 };
+	vid_item s = { .kind = VK_SHOW, .title = "The Office", .count = 1 };
+	vm_item_ui u = { .it = &m, .can_del = true };
+	menu_row r[16];
+	vm_item_row id[16];
+	const char *h;
+	char t[256], v[64], un[3][160];
+	int n;
+
+	vm_row(&m, VL_MOVIES, t, sizeof t, v, sizeof v);
+	OK(!strcmp(t, "The Matrix") && !strcmp(v, "1999"), "%s / %s", t, v);
+	n = vm_under(&m, VL_MOVIES, un, 3);
+	OK(n == 1 && !strcmp(un[0], "1999, 2 h 16 min"), "%d %s", n, un[0]);
+	vm_row(&e, VL_EPISODES, t, sizeof t, v, sizeof v);
+	OK(!strcmp(t, "5. Halloween") && !v[0], "%s / %s", t, v);
+	vm_row(&e, VL_CONTINUE, t, sizeof t, v, sizeof v);
+	OK(!strcmp(t, "The Office") && !strcmp(v, "S2 E5"), "%s / %s", t, v);
+	n = vm_under(&e, VL_CONTINUE, un, 3);
+	OK(n == 3 && !strcmp(un[0], "Halloween") && !strcmp(un[1], "22 min") && !strcmp(un[2], "12 min left"), "%d %s", n, un[2]);
+	n = vm_under(&s, VL_SHOWS, un, 3);
+	OK(n == 1 && !strcmp(un[0], "1 episode"), "%s", un[0]);
+	vm_episode(&e, t, sizeof t);
+	OK(!strcmp(t, "S2 E5 - Halloween"), "%s", t);
+
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(labels(r, n), "Play|Mark Watched|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
+	u.it = &e; u.can_del = false; u.can_dl = u.can_subs = true;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(labels(r, n), "Resume|Play from Start|Play with Subtitles|Mark Watched|Download Original|Download for This Device"),
+	   "server: %s", labels(r, n));
+	OK(!strcmp(r[0].value, "10:00") && !strcmp(h, "The Office\nS2 E5 - Halloween"), "%s", h);
+	e.dl = 2; u.can_del = true;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(id[4] == VMI_DL_CANCEL && n == 5 , "coming down: %s", labels(r, n));
+	e.dl = 1; e.at_ms = 0; e.watched = true;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(labels(r, n), "Play|Play with Subtitles|Mark Unwatched|Delete"), "on the card: %s", labels(r, n));
+}
+
+static void settings(void)
+{
+	vm_set_ui u = { .slang = "", .alang = "", .autonext = true };
+	menu_row r[16];
+	vm_set_row id[16];
+	const char *h;
+	int n = vm_set_build(&u, r, id, 16, &h);
+
+	OK(!strcmp(labels(r, n), "Rescan Folder|Subtitles|Audio|Autoplay Next"), "no servers: %s", labels(r, n));
+	u.servers = true; u.src = VSRC_PLEX; u.slang = "off"; u.alang = "ja";
+	strcpy(u.dl, "1 of 2, 40%");
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strcmp(labels(r, n), "Source|Refresh|Stream Quality|Subtitles|Audio|Autoplay Next|Sign In|-|1 of 2, 40%"),
+	   "Plex: %s", labels(r, n));
+	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "Best") && !strcmp(r[3].value, "Off") && !strcmp(r[4].value, "Japanese"),
+	   "%s %s", r[3].value, r[4].value);
+	for (int i = 0; i < n; i++) OK(r[i].live == (id[i] != VMS_COUNT), "row %d", i);
+	OK(vm_lang_at("fre") == vm_lang_at("fr") && vm_lang_at("fra") >= 0 && vm_lang_at("") == -1 && !strcmp(vm_lang_name("tlh"), "tlh"),
+	   "languages");
+	OK(strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, ""), "sign in") &&
+	   strstr(vm_empty(VSRC_LOCAL, VL_MOVIES, false, false, ""), "Videos/Movies/") &&
+	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
+}
+
+static void files(void)
+{
+	char dir[] = "/tmp/vidui-XXXXXX", p[64], q[64], b[4096];
+	vid_play pl = { .url = "http://h/x?token=SECRET", .converted = true, .start_ms = 5, .dur_ms = 7 };
+	vr_session s = { .title = "A\nurl=evil", .has_next = true, .slang = "off", .status = "/tmp/st" };
+	vr_status st = { .at_ms = 42 };
+	struct stat sb;
+	FILE *f;
+	size_t n;
+
+	if (!mkdtemp(dir)) { OK(false, "no temporary folder"); return; }
+	snprintf(p, sizeof p, "%s/s", dir);
+	snprintf(q, sizeof q, "%s/other", dir);
+	if ((f = fopen(q, "w"))) { fputs("mine", f); fclose(f); }
+	OK(symlink(q, p) == 0, "a link in the way");
+	OK(vr_write(p, &pl, &s), "written");
+	OK(lstat(p, &sb) == 0 && S_ISREG(sb.st_mode) && (sb.st_mode & 0777) == 0600, "a file of its own, 0600");
+	OK(stat(q, &sb) == 0 && sb.st_size == 4, "the link's file is untouched");
+	f = fopen(p, "r");
+	n = f ? fread(b, 1, sizeof b - 1, f) : 0;
+	b[n] = 0;
+	if (f) fclose(f);
+	OK(strstr(b, "url=http://h/x?token=SECRET\n") == b && strstr(b, "\ntitle=A url=evil\n") && strstr(b, "\nconverted=1\nhas_next=1\n") &&
+	   strstr(b, "\nstart_ms=5\ndur_ms=7\n") && strstr(b, "\nslang=off\nstatus=/tmp/st\n"), "%s", b);
+
+	OK(!vr_read("/nonexistent", &st) && st.at_ms == 42, "none: as it was");
+	if ((f = fopen(p, "w"))) { fputs("state=pl", f); fclose(f); }
+	OK(!vr_read(p, &st) && st.at_ms == 42, "cut short: as it was");
+	if ((f = fopen(p, "w"))) { fputs("state=paused\nat_ms=950\nlen_ms=1000\nnew=1\nnext=1\nslang=eng\n", f); fclose(f); }
+	OK(vr_read(p, &st) && st.state == VPL_PAUSED && st.at_ms == 950 && st.next && !strcmp(st.slang, "eng"), "read");
+	OK(vr_done(&st, 0), "95 %% is done");
+	st.at_ms = 900;
+	OK(!vr_done(&st, 0), "90 %% is not past it");
+	st.at_ms = 950; st.state = VPL_FAILED;
+	OK(!vr_done(&st, 0), "a failure is never done");
+	unlink(p); unlink(q); rmdir(dir);
+}
+
+int main(void)
+{
+	items();
+	settings();
+	files();
+	if (fails) { printf("vidui-check: %d of %d FAILED\n", fails, runs); return 1; }
+	printf("vidui-check: %d cases\n", runs);
+	return 0;
+}

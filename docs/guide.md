@@ -200,10 +200,10 @@ devices. Not on the Miyoo Mini Flip.
 |---|---|
 | **UI Theme** | `Plain Jane` (a drawn card per system) or `Fancy Pants` (a photo of the console, name under it). Art is in `plorpOS/cards/` |
 | **Gamelist Layout** | `Coverflow`, `Detailed List` or `Art List`. See [Shelves](#shelves) |
-| **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first and Muse+ last |
+| **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first, Video and Muse+ last |
 | **Fonts** | below |
 | **Battery Percentage** | the charge in a disc top right, green ring charging, red low. Off: only a red dot when low |
-| **Visible Tiles** | which shelves have a card on the systems row: Ports, Muse+, every system with games. A or Left/Right toggles; the row changes when you close the list |
+| **Visible Tiles** | which shelves have a card on the systems row: Ports, Muse+, Video, every system with games. A or Left/Right toggles; the row changes when you close the list |
 
 - A hidden shelf's games stay in Favorites, Recents and the switcher, and
   Scrape Systems still lists it. SELECT still opens a hidden Muse+.
@@ -891,3 +891,30 @@ it opens there.
 - Plays and places made meanwhile go to the server once it is off and there is
   Wi-Fi.
 - A place moved on on another device since is kept, not overwritten.
+
+# Video
+
+Movies and TV shows from the card, Plex and Jellyfin. The card is beside Muse+
+(not on the Miyoo Mini Flip or the RG Nano).
+
+### Files
+
+- Movies: `Videos/Movies/`, a file or a folder each, `Title (Year).mkv`.
+- Shows: `Videos/TV Shows/<Show>/Season 1/`, `Show - S01E02 - Name.mkv`.
+- Posters: an image with the movie's name, or `poster.jpg` in its folder.
+
+A file that is more than the device plays smoothly says so, and asks first.
+
+### Buttons
+
+| Button | Does |
+|---|---|
+| **A** | plays, from where you left it; opens a show or season |
+| **X** | the item's menu: Play from Start, Mark Watched, Download, Delete |
+| **B** | up a level, then out |
+| **L2 / R2** | tabs: Continue Watching, Movies, TV Shows, Downloads (servers only) |
+| **L1 / R1** | a screen up or down |
+| **MENU** | Source, Stream Quality, Subtitles, Audio, Autoplay Next, Sign In |
+
+Plex and Jellyfin use the account Muse+ is signed in to. At the end of an
+episode the next one starts after 8 seconds; B stays in the list.

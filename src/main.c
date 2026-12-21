@@ -75,6 +75,8 @@
 #include "ui.h"
 #include "wifi_menu.h"
 #include "usbkeys.h"
+#include "vidmenu.h"
+#include "vidrun.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -443,6 +445,7 @@ typedef struct {
 	bool pico8_splore;          /* the native PICO-8 running is Splore */
 	bool to_splore;             /* its menu asked for Splore next (.50.21) */
 	bool in_port;               /* a PortMaster port runs: no Splore row */
+	bool in_video;              /* the video player runs: no Reset either */
 	const char *pico8_dmode;    /* the Display mode native PICO-8 was started with */
 	SDL_Renderer *r;
 } app;
@@ -497,6 +500,23 @@ static void album_art_screen(app *a);
 /* Same reason: Over The Hare is a screen up here and the scan is down there. */
 static void rescan_all(app *a);
 static void muse_refresh(app *a);
+/* Video (plorpos-b94k): its card, its screens and its plays are in vid_ui.h.
+ * Not on the Miyoo Flip: two A7 cores and 101 MB. */
+#if defined(PLATFORM_MIYOO)
+#define is_video(s) ((void)(s), false)
+#define vid_open(a) ((void)(a))
+#define vid_textures_forget() ((void)0)
+#define VID_UNDER NULL
+#else
+#define HAVE_VIDEO 1
+static bool is_video(const system_cfg *s);
+static void vid_tick_all(void);
+static void vid_draw(app *a, void *ctx);
+#define VID_UNDER vid_draw       /* g_shelf_under while Video is up */
+static void vid_open(app *a);
+static void vid_poster_done(app *a, int serial, SDL_Surface *surf);
+static void vid_textures_forget(void);
+#endif
 static const char *muse_dlq_label(void);
 static bool is_pico8(const system_cfg *s);
 static bool is_splore(const system_cfg *s, const char *file);
@@ -1427,6 +1447,16 @@ static bool is_muse(const system_cfg *s)
 {
 	return s && !strcmp(s->tag, "MUSE");
 }
+
+/* Video, the shelf beside it, is known by its tag for the same reason. The
+ * rose its cards are drawn in: tools/genvideocard.py has the same value. */
+#define VIDEO_ACCENT 0xE85D75u
+#if defined(HAVE_VIDEO)
+static bool is_video(const system_cfg *s)
+{
+	return s && !strcmp(s->tag, "VIDEO");
+}
+#endif
 
 /* Visible Tiles (plorpos-bn9.10). A hidden shelf stays in a->sys - its games
  * are still in Favorites, Recents, the switcher, resume and the scrape - and
@@ -3148,6 +3178,9 @@ static void texload_drain(app *a)
 
 		ft_n++;
 
+#if defined(HAVE_VIDEO)
+		if (s == TEXLOAD_VIDEO) { vid_poster_done(a, i, surf); continue; }
+#endif
 		if (s == SYS_CARDS_SHELF) {
 			if (i >= 0 && i < a->sys.count && !a->sys_tex[i]) {
 				if (surf) {
@@ -3540,6 +3573,7 @@ static void free_all_textures(app *a)
 	 * Now Playing without its art until the album changed (plorpos-gkd.65).
 	 * Loading it again is one decode, about 15 ms. */
 	np_forget();
+	vid_textures_forget();
 	if (g_backdrop) { SDL_DestroyTexture(g_backdrop); g_backdrop = NULL; }
 }
 
@@ -6264,6 +6298,10 @@ static void draw_systems(app *a)
 		if (books)  snprintf(bk, sizeof bk, g_muse_pod ? "%d episode%s" : "%d book%s", books, books == 1 ? "" : "s");
 		snprintf(line, sizeof line, "%s%s%s", al, al[0] && bk[0] ? ", " : "", bk);
 		if (!line[0]) snprintf(line, sizeof line, "no music or books");   /* the empty card (bn9.10) */
+	} else if (is_video(label)) {
+		/* Not counted: that would read the card, or ask a server, for a shelf
+		 * nobody has opened. */
+		snprintf(line, sizeof line, "Movies and TV shows");
 	} else {
 		int gc = a->view[(int)(label - a->sys.systems)].list.count;
 
@@ -7675,6 +7713,7 @@ static void anim_launch(app *a, unsigned ms)
 	int tw = 0, th = 0;
 	SDL_Texture *card;
 
+	if (!v->list.count) ms = 0;          /* a video: no card to fly, so no wait */
 	cf_focus_rect(&CF_LAYOUT_GAMES, TORTOS_SCREEN_W, TORTOS_SCREEN_H, &from);
 	card = v->list.count ? game_get_tex(a, v->cursor, &tw, &th, NULL) : NULL;
 
@@ -10245,6 +10284,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	for (i = 0; g_logs_app && i < g_logs_app->sys.count; i++) {
 		const system_cfg *sc = &g_logs_app->sys.systems[i];
 
+		if (is_video(sc)) continue;
 		if (is_muse(sc))
 			ABOUT("  %-22s %d albums, %d books, %d tracks\n", sc->name,
 			      ml_count(&g_muse, false), ml_count(&g_muse, true), g_muse.ntracks);
@@ -10821,7 +10861,7 @@ static bool rs_skip_shelf(const system_cfg *s)
 {
 	/* Favorites too: its games are other shelves', hashed there, and it has
 	 * no folder of its own - each one failed as Roms//<file>. */
-	return is_pico8(s) || is_ports(s) || is_muse(s) || !strcmp(s->tag, "FAV");
+	return is_pico8(s) || is_ports(s) || is_muse(s) || is_video(s) || !strcmp(s->tag, "FAV");
 }
 
 static void ra_sets_screen(app *a)
@@ -12223,6 +12263,7 @@ static int menu_shelf_width(app *a)
 	 * through them on Muse's, this measured Rescan Folder carrying a sort
 	 * order, a row no menu has. */
 	for (i = 0; i < a->sys.count; i++) {
+		if (is_video(&a->sys.systems[i])) continue;   /* its menu is its own (vid_ui.h) */
 		bool muse = is_muse(&a->sys.systems[i]);
 		bool own  = muse || a->view[i].owner;
 		int  srow = own ? 0 : SM_SORT, show = -1;
@@ -13545,9 +13586,8 @@ static bool plex_choose_library(app *a)
 	return true;
 }
 
-/* Whatever is missing of sign-in, server and library. True when Plex is
- * ready to be a source. */
-static bool plex_setup(app *a)
+/* Signed in, with a server chosen: what Video needs of it (plorpos-b94k.4). */
+static bool plex_account(app *a)
 {
 	if (!net_online()) { plex_say(a, "Plex needs Wi-Fi"); return false; }
 	if (!plex_signed_in()) {
@@ -13559,7 +13599,14 @@ static bool plex_setup(app *a)
 		plex_pin_cancel();
 		if (!plex_signed_in()) return false;
 	}
-	if (!plex_server_name()[0] && !plex_choose_server(a)) return false;
+	return plex_server_name()[0] || plex_choose_server(a);
+}
+
+/* Whatever is missing of sign-in, server and library. True when Plex is
+ * ready to be a source. */
+static bool plex_setup(app *a)
+{
+	if (!plex_account(a)) return false;
 	if (!plex_library_name()[0] && !plex_choose_library(a)) return false;
 	return plex_ready();
 }
@@ -13795,12 +13842,18 @@ static bool jellyfin_choose_library(app *a)
 	return true;
 }
 
-/* The address, signing in, the library: each only when not had yet. */
-static bool jellyfin_setup(app *a)
+/* The address and signing in: what Video needs of it (plorpos-b94k.5). */
+static bool jellyfin_account_setup(app *a)
 {
 	if (!net_online()) { plex_say(a, "Jellyfin needs Wi-Fi"); return false; }
 	if (!jellyfin_server()[0] && !jellyfin_choose_server(a)) return false;
-	if (!jellyfin_signed_in() && !jellyfin_sign_in(a)) return false;
+	return jellyfin_signed_in() || jellyfin_sign_in(a);
+}
+
+/* Those and the library: each only when not had yet. */
+static bool jellyfin_setup(app *a)
+{
+	if (!jellyfin_account_setup(a)) return false;
 	if (!jellyfin_library()[0] && !jellyfin_choose_library(a)) return false;
 	return jellyfin_ready();
 }
@@ -15430,11 +15483,11 @@ static void tiles_screen(app *a)
 	bool changed = false;
 	int pass, i;
 
-	/* Ports, Muse+, the rest: three passes over the same shelves. */
-	for (pass = 0; pass < 3; pass++)
+	/* Ports, Muse+, Video, the rest: four passes over the same shelves. */
+	for (pass = 0; pass < 4; pass++)
 		for (i = 0; i < a->sys.count && tp.n < CFG_MAX_SYSTEMS; i++) {
 			const system_cfg *s = &a->sys.systems[i];
-			int kind = is_ports(s) ? 0 : is_muse(s) ? 1 : 2;
+			int kind = is_ports(s) ? 0 : is_muse(s) ? 1 : is_video(s) ? 2 : 3;
 
 			if (kind != pass || !strcmp(s->tag, "FAV")) continue;
 			tp.sys[tp.n] = i;
@@ -19616,13 +19669,18 @@ static menu_result muse_pick_key(app *a, void *ctx, in_button key, int sel)
 }
 
 /* `start`: the row the cursor opens on. */
-static int muse_pick_run_at(app *a, const char *heading, const char *const *labels, int n, int start)
+static int pick_run(app *a, const char *heading, const char *const *labels, int n, int start, unsigned accent)
 {
 	muse_pick p = { heading, labels, n, -1 };
 
-	menu_run(a, &(menu_style){ .accent = MUSE_ACCENT, .fixed_w = menu_std_width(a), .start = start },
+	menu_run(a, &(menu_style){ .accent = accent, .fixed_w = menu_std_width(a), .start = start },
 	         muse_pick_build, muse_pick_key, &p);
 	return p.chosen;
+}
+
+static int muse_pick_run_at(app *a, const char *heading, const char *const *labels, int n, int start)
+{
+	return pick_run(a, heading, labels, n, start, MUSE_ACCENT);
 }
 
 static int muse_pick_run(app *a, const char *heading, const char *const *labels, int n)
@@ -20735,7 +20793,7 @@ static void muse_src_follow(app *a)
 	muse_adopt_orphan();            /* its files are the queue again, now that they are here */
 }
 
-static bool muse_open(app *a, const menu_style *over, void *ctx)
+static bool muse_open_run(app *a, const menu_style *over, void *ctx)
 {
 	const mu_now *mn = musec_now();
 	/* A Muse+ opened from Muse+'s MENU has its own (plorpos-bn9.22). */
@@ -20804,6 +20862,19 @@ static bool muse_open(app *a, const menu_style *over, void *ctx)
 	g_muse_up--;
 	g_muse_menu_up = menu_was;
 	return g_muse_gone;
+}
+
+/* Over Video, whose list is what stands behind menus: behind Muse's it is
+ * Muse's own. */
+static bool muse_open(app *a, const menu_style *over, void *ctx)
+{
+	void (*was)(app *a, void *ctx) = g_shelf_under;
+	bool gone;
+
+	if (was == VID_UNDER) g_shelf_under = NULL;
+	gone = muse_open_run(a, over, ctx);
+	g_shelf_under = was;
+	return gone;
 }
 
 /* A on a book: where it was left, straight onto Now Playing, and B back to
@@ -24962,13 +25033,13 @@ static int nm_build(void *ctx, menu_row *rows, int max, const char **heading)
 		fprintf(stderr, "native menu: up %u ms after the press\n",
 		        plat_run_menu_age_ms());
 	*heading = NULL;       /* no title, as the in-game menu */
-	if (c->port) {         /* Continue, Reset, Quit */
+	if (c->port) {         /* Continue, Reset, Quit; a video has no Reset */
 		menu_row all[GMN_ROWS];
 		int n = 0, i;
 
 		gm_native_rows(true, NULL, all);
 		for (i = 0; i < GMN_ROWS; i++)
-			if (i != GMN_DISPLAY && i != GMN_SPLORE) {
+			if (i != GMN_DISPLAY && i != GMN_SPLORE && !(i == GMN_RESET && c->a->in_video)) {
 				rows[n] = all[i];
 				c->ids[n++] = i;
 			}
@@ -25036,7 +25107,7 @@ static run_choice native_menu(void *ctx)
 {
 	app *a = ctx;
 	menu_style st = { 0 };
-	nm_ctx c = { .choice = RUN_CONTINUE, .in_splore = a->pico8_splore, .a = a, .port = a->in_port };
+	nm_ctx c = { .choice = RUN_CONTINUE, .in_splore = a->pico8_splore, .a = a, .port = a->in_port || a->in_video };
 
 
 #if defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
@@ -26680,6 +26751,10 @@ static void load_ahead(app *a)
 	prime_toward(a, a->sys_cursor, a->view[a->sys_cursor].cursor);
 }
 
+#if defined(HAVE_VIDEO)
+#include "vid_ui.h"
+#endif
+
 static void update_systems(app *a)
 {
 	int n = sys_shown_n(a), at;   /* the row's places: hidden tiles left out (bn9.10) */
@@ -26706,6 +26781,7 @@ static void update_systems(app *a)
 	/* Muse's card opens Muse, the one SELECT opens - see update_games. */
 	if (a->in.pressed[IN_ACCEPT]) {
 		if (is_muse(&a->sys.systems[a->sys_cursor])) muse_open_shelf(a, true);
+		else if (is_video(&a->sys.systems[a->sys_cursor])) vid_open(a);
 		else enter_system(a);
 	}
 	cf_set_cursor_dir(&a->cf_sys, at, n, dir);
@@ -27169,8 +27245,8 @@ static void swap_systems(app *a, int i, int j)
 
 /* Put the systems shelf in System Order (plorpos-xpt.9).
  *
- * Favorites stays first and Muse last in every order: neither is a machine
- * with a maker or a release date. At boot and on a rescan this runs straight
+ * Favorites stays first, and Video and Muse last, in every order: none is a
+ * machine with a maker or a release date. At boot and on a rescan this runs straight
  * after the config is read, before anything is indexed by system. Changed
  * from the menu it runs on a built shelf, and Favorites' owner indices are
  * then the one thing left pointing at old places - the caller rebuilds that
@@ -27181,6 +27257,7 @@ static void order_systems(app *a)
 	int lo = fav_shelf_present(a) ? 1 : 0, hi = a->sys.count, i, j;
 
 	if (hi > 0 && is_muse(&a->sys.systems[hi - 1])) hi--;
+	if (hi > 0 && is_video(&a->sys.systems[hi - 1])) hi--;
 	for (i = lo + 1; i < hi; i++)
 		for (j = i; j > lo && cfg_order_cmp(&a->sys.systems[j - 1],
 		                                    &a->sys.systems[j], g_order) > 0; j--)
@@ -27733,6 +27810,29 @@ static void muse_walk_poll(app *a)
 	muse_install(a);
 }
 
+#if defined(HAVE_VIDEO)
+/* Video's card, always there: with nothing in it, it says where films go and
+ * signs in. Before Muse's, which stays the last (muse_refresh counts on it). */
+static void build_video_shelf(app *a)
+{
+	int i = a->sys.count;
+	system_cfg *s = &a->sys.systems[i];
+
+	if (i >= CFG_MAX_SYSTEMS - 1) return;       /* Muse's place is kept */
+	memset(s, 0, sizeof *s);
+	snprintf(s->name, CFG_STR, "%s", "Video");
+	snprintf(s->tag, sizeof s->tag, "%s", "VIDEO");
+	snprintf(s->card, CFG_STR, "%s", "VIDEO.png");
+	s->accent = VIDEO_ACCENT;
+	s->hidden = !tile_shown(s->tag);
+	memset(&a->view[i], 0, sizeof a->view[i]);
+	a->sys_tex[i] = NULL;
+	a->sys_w[i] = a->sys_h[i] = 0;
+	a->sys_cb[i] = 0;
+	a->sys.count++;
+}
+#endif
+
 /* `bg`: walk on a thread, for boot. Otherwise the library is in on return. */
 static void build_muse_shelf(app *a, bool bg)
 {
@@ -27909,6 +28009,9 @@ static void scan_all(app *a, bool bg)
 	t_rest = SDL_GetTicks();
 	hide_empty_systems(a);
 	build_favorites_shelf(a);
+#if defined(HAVE_VIDEO)
+	build_video_shelf(a);
+#endif
 	build_muse_shelf(a, bg);
 	fprintf(stderr, "scan: time: lib_scan %u ms, titles %u ms, splore+ports %u ms, shelves %u ms, total %u ms\n",
 	        t_lib, t_titles, t_adds, (unsigned)(SDL_GetTicks() - t_rest), (unsigned)(SDL_GetTicks() - t0));
@@ -29207,6 +29310,7 @@ static void details_tick(app *a)
 		int gc = v->list.count;
 
 		if (is_muse(s)) snprintf(line, sizeof line, "Music and audiobooks");
+		else if (is_video(s)) snprintf(line, sizeof line, "Movies and TV shows");
 		else snprintf(line, sizeof line, "%d game%s", gc, gc == 1 ? "" : "s");
 		details_draw_system(r, w, h, s->name, s->accent, line);
 	}
@@ -29758,6 +29862,9 @@ int main(int argc, char *argv[])
 			g_srvs[g_nsrv++] = plex_src();
 #ifndef PLATFORM_MIYOO   /* no Jellyfin on the Flip (owner): nor its worker */
 			jellyfin_init(P_CARD, P_SHARED);
+#if defined(HAVE_VIDEO)
+			vid_init(P_CARD, P_SHARED);
+#endif
 			msrv_set_pl_mirror(jellyfin_src(), db_get_int(db_dev(), "jellyfin.plmirror", 1) != 0);
 			g_srvs[g_nsrv++] = jellyfin_src();
 #endif
@@ -30110,6 +30217,9 @@ int main(int argc, char *argv[])
 		srv_main_poll(&a);
 		abs_main_poll(&a);
 		pod_main_poll();
+#if defined(HAVE_VIDEO)
+		vid_tick_all();
+#endif
 		if (cover_answers()) ui_redraw_now();
 		year_fill();
 		/* Once, when the years being read are all in: not card by card,

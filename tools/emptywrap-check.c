@@ -6,6 +6,7 @@
  * empty-list drawer sees them, through the same text_wrap. */
 #include "../src/muse_empty.h"
 #include "../src/textwrap.h"
+#include "../src/vidmenu.h"
 
 #include <SDL_ttf.h>
 #include <math.h>
@@ -57,7 +58,19 @@ int main(void)
 		                                                              : (float)PORTS[p].h / 768;
 		if (PORTS[p].h > PORTS[p].w) ts = (float)PORTS[p].w / 768;
 		int W = (int)(PORTS[p].w / ts), room = W - 2 * (W / 40);
-		const char *msgs[2] = { MUSE_NO_BOOKS, PORTS[p].flip ? MUSE_NO_MUSIC_CARD : MUSE_NO_MUSIC_SRV };
+		const char *msgs[2 + VSRC_COUNT * (VL_DOWNLOADS + 3)] =
+			{ MUSE_NO_BOOKS, PORTS[p].flip ? MUSE_NO_MUSIC_CARD : MUSE_NO_MUSIC_SRV };
+		static char said[VSRC_COUNT * (VL_DOWNLOADS + 3)][256];
+		int nm = 2;
+
+		/* Video's, all of them (the Flip has no Video). */
+		for (int s = 0; s < VSRC_COUNT && !PORTS[p].flip; s++)
+			for (int k = VL_CONTINUE; k <= VL_DOWNLOADS + 2; k++) {
+				snprintf(said[nm - 2], sizeof said[0], "%s", vm_empty((vm_src)s, k > VL_DOWNLOADS ? VL_MOVIES : (vid_list_kind)k,
+				         k != VL_DOWNLOADS + 1, false, k == VL_DOWNLOADS + 2 ? "The server did not answer." : ""));
+				msgs[nm] = said[nm - 2];
+				nm++;
+			}
 
 		g_ts = ts;
 		for (size_t sz = 0; sz < sizeof SIZES / sizeof *SIZES; sz++)
@@ -68,7 +81,7 @@ int main(void)
 
 			snprintf(path, sizeof path, "res/fonts/%s", FACES[f].file);
 			if (!(font = TTF_OpenFont(path, pt))) { fprintf(stderr, "%s: %s\n", path, TTF_GetError()); return 1; }
-			for (int m = 0; m < 2; m++) {
+			for (int m = 0; m < nm; m++) {
 				char lines[4][TEXTWRAP_LINE];
 				int n = text_wrap(msgs[m], room, width, font, lines, 4), ok = n <= 3;
 				const char *t = msgs[m];

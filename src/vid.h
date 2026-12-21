@@ -19,16 +19,17 @@ typedef enum { VK_MOVIE, VK_SHOW, VK_SEASON, VK_EPISODE } vid_kind;
 
 typedef struct {
 	vid_kind kind;
-	char id[160];        /* the source's own: a card path, a ratingKey, a Jellyfin id */
+	char id[512];        /* the source's own: a card path, a ratingKey, a Jellyfin id */
 	char title[256];     /* an episode's own title */
 	char show[160];      /* an episode's or season's show, "" for a movie */
-	char thumb[320];     /* what vid_src.poster takes; "" for none */
+	char thumb[512];     /* what vid_src.poster takes; "" for none */
 	int  year;           /* 0 unknown */
 	int  season, episode;   /* 0 unknown; season 0 of a known episode is Specials */
 	int  count;          /* a show's or season's episodes, 0 unknown */
 	long dur_ms, at_ms;  /* 0 unknown; where it was left, 0 at the start */
 	bool watched;
 	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched */
+	bool heavy;          /* a card file known to be over vid_caps_device(): it may play in jerks */
 } vid_item;
 
 typedef enum {
@@ -48,7 +49,12 @@ typedef struct {
 	int kbps;            /* and its bit rate */
 	int h264_h, hevc_h;  /* the tallest picture decoded smoothly, 0 none */
 } vid_caps_t;
-const vid_caps_t *vid_caps(void);
+const vid_caps_t *vid_caps(void);          /* with the Stream Quality chosen */
+const vid_caps_t *vid_caps_device(void);   /* the device's own */
+/* Stream Quality: 0 the original where the device plays it, 1 and 2 always
+ * converted, at half and a quarter of the bit rate. From the main thread. */
+#define VID_QUALITIES 3
+void vid_caps_quality(int q);
 
 /* One play, ready for the player. Holds a secret (url): never logged. */
 typedef struct {
@@ -57,6 +63,8 @@ typedef struct {
 	char session[64];    /* the server's name for this play, "" for a file */
 	bool converted;      /* the server is converting: one audio track, subtitles burned in */
 	long start_ms, dur_ms;
+	char sub[128];       /* a subtitle file to load beside it, "" none */
+	bool sub_on;         /* and show it from the start */
 } vid_play;
 
 typedef struct { char id[48], label[96]; bool on; } vid_track;   /* a subtitle or audio choice */
@@ -78,8 +86,13 @@ typedef struct vid_src {
 	/* The play: asked (sub: a vid_track id, "" for none, NULL for the
 	 * server's own choice), then polled: 0 waiting, 1 ready, -1 failed. */
 	void (*play_ask)(const vid_item *it, long start_ms, const char *sub);
-	int  (*play_poll)(vid_play *out);
+	int  (*play_poll)(vid_play *out);      /* a ready one ends in stopped or play_cancel */
 	void (*play_cancel)(void);
+	/* The subtitles that can be asked for (play_ask's sub) instead, once
+	 * play_poll says 1: how many, `on` the one shown. In a file played as it
+	 * is, the tracks inside are the player's to choose and are not here.
+	 * Good until the next play_ask. NULL: none (Local). */
+	int  (*subs)(const vid_track **out);
 
 	/* Where it is, each second while it plays; the source paces what it sends. */
 	void (*report)(const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);
@@ -108,5 +121,8 @@ const vid_src *vid_jellyfin(void);
 /* card: the card's root; shared: P_SHARED. Sources sign in through Muse's
  * plex_* and jellyfin_* and share its account, address and tailnet address. */
 void vid_init(const char *card, const char *shared);
+/* The server a card file was downloaded from, with the item it is there, or
+ * NULL: a play of it from Local is told to that server too. */
+const vid_src *vid_server_of(const char *path, vid_item *out);
 
 #endif

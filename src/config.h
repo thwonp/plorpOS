@@ -4,7 +4,7 @@
 
 #include <stdbool.h>
 
-#define CFG_MAX_SYSTEMS 24   /* seventeen shipped, plus Favorites and Muse; 16 and then 20 were nearly exact */
+#define CFG_MAX_SYSTEMS 32   /* twenty-three shipped where both lists are used, plus Favorites, Video and Muse */
 #define CFG_STR 256
 
 typedef struct {

@@ -122,7 +122,32 @@ static SDL_Surface *cover_shrink(SDL_Surface *s)
 }
 #endif
 
-static SDL_Surface *decode(const char *path, bool cover)
+#if !defined(PLATFORM_MIYOO)
+/* A film's poster comes as it was found, 2000x3000 as often as not - 24 MB as
+ * a texture, for a pane 400 px wide. Halved until it is near the size it is
+ * drawn at, then fitted: one big step of a linear stretch would skip lines. */
+#define POSTER_W 480
+#define POSTER_H 720
+static SDL_Surface *poster_shrink(SDL_Surface *s)
+{
+	while (s && (s->w > POSTER_W || s->h > POSTER_H)) {
+		float k = fminf((float)POSTER_W / s->w, (float)POSTER_H / s->h);
+		SDL_Surface *d;
+		int w, h;
+
+		if (k < 0.5f) k = 0.5f;
+		w = (int)(s->w * k);
+		h = (int)(s->h * k);
+		d = SDL_CreateRGBSurfaceWithFormat(0, w > 0 ? w : 1, h > 0 ? h : 1, 32, SDL_PIXELFORMAT_ARGB8888);
+		if (!d || SDL_SoftStretchLinear(s, NULL, d, NULL) != 0) { SDL_FreeSurface(d); return s; }
+		SDL_FreeSurface(s);
+		s = d;
+	}
+	return s;
+}
+#endif
+
+static SDL_Surface *decode(const char *path, bool cover, bool poster)
 {
 	SDL_Surface *raw, *conv;
 
@@ -132,8 +157,10 @@ static SDL_Surface *decode(const char *path, bool cover)
 	SDL_FreeSurface(raw);
 #if defined(PLATFORM_MIYOO)
 	if (cover) conv = cover_shrink(conv);
+	(void)poster;
 #else
 	(void)cover;
+	if (poster) conv = poster_shrink(conv);
 #endif
 	return conv;
 }
@@ -161,8 +188,8 @@ static int worker(void *arg)
 		g_cur_gen[me] = job.gen;
 		SDL_UnlockMutex(g_lock);
 
-		s = decode(job.first, job.sys >= 0);
-		if (!s) s = decode(job.second, job.sys >= 0);
+		s = decode(job.first, job.sys >= 0, job.sys == TEXLOAD_VIDEO);
+		if (!s) s = decode(job.second, job.sys >= 0, job.sys == TEXLOAD_VIDEO);
 
 		SDL_LockMutex(g_lock);
 		g_cur_sys[me] = g_cur_idx[me] = -1;
