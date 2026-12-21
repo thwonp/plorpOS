@@ -153,11 +153,18 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	return n;
 }
 
+const char *vm_convert(int c)
+{
+	static const char *const C[VCV_COUNT] = { "When Needed", "Always", "Never" };
+
+	return C[c < 0 || c >= VCV_COUNT ? 0 : c];
+}
+
 const char *vm_quality(int q)
 {
-	static const char *const Q[VID_QUALITIES] = { "Best", "Medium", "Low" };
+	static const char *const Q[VCQ_COUNT] = { "Match Screen", "1080p", "720p", "480p", "Low Data" };
 
-	return Q[q < 0 || q >= VID_QUALITIES ? 0 : q];
+	return Q[q < 0 || q >= VCQ_COUNT ? 0 : q];
 }
 
 int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading)
@@ -169,7 +176,10 @@ int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const c
 	*heading = "Video";
 	if (u->servers) ROW(VMS_SOURCE, "Source", vm_src_name(u->src));
 	ROW(VMS_REFRESH, server ? "Refresh" : "Rescan Folder", NULL);
-	if (u->servers) ROW(VMS_QUALITY, "Stream Quality", vm_quality(u->quality));
+	if (server) {
+		ROW(VMS_CONVERT, u->narrow ? "Convert" : "Convert Videos", vm_convert(u->convert));
+		ROW(VMS_QUALITY, u->narrow ? "Quality" : "Converted Quality", vm_quality(u->quality));
+	}
 	ROW(VMS_SUBS, "Subtitles", !strcmp(u->slang, "off") ? "Off" : !u->slang[0] ? "Automatic" : vm_lang_name(u->slang));
 	ROW(VMS_AUDIO, "Audio", !u->alang[0] ? "Automatic" : vm_lang_name(u->alang));
 	ROW(VMS_AUTONEXT, "Autoplay Next", u->autonext ? "on" : "off");

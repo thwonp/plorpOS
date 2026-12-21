@@ -1069,9 +1069,10 @@ build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidname.c
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidlocal-check.c src/vidlocal.c \
 	      src/vidname.c src/db.c src/atomic.c -ldl -lpthread
 
-build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vid.h src/menu.h FORCE
+build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vidcaps.c src/vidname.c src/vid.h src/menu.h FORCE
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c \
+	      src/vidcaps.c src/vidname.c $$(pkg-config --cflags sdl2)
 
 check-podfeed: build-native/podfeed-check
 	@./build-native/podfeed-check

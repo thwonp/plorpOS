@@ -914,7 +914,16 @@ A file that is more than the device plays smoothly says so, and asks first.
 | **B** | up a level, then out |
 | **L2 / R2** | tabs: Continue Watching, Movies, TV Shows, Downloads (servers only) |
 | **L1 / R1** | a screen up or down |
-| **MENU** | Source, Stream Quality, Subtitles, Audio, Autoplay Next, Sign In |
+| **MENU** | Source, Subtitles, Audio, Autoplay Next, Sign In; on a server, the two rows below too |
+
+### Conversion
+
+Plex and Jellyfin can convert a video while it plays.
+
+| Row | Does |
+|---|---|
+| **Convert Videos** | `When Needed` (default): only what is more than the device plays smoothly. `Always`: every video, for a slow connection. `Never`: the original; one that may stutter asks first. What the player cannot open is still converted |
+| **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download for This Device** uses it too |
 
 Plex and Jellyfin use the account Muse+ is signed in to. At the end of an
 episode the next one starts after 8 seconds; B stays in the list.

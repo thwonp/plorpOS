@@ -598,6 +598,7 @@ bool vn_heavy(const vn_probe_t *p, int h264_h, int hevc_h)
 
 	if (p->w <= 0 || p->codec == VC_UNKNOWN) return false;
 	max = p->codec == VC_H264 || p->codec == VC_OTHER ? h264_h : hevc_h;
+	if (max >= VN_NO_LIMIT) return false;
 	if (p->ten) max = max * 2 / 3;
 	if (p->fps > 31 && max > 720) max = 720;
 	return lines > max + 16;                /* an encoder rounds 1080 up to 1088 */

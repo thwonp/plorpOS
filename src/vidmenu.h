@@ -33,18 +33,20 @@ typedef struct {
 int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, const char **heading);
 
 /* Video's own menu (MENU). */
-typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
+typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_CONVERT, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
 typedef struct {
 	vm_src src;
+	bool narrow;                       /* an upright panel: short labels */
 	bool servers;                      /* Plex and Jellyfin are built in */
 	bool signed_in;                    /* to src */
-	int quality;
+	int convert, quality;              /* vid_convert, vid_quality */
 	const char *slang, *alang;         /* "" the file's own, "off" none */
 	bool autonext;
 	char dl[96];                       /* downloads under way, "" none */
 } vm_set_ui;
 int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading);
 
+const char *vm_convert(int c);
 const char *vm_quality(int q);
 
 /* The languages offered. A code the player kept that is not among them is

@@ -39,7 +39,7 @@ static struct {
 	unsigned gen, asked;                 /* the rows followed; when the list was asked for */
 	bool synced;
 	vid_state st;
-	int quality;
+	int convert, quality;
 	char slang[32], alang[32];
 	bool autonext;
 } V;
@@ -75,9 +75,11 @@ static void vid_settings_load(void)
 	V.loaded = true;
 	s = db_get_int(db_dev(), "vid.src", VSRC_LOCAL);
 	V.src = s > VSRC_LOCAL && s < VSRC_COUNT && vid_src_of((vm_src)s) ? (vm_src)s : VSRC_LOCAL;
-	V.quality = db_get_int(db_dev(), "vid.quality", 0);
-	if (V.quality < 0 || V.quality >= VID_QUALITIES) V.quality = 0;
-	vid_caps_quality(V.quality);
+	V.convert = db_get_int(db_dev(), "vid.convert", VCV_NEEDED);
+	if (V.convert < 0 || V.convert >= VCV_COUNT) V.convert = VCV_NEEDED;
+	V.quality = db_get_int(db_dev(), "vid.convq", VCQ_SCREEN);
+	if (!vid_quality_ok(V.quality)) V.quality = VCQ_SCREEN;
+	vid_caps_choose(V.convert, V.quality);
 	V.autonext = db_get_int(db_dev(), "vid.autonext", 1) != 0;
 	db_get_str(db_dev(), "vid.slang", V.slang, sizeof V.slang, "");
 	db_get_str(db_dev(), "vid.alang", V.alang, sizeof V.alang, "");
@@ -474,6 +476,8 @@ static int vid_set_build(void *ctx, menu_row *rows, int max, const char **headin
 	c->u.src = V.src;
 	c->u.servers = vid_src_of(VSRC_PLEX) || vid_src_of(VSRC_JELLYFIN);
 	c->u.signed_in = s->ready();
+	c->u.narrow = UI_PORTRAIT;
+	c->u.convert = V.convert;
 	c->u.quality = V.quality;
 	c->u.slang = V.slang;
 	c->u.alang = V.alang;
@@ -489,10 +493,15 @@ static menu_result vid_set_key(app *a, void *ctx, in_button key, int sel)
 
 	if (!d) return MENU_STAY;
 	switch (c->ids[sel]) {
+	case VMS_CONVERT:
+		V.convert = (V.convert + d + VCV_COUNT) % VCV_COUNT;
+		vid_caps_choose(V.convert, V.quality);
+		db_set_int(db_dev(), "vid.convert", V.convert);
+		return MENU_STAY;
 	case VMS_QUALITY:
-		V.quality = (V.quality + d + VID_QUALITIES) % VID_QUALITIES;
-		vid_caps_quality(V.quality);
-		db_set_int(db_dev(), "vid.quality", V.quality);
+		do V.quality = (V.quality + d + VCQ_COUNT) % VCQ_COUNT; while (!vid_quality_ok(V.quality));
+		vid_caps_choose(V.convert, V.quality);
+		db_set_int(db_dev(), "vid.convq", V.quality);
 		return MENU_STAY;
 	case VMS_AUTONEXT:
 		V.autonext = !V.autonext;
@@ -519,11 +528,24 @@ static menu_result vid_set_key(app *a, void *ctx, in_button key, int sel)
 	}
 }
 
+/* Wide enough for either conversion row at any of its values, which are longer
+ * than the usual menu's: the same width whatever is chosen. */
+static int vid_menu_width(app *a)
+{
+	TTF_Font *f = ui_font(UI_F_MENU);
+	int w = 0;
+
+	if (UI_PORTRAIT || V.src == VSRC_LOCAL) return menu_std_width(a);
+	for (int q = 0; q < VCQ_COUNT; q++) w = SDL_max(w, ui_text_width(f, "Converted Quality") + ui_text_width(f, vm_quality(q)));
+	for (int k = 0; k < VCV_COUNT; k++) w = SDL_max(w, ui_text_width(f, "Convert Videos") + ui_text_width(f, vm_convert(k)));
+	return SDL_max(w + menu_row_h(), menu_std_width(a));   /* the gap between, menu_draw_ex's */
+}
+
 static void vid_menu(app *a)
 {
 	vid_set_ctx c = { 0 };
 
-	menu_run(a, &(menu_style){ .accent = VIDEO_ACCENT, .fixed_w = menu_std_width(a) },
+	menu_run(a, &(menu_style){ .accent = VIDEO_ACCENT, .fixed_w = vid_menu_width(a) },
 	         vid_set_build, vid_set_key, &c);
 }
 
@@ -760,6 +782,11 @@ static bool vid_leaving(const app *a)
 	return go;
 }
 
+static bool vid_heavy_ok(app *a)
+{
+	return vid_confirm(a, "Video", NULL, "This file is more than this device plays smoothly. It may stutter.", "Play Anyway");
+}
+
 /* Plays `it` from start_ms, then the episodes after it for as long as they
  * are wanted. `sub`: a vid_track id, "" none, NULL as the source has it. */
 static void vid_play_from(app *a, const vid_item *first, long start_ms, const char *sub)
@@ -767,11 +794,12 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 	const vid_src *s = vid_cur();
 	char elf[CFG_STR * 2];
 	vid_item it = *first;
+	bool asked;
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
 	if (access(elf, X_OK) != 0) { vid_say(a, "The video player is missing from this card"); return; }
-	if (it.heavy && !vid_confirm(a, "Video", NULL, "This file is more than this device plays smoothly. It may stutter.", "Play Anyway"))
-		return;
+	if (it.heavy && !vid_heavy_ok(a)) return;
+	asked = it.heavy;
 	for (;;) {
 		vid_next nx = { 0 };
 		int has = -1, rc;
@@ -788,6 +816,11 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 			s->play_cancel();
 			if (rc < 0) vid_say(a, s->why()[0] ? s->why() : "The video could not be opened");
 			return;
+		}
+		/* A server's file is known only now. Once, not at each episode. */
+		if (VR.p.heavy && !asked) {
+			if (!vid_heavy_ok(a)) { s->play_cancel(); return; }
+			asked = true;
 		}
 		if (it.kind == VK_EPISODE) {
 			/* Known by now, or the player goes without its Next row. */

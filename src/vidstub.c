@@ -203,7 +203,9 @@ static void f_play_ask(const vid_item *it, long start_ms, const char *sub)
 	memset(&g_p, 0, sizeof g_p);
 	snprintf(g_p.url, sizeof g_p.url, "http://server.invalid/%s?token=SECRETTOKEN", it->id);
 	snprintf(g_p.session, sizeof g_p.session, "fake");
-	g_p.converted = sub != NULL;
+	/* every file there is 4K: over any device's limit */
+	g_p.converted = sub != NULL || vid_caps()->h264_h < 2160;
+	g_p.heavy = !g_p.converted;
 	g_p.start_ms = start_ms;
 	g_p.dur_ms = it->dur_ms;
 	g_play = mode("fail") ? -1 : 1;

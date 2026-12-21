@@ -3,6 +3,7 @@
  * (src/vidmenu.c), and the two files that pass between launcher and player
  * (src/vidrun.c). */
 #include "../src/vidmenu.h"
+#include "../src/vidname.h"
 #include "../src/vidrun.h"
 
 #include <stdio.h>
@@ -78,16 +79,55 @@ static void settings(void)
 	u.servers = true; u.src = VSRC_PLEX; u.slang = "off"; u.alang = "ja";
 	strcpy(u.dl, "1 of 2, 40%");
 	n = vm_set_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Source|Refresh|Stream Quality|Subtitles|Audio|Autoplay Next|Sign In|-|1 of 2, 40%"),
+	OK(!strcmp(labels(r, n), "Source|Refresh|Convert Videos|Converted Quality|Subtitles|Audio|Autoplay Next|Sign In|-|1 of 2, 40%"),
 	   "Plex: %s", labels(r, n));
-	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "Best") && !strcmp(r[3].value, "Off") && !strcmp(r[4].value, "Japanese"),
-	   "%s %s", r[3].value, r[4].value);
+	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "When Needed") && !strcmp(r[3].value, "Match Screen") &&
+	   !strcmp(r[4].value, "Off") && !strcmp(r[5].value, "Japanese"), "%s %s", r[4].value, r[5].value);
+	u.narrow = true;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strncmp(labels(r, n), "Source|Refresh|Convert|Quality|", 31), "upright: %s", labels(r, n));
+	u.narrow = false;
+	u.src = VSRC_LOCAL;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strncmp(labels(r, n), "Source|Rescan Folder|Subtitles|", 31), "nothing to convert on the card: %s", labels(r, n));
+	u.src = VSRC_PLEX;
+	n = vm_set_build(&u, r, id, 16, &h);
 	for (int i = 0; i < n; i++) OK(r[i].live == (id[i] != VMS_COUNT), "row %d", i);
 	OK(vm_lang_at("fre") == vm_lang_at("fr") && vm_lang_at("fra") >= 0 && vm_lang_at("") == -1 && !strcmp(vm_lang_name("tlh"), "tlh"),
 	   "languages");
 	OK(strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, ""), "sign in") &&
 	   strstr(vm_empty(VSRC_LOCAL, VL_MOVIES, false, false, ""), "Videos/Movies/") &&
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
+}
+
+int plat_panel_w = 1024, plat_panel_h = 768;
+
+/* What the two rows come to for a server, which knows vid_caps() alone. */
+static void caps(void)
+{
+	static const vn_probe_t FHD = { .w = 1920, .h = 1080, .codec = VC_H264, .fps = 24 };
+	static const vn_probe_t UHD60 = { .w = 3840, .h = 2160, .codec = VC_HEVC, .fps = 60, .ten = true };
+	const vid_caps_t *c = vid_caps();
+
+#define OVER(p) vn_heavy(p, c->h264_h, c->hevc_h)
+	OK(c->w == 1024 && c->h == 768 && !OVER(&FHD) && OVER(&UHD60), "when needed, match screen");
+	vid_caps_choose(VCV_ALWAYS, VCQ_SCREEN);
+	c = vid_caps();
+	OK(OVER(&FHD) && OVER(&UHD60) && c->w == 1024, "always");
+	vid_caps_choose(VCV_NEVER, VCQ_SCREEN);
+	c = vid_caps();
+	OK(!OVER(&FHD) && !OVER(&UHD60), "never: 10-bit and 60 frames too");
+	c = vid_caps_device();
+	OK(!OVER(&FHD) && OVER(&UHD60), "the device's own limits stay: the warning needs them");
+#undef OVER
+	for (int q = VCQ_1080; q < VCQ_COUNT; q++) {
+		vid_caps_choose(VCV_NEEDED, (vid_quality)q);
+		c = vid_caps_device();
+		OK(!vid_quality_ok(q) || (c->w % 2 == 0 && abs(c->w * 9 - c->h * 16) <= 16 && c->h <= c->h264_h), "%dx%d", c->w, c->h);
+		OK(c->kbps <= (c->h > 720 ? 10000 : 4000) && c->kbps == vid_caps()->kbps, "%d kbps", c->kbps);
+	}
+	OK(!vid_quality_ok(-1) && !vid_quality_ok(VCQ_COUNT) && vid_quality_ok(VCQ_SCREEN), "out of range");
+	vid_caps_choose(VCV_NEEDED, VCQ_SCREEN);
 }
 
 static void files(void)
@@ -132,6 +172,7 @@ int main(void)
 {
 	items();
 	settings();
+	caps();
 	files();
 	if (fails) { printf("vidui-check: %d of %d FAILED\n", fails, runs); return 1; }
 	printf("vidui-check: %d cases\n", runs);

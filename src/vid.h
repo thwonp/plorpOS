@@ -49,12 +49,16 @@ typedef struct {
 	int kbps;            /* and its bit rate */
 	int h264_h, hevc_h;  /* the tallest picture decoded smoothly, 0 none */
 } vid_caps_t;
-const vid_caps_t *vid_caps(void);          /* with the Stream Quality chosen */
-const vid_caps_t *vid_caps_device(void);   /* the device's own */
-/* Stream Quality: 0 the original where the device plays it, 1 and 2 always
- * converted, at half and a quarter of the bit rate. From the main thread. */
-#define VID_QUALITIES 3
-void vid_caps_quality(int q);
+/* The user's two choices (Video's menu) are in what these return, good on the
+ * calling thread until it asks again. Converted Quality is the box and bit rate
+ * of both; Convert Videos moves the limits of vid_caps() alone: to nothing for
+ * Always, to VN_NO_LIMIT for Never. */
+const vid_caps_t *vid_caps(void);          /* for a play */
+const vid_caps_t *vid_caps_device(void);   /* the device's own limits: a card file, a download */
+typedef enum { VCV_NEEDED, VCV_ALWAYS, VCV_NEVER, VCV_COUNT } vid_convert;
+typedef enum { VCQ_SCREEN, VCQ_1080, VCQ_720, VCQ_480, VCQ_LOW, VCQ_COUNT } vid_quality;
+bool vid_quality_ok(int q);                /* one this device can play */
+void vid_caps_choose(vid_convert cv, vid_quality q);   /* from the main thread */
 
 /* One play, ready for the player. Holds a secret (url): never logged. */
 typedef struct {
@@ -62,6 +66,7 @@ typedef struct {
 	char proxy[96];      /* http proxy for it, "" none */
 	char session[64];    /* the server's name for this play, "" for a file */
 	bool converted;      /* the server is converting: one audio track, subtitles burned in */
+	bool heavy;          /* the original, and over vid_caps_device(): the user is asked first */
 	long start_ms, dur_ms;
 	char sub[128];       /* a subtitle file to load beside it, "" none */
 	bool sub_on;         /* and show it from the start */
