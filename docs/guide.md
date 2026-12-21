@@ -178,7 +178,7 @@ devices. Not on the Miyoo Mini Flip.
 
 | Row | Does |
 |---|---|
-| **Date & Time** | a row per part of the clock and one for the zone (one or two cities per hour, west to east). Left/Right, set at once, kept through a power-off. Reads `System` until you pick a zone |
+| **Date & Time** | a row per part of the clock and one for the zone (cities, west to east; A opens the list). Left/Right, set at once, kept through a power-off. Reads `System` until you pick a zone |
 | **Audio Output** | `Auto` or `Speaker`, and where Auto landed. See [Audio](#audio) |
 | **Volume Limiter** | the most each output may go. See [Volume Limiter](#volume-limiter) |
 | **Auto Off** | idle time before the device powers off (back where you were at next start). Setting it turns Auto Sleep to `never`, and the other way round |

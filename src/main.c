@@ -9199,10 +9199,11 @@ static void restart_if_updated(app *a)
 
 /* ---- the menu runner (ADR-0001) --------------------------------------- */
 
-/* Wi-Fi is the largest menu: the switch, WIFI_MAX_NETS networks, a rule and a
- * note. Distinct from MENU_MAX_ROWS, which is the system menu's own count and
- * is much smaller. */
-#define MENU_RUN_ROWS (WIFI_MAX_NETS + 8)
+/* The time zone list is the largest menu (Wi-Fi was: the switch, WIFI_MAX_NETS
+ * networks, a rule and a note). Distinct from MENU_MAX_ROWS, which is the
+ * system menu's own count and is much smaller. */
+#define MENU_RUN_ROWS CLOCK_ZONES_MAX
+_Static_assert(MENU_RUN_ROWS >= WIFI_MAX_NETS + 8, "MENU_RUN_ROWS < Wi-Fi's rows");
 
 typedef enum {
 	MENU_STAY,   /* keep the screen up */
@@ -15131,7 +15132,7 @@ static int clock_build(void *ctx, menu_row *rows, int max, const char **heading)
 	if (n < max) rows[n++] = (menu_row){ "Time Zone", c->zone, true };
 	if (n + 3 <= max) {
 		rows[n++] = MENU_RULE;
-		rows[n++] = MENU_NOTE("Left/right: change");
+		rows[n++] = MENU_NOTE("Left/right: change   A: zone list");
 		/* Every device here has Wi-Fi, and each system sets its clock from
 		 * the network once it connects, so a time set here lasts until then. */
 		rows[n++] = MENU_NOTE("Wi-Fi sets the clock when connected");
@@ -15139,11 +15140,54 @@ static int clock_build(void *ctx, menu_row *rows, int max, const char **heading)
 	return n;
 }
 
+static void clock_zone_set(int z)
+{
+	db_set_str(db_lib(), "timezone", CLOCK_ZONES[z].id);
+	db_write_boot_env();
+	plat_clock_zone(CLOCK_ZONES[z].id);
+}
+
+/* The zones as a list, opened on the one in use; New York from System. */
+typedef struct { int chosen; } zone_pick;
+
+static int zone_pick_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	int i;
+
+	(void)ctx;
+	*heading = "Time Zone";
+	for (i = 0; i < CLOCK_ZONE_COUNT && i < max; i++)
+		rows[i] = (menu_row){ CLOCK_ZONES[i].city, NULL, true };
+	return i;
+}
+
+static menu_result zone_pick_key(app *a, void *ctx, in_button key, int sel)
+{
+	(void)a;
+	if (key != IN_ACCEPT) return MENU_STAY;
+	((zone_pick *)ctx)->chosen = sel;
+	return MENU_DONE;
+}
+
+static void zone_pick_screen(app *a)
+{
+	zone_pick p = { -1 };
+	char id[64];
+	int at;
+
+	tz_get(id, sizeof id);
+	if ((at = clock_zone_find(id)) < 0) at = clock_zone_find("America/New_York");
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a), .start = at },
+	         zone_pick_build, zone_pick_key, &p);
+	if (p.chosen >= 0 && p.chosen < CLOCK_ZONE_COUNT) clock_zone_set(p.chosen);
+}
+
 static menu_result clock_key(app *a, void *ctx, in_button key, int sel)
 {
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : 0;
 
-	(void)a; (void)ctx;
+	(void)ctx;
+	if (key == IN_ACCEPT && sel == CLK_FIELDS) { zone_pick_screen(a); return MENU_STAY; }
 	if (!d) return MENU_STAY;
 	if (sel >= 0 && sel < CLK_FIELDS) {
 		plat_clock_set(clock_step(time(NULL), (clock_field)sel, d));
@@ -15155,9 +15199,7 @@ static menu_result clock_key(app *a, void *ctx, in_button key, int sel)
 		 * clock_zone_step does for any zone not on its list. */
 		tz_get(id, sizeof id);
 		z = clock_zone_step(id, d);
-		db_set_str(db_lib(), "timezone", CLOCK_ZONES[z].id);
-		db_write_boot_env();
-		plat_clock_zone(CLOCK_ZONES[z].id);
+		clock_zone_set(z);
 	}
 	return MENU_STAY;
 }
