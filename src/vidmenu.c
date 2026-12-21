@@ -83,6 +83,7 @@ int vm_under(const vid_item *it, vid_list_kind k, char out[][160], int max)
 		else                      snprintf(out[n++], 160, "%d", it->year);
 	}
 	if (n < max && it->dl == 2) snprintf(out[n++], 160, "Downloading");
+	else if (n < max && it->dl < 0) snprintf(out[n++], 160, "Download failed");
 	else if (n < max && it->at_ms > 0 && it->dur_ms > it->at_ms) {
 		vm_time(it->dur_ms - it->at_ms, t, sizeof t);
 		snprintf(out[n++], 160, "%s left", t);
@@ -144,11 +145,16 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	if (u->can_subs) ROW(VMI_SUBS, "Play with Subtitles", NULL, true);
 	ROW(VMI_WATCHED, it->watched && !it->at_ms ? "Mark Unwatched" : "Mark Watched", NULL, true);
 	if (it->dl == 2) ROW(VMI_DL_CANCEL, "Cancel Download", NULL, true);
+	else if (u->can_dl && it->dl < 0) ROW(VMI_DL_AGAIN, "Try Again", NULL, true);
 	else if (u->can_dl && !it->dl) {
 		ROW(VMI_DL_ORIG, "Download Original", NULL, true);
 		ROW(VMI_DL_CONV, "Download for This Device", NULL, true);
 	}
 	if (u->can_del && it->dl != 2) ROW(VMI_DELETE, "Delete", NULL, true);
+	if (it->dl < 0 && u->why && u->why[0] && n + 2 <= max) {
+		ids[n] = VMI_COUNT; rows[n++] = MENU_RULE;
+		ids[n] = VMI_COUNT; rows[n++] = MENU_NOTE(u->why);
+	}
 #undef ROW
 	return n;
 }

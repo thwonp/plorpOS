@@ -74,6 +74,7 @@ static void make(void)
 		if (i % 11 == 3) m->at_ms = m->dur_ms / 3;
 		if (i % 7 == 1) m->watched = true;
 		if (i % 9 == 4) m->dl = 1;
+		if (i % 18 == 7) m->dl = -1;           /* given up: only the Downloads list says so */
 	}
 	for (int i = 0; i < NEP; i++) {
 		vid_item *e = &g_ep[i];
@@ -108,7 +109,7 @@ static void fill(void)
 	if (mode("empty")) return;
 	for (int i = 0; i < NMOV; i++)
 		if (g_kind == VL_MOVIES || (g_kind == VL_CONTINUE && g_mov[i].at_ms) || (g_kind == VL_DOWNLOADS && g_mov[i].dl))
-			g_rows[g_n++] = g_mov[i];
+			{ g_rows[g_n] = g_mov[i]; if (g_kind != VL_DOWNLOADS && g_mov[i].dl < 0) g_rows[g_n].dl = 0; g_n++; }
 	for (int i = 0; i < NEP; i++) {
 		vid_item *e = &g_ep[i], *o;
 
@@ -259,6 +260,7 @@ static void f_next_ask(const vid_item *it)
 static int f_next_poll(vid_item *o) { if (g_next_st == 1) *o = g_next; return g_next_st; }
 
 static void f_dl_add(const vid_item *it, bool orig) { (void)orig; g_dl_it = real(it); g_dl_it->dl = 2; g_dl_at = now_ms(); fill(); }
+static const char *f_dl_why(const vid_item *it) { (void)it; return "Too large for this card's format (FAT32)"; }
 static void f_dl_cancel(const vid_item *it) { real(it)->dl = 0; g_dl_it = NULL; fill(); }
 static bool f_del(const vid_item *it) { real(it)->dl = 0; fill(); return true; }
 static bool f_dl_status(char *o, size_t n)
@@ -272,7 +274,7 @@ static void f_tick(void) { }
 #define FAKE(NAME) { .name = NAME, .ready = f_ready, .why = f_why, .ask = f_ask, .poll = f_poll, .poster = f_poster, \
 	.play_ask = f_play_ask, .play_poll = f_play_poll, .play_cancel = f_play_cancel, .subs = f_subs, .report = f_report, \
 	.stopped = f_stopped, .set_watched = f_watched, .next_ask = f_next_ask, .next_poll = f_next_poll, .dl_add = f_dl_add, \
-	.dl_cancel = f_dl_cancel, .del = f_del, .dl_status = f_dl_status, .tick = f_tick }
+	.dl_cancel = f_dl_cancel, .dl_why = f_dl_why, .del = f_del, .dl_status = f_dl_status, .tick = f_tick }
 
 /* ---- keys from a script ----------------------------------------------------
  *

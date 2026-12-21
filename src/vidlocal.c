@@ -731,7 +731,7 @@ static bool fill(vid_item *o, const ent *e)
 	}
 	o->dur_ms = e->p.dur_ms ? e->p.dur_ms : p ? p->dur : 0;
 	if (p) { o->at_ms = p->at; o->watched = p->watched; }
-	o->heavy = vn_heavy(&e->p, c->h264_h, c->hevc_h);
+	o->heavy = vn_heavy(&e->p, e->p.dur_ms > 0 ? (long)(e->size * 8 / e->p.dur_ms) : 0, c);
 	thumb(o, e, true);
 	return true;
 }

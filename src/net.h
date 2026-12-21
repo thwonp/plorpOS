@@ -75,6 +75,14 @@ int net_fetch_body(const char *url, const char *method, const char *const *heade
 int net_fetch_hdr(const char *url, const char *out_path, const char *hdr_path,
                   int connect_s, const volatile int *cancel);
 
+/* A GET that can carry on (plorpos-b94k.6): `from` > 0 asks for the rest of a
+ * file and appends it to `out_path`. `rc`, when given, is curl's own exit
+ * status (-1: it did not run or was canceled) - 0 only when the whole body
+ * came, which the HTTP status alone does not say: a transfer cut off halfway
+ * is still a 200. */
+int net_fetch_from(const char *url, const char *const *headers, int nh, const char *out_path,
+                   long long from, int *rc, int connect_s, int timeout_s, const volatile int *cancel);
+
 /* The same request, started and left to run. Nothing waits for it.
  *
  * This exists because a launch was 15ms warm and a request to RetroAchievements

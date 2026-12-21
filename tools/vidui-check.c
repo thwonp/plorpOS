@@ -62,6 +62,15 @@ static void items(void)
 	e.dl = 2; u.can_del = true;
 	n = vm_item_build(&u, r, id, 16, &h);
 	OK(id[4] == VMI_DL_CANCEL && n == 5 , "coming down: %s", labels(r, n));
+	for (int d = -2; d < 0; d++) {
+		char out[3][160];
+
+		e.dl = (signed char)d;
+		n = vm_item_build(&u, r, id, 16, &h);
+		OK(!strcmp(labels(r, n), "Resume|Play from Start|Play with Subtitles|Mark Watched|Try Again|Delete"), "given up: %s", labels(r, n));
+		n = vm_under(&e, VL_DOWNLOADS, out, 3);
+		OK(n && !strcmp(out[n - 1], "Download failed"), "given up, in words: %s", n ? out[n - 1] : "");
+	}
 	e.dl = 1; e.at_ms = 0; e.watched = true;
 	n = vm_item_build(&u, r, id, 16, &h);
 	OK(!strcmp(labels(r, n), "Play|Play with Subtitles|Mark Unwatched|Delete"), "on the card: %s", labels(r, n));
@@ -109,14 +118,14 @@ static void caps(void)
 	static const vn_probe_t UHD60 = { .w = 3840, .h = 2160, .codec = VC_HEVC, .fps = 60, .ten = true };
 	const vid_caps_t *c = vid_caps();
 
-#define OVER(p) vn_heavy(p, c->h264_h, c->hevc_h)
+#define OVER(p) vn_heavy(p, 0, c)
 	OK(c->w == 1024 && c->h == 768 && !OVER(&FHD) && OVER(&UHD60), "when needed, match screen");
 	vid_caps_choose(VCV_ALWAYS, VCQ_SCREEN);
 	c = vid_caps();
 	OK(OVER(&FHD) && OVER(&UHD60) && c->w == 1024, "always");
 	vid_caps_choose(VCV_NEVER, VCQ_SCREEN);
 	c = vid_caps();
-	OK(!OVER(&FHD) && !OVER(&UHD60), "never: 10-bit and 60 frames too");
+	OK(!OVER(&FHD) && !OVER(&UHD60) && !vn_heavy(&UHD60, 90000, c), "never: 10-bit, 60 frames and any bit rate too");
 	c = vid_caps_device();
 	OK(!OVER(&FHD) && OVER(&UHD60), "the device's own limits stay: the warning needs them");
 #undef OVER

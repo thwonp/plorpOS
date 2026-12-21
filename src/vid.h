@@ -28,7 +28,8 @@ typedef struct {
 	int  count;          /* a show's or season's episodes, 0 unknown */
 	long dur_ms, at_ms;  /* 0 unknown; where it was left, 0 at the start */
 	bool watched;
-	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched */
+	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched. In VL_DOWNLOADS alone, given
+	                      * up: -1 the original, -2 a converted one (dl_add again, or dl_cancel to drop it) */
 	bool heavy;          /* a card file known to be over vid_caps_device(): it may play in jerks */
 } vid_item;
 
@@ -48,7 +49,9 @@ typedef struct {
 	int w, h;            /* the converted picture's box: the panel */
 	int kbps;            /* and its bit rate */
 	int h264_h, hevc_h;  /* the tallest picture decoded smoothly, 0 none */
+	int h264_kbps, hevc_kbps;   /* and the most bits a second of it */
 } vid_caps_t;
+#define VN_NO_LIMIT 1000000    /* as the caps' lines: nothing is over it, whatever its bit rate, depth or frames */
 /* The user's two choices (Video's menu) are in what these return, good on the
  * calling thread until it asks again. Converted Quality is the box and bit rate
  * of both; Convert Videos moves the limits of vid_caps() alone: to nothing for
@@ -67,7 +70,9 @@ typedef struct {
 	char session[64];    /* the server's name for this play, "" for a file */
 	bool converted;      /* the server is converting: one audio track, subtitles burned in */
 	bool heavy;          /* the original, and over vid_caps_device(): the user is asked first */
-	long start_ms, dur_ms;
+	long start_ms;       /* where the player seeks to, on the item's own timeline (0: its beginning).
+	                      * A converted url is always the whole item too: nothing is offset. */
+	long dur_ms;
 	char sub[128];       /* a subtitle file to load beside it, "" none */
 	bool sub_on;         /* and show it from the start */
 } vid_play;
@@ -113,6 +118,7 @@ typedef struct vid_src {
 	/* Downloads; NULL on Local, except del, which removes a file. */
 	void (*dl_add)(const vid_item *it, bool original);   /* else converted to the panel */
 	void (*dl_cancel)(const vid_item *it);
+	const char *(*dl_why)(const vid_item *it);   /* why one was given up, "" no longer known */
 	bool (*del)(const vid_item *it);
 	bool (*dl_status)(char *out, size_t n);   /* "2 of 5, 40%"; false when idle */
 

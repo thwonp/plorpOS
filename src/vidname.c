@@ -592,13 +592,15 @@ bool vn_probe(const char *path, vn_probe_t *out)
 	return out->w > 0 && out->h > 0;
 }
 
-bool vn_heavy(const vn_probe_t *p, int h264_h, int hevc_h)
+bool vn_heavy(const vn_probe_t *p, long kbps, const vid_caps_t *c)
 {
 	int lines = p->h > p->w * 9 / 16 ? p->h : p->w * 9 / 16, max;
+	bool light = p->codec == VC_H264 || p->codec == VC_OTHER;
 
 	if (p->w <= 0 || p->codec == VC_UNKNOWN) return false;
-	max = p->codec == VC_H264 || p->codec == VC_OTHER ? h264_h : hevc_h;
+	max = light ? c->h264_h : c->hevc_h;
 	if (max >= VN_NO_LIMIT) return false;
+	if (kbps > (light ? c->h264_kbps : c->hevc_kbps)) return true;
 	if (p->ten) max = max * 2 / 3;
 	if (p->fps > 31 && max > 720) max = 720;
 	return lines > max + 16;                /* an encoder rounds 1080 up to 1088 */

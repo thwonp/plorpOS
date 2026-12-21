@@ -22,14 +22,15 @@ const char *vm_src_name(vm_src s);
 const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const char *why);
 
 /* An item's menu (X). */
-typedef enum { VMI_RESUME, VMI_START, VMI_SUBS, VMI_WATCHED, VMI_DL_ORIG, VMI_DL_CONV, VMI_DL_CANCEL,
+typedef enum { VMI_RESUME, VMI_START, VMI_SUBS, VMI_WATCHED, VMI_DL_AGAIN, VMI_DL_ORIG, VMI_DL_CONV, VMI_DL_CANCEL,
                VMI_DELETE, VMI_COUNT } vm_item_row;
 typedef struct {
 	const vid_item *it;
 	bool can_subs, can_dl, can_del;    /* what the source offers */
+	const char *why;                   /* a download given up: why, or NULL */
 	char head[700], time[48];
 } vm_item_ui;
-/* ids[i]: what row i is, VMI_COUNT for one to read. */
+/* ids[i]: what row i is, VMI_COUNT for one to read. Two more rows than VMI_COUNT may come. */
 int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, const char **heading);
 
 /* Video's own menu (MENU). */

@@ -908,13 +908,13 @@ static void vid_play_subs(app *a, const vid_item *it)
 
 /* ---- X: an item's menu --------------------------------------------------- */
 
-typedef struct { vm_item_ui u; vm_item_row ids[VMI_COUNT]; vm_item_row chosen; } vid_item_ctx;
+typedef struct { vm_item_ui u; vm_item_row ids[VMI_COUNT + 2]; vm_item_row chosen; } vid_item_ctx;
 
 static int vid_item_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	vid_item_ctx *c = ctx;
 
-	return vm_item_build(&c->u, rows, c->ids, VMI_COUNT < max ? VMI_COUNT : max, heading);
+	return vm_item_build(&c->u, rows, c->ids, VMI_COUNT + 2 < max ? VMI_COUNT + 2 : max, heading);
 }
 
 static menu_result vid_item_key(app *a, void *ctx, in_button key, int sel)
@@ -937,7 +937,8 @@ static void vid_item_menu(app *a, const vid_item *row)
 	c.u.it = &it;
 	c.u.can_subs = s->subs != NULL;
 	c.u.can_dl = s->dl_add != NULL;
-	c.u.can_del = s->del && (V.src == VSRC_LOCAL || it.dl == 1);
+	c.u.why = it.dl < 0 && s->dl_why ? s->dl_why(&it) : NULL;
+	c.u.can_del = s->del && (V.src == VSRC_LOCAL || it.dl == 1 || it.dl < 0);
 	menu_run(a, &(menu_style){ .accent = VIDEO_ACCENT, .fixed_w = menu_std_width(a) },
 	         vid_item_build, vid_item_key, &c);
 	if (g_menu_closing || !a->running) return;
@@ -951,8 +952,10 @@ static void vid_item_menu(app *a, const vid_item *row)
 		s->dl_add(&it, c.chosen == VMI_DL_ORIG);
 		muse_toast("Downloading");
 		break;
+	case VMI_DL_AGAIN:  s->dl_add(&it, it.dl == -1); muse_toast("Downloading"); break;
 	case VMI_DL_CANCEL: s->dl_cancel(&it); muse_toast("Download cancelled"); break;
 	case VMI_DELETE:
+		if (it.dl < 0) { s->dl_cancel(&it); muse_toast("Deleted"); break; }   /* only a part, or nothing */
 		if (vid_confirm(a, "Delete", it.title, V.src == VSRC_LOCAL ? "The file is removed from the card."
 		                                       : "Only the copy on the card is removed.", "Delete"))
 			muse_toast(s->del(&it) ? "Deleted" : "Could not delete");

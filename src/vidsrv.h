@@ -1,0 +1,156 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef TORTOS_VIDSRV_H
+#define TORTOS_VIDSRV_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "msrv.h"
+#include "vid.h"
+#include "vidparse.h"
+
+/* A video server as a source (plorpos-b94k.4-.6): what Plex and Jellyfin
+ * share, as msrv.h is for Muse. The core runs the threads, the lists and their
+ * cache, posters, plays, what is reported about them, and downloads; the
+ * requests themselves are the backend's (vsrv_ops), over Muse's sign-in.
+ *
+ * Kept in <P_SHARED>/<dir>/video/: lists/ and posters/ (caches, safe to
+ * delete), downloads.tsv (what is on the card or wanted there, and the server
+ * item each file is), late.tsv (what the server has not been told yet) and
+ * live.tsv (conversions running, stopped at the next start if we never did). */
+
+typedef struct vsrv vsrv;
+
+/* One conversion or play the server knows of. */
+typedef struct {
+	char sid[64];        /* its name on the server */
+	char item[64], src[64];   /* the item, and its version where the server names those */
+	bool conv;
+} vsrv_sess;
+
+typedef struct {
+	const char *id;      /* the item */
+	const char *src;     /* its version, "" unknown */
+	const char *sid;     /* the play, "" none */
+	bool conv;
+	enum { VR_START, VR_PLAYING, VR_PAUSED, VR_STOPPED } what;   /* START: the first of a play */
+	long at_ms, len_ms;
+} vsrv_report;
+
+/* What the server has not heard: a place, or watched on or off. */
+typedef enum { VT_PLACE, VT_WATCHED, VT_UNWATCHED } vsrv_late;
+
+typedef struct {
+	const char *name, *tag, *dir;        /* "Plex", "plex" (log, scratch files), "plex" */
+	msrv *(*muse)(void);                 /* Muse's side: Offline Mode */
+	bool (*ready)(void);
+	void (*identity)(char *out, size_t n);        /* server and account: its caches' own */
+	coverq_fetch_fn poster_cb;           /* calls vsrv_poster_fetch on this source */
+	bool burns;                          /* any subtitle can be asked for, burned in */
+
+	/* Everything below runs on a worker and answers with the HTTP status, 0
+	 * for no answer. */
+
+	/* Up to `n` rows from `start` into *rows (malloc'd): how many it made,
+	 * how many the reply had (*got: 0 ends the list) and the list's length
+	 * (*total, 0 unknown). */
+	int  (*page)(vid_list_kind k, const char *parent, int start, int n, vid_item **rows, int *made, int *got, int *total);
+	/* The item itself, its show's poster, and its versions. */
+	int  (*item)(const char *id, vid_item *it, char *show_thumb, size_t stn, vp_media *m, int max, int *nm);
+	int  (*poster)(const char *thumb, const char *dest);
+	/* A file as it is: an address for the player (it may carry the token),
+	 * and one for a download (with `hdr`). */
+	bool (*direct)(const char *id, const vp_media *m, const char *sid, char *url, size_t n);
+	bool (*file)(const char *id, const vp_media *m, char *url, size_t n);
+	bool (*slow)(void);                  /* the way there is a relay: nothing is played as it is */
+	/* A conversion to the caps' box, of the whole item, asked for; s->sid is set
+	 * (made here or the server's), url: its master playlist. sub: NULL the
+	 * server's choice, "" none, else a vp_sub id, burned in. */
+	int  (*open)(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub,
+	             vsrv_sess *s, char *url, size_t n, char *why, size_t wn);
+	int  (*close)(const char *sid);
+	/* A subtitle as a file. */
+	bool (*sub)(const char *id, const vp_media *m, const vp_sub *u, char *url, size_t n);
+	int  (*hdr)(char *out, size_t n);    /* the header that signs a request of the core's own; 1 set */
+	void (*no_answer)(void);
+	bool (*downloads)(void);             /* false: this account may not download */
+
+	int  (*report)(const vsrv_report *r);
+	int  (*watched)(const char *id, bool on);
+	/* Told late: 200 also when the server knows something newer than `when`. */
+	int  (*late)(const char *id, vsrv_late what, long at_ms, long len_ms, long when);
+	int  (*next)(const char *id, vid_item *out);  /* 200 found, 404 none */
+} vsrv_ops;
+
+vsrv *vsrv_new(const vsrv_ops *ops, const char *card, const char *shared);
+bool vsrv_poster_fetch(vsrv *v, const char *thumb, const char *base);
+void vsrv_new_sid(char *out, size_t n);
+/* Rows of a reply's array through the backend's parser: how many it made. */
+typedef bool (*vsrv_item_fn)(jsv o, bool mixed, vid_item *it);
+int  vsrv_rows(jsv arr, vsrv_item_fn fn, bool mixed, vid_item **rows, int *got);
+
+/* vid_init calls these, after Muse's plex_init and jellyfin_init: what a last
+ * run left (a conversion, downloads, places) is seen to from vid_src.tick. */
+void vid_plex_init(const char *card, const char *shared);
+void vid_jellyfin_init(const char *card, const char *shared);
+
+/* A file on the card that is a server's download: its source and item, so a
+ * play from the Local list still reports there. NULL for any other file. */
+const vid_src *vid_server_of(const char *path, vid_item *out);
+bool vid_jellyfin_owns(const char *path, vid_item *out);
+bool vsrv_owns_file(vsrv *v, const char *path, vid_item *out);
+
+/* ---- the source's calls, for the backend's vid_src ---- */
+
+bool vsrv_ready(vsrv *v);
+const char *vsrv_why(vsrv *v);
+void vsrv_ask(vsrv *v, vid_list_kind k, const char *parent, bool refresh);
+vid_state vsrv_poll(vsrv *v, const vid_item **rows, int *n, unsigned *gen);
+bool vsrv_poster(vsrv *v, const vid_item *it, char *path, size_t n);
+void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub);
+int  vsrv_play_poll(vsrv *v, vid_play *out);
+void vsrv_play_cancel(vsrv *v);
+int  vsrv_subs(vsrv *v, const vid_track **out);
+void vsrv_reported(vsrv *v, const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);
+void vsrv_stopped(vsrv *v, const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done);
+void vsrv_set_watched(vsrv *v, const vid_item *it, bool on);
+void vsrv_next_ask(vsrv *v, const vid_item *it);
+int  vsrv_next_poll(vsrv *v, vid_item *out);
+void vsrv_dl_add(vsrv *v, const vid_item *it, bool original);
+void vsrv_dl_cancel(vsrv *v, const vid_item *it);
+const char *vsrv_dl_why(vsrv *v, const vid_item *it);
+bool vsrv_del(vsrv *v, const vid_item *it);
+bool vsrv_dl_status(vsrv *v, char *out, size_t n);
+void vsrv_tick(vsrv *v);
+
+/* vid_src's calls take no source: a set of them bound to `V`. */
+#define VSRV_SRC(V, NAME) \
+	static bool s_ready(void) { return vsrv_ready(V); } \
+	static const char *s_why(void) { return vsrv_why(V); } \
+	static void s_ask(vid_list_kind k, const char *p, bool r) { vsrv_ask(V, k, p, r); } \
+	static vid_state s_poll(const vid_item **r, int *n, unsigned *g) { return vsrv_poll(V, r, n, g); } \
+	static bool s_poster(const vid_item *it, char *p, size_t n) { return vsrv_poster(V, it, p, n); } \
+	static void s_play_ask(const vid_item *it, long ms, const char *sub) { vsrv_play_ask(V, it, ms, sub); } \
+	static int s_play_poll(vid_play *o) { return vsrv_play_poll(V, o); } \
+	static void s_play_cancel(void) { vsrv_play_cancel(V); } \
+	static int s_subs(const vid_track **o) { return vsrv_subs(V, o); } \
+	static void s_report(const vid_item *it, const vid_play *p, bool z, long a, long l) { vsrv_reported(V, it, p, z, a, l); } \
+	static void s_stopped(const vid_item *it, const vid_play *p, long a, long l, bool d) { vsrv_stopped(V, it, p, a, l, d); } \
+	static void s_set_watched(const vid_item *it, bool on) { vsrv_set_watched(V, it, on); } \
+	static void s_next_ask(const vid_item *it) { vsrv_next_ask(V, it); } \
+	static int s_next_poll(vid_item *o) { return vsrv_next_poll(V, o); } \
+	static void s_dl_add(const vid_item *it, bool orig) { vsrv_dl_add(V, it, orig); } \
+	static void s_dl_cancel(const vid_item *it) { vsrv_dl_cancel(V, it); } \
+	static const char *s_dl_why(const vid_item *it) { return vsrv_dl_why(V, it); } \
+	static bool s_del(const vid_item *it) { return vsrv_del(V, it); } \
+	static bool s_dl_status(char *o, size_t n) { return vsrv_dl_status(V, o, n); } \
+	static void s_tick(void) { vsrv_tick(V); } \
+	static const vid_src SRC = { \
+		.name = NAME, .ready = s_ready, .why = s_why, .ask = s_ask, .poll = s_poll, .poster = s_poster, \
+		.play_ask = s_play_ask, .play_poll = s_play_poll, .play_cancel = s_play_cancel, .subs = s_subs, \
+		.report = s_report, .stopped = s_stopped, .set_watched = s_set_watched, \
+		.next_ask = s_next_ask, .next_poll = s_next_poll, .dl_add = s_dl_add, .dl_cancel = s_dl_cancel, .dl_why = s_dl_why, \
+		.del = s_del, .dl_status = s_dl_status, .tick = s_tick, \
+	}
+
+#endif
