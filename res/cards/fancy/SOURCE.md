@@ -97,6 +97,11 @@ original is kept outside the repository in `cards_backup_photos/muse.png`, and
 `tools/genmusecard.py` cuts this card from it: trimmed to its alpha, longest
 side 96% of 384 and centred, in the 384 canvas because it is taller than wide.
 
+## VIDEO.png
+
+Not a console: a clapperboard, drawn by `tools/genvideocard.py`. Nothing in it
+comes from a photograph.
+
 ## PICO8.png
 
 Not a console either: PICO-8 is a fantasy console, so there is no hardware to
