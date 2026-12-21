@@ -57,6 +57,8 @@ typedef struct {
 	char session[64];    /* the server's name for this play, "" for a file */
 	bool converted;      /* the server is converting: one audio track, subtitles burned in */
 	long start_ms, dur_ms;
+	char sub[128];       /* a subtitle file to load beside it, "" none */
+	bool sub_on;         /* and show it from the start */
 } vid_play;
 
 typedef struct { char id[48], label[96]; bool on; } vid_track;   /* a subtitle or audio choice */
@@ -78,8 +80,13 @@ typedef struct vid_src {
 	/* The play: asked (sub: a vid_track id, "" for none, NULL for the
 	 * server's own choice), then polled: 0 waiting, 1 ready, -1 failed. */
 	void (*play_ask)(const vid_item *it, long start_ms, const char *sub);
-	int  (*play_poll)(vid_play *out);
+	int  (*play_poll)(vid_play *out);      /* a ready one ends in stopped or play_cancel */
 	void (*play_cancel)(void);
+	/* The subtitles that can be asked for (play_ask's sub) instead, once
+	 * play_poll says 1: how many, `on` the one shown. In a file played as it
+	 * is, the tracks inside are the player's to choose and are not here.
+	 * Good until the next play_ask. NULL: none (Local). */
+	int  (*subs)(const vid_track **out);
 
 	/* Where it is, each second while it plays; the source paces what it sends. */
 	void (*report)(const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);

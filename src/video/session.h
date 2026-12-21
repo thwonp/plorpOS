@@ -14,6 +14,7 @@
  *   start_ms=  dur_ms=  (0 unknown)
  *   converted=0|1       one audio track, subtitles in the picture: no track menu
  *   has_next=0|1        the menu offers Next Episode
+ *   sub=  sub_on=0|1    a subtitle file to load beside it, and to show at once
  *   sink=               ALSA device, "" the default
  *   ca=                 certificate bundle
  *   alang=  slang=      preferred languages, "" none; slang "off": no subtitles

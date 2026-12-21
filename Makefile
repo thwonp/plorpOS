@@ -57,7 +57,7 @@ endif
 # had to be remembered by name, which is a suite in the same sense that a list
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
-CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-idle check-rahash \
+CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
@@ -524,6 +524,25 @@ build-native/plex-check: tools/plex-check.c src/plexparse.c src/rajson.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/plex-check.c src/plexparse.c src/rajson.c
+
+check-vid: build-native/vid-check
+	@./build-native/vid-check
+
+# The server video sources' replies, play decision, playlists, names and
+# download journal (plorpos-b94k.4-.6).
+build-native/vid-check: tools/vid-check.c src/vidparse.c src/rajson.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/vid-check.c src/vidparse.c src/rajson.c
+
+# The same sources against a real server, by hand: see tools/vid-live.c.
+VID_LIVE_SRC := src/vidsrv.c src/vid_plex.c src/vid_jellyfin.c src/vidparse.c src/plex.c src/plexparse.c \
+	src/jellyfin.c src/jfparse.c src/msrv.c src/net.c src/urlenc.c src/rajson.c src/coverq.c src/atomic.c \
+	src/tailscale.c src/muselib.c src/playlist.c
+build-native/vid-live: tools/vid-live.c $(VID_LIVE_SRC) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_GNU_SOURCE -DTORTOS_VERSION='"check"' \
+	      -O1 -g $(VID_LIVE_CFLAGS) -o $@ tools/vid-live.c $(VID_LIVE_SRC) -lpthread -lm
 
 check-hare: build-native/hare-check
 	@./build-native/hare-check
