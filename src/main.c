@@ -3250,8 +3250,16 @@ static void texload_drain(app *a)
 	int s, i;
 
 	unsigned ft0 = g_ft ? ft_us() : 0, ft_n = 0;
+#if defined(PLATFORM_ANDROID)
+	unsigned t0 = ft_us();
 
+	/* A card is 4 ms of upload on a slow Android handheld, and seven at once
+	 * were a dropped frame or two: the rest waits for the next frame, which
+	 * texload_ready asks for. */
+	while (ft_us() - t0 < 5000 && texload_take(&s, &i, &surf)) {
+#else
 	while (texload_take(&s, &i, &surf)) {
+#endif
 		sysview *v;
 
 		ft_n++;
