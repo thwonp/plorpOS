@@ -985,12 +985,25 @@ static int l_next_poll(vid_item *out)
 	return g_next_st;
 }
 
+static const char *const SIDE[] = { ".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".nfo", ".jpg", ".jpeg", ".png" };
+
+bool vid_local_sides(const vid_item *it)
+{
+	const char *dot = strrchr(it->id, '.');
+	char p[2400];
+
+	for (size_t i = 0; dot && i < sizeof SIDE / sizeof *SIDE; i++) {
+		snprintf(p, sizeof p, "%s/%.*s%s", g_root, (int)(dot - it->id), it->id, SIDE[i]);
+		if (access(p, F_OK) == 0) return true;
+	}
+	return false;
+}
+
 /* Gigabytes on exFAT take a while to free: a thread's work. The files named
  * after the video go with it, unless another video has the name (Film.mkv
  * beside Film.mp4), and a folder left empty. */
 static void *del_main(void *arg)
 {
-	static const char *const SIDE[] = { ".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".nfo", ".jpg", ".jpeg", ".png" };
 	char *path = arg, *dot = strrchr(path, '.'), *sl;
 	char p[2400];
 	bool gone = unlink(path) == 0;

@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <sys/vfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -37,6 +38,7 @@
 #define STACK        (256 * 1024)
 #define LOCAL_MAX    32
 #define SIDES        3
+#define TWIN         ".check-card"        /* part_twin() */
 #define PARTS        "Videos/.parts"
 #define LIVE_MAX     8
 #define ROOM         (64LL << 20)       /* left free on the card, always */
@@ -54,6 +56,8 @@ enum { VJ_PLAY, VJ_REPORT, VJ_STOP, VJ_CLOSE, VJ_WATCHED, VJ_NEXT, VJ_ORIG, VJ_E
 /* A download: wanted ('Q'), here ('D') or given up ('F'). The card is the
  * user's: what is here is removed only while it is as we made it, by its size
  * as by its name, and nothing is ever written over. */
+typedef struct { char ext[8]; long long size; unsigned long long sum; } side_t;    /* "show": its show's poster.jpg */
+
 typedef struct {
 	vid_item it;
 	char st;
@@ -61,7 +65,7 @@ typedef struct {
 	char path[420];                /* 'D': under the card, else "" (it is a part: part_path) */
 	char why[160];                 /* 'F': the reason, until a restart */
 	long long size;
-	struct { char ext[8]; long long size; } side[SIDES];   /* what we put beside it; "show": its show's poster.jpg */
+	side_t side[SIDES];            /* what we put beside it */
 } dl_t;
 
 typedef struct vjob {
@@ -759,7 +763,7 @@ static void dl_save(vsrv *v)
 		const dl_t *d = &v->dl[i];
 
 		fprintf(f, "%c\t%d\t%016llx\t%s\t%lld\t", d->st, d->orig, d->it.srv, d->path, d->size);
-		for (int k = 0; k < SIDES && d->side[k].size; k++) fprintf(f, "%s:%lld ", d->side[k].ext, d->side[k].size);
+		for (int k = 0; k < SIDES && d->side[k].size; k++) fprintf(f, "%s:%lld:%llx ", d->side[k].ext, d->side[k].size, d->side[k].sum);
 		fputc('\t', f);
 		vp_row_write(f, &d->it);
 	}
@@ -808,6 +812,25 @@ static bool ours(vsrv *v, const dl_t *d, char *p, size_t n)
 	return d->path[0] && d->size > 0 && size_of(p) == d->size;
 }
 
+static void part_path(vsrv *v, unsigned long long key, char *out, size_t n);
+static unsigned long long part_key(const vid_item *it);
+
+/* A power cut in the middle of moving a film in can leave it on the card under
+ * both names. FAT and exFAT then have two files on the same clusters: with one
+ * deleted, the other's could be given to the next file written. The part gets
+ * a name that nothing here ever touches, whatever becomes of the film. */
+static void part_twin(vsrv *v, const dl_t *d)
+{
+	char p[1000], q[1020];
+
+	card_path(v, d->path, p, sizeof p);
+	if (!d->path[0] || access(p, F_OK) != 0) return;
+	part_path(v, part_key(&d->it), p, sizeof p);
+	if (access(p, F_OK) != 0) return;
+	snprintf(q, sizeof q, "%s" TWIN, p);
+	if (rename(p, q) == 0) fprintf(stderr, "%s: a video was moved in when the power went: check the card on a computer\n", v->o->tag);
+}
+
 static void dl_load(vsrv *v)
 {
 	char p[1000], line[2600];
@@ -827,20 +850,17 @@ static void dl_load(vsrv *v)
 		if (!(d.it.srv = strtoull(t[2], NULL, 16))) continue;
 		snprintf(d.path, sizeof d.path, "%s", t[3]);
 		d.size = atoll(t[4]);
-		for (n = 0, s = t[5]; n < SIDES && sscanf(s, "%7[a-z]:%lld %n", d.side[n].ext, &d.side[n].size, &used) == 2; n++) s += used;
+		for (n = 0, s = t[5]; n < SIDES && sscanf(s, "%7[a-z]:%lld:%llx %n", d.side[n].ext, &d.side[n].size, &d.side[n].sum, &used) == 3; n++) s += used;
 		/* Cut off between moving it in and writing that down: it is here. */
 		if (d.st != 'D' && d.path[0]) {
 			if (ours(v, &d, p, sizeof p)) d.st = 'D';
 			else {
-				struct stat st;
-
-				/* the empty file its name was made with */
-				if (d.path[0] && stat(p, &st) == 0 && S_ISREG(st.st_mode) && !st.st_size) unlink(p);
 				d.path[0] = '\0';
 				d.size = 0;
 				memset(d.side, 0, sizeof d.side);
 			}
 		}
+		if (d.st == 'D') part_twin(v, &d);
 		if ((x = dl_push(v))) *x = d;
 	}
 	fclose(f);
@@ -1845,14 +1865,34 @@ static void parts_sweep(vsrv *v)
 	closedir(d);
 }
 
-static void side_add(dl_t *d, const char *ext, long long size)
+static void side_add(dl_t *d, const char *ext, side_t s)
 {
 	int i;
 
 	for (i = 0; i < SIDES && d->side[i].size; i++) {}
-	if (i == SIDES || size <= 0) return;
-	snprintf(d->side[i].ext, sizeof d->side[i].ext, "%s", ext);
-	d->side[i].size = size;
+	if (i == SIDES || s.size <= 0) return;
+	snprintf(s.ext, sizeof s.ext, "%s", ext);
+	d->side[i] = s;
+}
+
+static unsigned long long sum_of(const char *b, size_t n)
+{
+	unsigned long long h = FNV0;
+
+	while (n--) h = (h ^ (unsigned char)*b++) * 1099511628211ull;
+	return h;
+}
+
+/* `p` is what we put there, to the byte: a subtitle moved by a second is often
+ * as long as before. */
+static bool side_is(const char *p, const side_t *s)
+{
+	size_t n = 0;
+	char *b = size_of(p) == s->size ? msrv_slurp(p, &n) : NULL;
+	bool same = b && (long long)n == s->size && sum_of(b, n) == s->sum;
+
+	free(b);
+	return same;
 }
 
 /* "Videos/TV Shows/<show>/" of a path there: its length, 0 for a film's. */
@@ -1888,7 +1928,7 @@ static void erase(vsrv *v, const dl_t *d)
 	for (i = 0; i < SIDES && d->side[i].size; i++) {
 		if (shared || !strcmp(d->side[i].ext, "show")) continue;
 		side_path(v, d, i, p, sizeof p);
-		if (size_of(p) == d->side[i].size) unlink(p);
+		if (side_is(p, &d->side[i])) unlink(p);
 	}
 	if (!show_dir(d->path)) return;
 	card_path(v, d->path, p, sizeof p);
@@ -1901,7 +1941,7 @@ static void erase(vsrv *v, const dl_t *d)
 
 		if (strcmp(d->side[i].ext, "show")) continue;
 		side_path(v, d, i, p, sizeof p);
-		if (size_of(p) != d->side[i].size) continue;
+		if (!side_is(p, &d->side[i])) continue;
 		*strrchr(p, '/') = '\0';
 		if (!(dir = opendir(p))) return;
 		while ((e = readdir(dir)))
@@ -1915,21 +1955,46 @@ static void erase(vsrv *v, const dl_t *d)
 	rmdir(p);
 }
 
-/* `from` as a new file: its size, 0 where there is one already. */
-static long long copy_new(const char *from, const char *to)
+/* `from` as a new file: no size where there is one already. */
+static side_t copy_new(const char *from, const char *to)
 {
 	size_t len = 0;
 	char *b = from[0] ? msrv_slurp(from, &len) : NULL;
 	FILE *f = b && len ? fopen(to, "wbx") : NULL;
-	bool ok = false;
+	side_t s = { 0 };
 
 	if (f) {
-		ok = fwrite(b, 1, len, f) == len;
+		bool ok = fwrite(b, 1, len, f) == len;
+
 		ok &= fclose(f) == 0;
-		if (!ok) unlink(to);
+		if (ok) s = (side_t){ .size = (long long)len, .sum = sum_of(b, len) };
+		else unlink(to);
 	}
 	free(b);
-	return ok ? (long long)len : 0;
+	return s;
+}
+
+#ifdef VIDSRV_CHECK
+int vsrv_check_rename(const char *from, const char *to);
+#define rename_new vsrv_check_rename
+#else
+static int rename_new(const char *from, const char *to)
+{
+	return (int)syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, 1u /* RENAME_NOREPLACE */);
+}
+#endif
+
+/* `from` as `to`, and never over a file: false with EEXIST where there is one.
+ * The kernel sees to it in one step. */
+static bool move_new(const char *from, const char *to)
+{
+	struct stat st;
+
+	if (rename_new(from, to) == 0) return true;
+	if (errno != EINVAL && errno != ENOSYS) return false;
+	/* A file system that cannot: looked at just before. */
+	if (lstat(to, &st) == 0) { errno = EEXIST; return false; }
+	return errno == ENOENT && rename(from, to) == 0;
 }
 
 /* A poster in the cache, fetched if need be: its path, "" without one. */
@@ -1976,8 +2041,8 @@ static bool stem_taken(vsrv *v, const char *rel)
 	return taken;
 }
 
-/* The path and size of `d` on its entry. */
-static void dl_note(vsrv *v, const dl_t *d)
+/* Where `d` is, or is about to be, on its entry: false without one by now. */
+static bool dl_note(vsrv *v, const dl_t *d)
 {
 	dl_t *x;
 
@@ -1985,20 +2050,22 @@ static void dl_note(vsrv *v, const dl_t *d)
 	if ((x = dl_find(v, d->it.srv, d->it.id))) {
 		snprintf(x->path, sizeof x->path, "%s", d->path);
 		x->size = d->size;
+		memcpy(x->side, d->side, sizeof x->side);
 		dl_save(v);
 	}
 	UNLOCK();
+	return x != NULL;
 }
 
 /* The fetched file into place under a name nothing there has, with what goes
- * beside it. The name is made with an empty file first, so that not even one
- * that appears this moment is written over. */
+ * beside it. The name is on record, and the record on the card, before the
+ * file has it: after a power cut the next start knows it for ours. */
 static dl_res dl_finish(vsrv *v, dl_t *d, const vid_item *it, const char *show, const vp_media *m,
                         const vp_sub *u, const char *ext, const char *part)
 {
 	char base[400], st[410], dest[1000], p[1100], url[1200], pic[820], spic[820] = "", sub[128] = "";
 	int fd = open(part, O_RDONLY), k, i, rc;
-	bool ok;
+	bool ok = false, listed = true;
 
 	if (fd >= 0) { fsync(fd); close(fd); }
 	poster_file(v, d->it.srv, it->thumb, pic, sizeof pic);
@@ -2013,18 +2080,18 @@ static dl_res dl_finish(vsrv *v, dl_t *d, const vid_item *it, const char *show, 
 
 	pthread_mutex_lock(&g_place);
 	msrv_mkdirs(dest);
-	for (k = 1, fd = -1; k < 100 && fd < 0; k++) {
+	d->size = size_of(part);
+	for (k = 1; k < 100 && !ok; k++) {
 		if (k == 1) snprintf(st, sizeof st, "%s", base);
 		else snprintf(st, sizeof st, "%s (%d)", base, k);
 		if (stem_taken(v, st)) continue;
 		snprintf(d->path, sizeof d->path, "%s.%s", st, ext);
 		card_path(v, d->path, dest, sizeof dest);
-		if ((fd = open(dest, O_WRONLY | O_CREAT | O_EXCL, 0644)) < 0 && errno != EEXIST) break;
+		if (!(listed = dl_note(v, d))) break;          /* cancelled just now */
+		sync();
+		if (!(ok = move_new(part, dest)) && errno != EEXIST) break;
 	}
-	if ((ok = fd >= 0)) {
-		close(fd);
-		d->size = size_of(part);
-		dl_note(v, d);
+	if (ok) {
 		snprintf(p, sizeof p, "%s/%s.jpg", v->card, st);
 		side_add(d, "jpg", copy_new(pic, p));
 		if (sub[0]) {
@@ -2032,34 +2099,27 @@ static dl_res dl_finish(vsrv *v, dl_t *d, const vid_item *it, const char *show, 
 			side_add(d, u->ext, copy_new(sub, p));
 		}
 		if (show_dir(d->path)) {
-			long long n;
+			side_t s;
 
 			snprintf(p, sizeof p, "%s/%.*sposter.jpg", v->card, (int)show_dir(d->path), d->path);
-			if (!(n = copy_new(spic, p))) {        /* there already: ours with another episode? */
+			if (!(s = copy_new(spic, p)).size) {   /* there already: ours with another episode? */
 				LOCK();
 				for (i = 0; i < v->ndl; i++)
 					for (k = 0; k < SIDES && !strncmp(v->dl[i].path, d->path, show_dir(d->path)); k++)
-						if (!strcmp(v->dl[i].side[k].ext, "show")) n = v->dl[i].side[k].size;
+						if (!strcmp(v->dl[i].side[k].ext, "show")) s = v->dl[i].side[k];
 				UNLOCK();
-				if (n != size_of(p)) n = 0;
+				if (!side_is(p, &s)) s.size = 0;
 			}
-			side_add(d, "show", n);
+			side_add(d, "show", s);
 		}
-		if (!(ok = rename(part, dest) == 0)) {
-			unlink(dest);
-			for (i = 0; i < SIDES && d->side[i].size; i++) {
-				if (!strcmp(d->side[i].ext, "show")) continue;
-				side_path(v, d, i, p, sizeof p);
-				unlink(p);
-			}
-		}
+		dl_note(v, d);
 	}
 	pthread_mutex_unlock(&g_place);
 	if (sub[0]) unlink(sub);
 	if (!ok) {
 		d->path[0] = '\0';
 		d->size = 0;
-		memset(d->side, 0, sizeof d->side);
+		if (!listed) return DL_RETRY;
 		dl_note(v, d);
 		dl_err(v, "The card could not be written");
 		return DL_FAIL;

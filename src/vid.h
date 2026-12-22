@@ -139,6 +139,9 @@ typedef struct vid_src {
 } vid_src;
 
 const vid_src *vid_local(void);
+/* A card file has subtitles, pictures or a .nfo named after it, which its
+ * del() removes too. */
+bool vid_local_sides(const vid_item *it);
 const vid_src *vid_plex(void);
 const vid_src *vid_jellyfin(void);
 

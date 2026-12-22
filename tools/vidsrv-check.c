@@ -42,8 +42,32 @@ static bool g_allowed = true;
 static volatile bool g_net = true;
 bool vsrv_check_online(void) { return g_net; }
 
+/* The last look before a file gets its name has passed: is one of the user's
+ * put there just now? And a file system without the kernel's own check. */
+static char g_plant[400];
+static bool g_old_fs;
+
+int vsrv_check_rename(const char *from, const char *to)
+{
+	FILE *f = g_plant[0] && !strcmp(to, g_plant) ? fopen(to, "w") : NULL;
+
+	if (f) { fputs("just put there", f); fclose(f); g_plant[0] = '\0'; }
+	if (g_old_fs) { errno = EINVAL; return -1; }
+	return renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE);
+}
+
 /* atomic.c's, for a card: here it would wait for all this computer is writing. */
 void sync(void) { }
+
+/* The launcher's end, just as a film is in place and its journal goes. */
+static char g_die[400];
+int unlink(const char *p)
+{
+	const char *x = strrchr(p, '.');
+
+	if (g_die[0] && x && !strcmp(x, ".idx") && access(g_die, F_OK) == 0) _exit(0);
+	return unlinkat(AT_FDCWD, p, 0);
+}
 
 /* The card: what the check says it holds, less what the downloads wrote. Once
  * `g_eat_at` bytes are written another program takes all but `g_leave`. */
@@ -305,8 +329,8 @@ static long whole(const char *rel, bool hls, bool *good)
 	return i;
 }
 
-/* The part there is, under the card. */
-static const char *part_of(void)
+/* The part there is, under the card, of the source `tag`. */
+static const char *part_of(const char *tag)
 {
 	static char p[300];
 	struct dirent *e;
@@ -318,7 +342,7 @@ static const char *part_of(void)
 	while ((e = readdir(d))) {
 		const char *x = strstr(e->d_name, ".part");
 
-		if (x && !x[5]) snprintf(p, sizeof p, "Videos/.parts/%.200s", e->d_name);
+		if (x && !x[5] && !strncmp(e->d_name, tag, strlen(tag)) && strlen(e->d_name) == strlen(tag) + 16 + 5) snprintf(p, sizeof p, "Videos/.parts/%.200s", e->d_name);
 	}
 	closedir(d);
 	return p;
@@ -337,15 +361,15 @@ static void full_card(vsrv *v)
 	vsrv_dl_cancel(v, &(vid_item){ .id = "wmv" });
 	vsrv_dl_cancel(v, &(vid_item){ .id = "conv" });
 	g_srv->ranged = 0;
-	for (i = 0; i < 200 && strcmp(part_of(), "none"); i++) usleep(10000);
+	for (i = 0; i < 200 && strcmp(part_of("fake-"), "none"); i++) usleep(10000);
 	card_has(ROOM + FILM - 1000);
 	OK(fetched(v, "slow", true) == -1 && !strcmp(vsrv_dl_why(v, &s), NOROOM), "no room for it: %s", vsrv_dl_why(v, &s));
-	OK(!g_srv->hits && whole(part_of(), false, &good) <= 0, "refused before it starts");
+	OK(!g_srv->hits && whole(part_of("fake-"), false, &good) <= 0, "refused before it starts");
 
 	card_has(ROOM + FILM + 1000000);
 	eaten(500000, ROOM + 300000);
 	OK(fetched(v, "slow", true) == -1 && !strcmp(vsrv_dl_why(v, &s), NOROOM), "the room went: %s", vsrv_dl_why(v, &s));
-	n = whole(part_of(), false, &good);
+	n = whole(part_of("fake-"), false, &good);
 	OK(n >= 500000 && n < FILM && good, "what came is kept: %ld", n);
 	vsrv_check_free(g_card);
 	OK(g_least >= ROOM, "an original left %lld KB free", g_least >> 10);
@@ -364,7 +388,7 @@ static void full_card(vsrv *v)
 	OK(g_least >= ROOM, "one of unknown size left %lld KB free", g_least >> 10);
 
 	vsrv_dl_cancel(v, &z);
-	for (i = 0; i < 200 && strcmp(part_of(), "none"); i++) usleep(10000);
+	for (i = 0; i < 200 && strcmp(part_of("fake-"), "none"); i++) usleep(10000);
 	card_has(ROOM + 1000000);
 	OK(fetched(v, "hls", false) == -2 && !strcmp(vsrv_dl_why(v, &h), NOROOM), "no room to convert: %s", vsrv_dl_why(v, &h));
 	OK(!g_srv->seg[0], "nothing was converted for it");
@@ -372,7 +396,7 @@ static void full_card(vsrv *v)
 	card_has(ROOM + (16 << 20));
 	eaten(6 * SEG, ROOM + SEG / 2);
 	OK(fetched(v, "hls", false) == -2 && !strcmp(vsrv_dl_why(v, &h), NOROOM), "the room went: %s", vsrv_dl_why(v, &h));
-	n = whole(part_of(), true, &good);
+	n = whole(part_of("fake-"), true, &good);
 	OK(n == 6 * SEG && good, "six segments are kept: %ld", n);
 	vsrv_check_free(g_card);
 	OK(g_least >= ROOM, "a conversion left %lld KB free", g_least >> 10);

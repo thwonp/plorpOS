@@ -931,5 +931,9 @@ downloaded with **Download for This Device**.
 A download never replaces a file: with a `Film.mkv` there already it is saved as
 `Film (2).mkv`, and deleting it leaves your own files alone.
 
+If `Videos/.parts/` holds a file ending in `.check-card`, the power went while a
+download was being put in place, and the card may have one file under two names.
+Repair the card on a computer before you delete either.
+
 Plex and Jellyfin use the account Muse+ is signed in to. At the end of an
 episode the next one starts after 8 seconds; B stays in the list.

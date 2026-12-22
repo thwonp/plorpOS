@@ -216,7 +216,10 @@ int main(int argc, char **argv)
 
 	/* deleting: the file and what is named after it, nothing else */
 	get(VL_MOVIES, "", false);
+	x = row("Heat");
+	OK(!vid_local_sides(&x), "a folder's picture is not named after it");
 	x = row("The Matrix");
+	OK(vid_local_sides(&x), "more than the file goes, and the question says so");
 	OK(vid_local()->del(&x), "del");
 	get(VL_MOVIES, "", false);
 	IS("Alien|Heat");
