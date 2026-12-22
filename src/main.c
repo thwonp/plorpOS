@@ -29818,7 +29818,7 @@ static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
 	{ "arq_snes",          "SNES",              "arqSNES" },
 	{ "arq_n64",           "Nintendo 64",       "arqN64" },
 	{ "dsperate",          "Nintendo DS",       "DSperate" },
-	{ "pokedaisy_gbc",     "Pokemon GB, GBC",   "PokeDaisy" },
+	{ "pokedaisy_gbc",     "Pokemon GB/GBC",   "PokeDaisy" },
 	{ "pokedaisy_gba",     "Pokemon GBA",       "PokeDaisy" },
 	{ "pokedaisy_ds",      "Pokemon DS",        "PokeDaisy" },
 	{ "picodrive",         "Sega 8/16-bit",     "PicoDrive" },
@@ -30013,7 +30013,10 @@ static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
 		c->row[c->nrow++] = r;
 		const char *plays, *name = core_name(r->id, &plays);
 
-		if (st == CORE_OK && core_bytes(r) > 0) snprintf(c->val[i], sizeof c->val[i], "%s, files missing", name);
+		const core_row *x = coredl_assets(r);
+
+		/* Before "update", which a core put there by hand always says. */
+		if (st != CORE_NONE && x && coredl_state(x) == CORE_NONE) snprintf(c->val[i], sizeof c->val[i], "%s, files missing", name);
 		else if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "%s, installed", name);
 		else snprintf(c->val[i], sizeof c->val[i], "%s, %s", name,
 		              st == CORE_OLD ? "update" : mb_label(core_bytes(r), sz, sizeof sz));
