@@ -1095,6 +1095,34 @@ static void pad(in_state *st)
 	}
 }
 
+/* mpv waits up to 0.2 s for a frame it handed over to be shown, and the render
+ * context does not go before that: about one way out in four was that much
+ * longer. So the picture is turned off first, and what still comes is taken. */
+static void picture_off(void)
+{
+	char *no = "no";
+	int skip = 1;
+	mpv_render_param none[] = { { MPV_RENDER_PARAM_SKIP_RENDERING, &skip }, { 0 } };
+	long long t0 = ms_now();
+
+	set("force-window", "no");         /* or a black one takes its place */
+	if (mpv_set_property_async(mpv, 0, "vid", MPV_FORMAT_STRING, &no) < 0) return;
+	while (ms_now() - t0 < 300) {
+		struct pollfd p = { .fd = wake_fd, .events = POLLIN };
+		uint64_t v;
+		mpv_event *e;
+
+		while ((e = mpv_wait_event(mpv, 0))->event_id != MPV_EVENT_NONE)
+			if (e->event_id == MPV_EVENT_SET_PROPERTY_REPLY) return;
+		if (mpv_render_context_update(rctx) & MPV_RENDER_UPDATE_FRAME) {
+			mpv_render_context_render(rctx, none);
+			mpv_render_context_report_swap(rctx);
+		}
+		poll(&p, 1, 2);
+		if (read(wake_fd, &v, sizeof v) < 0) { }
+	}
+}
+
 int main(int argc, char **argv)
 {
 	struct sigaction sa = { .sa_handler = on_term };
@@ -1214,6 +1242,7 @@ int main(int argc, char **argv)
 	pthread_join(th, NULL);
 	set("ao", "null");                 /* the sound's device is free for Muse */
 	vp_sink_forget();
+	picture_off();
 	mpv_render_context_free(rctx);
 	SDL_GL_DeleteContext(gc);
 	SDL_DestroyWindow(w);
