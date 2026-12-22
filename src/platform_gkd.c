@@ -1598,7 +1598,11 @@ bool rgds_home_held(void) { return key_held(fd_home, KEY_F1); }
 static void swap_tick(void)
 {
 	static bool held_was;
-	bool held = key_held(fd_pad, BTN_MODE) && rgds_home_held();
+	/* Home first: asking for a node's held keys (EVIOCGKEY) empties its queue
+	 * of key events, and the pad's are plat_run's to read. Asked every tick,
+	 * Menu never reached it: no switcher over a video, a port or native
+	 * PICO-8, bar a press that fell between the two (plorpos-b94k). */
+	bool held = rgds_home_held() && key_held(fd_pad, BTN_MODE);
 
 	if (held && !held_was) swap_primary();
 	held_was = held;
