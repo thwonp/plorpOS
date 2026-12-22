@@ -17,6 +17,7 @@
 #include "musequeue.h"
 #include "platproc.h"
 #include "tailscale.h"
+#include "replace.h"
 
 #define MUSE_SOCK "/tmp/muse.sock"
 
@@ -1216,7 +1217,7 @@ void musec_queue_save(const char *file)
 	fprintf(f, "track\t%d\nmode\t%d\nartist\t%s\nalbum\t%s\n%s",
 	        muq_current(&g_order), (int)g_mode, g_artist, g_album, g_order.mix ? "mix\t1\n" : "");
 	for (i = 0; i < g_qn; i++) fprintf(f, "%s\n", g_q[i]);
-	if (fclose(f) == 0) rename(tmp, file);
+	if (fclose(f) == 0) replace_file(tmp, file);
 	else unlink(tmp);
 }
 

@@ -29,7 +29,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
-        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-chdread hooks storeprobe deploy restart logs
+        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-statemig check-chdread hooks storeprobe deploy restart logs
 
 ifeq ($(PLATFORM),gkd)
 all: build/gkd/tortos.elf build/gkd/muse build/gkd/musectl build/gkd/portfullscreen.so
@@ -63,7 +63,7 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-abswap check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice check-chdread
+         check-libscan check-abswap check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-statemig check-cardslice check-chdread
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -843,6 +843,14 @@ build-native/db-check: tools/db-check.c src/db.c src/db.h src/atomic.c FORCE
 	      -o $@ tools/db-check.c src/db.c src/atomic.c
 
 # The DS states folder fold (plorpos-0spp.42), over a scratch tree.
+# Replacing a file on the old vendor exFAT driver, stopped after each step (plorpos-7ny.48).
+check-replace: build-native/replace-check
+	@./build-native/replace-check
+
+build-native/replace-check: tools/replace-check.c src/replace.h
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/replace-check.c -lpthread
+
 check-statemig: build-native/statemig-check
 	@./build-native/statemig-check
 

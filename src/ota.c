@@ -19,6 +19,7 @@
 #include "otawarn.h"
 #include "platform.h"
 #include "rajson.h"
+#include "replace.h"
 
 #ifndef TORTOS_VERSION
 #define TORTOS_VERSION "0.0"
@@ -315,7 +316,7 @@ void ota_poll(ota_job *j)
 			j->step = 1;
 			return;
 		}
-		if (rename(part, zip) != 0) { unlink(part); fail(j, "failed"); return; }
+		if (replace_file(part, zip) != 0) { unlink(part); fail(j, "failed"); return; }
 		j->got = j->size;
 		unlink(STATE);
 		script("stage", zip, j->sum);

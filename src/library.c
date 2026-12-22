@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "library.h"
+#include "replace.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -370,7 +371,7 @@ static void libc_save(const char *folder, const char *exts, time_t mtime, const 
 		fwrite(g->title, strlen(g->title) + 1, 1, f);
 		fwrite(&g->added, sizeof g->added, 1, f);
 	}
-	if (fclose(f) != 0 || rename(tmp, path) != 0) remove(tmp);
+	if (fclose(f) != 0 || replace_file(tmp, path) != 0) remove(tmp);
 }
 
 /* True and `out` filled when the file matches; false on any doubt (the caller

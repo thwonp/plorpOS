@@ -24,6 +24,7 @@
 #include "net.h"
 #include "rajson.h"
 #include "tailscale.h"
+#include "replace.h"
 
 /* A download failed (not cancelled): once, for a toast (plorpos-5eq.13). */
 static volatile int g_dl_fail_note;
@@ -110,7 +111,7 @@ static void cfg_save_locked(void)
 	fflush(f);
 	fsync(fd);
 	fclose(f);
-	rename(tmp, p);
+	replace_file(tmp, p);
 }
 
 static void cfg_load(void)
@@ -927,7 +928,7 @@ static void *sync_main(void *arg)
 	}
 	if (fflush(o) != 0 || fsync(fileno(o)) != 0) goto out;
 	fclose(o); o = NULL;
-	if (rename(tmp, p) != 0) goto out;
+	if (replace_file(tmp, p) != 0) goto out;
 	ok = true;
 	k = need || old.nb != nitems || g_sync_force;
 	if (k) {
@@ -996,7 +997,7 @@ static bool cover_fetch(const char *id, const char *b)
 	if ((f = fopen(part, "wb"))) {
 		bool w = fwrite(body, 1, len, f) == len;
 
-		ok = fclose(f) == 0 && w && rename(part, dest) == 0;
+		ok = fclose(f) == 0 && w && replace_file(part, dest) == 0;
 		if (!ok) unlink(part);
 	}
 	free(body);
@@ -1219,7 +1220,7 @@ static void seen_save(bool now)
 	snprintf(tmp, sizeof tmp, "%s.new", p);
 	if (!(f = fopen(tmp, "w"))) return;
 	for (int i = 0; i < g_nseen; i++) fprintf(f, "%s\t%lld\n", g_seen[i].id, g_seen[i].last);
-	if (fclose(f) == 0) rename(tmp, p);
+	if (fclose(f) == 0) replace_file(tmp, p);
 	g_seen_dirty = false;
 	g_seen_saved = now_ms();
 }
@@ -1315,7 +1316,7 @@ static void unsent_save(bool now)
 	for (int i = 0; i < g_nunsent; i++)
 		fprintf(f, "%s\t%.2f\t%.2f\t%d\t%d\t%lld\n", g_unsent[i].id, g_unsent[i].cur, g_unsent[i].dur,
 		        g_unsent[i].fin, g_unsent[i].now, g_unsent[i].known);
-	if (fclose(f) == 0) rename(tmp, p);
+	if (fclose(f) == 0) replace_file(tmp, p);
 }
 
 static void unsent_load(void)
@@ -1867,7 +1868,7 @@ static bool dl_one(const char *id)
 			LOCK(); snprintf(used, sizeof used, "%s", C.access); UNLOCK();
 			if (refresh_tokens(used)) { k--; unlink(au); continue; }
 		}
-		if (code != 200 || rename(au, path) != 0) { unlink(au); return false; }
+		if (code != 200 || replace_file(au, path) != 0) { unlink(au); return false; }
 	}
 	if (g_dl_cancel) return false;
 	snprintf(path, sizeof path, "%s/.abs", stage);

@@ -13,6 +13,7 @@
 #include <SDL.h>
 #include <SDL_image.h>
 #include "artshrink.h"
+#include "replace.h"
 
 #define ARTSHRINK_PATH_MAX 2048
 
@@ -117,7 +118,7 @@ static void shrink_now(const char *path)
 		fprintf(stderr, "art: %dx%d -> %dx%d %ums %s\n",
 		        src->w, src->h, tw, th, SDL_GetTicks() - t0,
 		        strrchr(path, '/') ? strrchr(path, '/') + 1 : path);
-		if (rename(tmp, path) != 0) unlink(tmp);
+		if (replace_file(tmp, path) != 0) unlink(tmp);
 	} else {
 		unlink(tmp);
 	}

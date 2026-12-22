@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "statemig.h"
+#include "replace.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -51,7 +52,7 @@ static int copy_file(const char *src, const char *dst)
 	if (ferror(in)) ok = 0;
 	fclose(in);
 	if (fclose(out)) ok = 0;
-	if (ok && !rename(tmp, dst)) return 1;
+	if (ok && !replace_file(tmp, dst)) return 1;
 	unlink(tmp);
 	return 0;
 }

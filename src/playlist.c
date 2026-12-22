@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "playlist.h"
 #include "muselib.h"
+#include "replace.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -245,7 +246,7 @@ static bool doc_write(const char *f, const pl_doc *d, int drop, int a, int b)
 	ok = fflush(out) == 0 && ok;
 	fsync(fileno(out));
 	ok = fclose(out) == 0 && ok;
-	if (!ok || rename(tmp, f) != 0) { unlink(tmp); return false; }
+	if (!ok || replace_file(tmp, f) != 0) { unlink(tmp); return false; }
 	return true;
 }
 

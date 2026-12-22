@@ -19,6 +19,7 @@
 #include "net.h"
 #include "rajson.h"
 #include "tailscale.h"
+#include "replace.h"
 
 #ifndef TORTOS_VERSION
 #define TORTOS_VERSION "0.0"
@@ -704,7 +705,7 @@ static int fetch_track(msrv *m, const char *base, const msrv_track *t, int kbps,
 	snprintf(part, sizeof part, "%s.part", dest);
 	jf_url(base, t, kbps, url, sizeof url);
 	code = msrv_offline(m) ? 0 : net_fetch(url, "GET", NULL, 0, part, 5, 0, cancel);
-	if (code != 200 || !exists(part) || rename(part, dest) != 0) {
+	if (code != 200 || !exists(part) || replace_file(part, dest) != 0) {
 		unlink(part);
 		if (code == 200) code = -1;
 	}

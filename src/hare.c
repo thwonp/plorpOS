@@ -14,6 +14,7 @@
 
 #include "hare.h"
 #include "xfer.h"
+#include "replace.h"
 
 #define PIN_LEN        4
 #define TOKEN_LEN     32           /* hex characters */
@@ -670,7 +671,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 				httpd_reply_status(r, 500, "that name is too long");
 				return;
 			}
-			if (rename(part, abs) != 0) {
+			if (replace_file(part, abs) != 0) {
 				remove(part);
 				httpd_reply_status(r, 500, "could not put that in place");
 				note("failed: %s", base_of(abs));

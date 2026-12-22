@@ -42,6 +42,8 @@ export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$HOME/.asoundrc
 # headset. awk with fflush so the rest still lands line by line.
 logf() { awk '!/^\[[0-9]+\] D: /{ print; fflush() }' >> "$LOG"; }
 mkdir -p "$LOGS" "$SD/Bios" "$SD/Saves" "$SD/Roms" "$SD/.userdata/shared"
+# Emptied first: this kernel's exFAT never frees a file that mv replaced (src/replace.h).
+[ -f "$LOG.1" ] && : > "$LOG.1"
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
 : > "$LOG"
 echo "plorpOS on $BASEOS_MODEL, BaseOS $BASEOS_VERSION, uptime $(cut -d' ' -f1 /proc/uptime)" >> "$LOG"

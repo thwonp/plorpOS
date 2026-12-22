@@ -76,6 +76,7 @@
 #include "ui.h"
 #include "wifi_menu.h"
 #include "usbkeys.h"
+#include "replace.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -2467,7 +2468,7 @@ static void pc_compact(void)
 			if (sz > PC_FILE_MAX / 2) break;
 			for (k = 0; k < e[i].n; k++) fprintf(f, "k:%s\n", e[i].path);
 		}
-		if (fclose(f) == 0) rename(tmp, path);
+		if (fclose(f) == 0) replace_file(tmp, path);
 	}
 	for (i = 0; i < n; i++) free(e[i].path);
 	free(e);
@@ -18775,7 +18776,7 @@ static void tl_compact(const char *path)
 		snprintf(tmp, sizeof tmp, "%s.tmp", path);
 		if ((f = fopen(tmp, "w"))) {
 			for (i = 0; i < n; i++) if (keep[i]) fputs(ln[i], f);
-			if (fclose(f) == 0) rename(tmp, path);
+			if (fclose(f) == 0) replace_file(tmp, path);
 		}
 		free(keep);
 	}
@@ -18998,7 +18999,7 @@ static void bm_delete(int al, long long when)
 		fputs(line, out);
 	}
 	fclose(in);
-	if (fclose(out) == 0) rename(tmp, path);
+	if (fclose(out) == 0) replace_file(tmp, path);
 }
 
 /* Where a bookmark is: its chapter in the file playing, else as the
@@ -25667,7 +25668,7 @@ static void port_scrape_one(void *ctx, const char *file, const game_meta *m)
 	snprintf(tmp, sizeof tmp, "%s.tmp", dest);
 	snprintf(media, sizeof media, "%s/.media", c->dir);
 	mkdir(media, 0777);
-	if (IMG_SavePNG(img, tmp) == 0 && rename(tmp, dest) == 0) {
+	if (IMG_SavePNG(img, tmp) == 0 && replace_file(tmp, dest) == 0) {
 		art_shrink(dest);
 		c->done[i] = true;
 		c->found++;
@@ -26572,6 +26573,7 @@ static void launch_one(app *a)
 						}
 					}
 				}
+				replace_restore(P_USERDATA);   /* what it was saving when it was killed */
 			}
 		} else {
 			fprintf(stderr, "resident emulator did not answer, falling back\n");
@@ -29744,6 +29746,7 @@ int main(int argc, char *argv[])
 	 * volume, brightness and account quietly reset with nothing said. */
 	{
 		char dev[CFG_STR * 2], lib[CFG_STR * 2], env[CFG_STR * 2];
+		replace_restore(P_USERDATA);   /* before anything reads a file on the card */
 		db_paths_ready(dev, sizeof dev, lib, sizeof lib, env, sizeof env);
 		/* NOT fatal, and the reason is what "fatal" costs here. launch.sh
 		 * restarts the launcher when it exits, and five exits inside five
