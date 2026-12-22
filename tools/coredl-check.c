@@ -141,6 +141,19 @@ int main(void)
 		OK(access(p, F_OK) != 0);
 	}
 
+	/* PPSSPP's files: a record without them on the card is not installed. */
+	snprintf(p, sizeof p, "%s/m3.tsv", dir);
+	put(p, "ppsspp-assets\tppsspp-assets.zip\t1\tx\t3\tba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n");
+	OK(coredl_load(p, NULL, cores, dir) == 1);
+	snprintf(p, sizeof p, "%s/ppsspp-assets.zip.sha256", cores);
+	put(p, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad 1\n");
+	OK(coredl_state(coredl_at(0)) == CORE_NONE);
+	snprintf(p, sizeof p, "%s/PPSSPP", dir);
+	mkdir(p, 0755);
+	snprintf(p, sizeof p, "%s/PPSSPP/ppge_atlas.zim", dir);
+	put(p, "x");
+	OK(coredl_state(coredl_at(0)) == CORE_OK);
+
 	snprintf(p, sizeof p, "%s/apps.tsv", dir);
 	put(p, "b.b/.Main\tzeta\t/i/b.png\t0\na.a/a.Main\tAlpha\t/i/a.png\t1\nnot an app\nc/c\t\t/i/c.png\n");
 	OK(apps_load(p) == 3);

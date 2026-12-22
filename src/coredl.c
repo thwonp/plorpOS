@@ -200,6 +200,12 @@ core_state coredl_state(const core_row *c)
 	} else if (coredl_is_assets(c)) {
 		return CORE_NONE;
 	}
+	/* The files are on the card, where they can go without the record:
+	 * one of them that the core cannot do without says whether they are there. */
+	if (!strcmp(c->id, "ppsspp-assets")) {
+		snprintf(p, sizeof p, "%s/PPSSPP/ppge_atlas.zim", g_bios);
+		if (access(p, R_OK) != 0) return CORE_NONE;
+	}
 	return strncmp(have, c->sha256, 64) ? CORE_OLD : CORE_OK;
 }
 

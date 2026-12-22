@@ -126,7 +126,10 @@ static int anywhere(menu_row *out)
 #if defined(PLATFORM_ANDROID)
 	out[n++] = (menu_row){ "MENU",          "Settings",      false };
 	out[n++] = (menu_row){ "MENU is",       "Guide or Back",  false };
-	out[n++] = (menu_row){ "or hold Start", "then Select",   false };
+	/* For a pad with neither, or one whose held Back is Android's Home. */
+	out[n++] = (menu_row){ "Start, then Select", "MENU",     false };
+	if (ctl_hold_does)
+		out[n++] = (menu_row){ "... held",  ctl_hold_does, false };
 #else
 	out[n++] = (menu_row){ "MENU",          "Settings",   false };
 	out[n++] = (menu_row){ "Volume rocker", "Sound",      false };

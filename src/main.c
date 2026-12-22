@@ -29941,7 +29941,20 @@ static bool core_ensure(app *a)
 	g = &v->list.items[v->cursor];
 	core = shelf_core(a, o, g->file);
 	snprintf(p, sizeof p, "%s/%s_libretro.so", P_CORES, core);
-	if (access(p, R_OK) == 0) return true;
+	if (access(p, R_OK) == 0) {
+		/* The core alone, put there by hand or its files gone from the card.
+		 * It plays without them, so playing on is one of the answers. */
+		static const char *const opt[] = { "Download", "Play Without" };
+		const core_row *x = (c = coredl_find(core)) ? coredl_assets(c) : NULL;
+		int r;
+
+		if (!x || coredl_state(x) != CORE_NONE || !net_online()) return true;
+		snprintf(msg, sizeof msg, "%s's own files are missing.\nDownload them? %s", core_name(core, NULL),
+		         mb_label(x->size, sz, sizeof sz));
+		g_pick_first = true;
+		r = pick_panel(a, g->title, msg, opt, 2);
+		return r == 1 || (r == 0 && core_get(a, g->title, &x, 1));
+	}
 	if (!(c = coredl_find(core))) {
 		snprintf(msg, sizeof msg, "No %s core for Android yet", core_name(core, NULL));
 		core_say(a, g->title, msg);
@@ -29968,7 +29981,7 @@ static void cores_want(cores_ctx *c)
 	for (int i = 0; i < coredl_count(); i++) {
 		const core_row *r = coredl_at(i);
 		core_state st = coredl_state(r);
-		bool want = st == CORE_OLD;
+		bool want = st == CORE_OLD || (st == CORE_OK && core_bytes(r) > 0);
 
 		if (coredl_is_assets(r)) continue;
 
@@ -30000,7 +30013,8 @@ static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
 		c->row[c->nrow++] = r;
 		const char *plays, *name = core_name(r->id, &plays);
 
-		if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "%s, installed", name);
+		if (st == CORE_OK && core_bytes(r) > 0) snprintf(c->val[i], sizeof c->val[i], "%s, files missing", name);
+		else if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "%s, installed", name);
 		else snprintf(c->val[i], sizeof c->val[i], "%s, %s", name,
 		              st == CORE_OLD ? "update" : mb_label(core_bytes(r), sz, sizeof sz));
 		rows[n++] = (menu_row){ plays, c->val[i], true };
@@ -30024,7 +30038,7 @@ static menu_result cores_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (sel - CO_FIRST >= c->nrow) return MENU_STAY;
 	r = c->row[sel - CO_FIRST];
-	if (coredl_state(r) != CORE_OK) { core_get(a, "Cores", &r, 1); return MENU_STAY; }
+	if (core_bytes(r) > 0) { core_get(a, "Cores", &r, 1); return MENU_STAY; }
 	if (confirm_panel(a, core_name(r->id, NULL), "Its games need it to play. Saves stay.", "Remove")) coredl_remove(r);
 	return MENU_STAY;
 }
