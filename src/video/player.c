@@ -41,6 +41,9 @@
 #define TOAST_MS    2000
 #define GIVE_UP_MS  30000      /* to load, or to come back after a drop */
 #define STALE_MS    20000      /* asleep this long: the server's connection is not trusted */
+#define QUIET_SEEK_MS 5000     /* a conversion that sends nothing: see quiet() */
+#define QUIET_LOAD_MS 10000
+#define NUDGE_MS    8000       /* more than the segments servers make */
 
 static vp_session ses;
 static mpv_handle *mpv;
@@ -108,6 +111,7 @@ static struct {
 	bool seeking;                  /* one is on its way */
 	long want, sent;               /* where to; -1 nowhere */
 	long long t_seek;
+	bool nudged;                   /* asked a little earlier already, see quiet() */
 
 	long long bar_until, toast_until;
 	char toast[120];
@@ -198,6 +202,23 @@ static void load(long at)
 	c.t_stall = 0;
 	c.t_load = ms_now();
 	if (mpv_command_async(mpv, 0, cmd) < 0) finish(VP_FAILED, VP_E_FORMAT);
+}
+
+/* Plex never answers when a conversion's first-made segment is asked for a
+ * second time (resume, go to the start, come back). The segment before it is
+ * fine, so a conversion that sends nothing is asked once more, a little
+ * earlier. By a new load: a seek would wait behind the read that hangs. */
+static bool quiet(long long since, long ms)
+{
+	long at = c.want >= 0 ? c.want : c.at;
+
+	if (!ses.converted || !c.played || c.nudged || ms_now() - since < ms) return false;
+	if (!c.seeking || c.want == c.sent) {     /* else to where it was moved meanwhile */
+		at = at > NUDGE_MS ? at - NUDGE_MS : 0;
+		c.nudged = true;
+	}
+	load(at);
+	return true;
 }
 
 static void set_pause(bool on)
@@ -590,6 +611,7 @@ static void on_restart(void)
 	}
 	if (!isnan(at)) c.at = (long)(at * 1000);
 	c.t_stall = 0;
+	c.nudged = false;
 	if (c.seeking && c.want != c.sent) { seek_send(); return; }
 	c.seeking = false;
 	c.want = -1;
@@ -621,6 +643,7 @@ static void watch(void)
 		return;
 	}
 	if (c.st == LOADING) {
+		if (quiet(c.t_load, QUIET_LOAD_MS)) return;
 		if (now - (c.t_lost ? c.t_lost : c.t_load) > GIVE_UP_MS)
 			finish(VP_FAILED, c.played ? VP_E_LOST : vp_remote(ses.url) ? VP_E_OPEN : VP_E_FORMAT);
 		return;
@@ -634,6 +657,7 @@ static void watch(void)
 	stalled = pf("paused-for-cache") || c.seeking;
 	if (!stalled) c.t_stall = 0;
 	else if (!c.t_stall) c.t_stall = now;
+	else if (c.seeking && quiet(c.t_seek, QUIET_SEEK_MS)) return;
 	else if (now - c.t_stall > GIVE_UP_MS) {
 		if (vp_remote(ses.url)) finish(VP_FAILED, VP_E_LOST);
 		else { c.seeking = false; c.want = -1; }
