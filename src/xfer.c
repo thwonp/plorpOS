@@ -58,7 +58,11 @@ void xfer_init(const char *roms_dir, const char *card_dir,
 	 * something a stray tap should be able to delete: no_cfg keeps every .cfg
 	 * under this root out of listings and out of every path that resolves. */
 	add_root("saves",  "Saves",       "%s/Saves", card_dir, false);
+#if defined(PLATFORM_ANDROID)   /* P_STATES (platform.h) */
+	add_root("states", "Save States", "%s/States", card_dir, true);
+#else
 	add_root("states", "Save States", "%s/.tortos", shared_dir, true);
+#endif
 }
 
 int xfer_root_count(void) { return g_nroots; }

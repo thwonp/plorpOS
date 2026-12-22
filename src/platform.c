@@ -284,11 +284,11 @@ const char *plat_hotkey_modifier(void)
 	return wire[0];
 }
 
-const char *P_CORES;
+const char *P_CORES, *P_STATES;
 
 void paths_init(void)
 {
-	static char cores[512];
+	static char cores[512], states[512];
 	const char *v;
 	if ((v = getenv("TORTOS_ROOT"))) P_ROOT = v;
 	if ((v = getenv("TORTOS_CARD"))) P_CARD = v;
@@ -299,6 +299,12 @@ void paths_init(void)
 	if ((v = getenv("TORTOS_FONT"))) P_FONT = v;
 	snprintf(cores, sizeof cores, "%s/cores", P_ROOT);
 	P_CORES = (v = getenv("TORTOS_CORES")) ? v : cores;
+#if defined(PLATFORM_ANDROID)
+	snprintf(states, sizeof states, "%s/States", P_CARD);
+#else
+	snprintf(states, sizeof states, "%s/.tortos", P_SHARED);
+#endif
+	P_STATES = states;
 }
 
 unsigned plat_now_ms(void) { return SDL_GetTicks(); }
@@ -1632,6 +1638,9 @@ void plat_resident_flush(unsigned timeout_ms)
  * button; its EXIT is on the way. Until then the game is not handed the
  * screen back (screen_yield): Quit's last frame stays up instead. */
 static bool d_stopping;
+#if defined(PLATFORM_ANDROID)
+static unsigned d_run_at, d_stop_at;   /* for the log: RUN sent, STOP sent */
+#endif
 
 bool plat_resident_stopping(void) { return d_stopping; }
 
@@ -1750,6 +1759,10 @@ bool plat_resident_send(const plat_game *g)
 		 * frames before Diatom reads another message, so a GBA in Aspect or
 		 * a DS layout showed full-screen first (2026-10-25, the shader's
 		 * flash above over again). */
+#if defined(PLATFORM_ANDROID)
+		d_run_at = plat_now_ms();
+		d_stop_at = 0;
+#endif
 		if (!dsend("RUN\tcore=%s\trom=%s\ttag=%s\tmode=%s"
 		           "\tresume=%s\texit_state=%s\tpreview=%s\tsave=%s"
 		           "\tconsole=%d\tcheevos=%s%s%s\tshots=%s/Screenshots\texit_preview=%s",
@@ -1960,7 +1973,14 @@ bool plat_resident_line(const char *fmt, ...)
 	vsnprintf(line, sizeof line, fmt, ap);
 	va_end(ap);
 	if (!strncmp(line, "STOP", 4) && (!line[4] || line[4] == '\t'))
+#if defined(PLATFORM_ANDROID)
+	{
+		d_stop_at = plat_now_ms();
+		d_stopping = true;
+	}
+#else
 		d_stopping = true;   /* Quit sends STOP\tlazy=1 */
+#endif
 	if (dsend("%s", line)) return true;
 	/* Closed under us - Diatom restarted, or a newer client displaced this
 	 * connection (its ADR-0033). dsend has closed our end, so this is a fresh
@@ -2577,7 +2597,10 @@ static int diatom_wait(void)
 				bool first = !d_got_running;
 
 				d_got_running = 1;
-				if (first) screen_yield(true);   /* its first frame is there: over ours */
+				if (first) {
+					screen_yield(true);   /* its first frame is there: over ours */
+					fprintf(stderr, "game: up %u ms after RUN\n", plat_now_ms() - d_run_at);
+				}
 #else
 				d_got_running = 1;
 #endif
@@ -2629,6 +2652,9 @@ static int diatom_wait(void)
 				if (strncmp(l, "EXIT\treason=user", 16) != 0)
 					fprintf(stderr, "diatom: %s\n", l);
 				d_apply_levels();
+#if defined(PLATFORM_ANDROID)
+				if (d_stop_at) fprintf(stderr, "game: over %u ms after STOP\n", plat_now_ms() - d_stop_at);
+#endif
 				return RES_EXIT;
 			}
 			else if (strncmp(l, "ERROR", 5) == 0) {

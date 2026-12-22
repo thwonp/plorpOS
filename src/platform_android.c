@@ -60,9 +60,16 @@ bool plat_video_init(void)
 	}
 	/* SDL makes every window the activity's size; RESIZABLE lets it follow a
 	 * turned or folded screen. */
-	win = SDL_CreateWindow("plorpDroid", 0, 0, 1280, 720,
-	                       SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN |
-	                       SDL_WINDOW_RESIZABLE);
+	{
+		int w = 1280, h = 720;
+		Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE;
+#if !defined(__ANDROID__)
+		/* A host build of this port, to look at any phone's shape without
+		 * the phone: PD_SIZE=1080x2400 with --shot. */
+		if (getenv("PD_SIZE") && sscanf(getenv("PD_SIZE"), "%dx%d", &w, &h) == 2) flags = SDL_WINDOW_HIDDEN;
+#endif
+		win = SDL_CreateWindow("plorpDroid", 0, 0, w, h, flags);
+	}
 	if (!win) {
 		fprintf(stderr, "window: %s\n", SDL_GetError());
 		return false;

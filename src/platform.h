@@ -50,6 +50,8 @@ extern const char *P_ROOT;     /* /mnt/SDCARD/plorpOS      */
 extern const char *P_CARD;     /* /mnt/SDCARD             */
 extern const char *P_ROMS;     /* /mnt/SDCARD/Roms        */
 extern const char *P_CORES;    /* P_ROOT/cores, or TORTOS_CORES */
+extern const char *P_STATES;   /* save states and their previews: P_SHARED/.tortos; on Android
+                                * P_CARD/States, where they outlive the app */
 extern const char *P_USERDATA; /* /mnt/SDCARD/.userdata/tg3040 */
 extern const char *P_SHARED;   /* /mnt/SDCARD/.userdata/shared */
 extern const char *P_WEB;      /* /mnt/SDCARD/plorpOS/res/web - Hare's page */

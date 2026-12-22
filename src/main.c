@@ -1100,7 +1100,7 @@ static void ds_states_fold(const app *a)
 		int k = alt_core(&a->sys.systems[i]);
 
 		if (k < 0 || strcmp(ALT_CORES[k].core, "dsperate")) continue;
-		snprintf(to, sizeof to, "%s/.tortos/%s", P_SHARED, a->sys.systems[i].folder);
+		snprintf(to, sizeof to, "%s/%s", P_STATES, a->sys.systems[i].folder);
 		snprintf(from, sizeof from, "%s/dsperate", to);
 		statemig_fold(from, to);
 	}
@@ -1116,8 +1116,8 @@ static void arqgba_states_copy(const app *a)
 		int k = alt_core(&a->sys.systems[i]);
 
 		if (k < 0 || strcmp(ALT_CORES[k].core, "armgba")) continue;
-		snprintf(from, sizeof from, "%s/.tortos/%s/armgba", P_SHARED, a->sys.systems[i].folder);
-		snprintf(to, sizeof to, "%s/.tortos/%s/arqgba", P_SHARED, a->sys.systems[i].folder);
+		snprintf(from, sizeof from, "%s/%s/armgba", P_STATES, a->sys.systems[i].folder);
+		snprintf(to, sizeof to, "%s/%s/arqgba", P_STATES, a->sys.systems[i].folder);
 		statemig_copy_once(from, to, ".from-armgba");
 	}
 }
@@ -2924,8 +2924,8 @@ static void preview_path(app *a, int s, const game_entry *g, char *out, size_t n
 {
 	const char *base = strrchr(g->file, '/');
 	base = base ? base + 1 : g->file;
-	snprintf(out, n, "%s/.tortos/%s/%s.%s.bmp",
-	         P_SHARED, persist_folder(a, s, g->file), base, slot_name(SLOT_AUTO));
+	snprintf(out, n, "%s/%s/%s.%s.bmp",
+	         P_STATES, persist_folder(a, s, g->file), base, slot_name(SLOT_AUTO));
 }
 
 /* Where Diatom writes the frame it hands over, which is NOT the Auto card's
@@ -2961,8 +2961,8 @@ static void slot_state_path(app *a, int s, const game_entry *g, int slot,
 {
 	const char *base = strrchr(g->file, '/');
 	base = base ? base + 1 : g->file;
-	snprintf(out, n, "%s/.tortos/%s/%s.%s.state",
-	         P_SHARED, persist_folder(a, s, g->file), base, slot_name(slot));
+	snprintf(out, n, "%s/%s/%s.%s.state",
+	         P_STATES, persist_folder(a, s, g->file), base, slot_name(slot));
 }
 
 static void slot_preview_path(app *a, int s, const game_entry *g, int slot,
@@ -2970,8 +2970,8 @@ static void slot_preview_path(app *a, int s, const game_entry *g, int slot,
 {
 	const char *base = strrchr(g->file, '/');
 	base = base ? base + 1 : g->file;
-	snprintf(out, n, "%s/.tortos/%s/%s.%s.bmp",
-	         P_SHARED, persist_folder(a, s, g->file), base, slot_name(slot));
+	snprintf(out, n, "%s/%s/%s.%s.bmp",
+	         P_STATES, persist_folder(a, s, g->file), base, slot_name(slot));
 }
 
 static void state_path(app *a, int s, const game_entry *g, char *out, size_t n)
@@ -3007,11 +3007,10 @@ static bool db_paths_ready(char *dev, size_t ndev, char *lib, size_t nlib,
 static void persist_dir_ensure(app *a, int s, const char *file)
 {
 	char d[LIB_PATH * 2];
-	snprintf(d, sizeof d, "%s/.tortos", P_SHARED);
+	mkdir(P_STATES, 0755);
+	snprintf(d, sizeof d, "%s/%s", P_STATES, a->sys.systems[s].folder);
 	mkdir(d, 0755);
-	snprintf(d, sizeof d, "%s/.tortos/%s", P_SHARED, a->sys.systems[s].folder);
-	mkdir(d, 0755);
-	snprintf(d, sizeof d, "%s/.tortos/%s", P_SHARED, persist_folder(a, s, file));
+	snprintf(d, sizeof d, "%s/%s", P_STATES, persist_folder(a, s, file));
 	mkdir(d, 0755);
 }
 
