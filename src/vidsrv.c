@@ -23,6 +23,7 @@
 #include <sys/vfs.h>
 #include <time.h>
 #include <unistd.h>
+#include <utime.h>
 
 #include "atomic.h"
 #include "net.h"
@@ -453,7 +454,8 @@ typedef struct { vsrv *v; unsigned seq; vid_list_kind k; char parent[512]; bool 
 
 static void list_read(vsrv *v, const ask_t *a)
 {
-	char path[900], tmp[930];
+	char path[900], tmp[930], *text = NULL;
+	size_t len = 0;
 	vid_item *r, *last = NULL;
 	unsigned long long was, h = FNV0, srv = scope(v);
 	long mtime = 0, now = (long)time(NULL);
@@ -485,8 +487,8 @@ static void list_read(vsrv *v, const ask_t *a)
 		if (!more) break;
 		usleep(50 * 1000);
 	}
-	snprintf(tmp, sizeof tmp, "%s.%u", path, a->seq);
-	if ((f = fopen(tmp, "w"))) fprintf(f, "v1 %08d\n", 0);
+	/* In memory first: a list that did not change is not written again. */
+	if ((f = open_memstream(&text, &len))) fprintf(f, "v1 %08d\n", 0);
 	for (;;) {
 		int made = 0, got = 0, tot = 0, i, k;
 
@@ -524,7 +526,7 @@ static void list_read(vsrv *v, const ask_t *a)
 	}
 	free(last);
 	if (code != 200 || more) {                /* no answer, or another list wanted */
-		if (f) { fclose(f); unlink(tmp); }
+		if (f) { fclose(f); free(text); }
 		if (code != 200) {
 			why_set(v, why_of(v, code));
 			put(v, a->seq, NULL, 0, 0, false, false, had >= 0 || count ? VS_DONE : VS_FAILED);
@@ -532,13 +534,27 @@ static void list_read(vsrv *v, const ask_t *a)
 		return;
 	}
 	if (f) {
-		bool good;
+		bool good = !ferror(f), same = had >= 0 && h == was && count == had;
+		char head[16];
 
-		rewind(f);
-		fprintf(f, "v1 %08d\n", count);
-		good = !ferror(f);
 		good &= fclose(f) == 0;
-		if (!good || rename(tmp, path) != 0) { unlink(tmp); if (had >= 0) had = -2; }
+		if (same) utime(path, NULL);            /* as good as new: see FRESH_S */
+		else {
+			snprintf(tmp, sizeof tmp, "%s.%u", path, a->seq);
+			if (good && (good = (f = fopen(tmp, "w")) != NULL)) {
+				snprintf(head, sizeof head, "v1 %08d\n", count);
+				memcpy(text, head, strlen(head));
+				good = fwrite(text, 1, len, f) == len;
+				good &= fclose(f) == 0;
+				/* Out of the way first: some of our kernels never free an exFAT
+				 * file that is renamed over (plorpos-7ny.48). */
+				if (good) unlink(path);
+				good = good && rename(tmp, path) == 0;
+				if (!good) unlink(tmp);
+			}
+			if (!good && had >= 0) had = -2;
+		}
+		free(text);
 	}
 	if (had == -1) return;                    /* shown page by page already */
 	if (had >= 0 && h == was && count == had && !stale) {

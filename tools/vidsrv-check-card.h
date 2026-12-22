@@ -764,6 +764,47 @@ static void old_list(void)
 	drop(V0, &b, "Videos/Movies/Film (2).mkv");
 }
 
+/* A list's cache is written when the list changed, and is as good as new when
+ * it did not. */
+static void same_list(void)
+{
+	struct stat was, now;
+	glob_t g;
+	char pat[200], line[400];
+	const char *p = NULL;
+	bool told = false;
+	FILE *f;
+
+	at_set("s1", "1", 10 * MIN);
+	want(V0, "1");
+	snprintf(pat, sizeof pat, "%s/*/video/lists/*-%d-*.tsv", g_sh, (int)VL_MOVIES);
+	OK(glob(pat, 0, NULL, &g) == 0, "a cache in %s", pat);
+	for (size_t i = 0; i < g.gl_pathc; i++) {          /* the one just written */
+		struct stat st;
+
+		if (!stat(g.gl_pathv[i], &st) && (!p || st.st_mtime >= was.st_mtime)) { p = g.gl_pathv[i]; was = st; }
+	}
+	if (!p) return;
+	OK(!utime(p, &(struct utimbuf){ 1000, 1000 }) && !stat(p, &was), "an old one");
+	/* Held open, its number is not given to a new file. */
+	f = fopen(p, "r");
+	want(V0, "1");
+	OK(!stat(p, &now) && now.st_ino == was.st_ino && now.st_mtime > 1000, "the same list is not written again, and fresh");
+	at_set("s1", "1", 50 * MIN);
+	want(V0, "1");
+	OK(!stat(p, &now) && now.st_ino != was.st_ino, "a changed one is");
+	if (f) fclose(f);
+	if ((f = fopen(p, "r"))) {
+		snprintf(pat, sizeof pat, "%ld", 50 * MIN);
+		while (fgets(line, sizeof line, f)) told |= strstr(line, pat) != NULL;
+		fclose(f);
+	}
+	OK(told, "with what changed");
+	globfree(&g);
+	snprintf(pat, sizeof pat, "%s/*/video/lists/*.tsv.*", g_sh);
+	OK(glob(pat, 0, NULL, &g) == GLOB_NOMATCH, "nothing half written stays");
+}
+
 /* Line breaks from a server are not curl's next option. */
 static void addresses(void)
 {
@@ -800,6 +841,7 @@ static void settings(void)
 
 	servers();
 	old_list();
+	same_list();
 	addresses();
 	usleep(200000);
 	now = tree();
