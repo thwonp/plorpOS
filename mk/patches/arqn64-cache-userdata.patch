@@ -1,23 +1,23 @@
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 3f1c8c3..7fed50c 100644
+index d950119..2f8d7e6 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -488,9 +488,17 @@ static const char* settings(const char* name) {
+@@ -490,8 +490,17 @@ static const char* settings(const char* name) {
  		// Auto's scale fits the display counting from 320x240.
  		return optionIs(environment, "arq_n64_gl_scaling", "internal") && !optionIs(environment, "arq_n64_resolution", "auto") ? "internal" : "fixed";
  	}
--	// Compiled GPU programs in system/arqN64/cache.
-+	// Compiled GPU programs in $USERDATA_PATH/arqn64, else system/arqN64/cache.
+-	// Compiled GPU programs: in the arq app's cache folder, elsewhere system/arqN64/cache.
++	// Compiled GPU programs: in $USERDATA_PATH/arqn64, else the arq app's cache folder, else system/arqN64/cache.
  	if (!strcmp(name, "N64_SHADER_CACHE")) {
- 		static char cache[4096];
 +		// plorpOS: GPU programs are specific to the device's GPU, and the system directory is shared between
 +		// devices, so a frontend that names a device-local $USERDATA_PATH gets the cache there.
 +		const char* userdata = getenv("USERDATA_PATH");
 +		if (userdata && *userdata) {
++			static char cache[4096];
 +			snprintf(cache, sizeof(cache), "%s/arqn64", userdata);
 +			mkdir(cache, 0755);
 +			return cache;
 +		}
- 		const char* system = NULL;
- 		if (!environment(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system) || !system) {
- 			return NULL;
+ 		return arqCacheDirectory(environment, "arqN64");
+ 	}
+ 	if (!strcmp(name, "N64_SLICE")) {

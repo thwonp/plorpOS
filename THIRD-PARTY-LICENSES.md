@@ -98,8 +98,8 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 ## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
-release v1.7 (tag v1.7, commit e30f4bc96bd12dd351088b54990e3a45afa1edfd) with its Arqulators submodule
-(https://github.com/Arqulation/Arqulators, commit bba251512a00b651696b77c15f46d54abb38c24c), built by
+release v1.9.3 (tag v1.9.3, commit 88239f407d94553fd067ec7e863e2712631d5125) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit 759487aefd092e8451ccda057ad2dd98f5639a37), built by
 `mk/build-arqn64-core.sh` with four changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (PowerVR fixes) and
 `mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`) and
@@ -125,7 +125,7 @@ all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source
 > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those three patches.
+The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those four patches.
 
 ## PokeDaisy for Game Boy and Game Boy Color (`pokedaisy_gbc_libretro.so`, `vendor/cores-brick/`)
 

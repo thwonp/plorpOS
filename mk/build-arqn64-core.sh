@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build arqN64, the Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1), for the A133P devices (Brick, Brick Pro,
-# Zero 40, Zero 28): Arqulation/arqN64 v1.7 (e30f4bc) with its Arqulators at bba2515, plus our two PowerVR fixes,
+# Zero 40, Zero 28): Arqulation/arqN64 v1.9.3 (88239f4) with its Arqulators at 759487a, plus our two PowerVR fixes,
 # as patches from our fork's commits, and a cache-path patch:
 #   mk/patches/arqn64-powervr-draw-frag.patch      arqN64 4f712f2: draw.frag compiles on PowerVR Rogue (libusc
 #                                                  crashed on the program for any key)
@@ -24,8 +24,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
-PIN=e30f4bc96bd12dd351088b54990e3a45afa1edfd # v1.7 (2026-12-12); its arqulators submodule is bba2515
-SHA=${ARQN64_SHA:-74ef33b5b171f63b7ab1a0673c00f4706389ddb85fb552fbbd49aa23a0dc06e8} # ARQN64_SHA=- builds unpinned
+PIN=88239f407d94553fd067ec7e863e2712631d5125 # v1.9.3 (2026-12-20); its arqulators submodule is 759487a
+SHA=${ARQN64_SHA:-ff3747b9756a6bd514c3198e67c4de433f811a878693f113da82eeb4aad618e0} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -69,5 +69,5 @@ if [ "$SHA" != "-" ] && [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
-echo "  built  arqN64 1.7 + PowerVR patches for the A133P"
+echo "  built  arqN64 1.9.3 + PowerVR patches for the A133P"
 echo "  sha256 $GOT"
