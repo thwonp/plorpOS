@@ -16,7 +16,6 @@
 #if defined(PLATFORM_ANDROID)
 /* Swipes in from the top and bottom are Android's: a three-finger tap is Select
  * there and a pinch the game switcher (pd_touch.h). */
-#include "pd_bridge.h"
 #include "pd_touch.h"
 static pd_multi multi;
 static bool spread;
@@ -27,7 +26,11 @@ bool touch_spread_take(void) { bool was = spread; spread = false; return was; }
 #define TOUCH_STEP_PX   200    /* then each this much farther, one more */
 #define TOUCH_HOLD_MS   500
 #define TOUCH_SLOP_PX   30     /* a tap or long press never strayed farther than this */
+#if defined(PLATFORM_ANDROID)
+#define TOUCH_EDGE_PX   (w / 24)   /* as MainActivity's, over a game: Android's 24 dp or a little more */
+#else
 #define TOUCH_EDGE_PX   32     /* a touch starting this close to a side is back */
+#endif
 #define FLICK_MIN_PX    200    /* a flick has come this far: shorter is a nudge */
 #define FLICK_MIN_PXMS  3.0f   /* lifted moving this fast (px/ms): it coasts */
 #define FLICK_FRESH_MS  60     /* ... if it was still moving this recently */
@@ -217,9 +220,9 @@ void touch_event(const SDL_Event *e, float w, float h)
 	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION)
 		touch_note();
 #if defined(PLATFORM_ANDROID)
-	if (e->type == SDL_FINGERDOWN && touch.fingers == 0) { (void)pd_touch_taken(); spread = false; }
-	if (e->type == SDL_FINGERUP && pd_touch_taken()) {
-		/* A gesture of Android's own, a swipe from the side: none of it was for us. */
+	if (e->type == SDL_FINGERDOWN && touch.fingers == 0) spread = false;
+	if (e->type == SDL_FINGERUP && e->tfinger.pressure < 0) {   /* MainActivity.cancelled */
+		/* Android took the touch, for its bars or a gesture: none of it was for us. */
 		touch.fingers = touch.steps = touch.qn = 0;
 		touch.moved = touch.rel = touch.coasting = false;
 		touch.held = true;
@@ -281,9 +284,6 @@ void touch_event(const SDL_Event *e, float w, float h)
 			} else if (touch.most == 1 && !touch.held && !touch.edge && !touch.vedge) touch_drag();
 			if (touch.most == 1 && !touch.held && touch.edge &&
 			    (touch.x - touch.x0) * touch.edge >= TOUCH_SWIPE_PX) {
-#if defined(PLATFORM_ANDROID)
-				if (!pd_side_edges_androids())
-#endif
 				touch_queue(IN_BACK, 1);
 				touch.held = true;
 			}
