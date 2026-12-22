@@ -21,7 +21,7 @@ typedef enum { VPL_NONE, VPL_LOADING, VPL_PLAYING, VPL_PAUSED, VPL_ENDED, VPL_FA
 typedef struct {
 	vr_state state;
 	long at_ms, len_ms;
-	bool next;
+	bool next, gone;
 	char why[160], alang[32], slang[32];
 } vr_status;
 

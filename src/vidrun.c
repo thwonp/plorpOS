@@ -66,6 +66,7 @@ bool vr_read(const char *path, vr_status *out)
 		} else if (!strcmp(l, "at_ms"))  st.at_ms = atol(v);
 		else if (!strcmp(l, "len_ms"))   st.len_ms = atol(v);
 		else if (!strcmp(l, "next"))     st.next = atoi(v) != 0;
+		else if (!strcmp(l, "gone"))     st.gone = atoi(v) != 0;
 		else if (!strcmp(l, "why"))      snprintf(st.why, sizeof st.why, "%.159s", v);
 		else if (!strcmp(l, "alang"))    snprintf(st.alang, sizeof st.alang, "%.31s", v);
 		else if (!strcmp(l, "slang"))    snprintf(st.slang, sizeof st.slang, "%.31s", v);

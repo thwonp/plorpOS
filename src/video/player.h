@@ -31,6 +31,7 @@ typedef struct {
 	const char *why;             /* one of session.c's or player.c's sentences */
 	bool next;
 	char alang[64], slang[64];
+	bool gone;                   /* failed: the server no longer has what `url` names */
 } vp_status;
 
 bool vp_status_write(const char *path, const vp_status *s);

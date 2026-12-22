@@ -811,6 +811,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 	const vid_src *s = vid_cur();
 	char elf[CFG_STR * 2];
 	vid_item it = *first;
+	unsigned again = 0;                  /* when a new conversion was last asked for */
 	bool asked;
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
@@ -867,6 +868,14 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		if (plat_run_power_pressed()) { power_off(a); return; }
 		if (vid_leaving(a)) return;
 		if (rc == -2) { vid_say(a, "The video could not be started"); return; }
+		/* The conversion went stale or the server dropped it, as in a sleep: a
+		 * new one from the same place, unless the last did not last either. */
+		if (VR.st.gone && VR.p.converted && !VR.quit && (!again || plat_now_ms() - again > 15000)) {
+			fprintf(stderr, "video: asking for a new conversion\n");
+			start_ms = at;
+			again = plat_now_ms() | 1;
+			continue;
+		}
 		if (VR.st.state == VPL_FAILED) {
 			vid_say(a, VR.st.why[0] ? VR.st.why : "The video could not be played");
 			return;
@@ -892,6 +901,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		if (!VR.st.next && !vid_up_next(a, &nx.it)) return;
 		it = nx.it;
 		start_ms = it.at_ms;
+		again = 0;
 		sub = NULL;
 	}
 }
