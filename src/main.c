@@ -468,6 +468,7 @@ static void app_item_screen(app *a);
 static bool app_open(app *a);
 static void apps_shelf_row(app *a);
 static const char *cores_label(void);
+static void about_droid_screen(app *a);
 static void cores_screen(app *a);
 static bool core_ensure(app *a);
 static void apps_fill_view(sysview *v);
@@ -2579,6 +2580,10 @@ static void muse_poll(void)
 	usbkeys_poll(!g_poll_in_game);     /* first: its track keys are musec_poll's */
 	musec_poll();
 	sleep_timer_tick();
+#if defined(PLATFORM_ANDROID)
+	/* Muse pauses by itself when this process is gone by then. */
+	musec_sleep(g_sleep_at, g_sleep_end && g_sleep_end_ch >= 0 ? musec_chapter_at(g_sleep_end_ch + 1) : 0);
+#endif
 	plays_tick();
 	mn = musec_now();
 	/* Here, not in the shelf's polls: read in Muse+'s screens and menus too,
@@ -12152,11 +12157,7 @@ static bool stats_screen(app *a)
 	return false;
 }
 
-#if defined(PLATFORM_ANDROID)
-#define ABOUT_ROWS 3   /* "Awake for" would be the app's age */
-#else
-#define ABOUT_ROWS 4
-#endif
+#if !defined(PLATFORM_ANDROID)   /* about_droid_screen */
 static void about_screen(app *a)
 {
 	char ver[48], addr[80], batt[32], up[48];
@@ -12213,7 +12214,7 @@ static void about_screen(app *a)
 		if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 		if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 
-		if (!screen_draw_due(a, &pace, menu_fingerprint("About", rows, ABOUT_ROWS, -1))) {
+		if (!screen_draw_due(a, &pace, menu_fingerprint("About", rows, 4, -1))) {
 			SDL_Delay(IDLE_POLL_MS);
 			continue;
 		}
@@ -12222,11 +12223,13 @@ static void about_screen(app *a)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
-		menu_draw(a, "About", rows, ABOUT_ROWS, -1, menu_std_width(a), MENU_ACCENT);
+		menu_draw(a, "About", rows, 4, -1, menu_std_width(a), MENU_ACCENT);
 		draw_chrome(a->r);
 		plat_present(a->r);
 	}
 }
+
+#endif
 
 /* Which page the shelf's controls are described on. See controls.h: the page
  * follows Gamelist Layout, because which axis moves is what that setting does. */
@@ -16227,7 +16230,11 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 #endif
 	case PM_STATS:        if (stats_screen(a)) return MENU_DONE; break;
 	case PM_CONTROLS:     controls_screen(a); break;
+#if defined(PLATFORM_ANDROID)
+	case PM_ABOUT:        about_droid_screen(a); break;
+#else
 	case PM_ABOUT:        about_screen(a); break;
+#endif
 	default: break;
 	}
 	return MENU_STAY;
@@ -30006,6 +30013,219 @@ static bool muse_art(const char *rel, char *out, size_t n)
 	int al = muse_album_of(rel);
 
 	return al >= 0 && cover_file(al, out, n);
+}
+
+/* ---------- Android: About, with the licenses ------------------------------- */
+
+/* A text file a page at a time, wrapped to the screen. */
+typedef struct { char **line; int n, cap; } text_lines;
+
+static void text_line(text_lines *t, const char *s, size_t len)
+{
+	if (t->n == t->cap) {
+		char **l = realloc(t->line, (size_t)(t->cap + 512) * sizeof *l);
+
+		if (!l) return;
+		t->line = l;
+		t->cap += 512;
+	}
+	if ((t->line[t->n] = strndup(s, len))) t->n++;
+}
+
+/* One line of the file as many as it needs on the screen. A table's bars are
+ * drawn as dots, its ruler not at all. */
+static void text_fold(text_lines *t, TTF_Font *f, char *s, int w)
+{
+	char buf[512];
+
+	if (s[0] == '|') {
+		if (strspn(s, "|-: ") == strlen(s)) return;
+		for (char *p = s; (p = strchr(p, '|')); p++) *p = p == s || !p[1] ? ' ' : '\t';
+	}
+	do {
+		size_t fit = 0, k = 0;
+
+		while (s[k] && k < sizeof buf - 8) {
+			size_t e = k + strspn(s + k, " \t");
+
+			e += strcspn(s + e, " \t");
+			if (e >= sizeof buf - 8) break;
+			snprintf(buf, sizeof buf, "%.*s", (int)e, s);
+			if (ui_text_width(f, buf) > w) break;
+			fit = k = e;
+		}
+		if (!fit) {        /* a word wider than the screen: cut, on a character */
+			for (fit = 1; s[fit]; fit++) {
+				if (((unsigned char)s[fit] & 0xC0) == 0x80) continue;
+				if (fit >= sizeof buf - 8) break;
+				snprintf(buf, sizeof buf, "%.*s", (int)fit, s);
+				if (ui_text_width(f, buf) > w) break;
+			}
+			if (!s[0]) fit = 0;
+		}
+		text_line(t, s, fit);
+		s += fit;
+		s += strspn(s, " \t");
+	} while (*s);
+}
+
+static void text_screen(app *a, const char *title, const char *path)
+{
+	TTF_Font *ft = ui_font(UI_F_LABEL), *f = ui_font(UI_F_META);
+	int lh = ui_font_line(UI_F_META), top = 0, y0 = GL_PAD + ui_font_line(UI_F_LABEL) + GL_PAD / 2, page;
+	text_lines t = { 0 };
+	char *buf = NULL, *p;
+	ui_pace pace = {0};
+	long len = 0;
+	FILE *fp = fopen(path, "rb");
+
+	if (fp && fseek(fp, 0, SEEK_END) == 0 && (len = ftell(fp)) >= 0 && len < 1 << 20 &&
+	    fseek(fp, 0, SEEK_SET) == 0 && (buf = malloc((size_t)len + 1)))
+		buf[fread(buf, 1, (size_t)len, fp)] = '\0';
+	if (fp) fclose(fp);
+	if (!buf) return;
+	for (p = buf; *p; ) {
+		char *e = p + strcspn(p, "\n"), *next = *e ? e + 1 : e;
+
+		*e = '\0';
+		if (e > p && e[-1] == '\r') e[-1] = '\0';
+		text_fold(&t, f, p, TORTOS_SCREEN_W - 2 * GL_PAD);
+		p = next;
+	}
+	free(buf);
+	page = (TORTOS_SCREEN_H - y0 - GL_PAD - lh) / lh;
+	if (page < 1) page = 1;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (a->running && !want_quit) {
+		int most = t.n > page ? t.n - page : 0, was = top;
+		char at[32];
+
+		plat_input_poll(&a->in);
+		muse_poll();
+		if (a->in.quit_requested) { a->running = false; break; }
+		(void)power_check(a);
+		if (menu_leaving(a)) break;
+		if (in_repeat(&a->in, IN_UP))   top--;
+		if (in_repeat(&a->in, IN_DOWN)) top++;
+		if (in_repeat(&a->in, IN_L1) || in_repeat(&a->in, IN_LEFT))  top -= page - 1;
+		if (in_repeat(&a->in, IN_R1) || in_repeat(&a->in, IN_RIGHT)) top += page - 1;
+		top = top < 0 ? 0 : top > most ? most : top;
+		if (top != was) ui_redraw_now();
+		if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		SDL_SetRenderDrawColor(a->r, 12, 12, 16, 255);
+		SDL_RenderClear(a->r);
+		ui_text(a->r, ft, title, GL_PAD, GL_PAD, -1, UI_TEXT);
+		snprintf(at, sizeof at, "%d%%", most ? top * 100 / most : 100);
+		ui_text(a->r, f, at, TORTOS_SCREEN_W - GL_PAD, GL_PAD, 1, UI_TEXT_DIM);
+		for (int i = 0; i < page && top + i < t.n; i++)
+			ui_text(a->r, f, t.line[top + i], GL_PAD, y0 + i * lh, -1, UI_TEXT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+	for (int i = 0; i < t.n; i++) free(t.line[i]);
+	free(t.line);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+/* Every license text the package holds: those named so in res/, then the
+ * folder of whole texts. */
+#define LIC_MAX 40
+typedef struct { char path[LIC_MAX][CFG_STR], name[LIC_MAX][64]; int n; } lic_ctx;
+
+static int lic_cmp(const void *x, const void *y) { return strcasecmp(x, y); }
+
+static void lic_dir(lic_ctx *c, const char *dir, bool all)
+{
+	char names[LIC_MAX][64];
+	struct dirent *e;
+	DIR *d = opendir(dir);
+	int n = 0;
+
+	while (d && (e = readdir(d)) && n < LIC_MAX)
+		if (e->d_name[0] != '.' && strlen(e->d_name) < sizeof names[0] &&
+		    (all || strstr(e->d_name, "LICENSE") || !strcmp(e->d_name, "NOTICE")) &&
+		    strcmp(e->d_name, "LICENSES"))
+			snprintf(names[n++], sizeof names[0], "%s", e->d_name);
+	if (d) closedir(d);
+	qsort(names, (size_t)n, sizeof names[0], lic_cmp);
+	for (int i = 0; i < n && c->n < LIC_MAX; i++) {
+		char *dot;
+
+		snprintf(c->path[c->n], sizeof c->path[0], "%s/%s", dir, names[i]);
+		snprintf(c->name[c->n], sizeof c->name[0], "%s", names[i]);
+		if ((dot = strrchr(c->name[c->n], '.')) && (!strcmp(dot, ".md") || !strcmp(dot, ".txt"))) *dot = '\0';
+		c->n++;
+	}
+}
+
+static int lic_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	lic_ctx *c = ctx;
+	int n = 0;
+
+	*heading = "Licenses";
+	while (n < c->n && n < max) { rows[n] = (menu_row){ c->name[n], NULL, true }; n++; }
+	if (!n) rows[n++] = (menu_row){ "None found", NULL, false };
+	return n;
+}
+
+static menu_result lic_key(app *a, void *ctx, in_button key, int sel)
+{
+	lic_ctx *c = ctx;
+
+	if (key == IN_ACCEPT && sel < c->n) text_screen(a, c->name[sel], c->path[sel]);
+	return MENU_STAY;
+}
+
+static void licenses_screen(app *a)
+{
+	static lic_ctx c;
+	char d[CFG_STR];
+
+	c.n = 0;
+	lic_dir(&c, P_ROOT, false);
+	snprintf(d, sizeof d, "%s/LICENSES", P_ROOT);
+	lic_dir(&c, d, true);
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         lic_build, lic_key, &c);
+}
+
+typedef struct { char addr[80], batt[32]; } about_ctx;
+
+static int about_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	about_ctx *c = ctx;
+	char ssid[WIFI_SSID_MAX], ip[64];
+
+	(void)max;
+	battery_poll();
+	snprintf(c->addr, sizeof c->addr, "%s", wifi_status(ssid, sizeof ssid, ip, sizeof ip) == WIFI_CONNECTED
+	                                        ? ip : "not connected");
+	if (g_batt_ok) snprintf(c->batt, sizeof c->batt, "%d%%%s", g_batt_pct, g_batt_charging ? " charging" : "");
+	else           snprintf(c->batt, sizeof c->batt, "unknown");
+	*heading = "About";
+	rows[0] = (menu_row){ "Version", TORTOS_VERSION, false };
+	rows[1] = (menu_row){ "Address", c->addr, false };
+	rows[2] = (menu_row){ "Battery", c->batt, false };
+	rows[3] = (menu_row){ "Licenses", NULL, true };
+	return 4;
+}
+
+static menu_result about_key(app *a, void *ctx, in_button key, int sel)
+{
+	(void)ctx;
+	if (key == IN_ACCEPT && sel == 3) licenses_screen(a);
+	return MENU_STAY;
+}
+
+static void about_droid_screen(app *a)
+{
+	about_ctx c;
+
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         about_build, about_key, &c);
 }
 
 /* ---------- Android: the app's life ----------------------------------------- */
