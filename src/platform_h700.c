@@ -227,6 +227,7 @@ bool plat_video_init(void)
 		fprintf(stderr, "window: %s\n", SDL_GetError());
 		return false;
 	}
+	plat_still_show();                   /* after a child: three pages, all just cleared */
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	if (!ren) {
 		fprintf(stderr, "renderer: %s\n", SDL_GetError());

@@ -140,6 +140,17 @@ bool plat_video_init_over_child(void);
 void plat_window_show(bool on);
 #endif
 void plat_present(SDL_Renderer *r);
+#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_GKD) && !defined(PLATFORM_MIYOO)
+/* Where the launcher's window goes for a child and is made again after it,
+ * a third of a second on the Brick (plorpos-b94k.13): the frame just drawn, not
+ * presented, is kept over the run, and put on the panel by the CPU as soon as
+ * the child is gone - no GPU, so no second EGL client. False when it is not
+ * on the glass. It stays kept until it is dropped. */
+#define PLAT_STILL 1
+void plat_still_keep(SDL_Renderer *r);
+bool plat_still_show(void);
+void plat_still_drop(void);
+#endif
 #if defined(PLATFORM_MIYOO)
 /* Draw the next frame at half size and let the present upscale it: a quarter
  * of the pixels while a shelf moves (plorpos-f1p.14.3). Lasts for one present;

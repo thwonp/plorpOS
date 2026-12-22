@@ -5,6 +5,9 @@
 #include "db.h"
 #include "platform.h"
 #include "procwait.h"
+#ifdef __linux__
+#include "chldwait.h"
+#endif
 #include "audioout.h"
 
 #include "ui.h"   /* the settings line shares the rail's weight and palette */
@@ -19,8 +22,10 @@
 #include <fcntl.h>
 #include <signal.h>
 #ifdef __linux__
+#include <linux/fb.h>
 #include <linux/input.h>
 #include <linux/rtc.h>
+#include <sys/mman.h>
 #include <sys/ioctl.h>
 #endif
 #include <stdio.h>
@@ -366,7 +371,7 @@ static char **child_environ(const char *const envkv[])
 
 	while (environ && environ[have]) have++;
 	while (envkv && envkv[add]) add++;
-	if (!(out = malloc((have + add + 1) * sizeof *out))) return NULL;
+	if (!(out = malloc((have + add + 2) * sizeof *out))) return NULL;   /* one more: plat_run */
 	for (i = 0; i < have; i++) {
 		const char *eq = strchr(environ[i], '=');
 		size_t klen = eq ? (size_t)(eq - environ[i]) : strlen(environ[i]);
@@ -382,6 +387,19 @@ static char **child_environ(const char *const envkv[])
 	return out;
 }
 
+#ifdef __linux__
+/* The child's end ends plat_run's wait: only keys did, so the way back to the
+ * list began with whatever was left of a 100 ms nap (plorpos-b94k.13). */
+static chld_wait g_end = { .fd = -1 };
+
+#if defined(PLAT_STILL)
+/* This much in it is the child's own word that its window is gone: what is
+ * left of the video player's way out (0.2 s on the Brick) shows nothing. */
+#define CHLD_OFF_SCREEN (1ull << 32)
+static char off_screen_env[40];
+#endif
+#endif
+
 /* fork and exec, with the environment child_environ built before the fork. */
 static pid_t run_fork(char *const argv[], char **env, const char *workdir)
 {
@@ -395,6 +413,9 @@ static pid_t run_fork(char *const argv[], char **env, const char *workdir)
 		if (workdir) {
 			if (chdir(workdir) != 0) { /* still try to run */ }
 		}
+#if defined(PLAT_STILL)
+		if (g_end.fd >= 0) fcntl(g_end.fd, F_SETFD, 0);   /* off_screen_env's */
+#endif
 		execve(argv[0], argv, env);
 		/* write, not fprintf - see child_environ. */
 		w = write(2, "execve ", 7);
@@ -791,6 +812,78 @@ static gesture swivel_in_game(bool *tap)
 }
 #endif
 
+#if defined(PLAT_STILL)
+static SDL_Surface *still;
+
+void plat_still_keep(SDL_Renderer *r)
+{
+	int w, h;
+
+	plat_still_drop();
+	if (SDL_GetRendererOutputSize(r, &w, &h) != 0) return;
+	still = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (still && SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_ARGB8888, still->pixels, still->pitch) != 0)
+		plat_still_drop();
+}
+
+/* As plat_present over a frozen child: ARGB8888 is fb0's own order, and the
+ * RG28XX's panel stands on its side. A new window clears its pages as it is
+ * made, two or three of them, so the picture goes on the fourth where fb0 has
+ * one (21 on the Brick), and on all of them where not. */
+bool plat_still_show(void)
+{
+#ifdef __linux__
+	struct fb_fix_screeninfo fix;
+	struct fb_var_screeninfo v;
+	uint8_t *fb = MAP_FAILED;
+	uint32_t page = 0, pages;
+	bool turned;
+	int fd = still ? open("/dev/fb0", O_RDWR | O_CLOEXEC) : -1;
+
+	if (fd < 0) return false;
+	if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0 || ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0) goto no;
+	turned = v.xres != v.yres && (int)v.yres == still->w && (int)v.xres == still->h;
+	if (v.bits_per_pixel != 32 || v.red.offset != 16 || v.green.offset != 8 || v.blue.offset != 0 ||
+	    v.xoffset != 0 || v.yres == 0 ||
+	    (!turned && ((int)v.xres != still->w || (int)v.yres != still->h))) goto no;
+	pages = fix.smem_len / (v.yres * fix.line_length);
+	if (pages > v.yres_virtual / v.yres) pages = v.yres_virtual / v.yres;
+	if (pages > 4) pages = 4;
+	if (pages == 4) page = 3;
+	fb = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (fb == MAP_FAILED) goto no;
+	for (; page < pages; page++) {
+		uint8_t *to = fb + (size_t)page * v.yres * fix.line_length;
+
+		for (int y = 0; y < still->h; y++) {
+			const uint32_t *s = (const uint32_t *)((uint8_t *)still->pixels + (size_t)y * (size_t)still->pitch);
+
+			if (!turned) { memcpy(to + (size_t)y * fix.line_length, s, (size_t)still->w * 4); continue; }
+			for (int x = 0; x < still->w; x++)
+				*(uint32_t *)(to + (size_t)(still->w - 1 - x) * fix.line_length + (size_t)y * 4) = s[x];
+		}
+	}
+	munmap(fb, fix.smem_len);
+	if (pages == 4) v.yoffset = 3 * v.yres;
+#if !defined(PLATFORM_ZERO28)                /* its panel shows a copy made on a pan */
+	if (pages == 4)
+#endif
+		ioctl(fd, FBIOPAN_DISPLAY, &v);
+	close(fd);
+	return true;
+no:
+	close(fd);
+#endif
+	return false;
+}
+
+void plat_still_drop(void)
+{
+	SDL_FreeSurface(still);
+	still = NULL;
+}
+#endif
+
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
              run_menu_fn on_menu, run_tick_fn on_tick, void *ctx)
 {
@@ -803,10 +896,23 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	if (!env) return -1;
 	run_power_pressed = false;
 	run_asleep_ms = 0;
+#ifdef __linux__
+	cw_open(&g_end);
+#if defined(PLAT_STILL)
+	{
+		int n = 0;
+
+		while (env[n]) n++;
+		snprintf(off_screen_env, sizeof off_screen_env, "PLORPOS_OFF_SCREEN_FD=%d", g_end.fd);
+		if (g_end.fd >= 0) { env[n] = off_screen_env; env[n + 1] = NULL; }
+	}
+#endif
+#endif
 	pid = run_fork(argv, env, workdir);
-	if (pid < 0) { free(env); return -1; }
+	if (pid < 0) goto out;
 	g_run_pid = pid;
 #ifdef __linux__
+	cw_start(&g_end, pid);
 	/* Power as in a resident game: a tap sleeps with the child frozen and
 	 * thawed on wake, a hold ends it and powers off (the caller's
 	 * plat_run_power_pressed). The hold is also the escape hatch for a core
@@ -823,8 +929,8 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	int fd_menu = on_menu ? menu_key(&menu_code) : -1;
 	int fd_lv = levels_fd();
 	int fd_ges = on_menu ? gesture_fd() : -1;
-	struct pollfd pfd[4] = { { fd_power, POLLIN, 0 }, { fd_menu, POLLIN, 0 },
-	                         { fd_lv, POLLIN, 0 }, { fd_ges, POLLIN, 0 } };
+	struct pollfd pfd[5] = { { fd_power, POLLIN, 0 }, { fd_menu, POLLIN, 0 },
+	                         { fd_lv, POLLIN, 0 }, { fd_ges, POLLIN, 0 }, { g_end.fd, POLLIN, 0 } };
 	if (fd_ges >= 0) gesture_read();          /* touches from before the run */
 	while (fd_power >= 0 && read(fd_power, &ev, sizeof ev) == (ssize_t)sizeof ev)
 		; /* drain stale events */
@@ -855,8 +961,18 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	for (;;) {
 		pid_t r = waitpid(pid, &status, WNOHANG);
 		if (r == pid) break;
-		if (r < 0) { free(env); return -1; }
-		poll(pfd, 4, lv_hold_wait(&hold));
+		if (r < 0) { pid = -1; goto out; }
+		if (poll(pfd, 5, lv_hold_wait(&hold)) > 0 && pfd[4].revents) {
+			uint64_t n;
+
+			if (read(g_end.fd, &n, sizeof n) == (ssize_t)sizeof n) {   /* twice a run at most */
+#if defined(PLAT_STILL)
+				/* Not when it was ended: then the list may not be next. */
+				if (n >= CHLD_OFF_SCREEN && !term_at) plat_still_show();
+#endif
+				continue;
+			}
+		}
 		bool quit = false, menu = false;
 		gesture swipe = fd_ges >= 0 ? gesture_read() : GESTURE_NONE;
 #if defined(PLATFORM_ROTATE)
@@ -1097,7 +1213,10 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			}
 			else if (c == RUN_RESET) {
 				run_end(pid);
-				if ((pid = run_fork(argv, env, workdir)) < 0) { free(env); return -1; }
+				cw_stop(&g_end);
+				if ((pid = run_fork(argv, env, workdir)) < 0) goto out;
+				g_run_pid = pid;
+				cw_start(&g_end, pid);
 			} else quit = true;
 		}
 		/* The launcher itself told to quit: the child goes the same way, or
@@ -1129,11 +1248,15 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	kill(-pid, SIGKILL);   /* anything of it the script left behind */
 #else
 	(void)on_menu; (void)on_tick; (void)ctx;
-	if (waitpid(pid, &status, 0) < 0) { free(env); return -1; }
+	if (waitpid(pid, &status, 0) < 0) pid = -1;
+#endif
+out:
+#ifdef __linux__
+	cw_close(&g_end);
 #endif
 	g_run_pid = -1;
 	free(env);
-	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	return pid > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
 /* Start a child that outlives this process. Double-forked, so the middle
