@@ -10,8 +10,13 @@
  *                                    book= gapless= stop=, then per track
  *                                    path= title= artist= album= art=
  *        SKIP    by=1|-1|0           from the notification (muse_ctl)
+ *        SLEEP   in= line=           pause in that many seconds, 0 never; or
+ *                                    past this place in the file, 0 none
  *   out  MOVED                       Muse went to another track by itself: the
  *                                    META and STATE that follow say which
+ *
+ * And PLAT_TMP "/muse.place", where it is and in what, for a launcher that
+ * was not there to hear it: the launcher deletes it whenever it hears Muse.
  *
  * The launcher still decides while it answers: at an END Muse waits AUTO_MS
  * for it, and any command cancels. */
@@ -243,4 +248,70 @@ static void list_drift(void)
 	off = S.state != ST_PLAYING ? 0 : S.heard - g_told_at - (double)(mono_ms() - g_told_ms) / 1000 * S.speed;
 	pthread_mutex_unlock(&S.mu);
 	if (off > 1.5 || off < -1.5) list_notify();
+}
+
+static void line_write(FILE *f, const char *key, const char *v)
+{
+	fprintf(f, "\t%s=", key);
+	for (; *v; v++) fputc(*v == '\n' ? ' ' : *v, f);
+}
+
+/* The place, when it is another one than last written: at a pause, an end or a
+ * new track, and every 30 s of playing. */
+static void place_write(void)
+{
+	static char path[PATH_MAX_], was[PATH_MAX_];
+	static double was_at;
+	static st was_st = ST_STOPPED;
+	double at;
+	st state;
+	FILE *f;
+
+	pthread_mutex_lock(&S.mu);
+	snprintf(path, sizeof path, "%s", S.path);
+	state = S.state;
+	at = S.heard;
+	/* Played out: a list starts over there; a book is at its end. */
+	if (state == ST_STOPPED && !L.book) at = 0;
+	pthread_mutex_unlock(&S.mu);
+	if (!path[0] || (state == was_st && !strcmp(path, was) &&
+	                 fabs(at - was_at) < (state == ST_PLAYING ? 30 : 0.1))) return;
+	was_st = state;
+	was_at = at;
+	snprintf(was, sizeof was, "%s", path);
+	if (!(f = fopen(PLAT_TMP "/muse.place.part", "w"))) return;
+	fprintf(f, "PLACE\tat=%.1f", at);
+	line_write(f, "path", path);
+	fputc('\n', f);
+	if (fclose(f) == 0 && rename(PLAT_TMP "/muse.place.part", PLAT_TMP "/muse.place") < 0)
+		say("place: %s", strerror(errno));
+}
+
+static long long g_sleep_at;             /* socket thread only: mono ms, 0 off */
+static double    g_sleep_line;           /* socket thread only: s in the file, 0 none */
+
+/* The Sleep Timer without the launcher. With it, it has paused already. */
+static void sleep_check(void)
+{
+	qcmd q;
+	bool due, line;
+
+	if (!g_sleep_at && g_sleep_line <= 0) return;
+	memset(&q, 0, sizeof q);
+	pthread_mutex_lock(&S.mu);
+	due = g_sleep_at && mono_ms() >= g_sleep_at;
+	line = g_sleep_line > 0 && S.heard >= g_sleep_line + 3;
+	if (due || line) {
+		if (S.state == ST_PLAYING) {
+			q.c = C_PAUSE;
+			q_push(&q);
+			if (line) { q.c = C_SEEK; q.at = g_sleep_line; q_push(&q); }
+			pthread_cond_signal(&S.cv);
+		}
+		g_auto_at = 0;
+		g_sleep_at = 0;
+		g_sleep_line = 0;
+	}
+	pthread_mutex_unlock(&S.mu);
+	if (due || line) say("sleep timer ran out");
 }

@@ -823,6 +823,13 @@ static void command(int fd, const char *line)
 		wake();                              /* the names may have come with it */
 		return;
 	}
+	if (!strncmp(line, "SLEEP", 5)) {
+		arg(line, "in", v, sizeof v);
+		g_sleep_at = atof(v) > 0 ? mono_ms() + (long long)(atof(v) * 1000) : 0;
+		arg(line, "line", v, sizeof v);
+		g_sleep_line = atof(v);
+		return;
+	}
 #endif
 	if (!strncmp(line, "COVER", 5)) {
 		/* On this thread and not the player's. A picture is read from the
@@ -1181,6 +1188,9 @@ int main(void)
 		}
 		if (p[1].revents & POLLIN) {
 			while (read(g_wake[0], buf, sizeof buf) > 0) { }
+#if defined(PLATFORM_ANDROID)
+			place_write();               /* before the news of it: the launcher deletes it then */
+#endif
 			announce(cfd, 0);
 #if defined(PLATFORM_ANDROID)
 			list_notify();
@@ -1213,6 +1223,10 @@ int main(void)
 			pthread_mutex_lock(&S.mu);
 			r = S.state == ST_PLAYING;
 			pthread_mutex_unlock(&S.mu);
+#if defined(PLATFORM_ANDROID)
+			sleep_check();
+			if (r) place_write();
+#endif
 			if (r) announce(cfd, 0);
 #if defined(PLATFORM_ANDROID)
 			if (r) list_drift();

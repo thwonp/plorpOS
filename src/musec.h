@@ -121,6 +121,10 @@ void musec_set_gain(int (*gain)(const char *rel, char *out, size_t n));
 /* `art`: the cover file the launcher shows for a queue entry, for the
  * notification; false when there is none or not yet. */
 void musec_set_art(bool (*art)(const char *rel, char *out, size_t n));
+/* The Sleep Timer, for Muse to pause by itself where this process is frozen
+ * or gone: when it runs out (plat_now_ms, 0 off), and the End of Chapter's
+ * place in the file (0 none). Asked on every poll; sent when it changes. */
+void musec_sleep(unsigned at_ms, double chapter_end);
 #endif
 /* Auto Rewind: on, a book paused 10 s or more resumes 3 to 30 s back. The
  * steps, for a book opened again from its kept place. */
