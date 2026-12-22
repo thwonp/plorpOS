@@ -556,6 +556,30 @@ static void users_card(const char *dir)
 	vsrv_dl_cancel(V0, &c);
 	OK(SOON(parts() == 0), "until it is not");
 
+	/* Cut off while one was moved in: here already, not yet, or never - and
+	 * the user has a file of that name by now. */
+	a = want(V0, "1");
+	b = want(V0, "2");
+	c = want(V0, "5");
+	put("Videos/Movies/Moved.mkv", "0123456789");
+	put("Videos/Movies/Empty.mkv", "");
+	snprintf(p, sizeof p, "%s/srva/video/downloads.tsv", g_sh);
+	{
+		FILE *t = fopen(p, "w");
+
+		fprintf(t, "F\t1\t%016llx\tVideos/Movies/Moved.mkv\t10\t\t", a.srv); vp_row_write(t, &a);
+		fprintf(t, "F\t1\t%016llx\tVideos/Movies/Empty.mkv\t10\t\t", a.srv); vp_row_write(t, &b);
+		fprintf(t, "F\t1\t%016llx\tVideos/Movies/Beta.mkv\t10\t\t", a.srv); vp_row_write(t, &c);
+		fclose(t);
+	}
+	restart();
+	OK(state(V0, &a) == 1 && state(V0, &b) == -1 && state(V0, &c) == -1, "%d %d %d", state(V0, &a), state(V0, &b), state(V0, &c));
+	OK(there("Videos/Movies/Empty.mkv") < 0, "the empty one was ours");
+	vsrv_dl_cancel(V0, &b);
+	vsrv_dl_cancel(V0, &c);
+	drop(V0, &a, "Videos/Movies/Moved.mkv");
+	OK(intact(), "after cut off moves");
+
 	/* Everything gone again: the card is as it was, to the byte. */
 	usleep(200000);
 	{

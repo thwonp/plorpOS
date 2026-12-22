@@ -61,7 +61,7 @@ typedef struct {
 	char path[420];                /* 'D': under the card, else "" (it is a part: part_path) */
 	char why[160];                 /* 'F': the reason, until a restart */
 	long long size;
-	struct { char ext[6]; long long size; } side[SIDES];   /* what we put beside it; "show": its show's poster.jpg */
+	struct { char ext[8]; long long size; } side[SIDES];   /* what we put beside it; "show": its show's poster.jpg */
 } dl_t;
 
 typedef struct vjob {
@@ -827,11 +827,19 @@ static void dl_load(vsrv *v)
 		if (!(d.it.srv = strtoull(t[2], NULL, 16))) continue;
 		snprintf(d.path, sizeof d.path, "%s", t[3]);
 		d.size = atoll(t[4]);
-		for (n = 0, s = t[5]; n < SIDES && sscanf(s, "%5[a-z]:%lld %n", d.side[n].ext, &d.side[n].size, &used) == 2; n++) s += used;
+		for (n = 0, s = t[5]; n < SIDES && sscanf(s, "%7[a-z]:%lld %n", d.side[n].ext, &d.side[n].size, &used) == 2; n++) s += used;
 		/* Cut off between moving it in and writing that down: it is here. */
 		if (d.st != 'D' && d.path[0]) {
 			if (ours(v, &d, p, sizeof p)) d.st = 'D';
-			else { d.path[0] = '\0'; d.size = 0; memset(d.side, 0, sizeof d.side); }
+			else {
+				struct stat st;
+
+				/* the empty file its name was made with */
+				if (d.path[0] && stat(p, &st) == 0 && S_ISREG(st.st_mode) && !st.st_size) unlink(p);
+				d.path[0] = '\0';
+				d.size = 0;
+				memset(d.side, 0, sizeof d.side);
+			}
 		}
 		if ((x = dl_push(v))) *x = d;
 	}
@@ -1988,7 +1996,7 @@ static void dl_note(vsrv *v, const dl_t *d)
 static dl_res dl_finish(vsrv *v, dl_t *d, const vid_item *it, const char *show, const vp_media *m,
                         const vp_sub *u, const char *ext, const char *part)
 {
-	char base[400], st[420], dest[1000], p[1100], url[1200], pic[820], spic[820] = "", sub[128] = "";
+	char base[400], st[410], dest[1000], p[1100], url[1200], pic[820], spic[820] = "", sub[128] = "";
 	int fd = open(part, O_RDONLY), k, i, rc;
 	bool ok;
 
