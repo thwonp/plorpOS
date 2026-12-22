@@ -62,7 +62,7 @@ typedef struct {
 	bool orig;
 	char scope[20];
 	char path[420];                /* under the card; with its extension once here */
-	char why[96];                  /* 'F': the reason, until a restart */
+	char why[160];                 /* 'F': the reason, until a restart */
 	long long size;
 } dl_t;
 
@@ -83,7 +83,7 @@ struct vsrv {
 	struct { vid_item *r; int n, cap, total; bool any, replace, fresh; vid_state st; } in;
 	int asks;                      /* list threads alive */
 
-	char why[160], why_ui[160], dl_why[96], dl_why_ui[96];
+	char why[160], why_ui[160], dl_why[160], dl_why_ui[160];
 	/* places and marks made here, newer than a cached list, under mu */
 	struct { char id[64]; long at; bool watched; long when; } local[LOCAL_MAX];
 	int nlocal;
