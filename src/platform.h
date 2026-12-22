@@ -276,7 +276,7 @@ void plat_resident_on_shot(void (*fn)(bool ok, const char *path));
  * plorpos-0spp.21): its name ("dpadstick", "stylusmode") and the new state. */
 void plat_resident_on_toggle(void (*fn)(const char *name, bool on));
 
-/* The same, for Diatom's NOTICE (state-compat): its code ("state_compat_failed"). Unknown codes are the callback's to ignore. */
+/* The same, for Diatom's NOTICE (state-compat): its code ("state_compat_failed", "state_kept"). Unknown codes are the callback's to ignore. */
 void plat_resident_on_notice(void (*fn)(const char *code));
 
 /* Called from inside plat_resident_wait roughly ten times a second, which is
