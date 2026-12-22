@@ -26165,6 +26165,14 @@ static void launch_one(app *a)
 		}
 	}
 
+	/* A DS game cut short in the copy: said, and started all the same. */
+	if (is_nds_tag(s->tag) && lib_nds_cut(rom)) {
+		wait_panel(a, v->list.items[v->cursor].title, "The file is incomplete");
+		SDL_Delay(2200);
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+	}
+
 	/* Native PICO-8 with no pico8_64 is said, the same way, rather than
 	 * quietly run on fake08: the player asked for the real one. */
 	/* The owner's choice, not the shelf's: a favorite runs the way it
