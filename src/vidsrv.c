@@ -2217,6 +2217,7 @@ vsrv *vsrv_new(const vsrv_ops *ops, const char *card, const char *shared)
 	v->o = ops;
 	pthread_mutex_init(&v->mu, NULL);
 	pthread_mutex_init(&v->late_mu, NULL);
+	v->touched = (long)time(NULL);       /* a place made just before the last end may be newer than any cache */
 	pthread_cond_init(&v->cv, NULL);
 	pthread_condattr_init(&ca);
 	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
