@@ -884,13 +884,13 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		if (!VR.st.next && !(VR.st.state == VPL_ENDED && V.autonext)) return;
 		if (has != 1) has = s->next_poll(&nx.it);
 		if (has != 1) return;
-		if (!VR.st.next && !vid_up_next(a, &nx.it)) return;
-		it = nx.it;
-		/* Its season's list, if up, goes along with it. */
+		/* Its season's list, if up, goes along with it: B leaves it there too. */
 		if (V.lv[V.depth].kind == VL_EPISODES) {
-			snprintf(V.want[V.depth], sizeof V.want[0], "%s", it.id);
+			snprintf(V.want[V.depth], sizeof V.want[0], "%s", nx.it.id);
 			V.synced = false;
 		}
+		if (!VR.st.next && !vid_up_next(a, &nx.it)) return;
+		it = nx.it;
 		start_ms = it.at_ms;
 		sub = NULL;
 	}
