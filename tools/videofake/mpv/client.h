@@ -17,7 +17,8 @@ typedef struct mpv_node {
 typedef struct mpv_node_list { int num; mpv_node *values; char **keys; } mpv_node_list;
 
 typedef enum { MPV_EVENT_NONE, MPV_EVENT_SHUTDOWN, MPV_EVENT_LOG_MESSAGE, MPV_EVENT_END_FILE,
-               MPV_EVENT_FILE_LOADED, MPV_EVENT_PLAYBACK_RESTART, MPV_EVENT_HOOK } mpv_event_id;
+               MPV_EVENT_FILE_LOADED, MPV_EVENT_PLAYBACK_RESTART, MPV_EVENT_HOOK,
+               MPV_EVENT_SET_PROPERTY_REPLY } mpv_event_id;
 typedef enum { MPV_END_FILE_REASON_EOF, MPV_END_FILE_REASON_STOP, MPV_END_FILE_REASON_ERROR } mpv_end_file_reason;
 enum { MPV_ERROR_UNKNOWN_FORMAT = -17 };
 typedef struct { mpv_event_id event_id; int error; uint64_t reply_userdata; void *data; } mpv_event;

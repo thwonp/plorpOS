@@ -5,6 +5,9 @@
 #include "db.h"
 #include "platform.h"
 #include "procwait.h"
+#ifdef __linux__
+#include "chldwait.h"
+#endif
 #include "audioout.h"
 
 #include "ui.h"   /* the settings line shares the rail's weight and palette */
@@ -22,7 +25,6 @@
 #include <linux/fb.h>
 #include <linux/input.h>
 #include <linux/rtc.h>
-#include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
 #endif
@@ -369,7 +371,7 @@ static char **child_environ(const char *const envkv[])
 
 	while (environ && environ[have]) have++;
 	while (envkv && envkv[add]) add++;
-	if (!(out = malloc((have + add + 1) * sizeof *out))) return NULL;
+	if (!(out = malloc((have + add + 2) * sizeof *out))) return NULL;   /* one more: plat_run */
 	for (i = 0; i < have; i++) {
 		const char *eq = strchr(environ[i], '=');
 		size_t klen = eq ? (size_t)(eq - environ[i]) : strlen(environ[i]);
@@ -385,6 +387,19 @@ static char **child_environ(const char *const envkv[])
 	return out;
 }
 
+#ifdef __linux__
+/* The child's end ends plat_run's wait: only keys did, so the way back to the
+ * list began with whatever was left of a 100 ms nap (plorpos-b94k.13). */
+static chld_wait g_end = { .fd = -1 };
+
+#if defined(PLAT_STILL)
+/* This much in it is the child's own word that its window is gone: what is
+ * left of the video player's way out (0.2 s on the Brick) shows nothing. */
+#define CHLD_OFF_SCREEN (1ull << 32)
+static char off_screen_env[40];
+#endif
+#endif
+
 /* fork and exec, with the environment child_environ built before the fork. */
 static pid_t run_fork(char *const argv[], char **env, const char *workdir)
 {
@@ -398,6 +413,9 @@ static pid_t run_fork(char *const argv[], char **env, const char *workdir)
 		if (workdir) {
 			if (chdir(workdir) != 0) { /* still try to run */ }
 		}
+#if defined(PLAT_STILL)
+		if (g_end.fd >= 0) fcntl(g_end.fd, F_SETFD, 0);   /* off_screen_env's */
+#endif
 		execve(argv[0], argv, env);
 		/* write, not fprintf - see child_environ. */
 		w = write(2, "execve ", 7);
@@ -794,36 +812,6 @@ static gesture swivel_in_game(bool *tap)
 }
 #endif
 
-#ifdef __linux__
-/* The child's end ends plat_run's wait: only keys did, so the way back to the
- * list began with whatever was left of a 100 ms nap (plorpos-b94k.13). */
-static int chld_fd = -1;
-
-/* The same signal sent by the child itself, the video player's: its window is
- * gone, and what is left of its way out (0.2 s on the Brick) shows nothing. */
-#define CHLD_OFF_SCREEN (1ull << 32)
-
-static void on_chld(int sig, siginfo_t *si, void *uc)
-{
-	int was = errno;
-	uint64_t one = si->si_code == SI_USER && si->si_pid == g_run_pid ? CHLD_OFF_SCREEN : 1;
-
-	(void)sig; (void)uc;
-	if (write(chld_fd, &one, sizeof one) < 0) { }
-	errno = was;
-}
-
-static void chld_watch(bool on)
-{
-	static struct sigaction before;
-	struct sigaction sa = { .sa_sigaction = on_chld, .sa_flags = SA_SIGINFO | SA_RESTART | SA_NOCLDSTOP };
-
-	if (chld_fd < 0 && (chld_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) < 0) return;
-	if (on) sigaction(SIGCHLD, &sa, &before);
-	else    sigaction(SIGCHLD, &before, NULL);
-}
-#endif
-
 #if defined(PLAT_STILL)
 static SDL_Surface *still;
 
@@ -909,12 +897,22 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	run_power_pressed = false;
 	run_asleep_ms = 0;
 #ifdef __linux__
-	chld_watch(true);
+	cw_open(&g_end);
+#if defined(PLAT_STILL)
+	{
+		int n = 0;
+
+		while (env[n]) n++;
+		snprintf(off_screen_env, sizeof off_screen_env, "PLORPOS_OFF_SCREEN_FD=%d", g_end.fd);
+		if (g_end.fd >= 0) { env[n] = off_screen_env; env[n + 1] = NULL; }
+	}
+#endif
 #endif
 	pid = run_fork(argv, env, workdir);
 	if (pid < 0) goto out;
 	g_run_pid = pid;
 #ifdef __linux__
+	cw_start(&g_end, pid);
 	/* Power as in a resident game: a tap sleeps with the child frozen and
 	 * thawed on wake, a hold ends it and powers off (the caller's
 	 * plat_run_power_pressed). The hold is also the escape hatch for a core
@@ -932,7 +930,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	int fd_lv = levels_fd();
 	int fd_ges = on_menu ? gesture_fd() : -1;
 	struct pollfd pfd[5] = { { fd_power, POLLIN, 0 }, { fd_menu, POLLIN, 0 },
-	                         { fd_lv, POLLIN, 0 }, { fd_ges, POLLIN, 0 }, { chld_fd, POLLIN, 0 } };
+	                         { fd_lv, POLLIN, 0 }, { fd_ges, POLLIN, 0 }, { g_end.fd, POLLIN, 0 } };
 	if (fd_ges >= 0) gesture_read();          /* touches from before the run */
 	while (fd_power >= 0 && read(fd_power, &ev, sizeof ev) == (ssize_t)sizeof ev)
 		; /* drain stale events */
@@ -967,7 +965,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 		if (poll(pfd, 5, lv_hold_wait(&hold)) > 0 && pfd[4].revents) {
 			uint64_t n;
 
-			if (read(chld_fd, &n, sizeof n) == (ssize_t)sizeof n) {
+			if (read(g_end.fd, &n, sizeof n) == (ssize_t)sizeof n) {   /* twice a run at most */
 #if defined(PLAT_STILL)
 				/* Not when it was ended: then the list may not be next. */
 				if (n >= CHLD_OFF_SCREEN && !term_at) plat_still_show();
@@ -1215,7 +1213,10 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			}
 			else if (c == RUN_RESET) {
 				run_end(pid);
+				cw_stop(&g_end);
 				if ((pid = run_fork(argv, env, workdir)) < 0) goto out;
+				g_run_pid = pid;
+				cw_start(&g_end, pid);
 			} else quit = true;
 		}
 		/* The launcher itself told to quit: the child goes the same way, or
@@ -1251,7 +1252,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 #endif
 out:
 #ifdef __linux__
-	chld_watch(false);
+	cw_close(&g_end);
 #endif
 	g_run_pid = -1;
 	free(env);
@@ -1402,11 +1403,7 @@ static char *dline(int timeout_ms)
 		{
 			struct pollfd pp[2] = { p, { d_wake_fd, POLLIN, 0 } };
 
-			int r = poll(pp, 2, left > 0 ? left : 0);
-
-			/* A child's end during plat_run (on_chld) is no silence. */
-			if (r < 0 && errno == EINTR && !g_terminating) continue;
-			if (r <= 0) return NULL;
+			if (poll(pp, 2, left > 0 ? left : 0) <= 0) return NULL;
 			if (!(pp[0].revents & (POLLIN | POLLHUP | POLLERR))) return NULL;
 		}
 		n = read(dsock, dbuf + dused, sizeof dbuf - dused);

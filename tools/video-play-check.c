@@ -162,7 +162,7 @@ const char *mpv_error_string(int e) { (void)e; return ""; }
 void mpv_free(void *p) { free(p); }
 int mpv_set_option_string(mpv_handle *h, const char *k, const char *v) { (void)h; (void)k; (void)v; return 0; }
 int mpv_set_property_async(mpv_handle *h, uint64_t i, const char *k, mpv_format f, void *v)
-{ (void)h; (void)i; (void)k; (void)f; (void)v; return 0; }
+{ (void)h; (void)i; (void)f; (void)v; if (!strcmp(k, "vid")) push(MPV_EVENT_SET_PROPERTY_REPLY); return 0; }
 int mpv_command_node_async(mpv_handle *h, uint64_t i, mpv_node *n) { (void)h; (void)i; (void)n; return 0; }
 int mpv_request_log_messages(mpv_handle *h, const char *l) { (void)h; (void)l; return 0; }
 int mpv_render_context_create(mpv_render_context **r, mpv_handle *h, mpv_render_param *p)

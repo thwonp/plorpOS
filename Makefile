@@ -71,7 +71,7 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice \
+         check-libscan check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice \
          check-video
 
 check:
@@ -711,6 +711,13 @@ check-procwait: build-native/procwait-check
 build-native/procwait-check: tools/procwait-check.c src/procwait.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/procwait-check.c
+
+check-chldwait: build-native/chldwait-check
+	@./build-native/chldwait-check
+
+build-native/chldwait-check: tools/chldwait-check.c src/chldwait.h src/procwait.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/chldwait-check.c -lpthread
 
 check-idle: build-native/idle-check
 	@./build-native/idle-check

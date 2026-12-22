@@ -1095,6 +1095,16 @@ static void pad(in_state *st)
 	}
 }
 
+/* The screen is the launcher's from here: more than one's worth in the eventfd
+ * it gave us (plat_run, CHLD_OFF_SCREEN). */
+static void off_screen(void)
+{
+	const char *fd = getenv("PLORPOS_OFF_SCREEN_FD");
+	uint64_t n = 1ull << 32;
+
+	if (fd && write(atoi(fd), &n, sizeof n) < 0) { }
+}
+
 /* mpv waits up to 0.2 s for a frame it handed over to be shown, and the render
  * context does not go before that: about one way out in four was that much
  * longer. So the picture is turned off first, and what still comes is taken. */
@@ -1246,7 +1256,7 @@ int main(int argc, char **argv)
 	mpv_render_context_free(rctx);
 	SDL_GL_DeleteContext(gc);
 	SDL_DestroyWindow(w);
-	kill(getppid(), SIGCHLD);          /* the screen is the launcher's (plat_run) */
+	off_screen();
 	SDL_Quit();
 	mpv_terminate_destroy(mpv);
 	return atomic_load(&exit_code);

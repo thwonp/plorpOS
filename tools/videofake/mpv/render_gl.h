@@ -8,7 +8,8 @@
 typedef struct mpv_render_context mpv_render_context;
 typedef struct { int type; void *data; } mpv_render_param;
 enum { MPV_RENDER_PARAM_INVALID, MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
-       MPV_RENDER_PARAM_OPENGL_FBO, MPV_RENDER_PARAM_FLIP_Y, MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME };
+       MPV_RENDER_PARAM_OPENGL_FBO, MPV_RENDER_PARAM_FLIP_Y, MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+       MPV_RENDER_PARAM_SKIP_RENDERING };
 #define MPV_RENDER_API_TYPE_OPENGL "opengl"
 enum { MPV_RENDER_UPDATE_FRAME = 1 };
 typedef struct { void *(*get_proc_address)(void *, const char *); void *get_proc_address_ctx; } mpv_opengl_init_params;
