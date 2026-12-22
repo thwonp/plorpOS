@@ -251,6 +251,9 @@ int  plat_resident_wait(void);
  * may run; poll it (it re-sends SIGKILL) and give up on a clock
  * (plorpos-0spp.29). */
 bool plat_resident_cleared(void);
+/* The game last sent was told to end, so a resident that died after that is no
+ * reason to start it again (plorpos-d4g6). */
+bool plat_resident_told_stop(void);
 bool plat_resident_running(void);
 /* Diatom has said EXIT or PAUSED, unread (or is gone): see platform.c. */
 bool plat_resident_ending(void);

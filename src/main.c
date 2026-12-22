@@ -26109,7 +26109,7 @@ static void launch_one(app *a)
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
-	bool resident = false, want_menu, native;
+	bool resident = false, ended = false, want_menu, native;
 	char pico8[CFG_STR * 2];
 	int n = 0;
 
@@ -26531,7 +26531,9 @@ static void launch_one(app *a)
 			 * runs it the slow way, rather than fading the shelf back up
 			 * as though it had run. */
 			if (!resident) {
-				fprintf(stderr, "resident emulator stopped answering, falling back\n");
+				ended = plat_resident_told_stop();
+				fprintf(stderr, "resident emulator stopped answering, %s\n",
+				        ended ? "the game was ending anyway" : "falling back");
 				/* The old emulator is SIGKILLed but may not be gone yet (a
 				 * save stuck on the card): a second copy beside it would
 				 * fight it for the card, the display and the audio. Wait
@@ -26622,6 +26624,10 @@ static void launch_one(app *a)
 	} else if (!resident && !want_quit && !plat_resident_cleared()) {
 		/* Gave up above: the old emulator is still there. Start nothing;
 		 * the shelf is already back (plorpos-0spp.29). */
+	} else if (ended) {
+		/* It was ending anyway, only too slowly: a core stuck in one long
+		 * frame when Quit or a power hold came. Not started again
+		 * (plorpos-d4g6). */
 	} else if (!resident && !want_quit) {
 		/* One game per process, the old way: the fallback for a resident that
 		 * is missing or has died. Diatom standalone IS the one-shot mode -

@@ -1222,6 +1222,11 @@ static void dclose(void)
 	dused = 0;
 }
 
+/* This game was told to end, by whatever asked: Quit, a power hold, a TERM. */
+static bool d_told_stop;
+
+bool plat_resident_told_stop(void) { return d_told_stop; }
+
 bool dsend(const char *fmt, ...)
 {
 	char line[2048];
@@ -1235,6 +1240,7 @@ bool dsend(const char *fmt, ...)
 	if (n < 0) return false;
 	if (n >= (int)sizeof line - 1) n = (int)sizeof line - 2;
 	if (n == 0 || line[n - 1] != '\n') line[n++] = '\n';
+	if (n >= 5 && !strncmp(line, "STOP", 4) && (line[4] == '\n' || line[4] == '\t')) d_told_stop = true;
 	/* send and MSG_NOSIGNAL, not write. Nothing in this process ignores
 	 * SIGPIPE, so a write into a connection Diatom had closed - it restarted,
 	 * or a newer client displaced this one (its ADR-0033) - killed the
@@ -1627,6 +1633,7 @@ bool plat_resident_send(const plat_game *g)
 
 	run_power_pressed = false;
 	d_stopping = false;
+	d_told_stop = false;
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
