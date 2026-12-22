@@ -29812,8 +29812,8 @@ static const char *mb_label(long long bytes, char *out, size_t n)
 static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
 	{ "fceumm",            "NES",               "FCEUmm" },
 	{ "gambatte",          "GB, GB Color",      "Gambatte" },
-	{ "armgba",            "Game Boy Advance",  "arqGBA" },
-	{ "mgba",              "Game Boy, Advance", "mGBA" },
+	{ "armgba",            "GB Advance",        "arqGBA" },
+	{ "mgba",              "GB, Advance",       "mGBA" },
 	{ "snes9x2010",        "SNES",              "Snes9x 2010" },
 	{ "arq_snes",          "SNES",              "arqSNES" },
 	{ "arq_n64",           "Nintendo 64",       "arqN64" },
