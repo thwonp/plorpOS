@@ -31,6 +31,7 @@ case $WHAT in elf)
 	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" | { [ "${GLES_GKD:-1}" = 1 ] && cat || grep -Ev '^sys\|(Nintendo 64|Dreamcast|PSP)\|'; } | ssh $SSH_OPTS "$RGDS" "cat > $P/systems.cfg"
 	swap "$ROOT/build/rgds/muse" muse
 	swap "$ROOT/build/rgds/musectl" musectl
+	swap "$ROOT/build/rgds/plorpos-video" plorpos-video
 	# Tailscale (plorpos-8ns.7): a running daemon keeps the old binary until
 	# it is switched off and on.
 	if [ -f "$ROOT/build/rgds/tailscaled" ]; then

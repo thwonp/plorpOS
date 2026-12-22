@@ -51,3 +51,13 @@ creds:
 $(BUILD)/tortos: $(SRC) $(CREDS) $(wildcard src/*.h) $(TP_OBJ)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(SRC) $(TP_OBJ) $(LDLIBS)
+
+# The video player for this machine: `make -f mk/native.mk video`, after
+# mk/build-video-libs.sh x86_64. Its pad and screen: src/video/host.c.
+VIDEO := vendor/video/$(shell uname -m)
+.PHONY: video
+video: $(BUILD)/plorpos-video
+$(BUILD)/plorpos-video: $(wildcard src/video/*.c src/video/*.h) src/platform.h $(VIDEO)/link.txt
+	mkdir -p $(BUILD)/video
+	for f in src/video/*.c; do $(CC) $(CFLAGS) -DVIDEO_HOST -I$(VIDEO)/include -c $$f -o $(BUILD)/video/$$(basename $$f .c).o || exit 1; done
+	$(CXX) -o $@ $(BUILD)/video/*.o $$(sed 's#@P@#$(VIDEO)#g' $(VIDEO)/link.txt) $(LDLIBS)

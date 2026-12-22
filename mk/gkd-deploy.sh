@@ -51,6 +51,7 @@ case $WHAT in elf)
 	# one the next time it finds no socket.
 	swap "$ROOT/build/gkd/muse" muse
 	swap "$ROOT/build/gkd/musectl" musectl
+	swap "$ROOT/build/gkd/plorpos-video" plorpos-video
 	echo "  + muse, musectl"
 	# Tailscale (plorpos-8ns.5): a running daemon keeps the old binary until
 	# it is switched off and on.

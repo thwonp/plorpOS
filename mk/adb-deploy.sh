@@ -65,6 +65,7 @@ case $WHAT in elf|all)
 		$A push "$ROOT/sysroot-h700/usr/lib/$t" "$P/lib/" > /dev/null
 	done
 	$A push "$ROOT/build/musectl"           "$P/" > /dev/null
+	$A push "$ROOT/build/plorpos-video"     "$P/" > /dev/null
 	# Tailscale (plorpos-8ns.7), around a running daemon, which keeps the old
 	# binary until it is switched off and on.
 	if [ -f "$ROOT/build/tailscaled" ]; then
@@ -102,7 +103,7 @@ case $WHAT in elf|all)
 	$A push "$ROOT/sd/tortos/pico8/wget"    "$P/pico8/" > /dev/null
 	$A push "$ROOT/sd/.tmp_update/updater"   /mnt/SDCARD/.tmp_update/ > /dev/null
 	$A push "$ROOT/sd/.tmp_update/tg3040.sh" /mnt/SDCARD/.tmp_update/ > /dev/null
-	$A shell "chmod +x $P/tortos.elf $P/setbright $P/muse $P/musectl $P/btplayer $P/launch.sh $P/pico8/wget \
+	$A shell "chmod +x $P/tortos.elf $P/setbright $P/muse $P/musectl $P/plorpos-video $P/btplayer $P/launch.sh $P/pico8/wget \
 	          /mnt/SDCARD/.tmp_update/updater /mnt/SDCARD/.tmp_update/tg3040.sh"
 	echo "  + launcher"
 esac

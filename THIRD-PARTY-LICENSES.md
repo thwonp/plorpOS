@@ -251,6 +251,43 @@ The Miyoo Mini Flip's card carries the same FFmpeg 6.1 and Mbed TLS 3.6.2,
 built the same way for 32-bit ARM by `mk/fetch-miyoo-sysroot.sh`, with the
 same three licence texts in its `plorpOS/lib/`.
 
+### The video player (`plorpOS/plorpos-video`, every port but the Miyoo Mini Flip and the RG Nano)
+
+A program of its own, plorpOS's MIT source (`src/video/`, and the launcher's
+pad code) linked **statically** with these, each the unmodified upstream
+release (URLs, SHA-256 pins and every option are in `mk/build-video-libs.sh`):
+
+| Library | Version | License |
+|---|---|---|
+| FFmpeg (libavformat, libavcodec, libavfilter, libswresample, libswscale, libavutil) | 8.1.4 | LGPL 3 or later |
+| mpv (libmpv, built with `-Dgpl=false`) | 0.42.0 | LGPL 2.1 or later |
+| libplacebo | 7.387.0 | LGPL 2.1 or later |
+| FriBidi | 1.0.16 | LGPL 2.1 or later |
+| libass | 0.17.5 | ISC |
+| HarfBuzz | 10.4.0 | Old MIT |
+| FreeType | 2.13.3 | FreeType License (FTL) |
+| dav1d | 1.5.5 | BSD 2-Clause |
+| Mbed TLS (with its bundled p256-m and Everest) | 3.6.8 | Apache-2.0 (dual-licensed Apache-2.0 OR GPL-2.0-or-later; used under Apache-2.0) |
+| zlib | 1.3.1 | zlib |
+| fast_float (headers, in libplacebo) | 8.0.2 | MIT (of MIT, Apache-2.0 or Boost) |
+
+Vulkan-Headers 1.4.309 (Apache-2.0 or MIT) is needed to compile libplacebo;
+its Vulkan support is off. SDL2, ALSA and the C library are the device's, shared.
+
+FFmpeg is configured with `--enable-version3 --enable-mbedtls` and nothing GPL
+or nonfree, and the build fails unless it reports "LGPL version 3 or later". The
+LGPL applies to those four components; plorpOS stays MIT. Portions of this
+software are copyright The FreeType Project (www.freetype.org).
+
+**Relinking.** The LGPL gives you the right to run this program with your own
+build of those libraries. Being linked statically, it takes everything needed
+to link it again, and all of it is public: the program's source and build
+files are this repository at the release's tag, and the libraries' source is the
+pinned tarballs. Change a library (its source, or the pin) and run
+`mk/build-video-libs.sh`, then `make PLATFORM=<port>`; put the new
+`plorpos-video` in place of the one in `plorpOS/`. Nothing on the device checks
+it. The licence texts are on the card in `plorpOS/LICENSES/video/`.
+
 ### Ports on the Brick (`plorpOS/brick/portmaster/`)
 
 PortMaster (MIT), CPython 3.12.16 (PSF License, python-build-standalone), and
