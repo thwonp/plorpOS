@@ -135,16 +135,14 @@ https://gitlab.com/thwonp/pokedaisy-lr (its `libretro/` core, plus our commits,
 GPL-3.0 like the code they change) over mGBA's own libretro core (MPL-2.0) at the
 commit the fork pins, built by `mk/build-pokedaisy-gbc-core.sh`. The Game Boy and Color shelves' Core row offers it per game.
 
-## PokeDaisy for Game Boy Advance, over armGBA (`pokedaisy_gba_libretro.so`, `vendor/cores-brick/`)
+## PokeDaisy for Game Boy Advance, over arqGBA (`pokedaisy_gba_libretro.so`, `vendor/cores-brick/`)
 
 A libretro core, loaded by Diatom and never linked into the launcher: the same PokeDaisy fork
 (https://gitlab.com/thwonp/pokedaisy-lr, its `libretro/armgba/` core, **GPL-3.0**) with the Game Boy Advance run by
-armGBA as ratherDashing's fork https://github.com/ratherDashing/armGBA (3ds-v0.0.3-alpha, d528d09: MagnominusGit/armGBA's
-v1.6 Game Boy Advance work plus its own; **MPL-2.0** for its own code, carrying Jeffrey Pfau's and mGBA
-contributors' MPL-2.0 notices where it follows mGBA's, built with libretro.h (MIT), RetroArch's libretro-common and the LZMA
-SDK (MIT, public domain)) and zlib (zlib License), at the commits the fork pins, built by `mk/build-pokedaisy-gba-core.sh`.
-armGBA's Game Boy side (Gambatte, GPL-2.0 only) is NOT built into it. The Game Boy Advance shelf's Core row offers it per game
-as "PokeDaisy"; the Game Boy and Color shelves keep `pokedaisy_gbc` above.
+arqGBA v2.5 (https://github.com/Arqulation/arqGBA, 17e84e8; **GPL-2.0-or-later**, with MPL-2.0 files where it follows mGBA's
+code) and its Arqulators submodule (GPL-2.0-or-later, parts under their own licences), and zlib (zlib License), at the commits
+the fork pins, built by `mk/build-pokedaisy-gba-core.sh`. arqGBA's Game Boy side is NOT built into it. The Game Boy Advance
+shelf's Core row offers it per game as "PokeDaisy"; the Game Boy and Color shelves keep `pokedaisy_gbc` above.
 
 ## PokeDaisy DS (`pokedaisy_ds_libretro.so`, `vendor/cores-brick/`)
 
