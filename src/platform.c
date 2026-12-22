@@ -1228,7 +1228,7 @@ static void dclose(void)
 
 bool dsend(const char *fmt, ...)
 {
-	char line[2048];
+	char line[4096];   /* what Diatom takes; RUN carries seven paths */
 	va_list ap;
 	int n;
 
@@ -1771,10 +1771,10 @@ bool plat_resident_send(const plat_game *g)
 		d_stop_at = 0;
 #endif
 		if (!dsend("RUN\tcore=%s\trom=%s\ttag=%s\tmode=%s"
-		           "\tresume=%s\texit_state=%s\tpreview=%s\tsave=%s"
+		           "\tresume=%s\tolder=%s\texit_state=%s\tpreview=%s\tsave=%s"
 		           "\tconsole=%d\tcheevos=%s%s%s\tshots=%s/Screenshots\texit_preview=%s",
 		           g->core, g->rom, tag, mode,
-		           g->resume ? g->resume : "",
+		           g->resume ? g->resume : "", g->older ? g->older : "",
 		           g->exit_state ? g->exit_state : "",
 		           g->preview ? g->preview : "", g->save ? g->save : "",
 		           g->console, g->cheevos ? g->cheevos : "", disc, fill, P_CARD,

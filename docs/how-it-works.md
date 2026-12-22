@@ -126,7 +126,17 @@ boot: card assets      1181 ms    641 ms
   or removing those files starts the game from the beginning, with a notice.
   The next save moves the old state to `<state>.kept` (its picture to
   `.bmp.kept`); change the files back and it loads again, and the two change
-  places. One kept file per state.
+  places. The same for a whole state of another core version whose size this
+  one does not take. One kept file per state: a newer one replaces it, unless
+  only the kept one has a size this core takes. Damaged files, and states
+  another core wrote, are not kept.
+- **A save newer than the resume point wins.** Each state carries a hash of the
+  game's `.srm`. If the `.srm` is a different one at launch (synced from another
+  device, copied in, or saved in the game before a power loss), the game starts
+  from the save, with a notice. The old resume point moves to the first empty
+  slot, or to `<state>.kept` when all six are full. Not checked: states made
+  before 2.0.3, and games whose core writes its own save files (PSP, Dreamcast,
+  the Saturn's internal memory).
 - States are keyed on the system's `Roms/` folder; battery `.srm` files are
   named after the ROM, in `Saves/<Roms folder>/`, beside the core's own files
   (memory cards, `fbneo/`). Same title on two shelves = two saves. The
