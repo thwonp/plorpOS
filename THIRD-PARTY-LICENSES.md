@@ -254,13 +254,13 @@ same three licence texts in its `plorpOS/lib/`.
 ### The video player (`plorpOS/plorpos-video`, every port but the Miyoo Mini Flip and the RG Nano)
 
 A program of its own, plorpOS's MIT source (`src/video/`, and the launcher's
-pad code) linked **statically** with these, each the unmodified upstream
+pad code) linked **statically** with these, each the upstream
 release (URLs, SHA-256 pins and every option are in `mk/build-video-libs.sh`):
 
 | Library | Version | License |
 |---|---|---|
 | FFmpeg (libavformat, libavcodec, libavfilter, libswresample, libswscale, libavutil) | 8.1.4 | LGPL 3 or later |
-| mpv (libmpv, built with `-Dgpl=false`) | 0.42.0 | LGPL 2.1 or later |
+| mpv (libmpv, built with `-Dgpl=false`; one number in `player/loadfile.c` changed, see `mk/build-video-libs.sh`) | 0.42.0 | LGPL 2.1 or later |
 | libplacebo | 7.387.0 | LGPL 2.1 or later |
 | FriBidi | 1.0.16 | LGPL 2.1 or later |
 | libass | 0.17.5 | ISC |

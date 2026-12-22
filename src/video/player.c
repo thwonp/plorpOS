@@ -878,6 +878,10 @@ static void mpv_setup(void)
 	opt("demuxer-max-bytes", "32MiB");
 	opt("demuxer-max-back-bytes", "8MiB");
 	opt("cache-pause-wait", "2");
+	/* With subtitles on, Matroska is read from 10 s earlier at each seek and
+	 * track change, for a line that began before: that is seconds of waiting
+	 * over Wi-Fi. */
+	if (vp_remote(ses.url)) opt("demuxer-mkv-subtitle-preroll", "no");
 
 	opt("sub-font-provider", "none");
 	opt("sub-fonts-dir", FONT_DIR);
@@ -917,7 +921,11 @@ static void mpv_setup(void)
 		if (vp_same_lang(ses.slang, "ja")) opt("sub-font", "Kosugi Maru");
 	}
 
+#ifdef VIDEO_HOST
+	mpv_request_log_messages(mpv, getenv("VIDEO_LOG") ? getenv("VIDEO_LOG") : "warn");
+#else
 	mpv_request_log_messages(mpv, "warn");  /* for on_log alone */
+#endif
 	if (mpv_initialize(mpv) < 0) die("mpv", "would not start");
 }
 

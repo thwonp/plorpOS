@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the libraries the video player is linked with (plorpos-b94k.2): libmpv 0.42.0 and, under it, FFmpeg 8.1.4,
 # libass, libplacebo, dav1d, Mbed TLS and the font libraries - all static, LGPL or freer, nothing GPL or nonfree
-# (THIRD-PARTY-LICENSES.md). From the release tarballs pinned below, unmodified, in the launcher's toolchain
+# (THIRD-PARTY-LICENSES.md). From the release tarballs pinned below, unmodified but for one number in mpv, in the launcher's toolchain
 # (GCC 10, glibc 2.31) plus meson (mk/toolchain-video.Dockerfile). One A53 build serves every port: what differs
 # between them - SDL2, ALSA, GLES - is the device's own and shared.
 #
@@ -165,6 +165,10 @@ step harfbuzz mes harfbuzz-10.4.0 -Dauto_features=disabled -Dtests=disabled -Ddo
 step libass mes libass-0.17.5 -Dauto_features=disabled -Drequire-system-font-provider=false -Dasm=enabled
 step ffmpeg b_ffmpeg
 step libplacebo b_libplacebo
+# Turning a subtitle track on reads the stream again from 10 s back, for a line that began before: over Wi-Fi the
+# picture stands still for 6 s and more meanwhile. From 1 s back instead.
+sed -i 's/^            pts -= 10\.0;$/            pts -= 1.0;/' "$S/mpv-0.42.0/player/loadfile.c"
+grep -q '^            pts -= 1\.0;$' "$S/mpv-0.42.0/player/loadfile.c" || { echo "!! mpv: the line to change is gone" >&2; exit 1; }
 # gpl=false: mpv's LGPL 2.1 or later build.
 step mpv mes mpv-0.42.0 -Dauto_features=disabled -Dgpl=false -Dcplayer=false -Dlibmpv=true -Dbuild-date=false \
 	-Dgl=enabled -Dplain-gl=enabled -Dalsa=enabled -Dzlib=enabled -Diconv=enabled
