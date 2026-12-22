@@ -34,8 +34,8 @@ void clock_field_label(time_t t, clock_field f, char *out, size_t n);
 void clock_label(time_t t, char *out, size_t n);
 
 /* The time zones on offer, by city. A short list rather than the four hundred
- * the zone database has, because stepping through those with left and right
- * would take minutes; every hour of offset anyone lives in is here. */
+ * the zone database has: a large city or two per country, west to east. Left
+ * and right step it, A opens it as a list (plorpos-d2yu). */
 typedef struct {
 	const char *id;     /* the zone database's name, which TZ takes */
 	const char *city;   /* what the row shows */
@@ -48,6 +48,7 @@ typedef struct {
 
 extern const clock_zone CLOCK_ZONES[];
 extern const int CLOCK_ZONE_COUNT;
+#define CLOCK_ZONES_MAX 100   /* the menu runner's rows; check-clock holds the list to it */
 
 /* The list's entry for a zone id, or -1 when it is not on the list (a setting
  * from before the list, or edited by hand). */

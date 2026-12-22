@@ -178,7 +178,7 @@ devices. Not on the Miyoo Mini Flip.
 
 | Row | Does |
 |---|---|
-| **Date & Time** | a row per part of the clock and one for the zone (one or two cities per hour, west to east). Left/Right, set at once, kept through a power-off. Reads `System` until you pick a zone |
+| **Date & Time** | a row per part of the clock and one for the zone (cities, west to east; A opens the list). Left/Right, set at once, kept through a power-off. Reads `System` until you pick a zone |
 | **Audio Output** | `Auto` or `Speaker`, and where Auto landed. See [Audio](#audio) |
 | **Volume Limiter** | the most each output may go. See [Volume Limiter](#volume-limiter) |
 | **Auto Off** | idle time before the device powers off (back where you were at next start). Setting it turns Auto Sleep to `never`, and the other way round |
@@ -512,8 +512,7 @@ Hotkeys**).
 - Buttons: Cross on **B**, Circle on **A**, Square on **Y**, Triangle on **X**,
   L and R on **L1** and **R1**. The analog nub is the left stick.
 - Game saves go on a shared memory stick, `Saves/PSP/` (its `SAVEDATA/` is a
-  PSP's `PSP/SAVEDATA/`). Saves from a PSP or PPSSPP copy straight in. It stays
-  empty until a game saves.
+  PSP's `PSP/SAVEDATA/`). Saves from a PSP or PPSSPP copy straight in.
 - `Bios/PPSSPP` holds the emulator's fonts and game fixes, and the PSP
   firmware it installs from a game disc (`NAND/`). Leave it there.
 - Compiled shaders are kept per device in `.userdata/`, so a game's second

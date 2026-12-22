@@ -121,6 +121,7 @@ int main(void)
 	CHECK(!strcmp(s, "Jan 9, 12:30 AM"), "and just after midnight \"%s\"", s);
 
 	printf("zones:\n");
+	CHECK(CLOCK_ZONE_COUNT <= CLOCK_ZONES_MAX, "the list fits the menu that shows it");
 	CHECK(clock_zone_find("America/New_York") >= 0, "the shipped zone is on the list");
 	CHECK(clock_zone_find("Mars/Olympus_Mons") < 0, "a zone not on it is not");
 	CHECK(clock_zone_step("Mars/Olympus_Mons", +1) == clock_zone_find("America/New_York"),
@@ -147,6 +148,19 @@ int main(void)
 			CHECK(tm.tm_gmtoff >= prev, "%s is east of the zone before it",
 			      CLOCK_ZONES[i].city);
 			prev = tm.tm_gmtoff;
+			/* The rule for devices without the zone file says the same,
+			 * every ten days of 2026 */
+			for (int k = 0; k < 37; k++) {
+				time_t t = noon + k * 864000L;
+				long file, rule;
+
+				setenv("TZ", CLOCK_ZONES[i].id, 1); tzset();
+				localtime_r(&t, &tm); file = tm.tm_gmtoff;
+				setenv("TZ", CLOCK_ZONES[i].posix, 1); tzset();
+				localtime_r(&t, &tm); rule = tm.tm_gmtoff;
+				CHECK(file == rule, "%s: rule differs from the zone file on day %d",
+				      CLOCK_ZONES[i].city, k * 10);
+			}
 		}
 	}
 
