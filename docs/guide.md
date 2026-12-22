@@ -235,6 +235,8 @@ devices. Not on the Miyoo Mini Flip.
   a network.
 - **Download Achievement Sets**: every game's set at once, for offline play.
   Skips cached games; counts games with nothing to earn.
+- Disc systems, Dreamcast and PSP included, are recognized from `.chd`. A
+  Dreamcast `.cdi` or a PSP `.cso` never finds its set.
 
 **Scraping:**
 

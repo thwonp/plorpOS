@@ -218,7 +218,7 @@ without anyone noticing.
 | Menus and screens | `check-menus` (what each menu contains in a given state, no renderer), `check-controls`, `check-hkbind`, `check-btnmap`, `check-shaderlist`, `check-gamelist`, `check-sort`, `check-sysorder`, `check-titles`, `check-paused` |
 | Settings and device state | `check-db`, `check-stats`, `check-clock`, `check-idle`, `check-battery`, `check-audioout`, `check-gbpal` |
 | Network and file server | `check-hare`, `check-httpd`, `check-xfer`, `check-bt`, `check-ota`, `check-otawarn` |
-| Achievements | `check-cheevos`, `check-rahash`, `check-raset` (C and Python agree; `raset` needs `RA_USER`/`RA_PASS`, skips without) |
+| Achievements | `check-cheevos`, `check-chdread`, `check-rahash`, `check-raset` (C and Python agree; `raset` needs `RA_USER`/`RA_PASS`, skips without) |
 | Box art | `check-artscrape`, `check-artrun`, `check-ss` |
 | Muse+ | `check-muselib`, `check-musequeue`, `check-museart`, `check-playlist`, `check-podfeed`, `check-jellyfin` |
 | Other | `check-payload-selftest` (the release checker), `check-logpack`, `check-backlog`, `check-emptywrap` |
