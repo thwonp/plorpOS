@@ -30282,7 +30282,11 @@ static int about_build(void *ctx, menu_row *rows, int max, const char **heading)
 	if (g_batt_ok) snprintf(c->batt, sizeof c->batt, "%d%%%s", g_batt_pct, g_batt_charging ? " charging" : "");
 	else           snprintf(c->batt, sizeof c->batt, "unknown");
 	*heading = "About";
+#if defined(PLATFORM_ANDROID)
+	rows[0] = (menu_row){ "plorp", TORTOS_VERSION, false };
+#else
 	rows[0] = (menu_row){ "Version", TORTOS_VERSION, false };
+#endif
 	rows[1] = (menu_row){ "Address", c->addr, false };
 	rows[2] = (menu_row){ "Battery", c->batt, false };
 	rows[3] = (menu_row){ "Licenses", NULL, true };
