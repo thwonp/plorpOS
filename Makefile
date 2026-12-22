@@ -1104,10 +1104,10 @@ check-video: build-native/vidname-check build-native/vidlocal-check build-native
 	@./build-native/vidui-check
 	@./build-native/video-check
 
-build-native/video-check: tools/video-check.c src/video/session.c src/video/osd.c src/video/audio.c src/video/player.h src/vidrun.c src/vidrun.h FORCE
+build-native/video-check: tools/video-check.c tools/video-play-check.c src/video/player.c src/video/session.c src/video/osd.c src/video/audio.c src/video/player.h src/vidrun.c src/vidrun.h FORCE
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/video-check.c \
-	      src/video/session.c src/video/osd.c src/video/audio.c src/vidrun.c -lm
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ -Itools/videofake $$(pkg-config --cflags sdl2) \
+	      tools/video-check.c tools/video-play-check.c src/video/session.c src/video/osd.c src/vidrun.c -lm -lpthread
 
 build-native/vidname-check: tools/vidname-check.c src/vidname.c src/vidname.h FORCE
 	@mkdir -p build-native
