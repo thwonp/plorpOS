@@ -799,12 +799,16 @@ static gesture swivel_in_game(bool *tap)
  * list began with whatever was left of a 100 ms nap (plorpos-b94k.13). */
 static int chld_fd = -1;
 
-static void on_chld(int sig)
+/* The same signal sent by the child itself, the video player's: its window is
+ * gone, and what is left of its way out (0.2 s on the Brick) shows nothing. */
+#define CHLD_OFF_SCREEN (1ull << 32)
+
+static void on_chld(int sig, siginfo_t *si, void *uc)
 {
 	int was = errno;
-	uint64_t one = 1;
+	uint64_t one = si->si_code == SI_USER && si->si_pid == g_run_pid ? CHLD_OFF_SCREEN : 1;
 
-	(void)sig;
+	(void)sig; (void)uc;
 	if (write(chld_fd, &one, sizeof one) < 0) { }
 	errno = was;
 }
@@ -812,7 +816,7 @@ static void on_chld(int sig)
 static void chld_watch(bool on)
 {
 	static struct sigaction before;
-	struct sigaction sa = { .sa_handler = on_chld, .sa_flags = SA_RESTART | SA_NOCLDSTOP };
+	struct sigaction sa = { .sa_sigaction = on_chld, .sa_flags = SA_SIGINFO | SA_RESTART | SA_NOCLDSTOP };
 
 	if (chld_fd < 0 && (chld_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) < 0) return;
 	if (on) sigaction(SIGCHLD, &sa, &before);
@@ -963,7 +967,13 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 		if (poll(pfd, 5, lv_hold_wait(&hold)) > 0 && pfd[4].revents) {
 			uint64_t n;
 
-			if (read(chld_fd, &n, sizeof n) == (ssize_t)sizeof n) continue;
+			if (read(chld_fd, &n, sizeof n) == (ssize_t)sizeof n) {
+#if defined(PLAT_STILL)
+				/* Not when it was ended: then the list may not be next. */
+				if (n >= CHLD_OFF_SCREEN && !term_at) plat_still_show();
+#endif
+				continue;
+			}
 		}
 		bool quit = false, menu = false;
 		gesture swipe = fd_ges >= 0 ? gesture_read() : GESTURE_NONE;

@@ -1217,6 +1217,7 @@ int main(int argc, char **argv)
 	mpv_render_context_free(rctx);
 	SDL_GL_DeleteContext(gc);
 	SDL_DestroyWindow(w);
+	kill(getppid(), SIGCHLD);          /* the screen is the launcher's (plat_run) */
 	SDL_Quit();
 	mpv_terminate_destroy(mpv);
 	return atomic_load(&exit_code);
