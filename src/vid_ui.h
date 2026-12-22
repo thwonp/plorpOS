@@ -67,6 +67,15 @@ static void vid_tick_all(void)
 	}
 }
 
+static void vid_end(void)
+{
+	for (int s = 0; s < VSRC_COUNT; s++) {
+		const vid_src *v = vid_src_of((vm_src)s);
+
+		if (v && v->end) v->end();
+	}
+}
+
 static void vid_settings_load(void)
 {
 	int s;
@@ -675,7 +684,9 @@ static int vid_run(app *a, bool has_next)
 {
 	char elf[CFG_STR * 2], ca[CFG_STR * 2], ep[300], title[480];
 	char *argv[] = { elf, (char *)VID_SESSION, NULL };
+#if !defined(PLAT_PIPEWIRE)
 	aout_state as = aout_now();
+#endif
 	vr_session ses = { 0 };
 	int rc;
 
@@ -686,7 +697,11 @@ static int vid_run(app *a, bool has_next)
 	ses.title = title;
 	ses.subtitle = ep;
 	ses.has_next = has_next;
+#if defined(PLAT_PIPEWIRE)
+	ses.sink = "";                       /* aout_device's is a label here, no device */
+#else
 	ses.sink = aout_device(&as);
+#endif
 	ses.ca = ca;
 	ses.alang = V.alang;
 	ses.slang = V.slang;
@@ -709,6 +724,7 @@ static int vid_run(app *a, bool has_next)
 	g_cur_tag[0] = '\0';                 /* no game: any the switcher names is another */
 	a->in_video = true;
 	a->pico8_splore = false;
+	gesture_tight(false);                /* a DS game before it leaves the edges narrow */
 	plat_run_own_menu();
 	rc = run_alone(a, argv, vid_on_menu, vid_tick);
 	a->in_video = false;

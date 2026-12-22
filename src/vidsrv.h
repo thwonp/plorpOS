@@ -116,6 +116,7 @@ void vsrv_stopped(vsrv *v, const vid_item *it, const vid_play *p, long at_ms, lo
 void vsrv_set_watched(vsrv *v, const vid_item *it, bool on);
 void vsrv_next_ask(vsrv *v, const vid_item *it);
 int  vsrv_next_poll(vsrv *v, vid_item *out);
+void vsrv_end(vsrv *v);
 void vsrv_dl_ask(vsrv *v, const vid_item *it);
 vid_orig vsrv_dl_poll(vsrv *v);
 void vsrv_dl_add(vsrv *v, const vid_item *it, bool original);
@@ -141,6 +142,7 @@ void vsrv_tick(vsrv *v);
 	static void s_set_watched(const vid_item *it, bool on) { vsrv_set_watched(V, it, on); } \
 	static void s_next_ask(const vid_item *it) { vsrv_next_ask(V, it); } \
 	static int s_next_poll(vid_item *o) { return vsrv_next_poll(V, o); } \
+	static void s_end(void) { vsrv_end(V); } \
 	static void s_dl_ask(const vid_item *it) { vsrv_dl_ask(V, it); } \
 	static vid_orig s_dl_poll(void) { return vsrv_dl_poll(V); } \
 	static void s_dl_add(const vid_item *it, bool orig) { vsrv_dl_add(V, it, orig); } \
@@ -153,7 +155,7 @@ void vsrv_tick(vsrv *v);
 		.name = NAME, .ready = s_ready, .why = s_why, .ask = s_ask, .poll = s_poll, .poster = s_poster, \
 		.play_ask = s_play_ask, .play_poll = s_play_poll, .play_cancel = s_play_cancel, .subs = s_subs, \
 		.report = s_report, .stopped = s_stopped, .set_watched = s_set_watched, \
-		.next_ask = s_next_ask, .next_poll = s_next_poll, .dl_ask = s_dl_ask, .dl_poll = s_dl_poll, .dl_add = s_dl_add, .dl_cancel = s_dl_cancel, .dl_why = s_dl_why, \
+		.next_ask = s_next_ask, .next_poll = s_next_poll, .end = s_end, .dl_ask = s_dl_ask, .dl_poll = s_dl_poll, .dl_add = s_dl_add, .dl_cancel = s_dl_cancel, .dl_why = s_dl_why, \
 		.del = s_del, .dl_status = s_dl_status, .tick = s_tick, \
 	}
 

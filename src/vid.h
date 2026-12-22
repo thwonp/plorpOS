@@ -130,6 +130,7 @@ typedef struct vid_src {
 	bool (*dl_status)(char *out, size_t n);   /* "2 of 5, 40%"; false when idle */
 
 	void (*tick)(void);   /* the main loop's, and the tick while a video plays */
+	void (*end)(void);    /* the launcher is going: a moment to tell the server the rest; NULL on Local */
 } vid_src;
 
 const vid_src *vid_local(void);

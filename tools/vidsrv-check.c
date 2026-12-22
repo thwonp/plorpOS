@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* Download Original through the servers' core (src/vidsrv.c), with a made-up
- * backend: what is asked about an item, then the file itself from a server of
+/* Download Original, and the way out, through the servers' core (src/vidsrv.c)
+ * with a made-up backend: what is asked about an item, then the file itself from a server of
  * our own on this machine. That half needs curl and a network up. */
 #include <arpa/inet.h>
 #include <signal.h>
@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "../src/net.h"
@@ -77,9 +78,12 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 	return 403;
 }
 
+/* A server that takes its time: the launcher does not wait for it. */
+static int report(const vsrv_report *r) { (void)r; sleep(6); return 0; }
+
 static const vsrv_ops OPS = {
 	.name = "Fake", .tag = "fake", .dir = "fake", .muse = plex_src, .ready = yes, .identity = ident, .poster_cb = poster_cb,
-	.item = item, .poster = poster, .file = file_url, .slow = no, .open = open_conv, .hdr = hdr, .no_answer = quiet, .downloads = allowed,
+	.item = item, .poster = poster, .file = file_url, .slow = no, .open = open_conv, .hdr = hdr, .no_answer = quiet, .downloads = allowed, .report = report,
 };
 
 static pid_t serve(void)
@@ -179,6 +183,26 @@ int main(void)
 		OK(fetched(v, "conv", false) == -2 && g_converted == 1, "for this device: converted");
 	} else printf("  (no network or curl: the downloads themselves are not checked)\n");
 
+	{
+		vid_item a = { .kind = VK_MOVIE, .id = "seen" }, b = { .kind = VK_MOVIE, .id = "half" };
+		vid_play p = { .session = "s" };
+		char late[200], line[300], all[900] = "";
+		struct timespec t0, t1;
+		FILE *f;
+
+		vsrv_stopped(v, &a, &p, 60000, 60000, true);
+		vsrv_stopped(v, &b, &p, 30000, 60000, false);
+		clock_gettime(CLOCK_MONOTONIC, &t0);
+		vsrv_end(v);
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		OK(t1.tv_sec - t0.tv_sec <= 2, "the way out took %ld s", (long)(t1.tv_sec - t0.tv_sec));
+		snprintf(late, sizeof late, "%s/fake/video/late.tsv", sh);
+		if ((f = fopen(late, "r"))) {
+			while (fgets(line, sizeof line, f)) strncat(all, line, sizeof all - strlen(all) - 1);
+			fclose(f);
+		}
+		OK(strstr(all, "\tseen\t") && strstr(all, "\thalf\t30000\t"), "both kept for later: %s", all);
+	}
 	kill(srv, SIGTERM);
 	waitpid(srv, NULL, 0);
 	snprintf(cmd, sizeof cmd, "rm -rf %s", dir);

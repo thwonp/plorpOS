@@ -38,6 +38,7 @@
 #define LIVE_MAX     8
 #define ROOM         (64LL << 20)       /* left free on the card, always */
 #define SEG_SYNC     4                  /* segments between two journal lines */
+#define END_MS       1500               /* the way out waits this long for a server */
 #define FAT_MAX      0xFFFFFFFFLL       /* FAT32's largest file */
 #define FAT_MAGIC    0x4d44
 
@@ -91,7 +92,7 @@ struct vsrv {
 	/* the worker */
 	pthread_t th; bool up;
 	pthread_cond_t cv;
-	vjob *q; int busy;             /* jobs waiting or running that tell the server something */
+	vjob *q, *now; int busy;       /* waiting, being done; busy: how many of them tell the server something */
 
 	/* the play */
 	unsigned pseq; int pst;        /* 0 waiting, 1 ready, -1 failed */
@@ -113,6 +114,7 @@ struct vsrv {
 	struct { char sid[64]; bool stale; } live[LIVE_MAX];
 	int nlive;
 	volatile bool late;            /* late.tsv has something */
+	pthread_mutex_t late_mu; bool ending;   /* vsrv_end writes it too */
 	unsigned last_errand;
 	bool errand_out;
 
@@ -781,8 +783,8 @@ static void mark(vsrv *v, const char *id, long at, bool watched)
 	UNLOCK();
 }
 
-/* late.tsv: "<what> <id> <at> <len> <when> <scope>", one line an item, only
- * ever touched by the worker. */
+/* late.tsv: "<what> <id> <at> <len> <when> <scope>", one line an item. The
+ * worker's, and vsrv_end's: late_mu. */
 static void late_file(vsrv *v, char *out, size_t n) { snprintf(out, n, "%s/late.tsv", v->dir); }
 
 typedef struct { int what; char id[64]; long at, len, when; char scope[20]; } late_t;
@@ -828,7 +830,10 @@ static void late_write(vsrv *v, const late_t *l, int n)
 static void late_add(vsrv *v, const char *id, vsrv_late what, long at, long len, long when)
 {
 	late_t *l, *y;
-	int n = late_read(v, &l), i, o = 0;
+	int n, i, o = 0;
+
+	pthread_mutex_lock(&v->late_mu);
+	n = late_read(v, &l);
 
 	for (i = 0; i < n; i++) if (strcmp(l[i].id, id)) l[o++] = l[i];
 	if ((y = realloc(l, sizeof *l * (size_t)(o + 1)))) {
@@ -839,6 +844,7 @@ static void late_add(vsrv *v, const char *id, vsrv_late what, long at, long len,
 		o++;
 	}
 	late_write(v, l, o);
+	pthread_mutex_unlock(&v->late_mu);
 	free(l);
 }
 
@@ -849,9 +855,11 @@ static void late_forget(vsrv *v, const char *id)
 	int n, i, o = 0;
 
 	if (!v->late) return;
+	pthread_mutex_lock(&v->late_mu);
 	n = late_read(v, &l);
 	for (i = 0; i < n; i++) if (strcmp(l[i].id, id)) l[o++] = l[i];
 	if (o != n) late_write(v, l, o);
+	pthread_mutex_unlock(&v->late_mu);
 	free(l);
 }
 
@@ -874,12 +882,15 @@ static void late_send(vsrv *v)
 		if (ok2(code) || code == 404) sent++;
 		else l[o++] = l[i];
 	}
+	pthread_mutex_lock(&v->late_mu);
+	if (v->ending) sent = 0;                       /* the file has more in it by now */
 	if (sent) {
 		late_write(v, l, o);
 		fprintf(stderr, "%s: %d video places made offline sent, %d kept\n", v->o->tag, sent, o);
 	}
+	if (!v->ending) v->late = o > 0;
+	pthread_mutex_unlock(&v->late_mu);
 	free(l);
-	v->late = o > 0;
 }
 
 /* ---- conversions running ------------------------------------------------------------- */
@@ -1418,6 +1429,33 @@ vid_orig vsrv_dl_poll(vsrv *v)
 	return st;
 }
 
+/* The launcher is going, perhaps to a power-off: what the server has not been
+ * told in a moment is kept for the next time (late.tsv). */
+void vsrv_end(vsrv *v)
+{
+	unsigned t0 = now_ms();
+	vjob *j, now = { 0 };
+	bool more;
+
+	if (!v) return;
+	for (;;) {
+		LOCK(); more = v->busy > 0; UNLOCK();
+		if (!more) return;
+		if (now_ms() - t0 > END_MS) break;
+		usleep(10 * 1000);
+	}
+	pthread_mutex_lock(&v->late_mu); v->ending = true; pthread_mutex_unlock(&v->late_mu);
+	LOCK();
+	if (v->now) now = *v->now;
+	now.next = v->q;
+	v->q = NULL;
+	UNLOCK();
+	for (j = now.id[0] ? &now : now.next; j; j = j->next) {       /* the oldest first */
+		if (j->kind == VJ_STOP) late_add(v, j->id, j->on ? VT_WATCHED : VT_PLACE, j->at, j->len, j->when);
+		if (j->kind == VJ_WATCHED) late_add(v, j->id, j->on ? VT_WATCHED : VT_UNWATCHED, 0, 0, j->when);
+	}
+}
+
 static void *worker(void *arg)
 {
 	vsrv *v = arg;
@@ -1430,6 +1468,7 @@ static void *worker(void *arg)
 		while (!v->q) pthread_cond_wait(&v->cv, &v->mu);
 		j = v->q;
 		v->q = j->next;
+		v->now = j;
 		UNLOCK();
 		switch (j->kind) {
 		case VJ_PLAY:    do_play(v, j); break;
@@ -1450,9 +1489,10 @@ static void *worker(void *arg)
 			LOCK(); v->errand_out = false; UNLOCK();
 			break;
 		}
-		if (j->kind == VJ_REPORT || j->kind == VJ_STOP || j->kind == VJ_WATCHED) {
-			LOCK(); v->busy--; UNLOCK();
-		}
+		LOCK();
+		v->now = NULL;
+		if (j->kind == VJ_REPORT || j->kind == VJ_STOP || j->kind == VJ_WATCHED) v->busy--;
+		UNLOCK();
 		free(j);
 	}
 	return NULL;
@@ -2176,6 +2216,7 @@ vsrv *vsrv_new(const vsrv_ops *ops, const char *card, const char *shared)
 	if (!v) return NULL;
 	v->o = ops;
 	pthread_mutex_init(&v->mu, NULL);
+	pthread_mutex_init(&v->late_mu, NULL);
 	pthread_cond_init(&v->cv, NULL);
 	pthread_condattr_init(&ca);
 	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
