@@ -51,7 +51,11 @@
 #define HEVC_KBPS 3000                  /* guess */
 #elif defined(PLATFORM_GKD)             /* RK3576S1, 4 A72 + 4 A53 */
 /* Measured: 1080 clean in H.264 (12 % of the CPU) and in HEVC (15 %), 10-bit
- * HEVC 720 too (13 %). Its limit was not found: nothing over 1080 was tried. */
+ * HEVC 720 too (13 %). At 60 fps, nothing left out: H.264 1080 all 60 at 10 to
+ * 20 Mbit/s (21 to 25 %), HEVC 1080 too, at 6 (25 %), which vn_heavy still holds
+ * to 720. Its limit was not found: nothing over 1080 was tried. */
+#define H264_60 1080
+#define H264_60_KBPS 20500
 #define H264 1080
 #define HEVC 1080
 #define H264_KBPS 20000                 /* guess: 10000 measured */
@@ -71,7 +75,7 @@
 #define HEVC_KBPS 5000                  /* guess at 720: 2200 measured */
 #endif
 
-#ifndef H264_60                         /* not measured (RG DS, Rotate, GKD), or no */
+#ifndef H264_60                         /* not measured (RG DS, Rotate), or no */
 #define H264_60 0
 #endif
 #ifndef H264_60_KBPS                    /* H264_KBPS */
