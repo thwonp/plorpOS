@@ -64,11 +64,11 @@ static void status(void)
 	struct stat sb;
 
 	for (size_t i = 0; i < sizeof st / sizeof *st; i++) {
-		vp_status w = { st[i].a, 1234, 99999, vp_err_text(VP_E_CERT), true, "jpn", "off" };
+		vp_status w = { st[i].a, 1234, 99999, vp_err_text(VP_E_CERT), true, "jpn", "off", i % 2 };
 		vr_status r = { 0 };
 
 		OK(vp_status_write(path, &w) && vr_read(path, &r), "status %zu", i);
-		OK(r.state == st[i].b && r.at_ms == 1234 && r.len_ms == 99999 && r.next &&
+		OK(r.state == st[i].b && r.at_ms == 1234 && r.len_ms == 99999 && r.next && r.gone == w.gone &&
 		   !strcmp(r.why, w.why) && !strcmp(r.alang, "jpn") && !strcmp(r.slang, "off"), "status %zu read back", i);
 	}
 	OK(stat(path, &sb) == 0 && (sb.st_mode & 0777) == 0600, "status mode");

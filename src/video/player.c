@@ -168,13 +168,13 @@ static bool bar_shown(void) { return c.bar_until > ms_now() || (c.paused && c.ba
 
 static void finish(vp_state s, vp_err why)
 {
-	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "" };
+	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "", false };
 
 	if (c.over) return;
 	c.over = true;
 	/* A file cut off half way ends too, but where it stopped. */
 	if (s == VP_ENDED && c.len > 0 && !vp_cut_short(c.at, c.len)) st.at_ms = c.len;
-	if (s == VP_FAILED) st.why = vp_err_text(why);
+	if (s == VP_FAILED) { st.why = vp_err_text(why); st.gone = why == VP_E_GONE; }
 	snprintf(st.alang, sizeof st.alang, "%s", c.alang);
 	snprintf(st.slang, sizeof st.slang, "%s", c.slang);
 	vp_status_write(ses.status, &st);
@@ -207,9 +207,10 @@ static void load(long at)
 	if (mpv_command_async(mpv, 0, cmd) < 0) finish(VP_FAILED, VP_E_FORMAT);
 }
 
-/* A server can leave one part of a conversion unanswered. Plex: the first part
- * a run made, asked for again (resume, go to the start, come back); from the
- * part before it all is well. Jellyfin: the last part of a run that a seek cut
+/* A server can leave one part of a conversion unanswered. Plex: a part made
+ * before, asked for again once the start was asked for (Start Over and back, or
+ * a new load, which looks at the first part): all of it comes, and no end; from
+ * a part not made yet all is well. Jellyfin: the last part of a run that a seek cut
  * short, until the run of now gets there; only from past it all is well. So a
  * conversion that sends nothing is asked from a little earlier, and if it stops
  * there again, from a little later. By a new load: a seek would wait behind the
@@ -227,12 +228,22 @@ static bool quiet(long long since, long ms)
 	return true;
 }
 
+/* On after a sleep, or long in a screen of the launcher's. A conversion is
+ * made anew, by the launcher: the server may have dropped it by now, and to
+ * load it again is what Plex hangs on (quiet). */
+static void refresh(long at)
+{
+	c.at = at;
+	if (ses.converted) finish(VP_FAILED, VP_E_GONE);
+	else load(at);
+}
+
 static void set_pause(bool on)
 {
 	c.paused = on;
 	set("pause", on ? "yes" : "no");
 	show_bar();
-	if (!on && c.stale) load(c.at);
+	if (!on && c.stale) refresh(c.at);
 }
 
 /* The stream broke after it had played: from the same place, for a while. */
@@ -240,6 +251,8 @@ static void lost(void)
 {
 	long long now = ms_now();
 
+	/* Its list is not there any more: asking again gets the same answer. */
+	if (!c.opened && c.err == VP_E_GONE) { finish(VP_FAILED, VP_E_GONE); return; }
 	if (!c.t_lost) { c.t_lost = now; c.lost_at = c.at; }
 	if (now - c.t_lost > GIVE_UP_MS) { finish(VP_FAILED, VP_E_LOST); return; }
 	c.st = WAITING;
@@ -275,7 +288,7 @@ static void seek_by(long ms)
 	if (c.st != PLAYING) return;
 	c.want = vp_seek_clamp(c.want >= 0 ? c.want : c.at, ms, c.len);
 	show_bar();
-	if (c.stale) { c.at = c.want; load(c.want); return; }
+	if (c.stale) { refresh(c.want); return; }
 	if (!c.seeking) seek_send();
 }
 

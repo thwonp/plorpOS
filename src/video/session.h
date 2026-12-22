@@ -28,6 +28,8 @@
  *   why=                failed: one short sentence, no address in it
  *   next=0|1            left through Next Episode
  *   alang=  slang=      as last chosen, to be kept
+ *   gone=0|1            failed: `url` is of no more use, as a conversion's after
+ *                       a sleep. The launcher asks for a new one, from at_ms
  *
  * Exit status: 0 left or ended, 1 failed (state says which). */
 
