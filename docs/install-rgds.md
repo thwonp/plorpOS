@@ -153,6 +153,7 @@ report problems to plorpOS, not the PortMaster team. How ports run:
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
 
 Leave `plorpOS/` as it is.
 

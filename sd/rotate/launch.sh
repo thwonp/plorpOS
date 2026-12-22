@@ -11,7 +11,7 @@ export TORTOS_USERDATA=$SD/.userdata/rotate
 export HOME=$TORTOS_USERDATA
 LOGS=$TORTOS_USERDATA/logs
 export TORTOS_DIR=$DIR USERDATA_PATH=$TORTOS_USERDATA LOGS_PATH=$LOGS
-mkdir -p "$LOGS" "$SD/Bios" "$SD/Saves" "$SD/Roms" "$SD/Music" "$SD/.userdata/shared"
+mkdir -p "$LOGS" "$SD/Bios" "$SD/Saves" "$SD/Roms" "$SD/Music" "$SD/Videos/Movies" "$SD/Videos/TV Shows" "$SD/.userdata/shared"
 # Ten boots kept, newest first, as on the Brick and the GKD.
 LOG=$LOGS/tortos.log
 i=9

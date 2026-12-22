@@ -145,6 +145,7 @@ Pairing and use: [guide](guide.md#bluetooth).
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
 
 ### Copy them to the card
 
@@ -204,7 +205,7 @@ start. The zip is for the Zero 40 only.
 ```
 .tmp_update/updater   oakMOSS starts plorpOS through this
 plorpOS/              the launcher, its cores and settings
-Roms/  Saves/  Bios/  Music/  Audiobooks/
+Roms/  Saves/  Bios/  Music/  Audiobooks/  Videos/
 ```
 
 Only on a card with no launcher yet. A card with plorpOS, spruceOS or anything

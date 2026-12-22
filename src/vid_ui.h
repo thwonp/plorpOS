@@ -876,6 +876,10 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 			vid_say(a, "The player stopped unexpectedly");
 			return;
 		}
+		if (VR.any && VR.st.state == VPL_ENDED && !done) {
+			vid_say(a, "This video stops before its end. The file may be incomplete.");
+			return;
+		}
 		if (VR.quit || it.kind != VK_EPISODE) return;
 		if (!VR.st.next && !(VR.st.state == VPL_ENDED && V.autonext)) return;
 		if (has != 1) has = s->next_poll(&nx.it);
