@@ -99,6 +99,30 @@ bool atomic_commit_lazy(FILE *f, const char *path)
 	return true;
 }
 
+static bool same_bytes(const char *a, const char *b)
+{
+	FILE *x = fopen(a, "rb"), *y = x ? fopen(b, "rb") : NULL;
+	char p[4096], q[4096];
+	bool same = y != NULL;
+	size_t n;
+
+	while (same) {
+		n = fread(p, 1, sizeof p, x);
+		same = fread(q, 1, sizeof q, y) == n && !memcmp(p, q, n) && !ferror(x) && !ferror(y);
+		if (n < sizeof p) break;
+	}
+	if (x) fclose(x);
+	if (y) fclose(y);
+	return same;
+}
+
+int rename_changed(const char *tmp, const char *path)
+{
+	if (!same_bytes(tmp, path)) return rename(tmp, path);
+	unlink(tmp);
+	return 0;
+}
+
 void atomic_abort(FILE *f, const char *path)
 {
 	char tmp[1024];
