@@ -166,7 +166,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		return SM_ROWS;
 	}
 
+#if defined(PLATFORM_ANDROID)
+	*heading = "plorpDroid";
+#else
 	*heading = "plorpOS";
+#endif
 	/* The network's name, not its address. A settings row should say what the
 	 * setting IS; the address is a fact about the machine and lives on the
 	 * About page with the other ones. */

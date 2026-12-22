@@ -125,7 +125,7 @@ static int anywhere(menu_row *out)
 	 * game it is a different menu, and that page says so. */
 #if defined(PLATFORM_ANDROID)
 	out[n++] = (menu_row){ "MENU",          "Settings",      false };
-	out[n++] = (menu_row){ "MENU is",       "Home or Back",  false };
+	out[n++] = (menu_row){ "MENU is",       "Guide or Back",  false };
 	out[n++] = (menu_row){ "or hold Start", "then Select",   false };
 #else
 	out[n++] = (menu_row){ "MENU",          "Settings",   false };

@@ -620,6 +620,10 @@ static void display_load(app *a)
 	 * across the width (plorpos-auv.4). */
 	if (UI_PORTRAIT)
 		for (i = 0; i < a->sys.count; i++) a->view[i].dmode = DMODE_ASPECT;
+#if defined(PLATFORM_ANDROID)
+	/* 16:9 and wider: Stretch would pull every system out of shape. */
+	for (i = 0; i < a->sys.count; i++) a->view[i].dmode = DMODE_ASPECT;
+#endif
 	for (i = 0; i < a->sys.count; i++) {
 		snprintf(key, sizeof key, "display.%s", a->sys.systems[i].tag);
 		if (!db_get_str(db_dev(), key, name, sizeof name, NULL)) continue;
@@ -6221,6 +6225,9 @@ static cf_layout sys_layout(const cf_layout *base)
 	cf_layout lay = *base;
 
 	lay.reflect_gap = CARD_SETS[g_cards].reflect_gap;
+#if defined(PLATFORM_ANDROID)
+	if (!UI_PORTRAIT) lay.size = 0.76f;   /* air above the card, on a big wide screen */
+#endif
 	/* Plain Jane in the portrait column: a square card, 72% of the screen
 	 * across (owner, 2026-11-17). Its 640x820 drawings widen by stretching
 	 * x 55 and 584, columns that are flat all the way down on every card
@@ -6356,6 +6363,10 @@ static void draw_systems(app *a)
 		 * starts empty and grows one at a time, but any system with a single
 		 * ROM has always said it. */
 		if (gc > 0)
+#if defined(PLATFORM_ANDROID)
+			if (is_apps(label)) snprintf(line, sizeof line, "%d app%s", gc, gc == 1 ? "" : "s");
+			else
+#endif
 			snprintf(line, sizeof line, "%d game%s", gc, gc == 1 ? "" : "s");
 		else
 			/* The folder is bounded by CFG_STR and this line is not, so
@@ -9078,6 +9089,9 @@ static bool menu_leaving(app *a)
 /* ...and its general form: `n` answers, then Cancel. Returns the answer's
  * index, or -1 for Cancel and everything confirm_panel counts as "not that".
  * Settings > Scraping's import is the caller with two (TortOS-mh0). */
+#if defined(PLATFORM_ANDROID)
+static bool g_pick_first;   /* the next panel opens on its first answer: nothing there can be lost */
+#endif
 static int pick_panel_ex(app *a, const char *heading, const char *msg,
                          const char *const *opts, int n, const char *no_label)
 {
@@ -9098,6 +9112,10 @@ static int pick_panel_ex(app *a, const char *heading, const char *msg,
 	for (i = 0; i < n; i++) rows[m + i] = (menu_row){ opts[i], NULL, true };
 	rows[m + n] = (menu_row){ no_label, NULL, true };
 	sel = m + n;
+#if defined(PLATFORM_ANDROID)
+	if (g_pick_first) sel = m;
+	g_pick_first = false;
+#endif
 
 	ui_pace pace = {0};
 
@@ -29706,23 +29724,40 @@ static const char *mb_label(long long bytes, char *out, size_t n)
 	return out;
 }
 
-/* Which shelf a core is for, taken before the scan drops the empty ones. */
-static struct { char core[CFG_STR], name[CFG_STR]; } g_core_for[CFG_MAX_SYSTEMS];
-static int g_ncore_for;
+/* A core as the list names it: what it plays first, for that is what a player
+ * looks for. A manifest row that is not here yet shows its id. */
+static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
+	{ "fceumm",            "NES",               "FCEUmm" },
+	{ "gambatte",          "Game Boy, Color",   "Gambatte" },
+	{ "armgba",            "Game Boy Advance",  "arqGBA" },
+	{ "mgba",              "Game Boy, Advance", "mGBA" },
+	{ "snes9x2010",        "SNES",              "Snes9x 2010" },
+	{ "arq_snes",          "SNES",              "arqSNES" },
+	{ "arq_n64",           "Nintendo 64",       "arqN64" },
+	{ "dsperate",          "Nintendo DS",       "DSperate" },
+	{ "pokedaisy_gbc",     "Pokemon GB, GBC",   "PokeDaisy" },
+	{ "pokedaisy_gba",     "Pokemon GBA",       "PokeDaisy" },
+	{ "pokedaisy_ds",      "Pokemon DS",        "PokeDaisy" },
+	{ "picodrive",         "Sega 8/16-bit",     "PicoDrive" },
+	{ "yabanjin",          "Saturn",            "Yabanjin" },
+	{ "flycastrophe",      "Dreamcast",         "Flycastrophe" },
+	{ "mednafen_pce_fast", "TurboGrafx-16",     "PCE Fast" },
+	{ "fbneo",             "Arcade, Neo Geo",   "FBNeo" },
+	{ "mednafen_ngp",      "Neo Geo Pocket",    "NeoPop" },
+	{ "pcsx_rearmed",      "PlayStation",       "PCSX" },
+	{ "ppsspp",            "PSP",               "PPSSPP" },
+	{ "fake08",            "PICO-8",            "fake-08" },
+};
 
-static void core_label(const core_row *c, char *out, size_t n)
+static const char *core_name(const char *id, const char **plays)
 {
-	const char *what = NULL;
-	int more = 0;
-
-	for (int i = 0; i < g_ncore_for; i++)
-		if (!strcmp(g_core_for[i].core, c->id)) { if (what) more++; else what = g_core_for[i].name; }
-	for (size_t k = 0; !what && k < sizeof ALT_CORES / sizeof ALT_CORES[0]; k++)
-		for (int j = 0; j < alt_n((int)k); j++)
-			if (!strcmp(alt_core_name((int)k, j), c->id)) what = alt_core_label((int)k, j);
-	if (more)      snprintf(out, n, "%s (%s +%d)", c->id, what, more);
-	else if (what) snprintf(out, n, "%s (%s)", c->id, what);
-	else           snprintf(out, n, "%s", c->id);
+	for (size_t i = 0; i < sizeof CORE_NAME / sizeof CORE_NAME[0]; i++)
+		if (!strcmp(CORE_NAME[i].id, id)) {
+			if (plays) *plays = CORE_NAME[i].plays;
+			return CORE_NAME[i].name;
+		}
+	if (plays) *plays = id;
+	return id;
 }
 
 /* One line said until a button, for what cannot go on. */
@@ -29762,8 +29797,8 @@ static bool core_get(app *a, const char *head, const core_row *const *list, int 
 			muse_poll();
 			if (a->in.quit_requested || !a->running) { coredl_cancel(&d); a->running = false; break; }
 			if (menu_leaving(a)) { coredl_cancel(&d); break; }
-			if (n > 1) snprintf(l1, sizeof l1, "%s (%d of %d)", list[i]->id, i + 1, n);
-			else       snprintf(l1, sizeof l1, "Downloading %s", list[i]->id);
+			if (n > 1) snprintf(l1, sizeof l1, "%s (%d of %d)", core_name(list[i]->id, NULL), i + 1, n);
+			else       snprintf(l1, sizeof l1, "Downloading %s", core_name(list[i]->id, NULL));
 			if (d.phase == CDL_VERIFY) snprintf(l2, sizeof l2, "Checking...");
 			else snprintf(l2, sizeof l2, "%s of %s", mb_label(d.got, g, sizeof g),
 			              mb_label(list[i]->size, t, sizeof t));
@@ -29807,11 +29842,12 @@ static bool core_ensure(app *a)
 	snprintf(p, sizeof p, "%s/%s_libretro.so", P_CORES, core);
 	if (access(p, R_OK) == 0) return true;
 	if (!(c = coredl_find(core))) {
-		snprintf(msg, sizeof msg, "No %s core for Android yet", core);
+		snprintf(msg, sizeof msg, "No %s core for Android yet", core_name(core, NULL));
 		core_say(a, g->title, msg);
 		return false;
 	}
 	snprintf(msg, sizeof msg, "Download core? %s", mb_label(c->size, sz, sizeof sz));
+	g_pick_first = true;
 	return confirm_panel(a, g->title, msg, "Download") && core_get(a, g->title, &c, 1);
 }
 
@@ -29822,7 +29858,7 @@ typedef struct {
 	app *a;
 	const core_row *want[COREDL_MAX];
 	int  nwant;
-	char all[40], label[COREDL_MAX][96], val[COREDL_MAX][40];
+	char all[40], val[COREDL_MAX][64];
 } cores_ctx;
 
 static void cores_want(cores_ctx *c)
@@ -29856,11 +29892,12 @@ static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
 		const core_row *r = coredl_at(i);
 		core_state st = coredl_state(r);
 
-		core_label(r, c->label[i], sizeof c->label[i]);
-		if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "installed");
-		else if (st == CORE_OLD) snprintf(c->val[i], sizeof c->val[i], "update, %s", mb_label(r->size, sz, sizeof sz));
-		else snprintf(c->val[i], sizeof c->val[i], "%s", mb_label(r->size, sz, sizeof sz));
-		rows[n++] = (menu_row){ c->label[i], c->val[i], true };
+		const char *plays, *name = core_name(r->id, &plays);
+
+		if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "%s, installed", name);
+		else snprintf(c->val[i], sizeof c->val[i], "%s, %s", name,
+		              st == CORE_OLD ? "update" : mb_label(r->size, sz, sizeof sz));
+		rows[n++] = (menu_row){ plays, c->val[i], true };
 	}
 	return n;
 }
@@ -29881,7 +29918,7 @@ static menu_result cores_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (!(r = coredl_at(sel - CO_FIRST))) return MENU_STAY;
 	if (coredl_state(r) != CORE_OK) { core_get(a, "Cores", &r, 1); return MENU_STAY; }
-	if (confirm_panel(a, r->id, "Its games need it to play. Saves stay.", "Remove")) coredl_remove(r);
+	if (confirm_panel(a, core_name(r->id, NULL), "Its games need it to play. Saves stay.", "Remove")) coredl_remove(r);
 	return MENU_STAY;
 }
 
@@ -29935,11 +29972,6 @@ static void android_begin(app *a)
 	g_droid = a;
 	plat_on_background(android_background);
 	pd_game_service_start();         /* it maps the cores while we scan */
-	for (int i = 0; i < a->sys.count; i++) {
-		snprintf(g_core_for[i].core, CFG_STR, "%s", a->sys.systems[i].core);
-		snprintf(g_core_for[i].name, CFG_STR, "%s", a->sys.systems[i].name);
-	}
-	g_ncore_for = a->sys.count;
 	snprintf(m, sizeof m, "%s/manifest.tsv", P_ROOT);
 	snprintf(b, sizeof b, "%s/cores-url", P_USERDATA);
 	fprintf(stderr, "cores: %d in the manifest\n", coredl_load(m, b, P_CORES));
@@ -29995,7 +30027,7 @@ static void android_shelf_tick(app *a)
 	if (!asked && !pd_has_files_access()) {
 		static const char *const allow[] = { "Allow in Settings" };
 
-		asked = true;
+		asked = g_pick_first = true;
 		if (pick_panel(a, "Files", "Games and music need access to your files", allow, 1) == 0 &&
 		    pd_open_settings(PD_SET_FILES_ACCESS)) {
 			unsigned t0 = plat_now_ms();

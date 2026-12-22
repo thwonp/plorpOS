@@ -2573,9 +2573,13 @@ static int diatom_wait(void)
 #endif
 		while ((l = dline(100))) {
 			if      (strncmp(l, "RUNNING", 7) == 0) {
-				d_got_running = 1;
 #if defined(PLATFORM_ANDROID)
-				screen_yield(true);   /* its first frame is there: over ours */
+				bool first = !d_got_running;
+
+				d_got_running = 1;
+				if (first) screen_yield(true);   /* its first frame is there: over ours */
+#else
+				d_got_running = 1;
 #endif
 			}
 			else if (strncmp(l, "STOPPING", 8) == 0) stopping = true;
