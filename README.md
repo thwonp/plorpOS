@@ -121,6 +121,8 @@ is in the [main guide](docs/guide.md).
 | Ports | `Roms/Ports` | installed by PortMaster | - | - |
 
 - BIOS files go loose in `Bios/`, except the Dreamcast's (`Bios/dc/`).
+- A multi-disc game is one entry when its discs and an `.m3u` (one disc file
+  name per line) share a folder: `Roms/PlayStation/Xenogears/`.
 - Nintendo 64, Dreamcast and PSP are bonus systems: most games run at full
   speed, the heaviest may not. **Resolution** (game shelf X menu > Game Overrides, or
   shelf menu > Defaults) steps down for speed.

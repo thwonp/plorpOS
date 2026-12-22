@@ -122,6 +122,25 @@ int main(void)
 		CHECK(!lib_nds_cut("/nonexistent"), "DS: no file: not judged");
 	}
 
+	/* A disc set and its .m3u in a folder of its own, discs named without
+	 * parentheses; the .m3u beside a hidden .multi/; and both at once
+	 * (plorpos-0spp.45). */
+	touch("Roms/PSX/Xenogears/Xenogears.m3u");
+	touch("Roms/PSX/Xenogears/Xenogears - Disc 1.chd");
+	touch("Roms/PSX/Xenogears/Xenogears - Disc 2.chd");
+	touch("Roms/PSX/Dracula.m3u");
+	touch("Roms/PSX/.multi/Dracula/Dracula - Disc 1.chd");
+	touch("Roms/PSX/.multi/Dracula/Dracula - Disc 2.chd");
+	touch("Roms/PSX/FF8.m3u");
+	touch("Roms/PSX/FF8/FF8.m3u");
+	touch("Roms/PSX/FF8/FF8 - Disc 1.chd");
+	lib_scan(roms, "PSX", "chd,cue,m3u,pbp,iso,img", &l);
+	CHECK(has(&l, "Xenogears", "Xenogears/Xenogears.m3u"), "an .m3u and its discs in their own folder: one game, the .m3u");
+	CHECK(has(&l, "Dracula", "Dracula.m3u"), "an .m3u beside .multi/: one game");
+	CHECK(has(&l, "FF8", "FF8.m3u"), "an .m3u beside its folder and one inside: the one beside it");
+	CHECK(l.count == 3, "PSX: 3 games, no disc on its own");
+	lib_free(&l);
+
 	/* The cache: written, trusted, then a game copied into RPG/ is found. */
 	lib_cache_dir(cache);
 	lib_cache_use(true);

@@ -30080,7 +30080,8 @@ int main(int argc, char *argv[])
 
 	/* Dev instrumentation, same standing as --shot: launch one game with no
 	 * buttons pressed, so the resident path can be exercised over adb with
-	 * nobody holding the device. TORTOS_AUTOLAUNCH="TAG<tab>rom-filename";
+	 * nobody holding the device. TORTOS_AUTOLAUNCH="TAG<tab>rom-filename"
+	 * (or its path under the shelf's folder: "PS<tab>FF7/FF7.m3u");
 	 * pair with TORTOS_AUTOSTOP_S to end the game on a clock. */
 	{
 		const char *auto_spec = getenv("TORTOS_AUTOLAUNCH");
@@ -30095,7 +30096,7 @@ int main(int argc, char *argv[])
 				for (gi = 0; gi < a.view[si].list.count; gi++) {
 					const char *b = strrchr(a.view[si].list.items[gi].file, '/');
 					b = b ? b + 1 : a.view[si].list.items[gi].file;
-					if (strcmp(b, file) == 0) {
+					if (strcmp(b, file) == 0 || strcmp(a.view[si].list.items[gi].file, file) == 0) {
 						a.sys_cursor = si;
 						a.view[si].cursor = gi;
 						found = 1;
