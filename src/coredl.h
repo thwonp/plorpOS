@@ -38,7 +38,8 @@ const core_row *coredl_find(const char *id);      /* NULL: no such core yet */
 const core_row *coredl_assets(const core_row *c); /* what else it needs, NULL: nothing */
 bool coredl_is_assets(const core_row *c);
 core_state coredl_state(const core_row *c);
-bool coredl_remove(const core_row *c);
+bool coredl_remove(const core_row *c);            /* and its assets' record: got again with it */
+void coredl_tidy(void);                           /* what downloads cut off by a kill left */
 
 /* One download, driven a step at a time from a screen's loop. */
 typedef enum { CDL_FETCH, CDL_VERIFY, CDL_UNPACK, CDL_DONE, CDL_FAILED } cdl_phase;

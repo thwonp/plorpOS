@@ -207,6 +207,9 @@ bool coredl_remove(const core_row *c)
 {
 	char p[512];
 
+	const core_row *x = coredl_assets(c);
+
+	if (x) { core_path(x, ".sha256", p, sizeof p); unlink(p); }
 	core_path(c, ".sha256", p, sizeof p);
 	unlink(p);
 	core_path(c, "", p, sizeof p);
@@ -216,6 +219,13 @@ bool coredl_remove(const core_row *c)
 	}
 	fprintf(stderr, "cores: %s removed\n", c->id);
 	return true;
+}
+
+void coredl_tidy(void)
+{
+	char p[512];
+
+	for (int i = 0; i < g_ncore; i++) { core_path(&g_core[i], ".part", p, sizeof p); unlink(p); }
 }
 
 /* ---- a download ---------------------------------------------------------- */

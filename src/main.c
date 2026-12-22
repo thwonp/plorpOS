@@ -24443,6 +24443,9 @@ static pwr_action power_check(app *a)
 
 	/* The sleep timer just ran out (plorpos-i8d.1) - just: one that ran out
 	 * in a game must not sleep the device when its menu opens much later. */
+#if defined(PLATFORM_ANDROID)
+	g_sleep_fired = 0;   /* the book is paused; the screen's timeout does the rest */
+#endif
 	if (pa == PWR_NONE && g_sleep_fired) {
 		if ((int)(plat_now_ms() - g_sleep_fired) < 60000) pa = PWR_SLEEP;
 		g_sleep_fired = 0;
@@ -29627,19 +29630,24 @@ static void apps_refill(app *a)
 	ui_redraw_now();
 }
 
+static void app_start(app *a, const char *component, const char *title)
+{
+	fprintf(stderr, "app: open %s\n", component);
+	if (!pd_app_launch(component)) {
+		wait_panel(a, title, "Could not be opened");
+		SDL_Delay(1500);
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
 /* A on a card, when it is an app's: true. */
 static bool app_open(app *a)
 {
 	sysview *v = &a->view[a->sys_cursor];
 
 	if (!v->list.count || !is_apps(&a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)])) return false;
-	fprintf(stderr, "app: open %s\n", v->list.items[v->cursor].file);
-	if (!pd_app_launch(v->list.items[v->cursor].file)) {
-		wait_panel(a, v->list.items[v->cursor].title, "Could not be opened");
-		SDL_Delay(1500);
-	}
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
+	app_start(a, v->list.items[v->cursor].file, v->list.items[v->cursor].title);
 	return true;
 }
 
@@ -29672,7 +29680,7 @@ static menu_result app_item_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 	if (key != IN_ACCEPT) return MENU_STAY;
-	if (sel == AI_OPEN) { app_open(a); return MENU_DONE; }
+	if (sel == AI_OPEN) { app_start(a, it->file, it->title); return MENU_DONE; }
 	if (sel == AI_INFO) { pd_app_info(it->file); return MENU_DONE; }
 	if (sel == AI_HIDE) {
 		if (!confirm_panel(a, it->title, "Bring it back under Hidden Apps", "Hide")) return MENU_STAY;
@@ -30024,9 +30032,12 @@ static void android_begin(app *a)
 	plat_on_background(android_background);
 	pd_game_service_start();         /* it maps the cores while we scan */
 	snprintf(m, sizeof m, "%s/manifest.tsv", P_ROOT);
+	/* A test server's address, in debug builds alone: it would outlive an update. */
 	snprintf(b, sizeof b, "%s/cores-url", P_USERDATA);
+	if (!getenv("PD_DEBUGGABLE")) b[0] = '\0';
 	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
 	fprintf(stderr, "cores: %d in the manifest\n", coredl_load(m, b, P_CORES, bios));
+	coredl_tidy();
 	apps_read();
 	pd_apps_refresh();
 }
@@ -30050,12 +30061,18 @@ static void android_home_tick(app *a)
 }
 
 /* Once a pass of the shelf's loop, where nothing else is open. */
+static bool g_droid_files;      /* files access, as last seen */
+
 static void android_shelf_tick(app *a)
 {
 	static bool asked, first = true;
 	static unsigned size_seen;
 
-	if (first) { first = false; size_seen = plat_size_generation(); }
+	if (first) {
+		first = false;
+		size_seen = plat_size_generation();
+		g_droid_files = pd_has_files_access();
+	}
 	if (g_home_at) {
 		g_home_at = 0;
 		a->screen = SCREEN_SYSTEMS;
@@ -30076,28 +30093,29 @@ static void android_shelf_tick(app *a)
 		apps_read();
 		apps_refill(a);
 	}
-	if (!asked && !pd_has_files_access()) {
-		static const char *const allow[] = { "Allow in Settings" };
+	if (!g_droid_files) {
+		static unsigned looked;
 
-		asked = g_pick_first = true;
-		if (pick_panel(a, "Files", "Games and music need access to your files", allow, 1) == 0 &&
-		    pd_open_settings(PD_SET_FILES_ACCESS)) {
-			unsigned t0 = plat_now_ms();
+		if (!asked) {
+			static const char *const allow[] = { "Allow in Settings" };
 
-			/* Away in Settings, plat_input_poll does not return until the app
-			 * is back; the wait here is for its going and for the answer. */
-			while (a->running && !pd_has_files_access() && plat_now_ms() - t0 < 1500) {
-				plat_input_poll(&a->in);
-				if (a->in.quit_requested) a->running = false;
-				SDL_Delay(IDLE_POLL_MS);
-			}
+			asked = g_pick_first = true;
+			/* Away in Settings, plat_input_poll does not return until the
+			 * app is back; the look below then finds the answer. */
+			if (pick_panel(a, "Files", "Games and music need access to your files", allow, 1) == 0)
+				pd_open_settings(PD_SET_FILES_ACCESS);
+			plat_input_flush();
+			memset(&a->in, 0, sizeof a->in);
 		}
-		plat_input_flush();
-		memset(&a->in, 0, sizeof a->in);
-		if (pd_has_files_access()) {
-			wait_panel(a, "Files", "Reading your games...");
-			save_dirs_ensure(a);
-			rescan_all(a);
+		/* Allowed there and then, or any time later. */
+		if (plat_now_ms() - looked >= 1000) {
+			looked = plat_now_ms();
+			if ((g_droid_files = pd_has_files_access())) {
+				fprintf(stderr, "files: access allowed\n");
+				wait_panel(a, "Files", "Reading your games...");
+				save_dirs_ensure(a);
+				rescan_all(a);
+			}
 		}
 	}
 }
@@ -30713,8 +30731,14 @@ int main(int argc, char *argv[])
 		char cdir[CFG_STR];
 
 		snprintf(cdir, sizeof cdir, "%s/libcache", P_USERDATA);
+#if defined(PLATFORM_ANDROID)
+		/* Without access every folder reads as empty, and the cache would keep that. */
+		if (pd_has_files_access())
+#endif
+		{
 		lib_cache_dir(cdir);
 		lib_cache_use(true);
+		}
 	}
 #endif
 #if defined(PLATFORM_ANDROID)

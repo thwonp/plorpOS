@@ -134,6 +134,11 @@ int main(void)
 		OK(access(p, R_OK) == 0);
 		snprintf(p, sizeof p, "%s/foo-assets.zip.part", cores);
 		OK(access(p, F_OK) != 0);
+		coredl_remove(coredl_find("foo"));     /* its files are to come again with it */
+		OK(coredl_state(coredl_find("foo-assets")) == CORE_NONE);
+		put(p, "half");
+		coredl_tidy();
+		OK(access(p, F_OK) != 0);
 	}
 
 	snprintf(p, sizeof p, "%s/apps.tsv", dir);
