@@ -7,9 +7,9 @@
  * (plorpos-b94k). One table, one row a build: every device of a build has the
  * same chip.
  *
- * Lines: the A133P's, the H700's and the GKD's are measured, at 24 fps on
- * 2026-12-21 (see their rows). The RG DS's and the RG Rotate's are CAUTIOUS
- * GUESSES from their chips' cores and clock. Too low costs a needless
+ * Lines: the A133P's, the H700's, the GKD's and the RG DS's are measured, at
+ * 24 fps on 2026-12-21 and 22 (see their rows). The RG Rotate's are CAUTIOUS
+ * GUESSES from its chip's cores and clock. Too low costs a needless
  * conversion or a warning; too high, a film in jerks. A card file over them is
  * only warned about, never refused (vn_heavy, which also has 10 bits and
  * 50/60 fps).
@@ -38,11 +38,18 @@
 #define HEVC 720
 #define H264_KBPS 12000                 /* guess: 10000 measured */
 #define HEVC_KBPS 5000                  /* guess at 720: 2200 measured */
-#elif defined(PLATFORM_RGDS)            /* RK3566, 4 A55 at 1.8 GHz, not measured. Before GKD, which it defines too. */
-#define H264 720
-#define HEVC 480
-#define H264_KBPS 8000                  /* guess */
-#define HEVC_KBPS 3000                  /* guess */
+#elif defined(PLATFORM_RGDS)            /* RK3566, 4 A55, at up to 2 GHz. Before GKD, which it defines too. */
+/* Measured: H.264 1080 clean at 61 % of the CPU; HEVC 720 clean at 42 %, 1080
+ * loses 0.8 % and is uneven (82 %); 10-bit HEVC 720 clean, at 80 %. 1080 at
+ * 60 fps plays by what the player leaves out, as on the A133P: with B-frames
+ * 36 pictures a second (10 Mbit/s, 64 %); without, all 60 at 12 Mbit/s (82 %)
+ * and 30 at 20 (74 %). */
+#define H264_60 1080
+#define H264_60_KBPS 20500
+#define H264 1080
+#define HEVC 720
+#define H264_KBPS 12000                 /* guess: 10000 measured */
+#define HEVC_KBPS 5000                  /* guess at 720: 2400 measured */
 #elif defined(PLATFORM_GKD)             /* RK3576S1, 4 A72 + 4 A53 */
 /* Measured: 1080 clean in H.264 (12 % of the CPU) and in HEVC (15 %), 10-bit
  * HEVC 720 too (13 %). Its limit was not found: nothing over 1080 was tried. */
@@ -65,7 +72,7 @@
 #define HEVC_KBPS 5000                  /* guess at 720: 2200 measured */
 #endif
 
-#ifndef H264_60                         /* not measured (H700, RG DS, Rotate, GKD), or no */
+#ifndef H264_60                         /* not measured (H700, Rotate, GKD), or no */
 #define H264_60 0
 #endif
 #ifndef H264_60_KBPS                    /* H264_KBPS */
