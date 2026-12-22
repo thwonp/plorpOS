@@ -57,6 +57,11 @@ typedef struct {
  * space separated list, without dots; empty means take everything). */
 /* Whether a filename is a disc image rather than a cartridge. */
 bool lib_is_disc(const char *name);
+/* A DS game cut short: the file is smaller than the used size its header names
+ * (u32 at 0x80; a trimmed dump is that size or a little more). It starts, and
+ * goes black where the missing part begins (plorpos-0spp.47). Reads one small
+ * block: for a launch, not the scan. */
+bool lib_nds_cut(const char *path);
 /* A subfolder the shelf lists as one game: true, with the disc image it
  * launches (.m3u first) in out. */
 bool lib_folder_game(const char *dirpath, char *out, size_t outsz);

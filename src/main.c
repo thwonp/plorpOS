@@ -5397,16 +5397,19 @@ static void on_cheevo_unlocked(int id)
 }
 
 /* Body kept to 20 characters: the overlay is 5/6 of the panel wide and ui_fit_text cuts with an ellipsis; the 47-character
- * sentence was cut at 34 on the Zero 28's 640 px, and the 480 px portraits fit fewer. Diatom's NOTICE: a word for the player that is not an error. Only state_compat_failed is known (a state from another
- * version of the core did not load and was rolled back; the game goes on from its start): the same overlay as the others.
- * Any other code is ignored. */
+ * sentence was cut at 34 on the Zero 28's 640 px, and the 480 px portraits fit fewer. Diatom's NOTICE: a word for the player that is not an error. state_compat_failed: a state from another
+ * version of the core did not load and was rolled back; the game goes on from its start. state_kept: the core refused the
+ * state (a DS game's, after its BIOS files were added or removed), and the next save keeps it beside the new one
+ * (plorpos-0spp.53). The same overlay as the others. Any other code is ignored. */
 static void on_notice(const char *code)
 {
 	char p[CFG_STR * 2];
 
-	if (strcmp(code, "state_compat_failed")) return;
+	bool kept = !strcmp(code, "state_kept");
+
+	if (!kept && strcmp(code, "state_compat_failed")) return;
 	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
-	if (notice_render("Save state", "Old state not loaded", p))
+	if (notice_render("Save state", kept ? "Not loaded, but kept" : "Old state not loaded", p))
 		plat_resident_line("OVERLAY\tpath=%s\tms=3500", p);
 }
 
@@ -24010,8 +24013,10 @@ static void checkpoint_game(app *a)
 	plat_resident_line("SAVE\tpath=%s", sp);
 	slot_preview_path(a, o, &sv->list.items[sv->cursor], SLOT_AUTO,
 	                  pp, sizeof pp);
-	copy_file(plat_resident_last_preview(), pp);
+	/* The picture after the state: Diatom may move the old one away with its
+	 * own state first (plorpos-0spp.53). */
 	plat_resident_saved(sp, 3000);
+	copy_file(plat_resident_last_preview(), pp);
 }
 
 /* END PolyForm-Noncommercial-1.0.0 */
@@ -24633,7 +24638,9 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 				plat_resident_line("SAVE\tpath=%s", sp);
 				/* The paused frame is what the save holds, and Diatom already
 				 * wrote it as the pause preview: copy it beside the state so
-				 * the strip can show what is inside the slot. */
+				 * the strip can show what is inside the slot. After SAVED, as
+				 * in checkpoint_game; the game waits for the save anyway. */
+				plat_resident_saved(sp, 3000);
 				slot_preview_path(a, o, &sv->list.items[sv->cursor],
 				                  slot, pp, sizeof pp);
 				copy_file(plat_resident_last_preview(), pp);
@@ -26169,6 +26176,14 @@ static void launch_one(app *a)
 			         dot ? (int)(dot - romfile) : (int)strlen(romfile), romfile);
 			if (access(srm, F_OK) != 0) copy_file(brm, srm);
 		}
+	}
+
+	/* A DS game cut short in the copy: said, and started all the same. */
+	if (is_nds_tag(s->tag) && lib_nds_cut(rom)) {
+		wait_panel(a, v->list.items[v->cursor].title, "The file is incomplete");
+		SDL_Delay(2200);
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
 	}
 
 	/* Native PICO-8 with no pico8_64 is said, the same way, rather than
@@ -29092,7 +29107,6 @@ static menu_result qs_key(app *a, void *ctx, in_button key, int sel)
 		if (row == GM_LOAD && armed != row) { q->armed = row; return MENU_STAY; }
 		qs_auto_paths(a, st, sizeof st, pv, sizeof pv);
 		if (row == GM_SAVE) {
-			unlink(pv);   /* before the line: never after Diatom's new one */
 			plat_resident_line("SAVE\tpath=%s\tpreview=%s", st, pv);
 		} else {
 			plat_resident_line("LOAD\tpath=%s", st);
@@ -30079,7 +30093,8 @@ int main(int argc, char *argv[])
 
 	/* Dev instrumentation, same standing as --shot: launch one game with no
 	 * buttons pressed, so the resident path can be exercised over adb with
-	 * nobody holding the device. TORTOS_AUTOLAUNCH="TAG<tab>rom-filename";
+	 * nobody holding the device. TORTOS_AUTOLAUNCH="TAG<tab>rom-filename"
+	 * (or its path under the shelf's folder: "PS<tab>FF7/FF7.m3u");
 	 * pair with TORTOS_AUTOSTOP_S to end the game on a clock. */
 	{
 		const char *auto_spec = getenv("TORTOS_AUTOLAUNCH");
@@ -30094,7 +30109,7 @@ int main(int argc, char *argv[])
 				for (gi = 0; gi < a.view[si].list.count; gi++) {
 					const char *b = strrchr(a.view[si].list.items[gi].file, '/');
 					b = b ? b + 1 : a.view[si].list.items[gi].file;
-					if (strcmp(b, file) == 0) {
+					if (strcmp(b, file) == 0 || strcmp(a.view[si].list.items[gi].file, file) == 0) {
 						a.sys_cursor = si;
 						a.view[si].cursor = gi;
 						found = 1;

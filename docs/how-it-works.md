@@ -121,6 +121,12 @@ boot: card assets      1181 ms    641 ms
   a big state well inside the stop timeout on a slow card. States written
   before (format 1, raw) still load. An older Diatom cannot read format 2, so
   going back to an older release loses the resume points.
+- **A state the core refuses is kept.** A DS state only resumes with the BIOS
+  setup it was made with (`bios7.bin`, `bios9.bin` present or not), so adding
+  or removing those files starts the game from the beginning, with a notice.
+  The next save moves the old state to `<state>.kept` (its picture to
+  `.bmp.kept`); change the files back and it loads again, and the two change
+  places. One kept file per state.
 - States are keyed on the system's `Roms/` folder; battery `.srm` files are
   named after the ROM, in `Saves/<Roms folder>/`, beside the core's own files
   (memory cards, `fbneo/`). Same title on two shelves = two saves. The

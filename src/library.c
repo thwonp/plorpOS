@@ -60,6 +60,24 @@ bool lib_is_disc(const char *name)
 	return false;
 }
 
+bool lib_nds_cut(const char *path)
+{
+	unsigned char h[0x84];
+	struct stat st;
+	uint32_t used;
+	FILE *f = fopen(path, "rb");
+	bool cut = false;
+
+	if (!f) return false;
+	if (fread(h, 1, sizeof h, f) == sizeof h && fstat(fileno(f), &st) == 0) {
+		used = h[0x80] | h[0x81] << 8 | h[0x82] << 16 | (uint32_t)h[0x83] << 24;
+		/* 512 MB is the largest card: more is no size at all. */
+		cut = used <= 512u << 20 && (uint64_t)st.st_size < used;
+	}
+	fclose(f);
+	return cut;
+}
+
 static int disc_rank(const char *name)
 {
 	const char *ext = ext_of(name);

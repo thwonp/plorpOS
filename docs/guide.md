@@ -466,6 +466,12 @@ Hotkeys**).
   Stick** picks the left; always on, hides after 2 s still; **R Stick Click**
   taps), or the d-pad (bind **Stylus Mode** and **Stylus Tap**).
 - No rewind, except on the GKD and RG Rotate. Save states work.
+- Adding or removing the DS BIOS files makes a game start from the beginning:
+  its save states need the setup they were made with. They are kept, and load
+  again when the files are put back as they were. In-game saves are not
+  affected.
+- "The file is incomplete" before a game: the `.nds` was cut short. It starts,
+  but stops working later; copy it again.
 - Which layouts, Display options and stylus your device has: its install
   guide.
 
