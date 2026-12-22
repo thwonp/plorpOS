@@ -993,9 +993,11 @@ static void mpv_setup(void)
  *    that every second one is shown (20 Mbit/s: 47 a second, unevenly, or 30);
  *  - eight pictures decoded ahead (25 MB), for the scenes that take longer;
  *  - pictures handed to the PowerVR through a buffer: a third less work.
+ * The RG DS's four A55s need the same (2026-12-22): 20 uneven pictures a second
+ * without it and 36 with, or 42 and all 60 without B-frames.
  * The H700 has the same cores but was not measured. Asked before the decoder
  * starts; anything lighter is left as it was. */
-#if (defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE)) || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS)
+#if (defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE)) || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS) || defined(PLATFORM_RGDS)
 #define FOUR_A53 1
 #else
 #define FOUR_A53 0
