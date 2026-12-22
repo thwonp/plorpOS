@@ -1,8 +1,9 @@
 #!/bin/bash
 # Build the libraries the video player is linked with (plorpos-b94k.2): libmpv 0.42.0 and, under it, FFmpeg 8.1.4,
 # libass, libplacebo, dav1d, Mbed TLS and the font libraries - all static, LGPL or freer, nothing GPL or nonfree
-# (THIRD-PARTY-LICENSES.md). From the release tarballs pinned below, unmodified but for one number in mpv, in the launcher's toolchain
-# (GCC 10, glibc 2.31) plus meson (mk/toolchain-video.Dockerfile). One A53 build serves every port: what differs
+# (THIRD-PARTY-LICENSES.md). From the release tarballs pinned below, unmodified but for one number and one
+# option (mk/mpv-thin.patch) in mpv, in the launcher's toolchain (GCC 10, glibc 2.31) plus meson
+# (mk/toolchain-video.Dockerfile). One A53 build serves every port: what differs
 # between them - SDL2, ALSA, GLES - is the device's own and shared.
 #
 #   mk/build-video-libs.sh            -> vendor/video/aarch64, for `make PLATFORM=...` (mk/cross.mk, plorpos-video)
@@ -14,6 +15,7 @@
 # Where there is no docker, unpack the image's filesystem and run the second half in it:
 #   ARCH=aarch64 WORK=/dir INNER=1 bash mk/build-video-libs.sh    (WORK holds dl/, and alsa/ from the sysroot)
 set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
 
 if [ -z "${INNER:-}" ]; then
 	ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -64,7 +66,8 @@ if [ -z "${INNER:-}" ]; then
 	docker image inspect $IMAGE >/dev/null 2>&1 ||
 		docker build -q -t $IMAGE -f "$ROOT/mk/toolchain-video.Dockerfile" "$ROOT/mk" >/dev/null
 	docker run --rm -e INNER=1 -e ARCH="$ARCH" -e WORK=/w -e JOBS="${JOBS:-}" -v "$WORK:/w:z" \
-		-v "$ROOT/mk/build-video-libs.sh:/build.sh:ro,z" $IMAGE bash /build.sh
+		-v "$ROOT/mk/build-video-libs.sh:/build.sh:ro,z" -v "$ROOT/mk/mpv-thin.patch:/mpv-thin.patch:ro,z" \
+		$IMAGE bash /build.sh
 	rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"
 	cp -r "$WORK/out-$ARCH" "$OUT"
 	echo "  built  vendor/video/$ARCH ($(du -sh "$OUT" | cut -f1))"
@@ -169,6 +172,8 @@ step libplacebo b_libplacebo
 # picture stands still for 6 s and more meanwhile. From 1 s back instead.
 sed -i 's/^            pts -= 10\.0;$/            pts -= 1.0;/' "$S/mpv-0.42.0/player/loadfile.c"
 grep -q '^            pts -= 1\.0;$' "$S/mpv-0.42.0/player/loadfile.c" || { echo "!! mpv: the line to change is gone" >&2; exit 1; }
+# 1080p at 60 fps on four A53 cores: see the patch.
+patch -s -p1 -d "$S/mpv-0.42.0" < "$HERE/mpv-thin.patch"
 # gpl=false: mpv's LGPL 2.1 or later build.
 step mpv mes mpv-0.42.0 -Dauto_features=disabled -Dgpl=false -Dcplayer=false -Dlibmpv=true -Dbuild-date=false \
 	-Dgl=enabled -Dplain-gl=enabled -Dalsa=enabled -Dzlib=enabled -Diconv=enabled

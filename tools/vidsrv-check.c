@@ -24,8 +24,8 @@ static int fails, runs;
 
 /* Never, so that a download is seen to take no notice of it; and a device
  * whose limit is 720 lines. */
-static vid_caps_t DEV = { 640, 480, 1500, 720, 480, 8000, 3000 }, ANY = { 640, 480, 1500, VN_NO_LIMIT, VN_NO_LIMIT, 8000, 3000 };
-static vid_caps_t ALWAYS = { 640, 480, 1500, 0, 0, 8000, 3000 };
+static vid_caps_t DEV = { 640, 480, 1500, 720, 480, 8000, 3000, 0, 0 }, ANY = { 640, 480, 1500, VN_NO_LIMIT, VN_NO_LIMIT, 8000, 3000, 0, 0 };
+static vid_caps_t ALWAYS = { 640, 480, 1500, 0, 0, 8000, 3000, 0, 0 };
 static const vid_caps_t *g_caps = &ALWAYS;
 const vid_caps_t *vid_caps(void) { return g_caps; }
 const vid_caps_t *vid_caps_device(void) { return &DEV; }

@@ -53,12 +53,23 @@
 #else                                   /* A133P, 4 A53 at 1.8 GHz: Brick, Brick Pro, Zero 40, Zero 28 */
 /* Measured on the Brick Pro: H.264 1080 clean at 55 % of the CPU; HEVC 720
  * clean at 30 %, 1080 drops 0.8 to 1.5 %; 10-bit HEVC 720 borderline, and only
- * once converted to 8. Inferred, not measured, for the Zero 40 and Zero 28:
- * the same chip. */
+ * once converted to 8. H.264 1080 at 60 fps plays by what the player leaves
+ * out, lighten() in video/player.c: with B-frames 32 to 37 pictures a second
+ * (10 to 16 Mbit/s, 55 to 66 %); without, all 60 at 12 Mbit/s (86 %) and 30 at
+ * 20 (72 %). Inferred, not measured, for the Zero 40 and Zero 28: the same chip. */
+#define H264_60 1080
+#define H264_60_KBPS 20500
 #define H264 1080
 #define HEVC 720
 #define H264_KBPS 12000                 /* guess: 10000 measured */
 #define HEVC_KBPS 5000                  /* guess at 720: 2200 measured */
+#endif
+
+#ifndef H264_60                         /* not measured (H700, RG DS, Rotate, GKD), or no */
+#define H264_60 0
+#endif
+#ifndef H264_60_KBPS                    /* H264_KBPS */
+#define H264_60_KBPS 0
 #endif
 
 /* Converted Quality: a 16:9 box, whatever the panel, and its bit rate - never
@@ -94,6 +105,8 @@ const vid_caps_t *vid_caps_device(void)
 	c.hevc_h = HEVC;
 	c.h264_kbps = H264_KBPS;
 	c.hevc_kbps = HEVC_KBPS;
+	c.h264_60_h = H264_60;
+	c.h264_60_kbps = H264_60_KBPS;
 	return &c;
 }
 
