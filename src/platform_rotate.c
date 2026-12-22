@@ -726,6 +726,16 @@ gesture gesture_read(void)
 	return out;
 }
 
+bool plat_pad_init(void) { return plat_input_init(); }
+
+/* sys_read too: Menu + Volume makes that Menu a chord. */
+void plat_pad_poll(in_state *st)
+{
+	memset(st->pressed, 0, sizeof st->pressed);
+	pad_read(st);
+	sys_read(st);
+}
+
 void plat_input_poll(in_state *st)
 {
 	SDL_Event e;

@@ -72,6 +72,7 @@ stage() {
 		{ echo "no vendor/portmaster/PortMaster.zip; run mk/fetch-vendor.sh" >&2; exit 1; }
 	cp "$ROOT/vendor/portmaster/PortMaster.zip" "$S/rotate/portmaster/"
 	for f in muse musectl btplayer; do cp "$B/$f" "$S/"; done
+	plorpos_video "$S" "$B"
 	# The Rotate's own shelves (config/systems-rotate.cfg) after everyone's.
 	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" > "$S/systems.cfg"
 	# Its own cores first (vendor/cores-rotate). PokeDaisy DS is no shelf's core

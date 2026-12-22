@@ -213,6 +213,11 @@ for arg in "$@"; do
 	echo "  md5   launcher $(md5sum "$P/tortos.elf" 2>/dev/null | cut -d' ' -f1)   diatom $(md5sum "$P/diatom" 2>/dev/null | cut -d' ' -f1)   muse $(md5sum "$P/muse" 2>/dev/null | cut -d' ' -f1)"
 	if [ "$PORT" = nano ]; then ok "skipped: launcher check (Nano is out of scope, not laid out like a regular payload)"
 	else [ -f "$P/tortos.elf" ] && ok "launcher tortos.elf present" || bad "no launcher plorpOS/tortos.elf"; fi
+	# The video player and its libraries' licence texts, on the same ports as the three cores above (plorpos-b94k.2).
+	if [ $WANT3 = 1 ]; then
+		[ -f "$P/plorpos-video" ] && ok "video player present" || bad "no video player plorpOS/plorpos-video"
+		[ -f "$P/LICENSES/video/COPYING.LGPLv3" ] && ok "video player licence texts" || bad "no plorpOS/LICENSES/video (LGPL texts)"
+	else [ -f "$P/plorpos-video" ] && bad "video player shipped on $PORT" || ok "no video player (correct)"; fi
 	if [ "$PORT" != miyoominiflip ] && [ "$PORT" != nano ]; then
 		for f in tailscaled syncthing; do [ -f "$P/$f" ] && ok "$f present" || bad "$f missing"; done
 	fi

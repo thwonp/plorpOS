@@ -101,6 +101,7 @@ mkdir -p "$P/cards" "$P/cores" "$P/res/web" \
 cp "$B/tortos.elf" "$P/"
 cp "$ROOT/sd/tortos/folder-move.sh" "$P/"   # TortOS/ -> plorpOS/ on an updated card (plorpos-nzi)
 cp "$B/muse" "$P/"                        # the audio player's engine; Muse cannot play without it
+plorpos_video "$P" "$B"
 if [ "$PLATFORM" = gkd ]; then
 	cp "$B/musectl" "$P/"
 	cp "$ROOT/sd/gkd/launch.sh" "$P/"

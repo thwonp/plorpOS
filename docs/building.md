@@ -15,6 +15,7 @@ port: `VERSION` in the Makefile.
 ```sh
 make toolchain                  # tortos-toolchain image (mk/toolchain.Dockerfile)
 make vendor                     # fetched cores, hash-pinned, + PortMaster.zip -> vendor/
+mk/build-video-libs.sh          # libmpv and FFmpeg for the video player -> vendor/video/ (needs sysroot-h700; not for the Flip or Nano)
 ```
 
 ## Cores every aarch64 card ships

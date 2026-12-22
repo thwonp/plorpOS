@@ -19,7 +19,8 @@ for c in arq_n64 flycastrophe ppsspp dsperate pokedaisy_ds; do
 	echo "core $c" >"$P/cores/${c}_libretro.so"; cp "$P/cores/${c}_libretro.so" "$V/cores-brick/"
 done
 printf 'sys|Nintendo 64|arq_n64\nsys|Dreamcast|flycastrophe\nsys|PSP|ppsspp\n' | awk -F'|' '{print $1"|"$2"|x|"$3}' >"$P/systems.cfg"
-for f in tortos.elf diatom tailscaled syncthing; do echo "$f" >"$P/$f"; done
+for f in tortos.elf diatom tailscaled syncthing plorpos-video; do echo "$f" >"$P/$f"; done
+mkdir -p "$P/LICENSES/video"; echo LGPL >"$P/LICENSES/video/COPYING.LGPLv3"
 for f in compat.ini font_atlas.zim ppge_atlas.zim gamecontrollerdb.txt flash0/f lang/l shaders/s; do echo "$f" >"$V/ppsspp-assets/$f"; done
 mkdir -p "$C/Bios"; cp -r "$V/ppsspp-assets" "$C/Bios/PPSSPP"
 mkdir -p "$P/lib" "$P/lib32"; echo "libSDL2 SDL_PANEL_CCW" >"$P/lib/libSDL2-2.0.so.0"; echo "libSDL2 SDL_PANEL_CCW 32" >"$P/lib32/libSDL2-2.0.so.0"
@@ -56,6 +57,9 @@ echo "rebuilt" >"$P/zero40/portmaster/pmtools.squashfs"
 expect 1 "zero40 with a rebuilt pmtools.squashfs fails" "$CHK" zero40="$C"
 echo "pmtools pinned" >"$P/zero40/portmaster/pmtools.squashfs"
 expect 0 "zero40 restored passes" "$CHK" zero40="$C"
+mv "$P/plorpos-video" "$T/pv"
+expect 1 "dropped video player fails" "$CHK" h700="$C"
+mv "$T/pv" "$P/plorpos-video"
 sed -i '/Dreamcast/d' "$P/systems.cfg"
 expect 1 "dropped shelf fails" "$CHK" h700="$C"
 rm -rf "$T/rc/vendor"; unset SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS SHA_SDL_H700 SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08

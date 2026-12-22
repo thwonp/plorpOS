@@ -38,6 +38,17 @@ plorpos_unzip() {
 	chmod +x "$1/unzip"
 }
 
+# The video player from build folder $2 into plorpOS folder $1, with the licence
+# texts of what is linked into it (THIRD-PARTY-LICENSES.md). Not on the Flip or
+# the Nano.
+plorpos_video() {
+	[ -f "$2/plorpos-video" ] || { echo "no $2/plorpos-video; run mk/build-video-libs.sh, then make" >&2; exit 1; }
+	cp "$2/plorpos-video" "$1/"
+	chmod +x "$1/plorpos-video"
+	mkdir -p "$1/LICENSES/video"
+	cp "$ROOT/vendor/video/aarch64/licenses/"* "$1/LICENSES/video/"
+}
+
 plorpos_files() {
 	_p=$1 _dirs=$2 _extra=${3:-}
 	mkdir -p "$_p/cards" "$_p/cores" "$_p/res/web" "$_p/shaders"

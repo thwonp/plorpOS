@@ -100,7 +100,7 @@ case $MODE in muse|all)
 	done
 	for t in COPYING.LGPLv3 COPYING.GPLv3 LICENSE.mbedtls; do adb push "$LIB/$t" "$CARD/plorpOS/lib/" > /dev/null; done
 	adb shell "rm -f $CARD/plorpOS/lib/COPYING.LGPLv2.1"   # FFmpeg is LGPL 3 now (7ni.1)
-	for f in muse musectl btplayer pico8sdl.so; do
+	for f in muse musectl btplayer pico8sdl.so plorpos-video; do
 		adb push "$ROOT/build/h700/$f" "$CARD/plorpOS/$f.new" > /dev/null
 		adb shell "chmod +x $CARD/plorpOS/$f.new && mv -f $CARD/plorpOS/$f.new $CARD/plorpOS/$f"
 	done

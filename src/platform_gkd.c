@@ -1605,6 +1605,20 @@ static void swap_tick(void)
 }
 #endif
 
+bool plat_pad_init(void) { return plat_input_init() && fd_pad >= 0; }
+
+void plat_pad_poll(in_state *st)
+{
+	memset(st->pressed, 0, sizeof st->pressed);
+#ifdef PLATFORM_RGDS
+	if (anb_pulse) { set_btn(st, IN_MENU, false); anb_pulse = false; }
+	swap_req = false;                /* Anbernic + Home: the launcher's to do */
+#endif
+	pad_read(st);
+	keys_read(st);
+	menu_filter(st);
+}
+
 void plat_input_poll(in_state *st)
 {
 #ifdef PLATFORM_RGDS

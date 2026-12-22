@@ -53,6 +53,14 @@ else
 all: build/tortos.elf
 endif
 
+# The video player beside them (plorpos-b94k.2), on all but the Flip and the
+# Nano: too little machine for it.
+ifeq ($(filter miyoo nano,$(PLATFORM)),)
+VIDEO_OUT := $(if $(filter brick,$(PLATFORM)),build,build/$(PLATFORM))
+VIDEO_SYSROOT := sysroot$(if $(filter brick zero40 zero28,$(PLATFORM)),,-$(PLATFORM))
+all: $(VIDEO_OUT)/plorpos-video
+endif
+
 # Everything offline, in one command. There was no umbrella target: every check
 # had to be remembered by name, which is a suite in the same sense that a list
 # of good intentions is a plan. A check nobody runs is a check that does not
@@ -426,6 +434,16 @@ build/rotate/muse build/rotate/musectl build/rotate/btplayer build/rotate/pico8s
 	docker run --rm -v $(CURDIR):/work -w /work $(IMAGE) \
 		make -f mk/cross.mk PLATFORM=rotate BUILD=build/rotate SYSROOT=/work/sysroot-rotate \
 		build/rotate/muse build/rotate/musectl build/rotate/btplayer build/rotate/pico8sdl.so
+
+# The video player, one rule for every port that has it.
+ifdef VIDEO_OUT
+$(VIDEO_OUT)/plorpos-video: $(wildcard src/*.c src/*.h src/video/*.c src/video/*.h) mk/cross.mk $(VIDEO_OUT)/ss_creds.h
+	@[ -f vendor/video/aarch64/link.txt ] || { \
+		echo "no libmpv for the video player; run: mk/build-video-libs.sh" >&2; exit 1; }
+	docker run --rm -e SS_DEVID -e SS_DEVPASS -v $(CURDIR):/work -w /work $(IMAGE) \
+		make -j4 -f mk/cross.mk PLATFORM=$(PLATFORM) BUILD=$(VIDEO_OUT) SYSROOT=/work/$(VIDEO_SYSROOT) \
+		VERSION=$(VERSION) $@
+endif
 
 # The RG Nano (plorpos-ggv): FunKey's SDK and FFmpeg from mk/fetch-nano-sdk.sh,
 # no device needed. Its own makefile, mk/nano.mk - nothing of cross.mk applies.
@@ -1080,10 +1098,16 @@ build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.
 # Podcast feeds and OPML (plorpos-7ni.2): the reader's edge cases.
 # Video (plorpos-b94k): names and headers, the card's library on a card made
 # in /tmp, and what the screens and the player's files say.
-check-video: build-native/vidname-check build-native/vidlocal-check build-native/vidui-check
+check-video: build-native/vidname-check build-native/vidlocal-check build-native/vidui-check build-native/video-check
 	@./build-native/vidname-check
 	@./build-native/vidlocal-check
 	@./build-native/vidui-check
+	@./build-native/video-check
+
+build-native/video-check: tools/video-check.c src/video/session.c src/video/osd.c src/video/audio.c src/video/player.h src/vidrun.c src/vidrun.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/video-check.c \
+	      src/video/session.c src/video/osd.c src/video/audio.c src/vidrun.c -lm
 
 build-native/vidname-check: tools/vidname-check.c src/vidname.c src/vidname.h FORCE
 	@mkdir -p build-native

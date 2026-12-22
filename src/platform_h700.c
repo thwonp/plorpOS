@@ -632,6 +632,14 @@ bool plat_lid_opened(void)
 
 static void bl_resume_retry(void);
 
+bool plat_pad_init(void) { return plat_input_init(); }
+
+void plat_pad_poll(in_state *st)
+{
+	memset(st->pressed, 0, sizeof st->pressed);
+	pad_read(st);
+}
+
 void plat_input_poll(in_state *st)
 {
 	SDL_Event e;
