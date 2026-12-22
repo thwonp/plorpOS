@@ -26795,8 +26795,21 @@ static void launch_one(app *a)
 		/* No emulator can run in this process: the service is asked for again
 		 * and the player told. */
 		pd_game_service_start();
-		wait_panel(a, v->list.items[v->cursor].title, "The game could not start");
-		SDL_Delay(1800);
+		if (!pd_game_service_up()) {
+			/* Its process never came: seen on an Android 12 handheld, for
+			 * every game, until the app was installed again. */
+			menu_row why[4] = { MENU_NOTE("Android did not start the emulator."),
+			                    MENU_NOTE("Restart the device if this stays."),
+			                    MENU_RULE, MENU_NOTE("A: OK") };
+
+			fprintf(stderr, "launch: no :game process\n");
+			plat_input_flush();
+			memset(&a->in, 0, sizeof a->in);
+			note_panel(a, v->list.items[v->cursor].title, why, 4);
+		} else {
+			wait_panel(a, v->list.items[v->cursor].title, "The game could not start");
+			SDL_Delay(1800);
+		}
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
 #else
