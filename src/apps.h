@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The Android apps installed beside plorpDroid, for the Apps shelf. The app
+/* The Android apps installed beside plorp, for the Apps shelf. The app
  * writes PD_FILES/apps/apps.tsv - component, label, icon file, system app 0/1 -
  * and pd_apps_generation() says when it did. Android only. */
 #ifndef TORTOS_APPS_H

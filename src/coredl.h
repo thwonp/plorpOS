@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Emulator cores as downloads: an app package cannot hold them all, and what
  * it holds cannot be removed. res/manifest.tsv pins each core's version, size
- * and SHA-256 (plorpDroid's cores/manifest.tsv):
+ * and SHA-256 (plorp's cores/manifest.tsv):
  *
  *   base <TAB> URL/
  *   id file version url size sha256 license source commit     (tab-separated)

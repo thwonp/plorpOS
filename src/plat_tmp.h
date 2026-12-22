@@ -5,7 +5,7 @@
 #define PLAT_TMP_H
 #ifndef PLAT_TMP
 #if defined(PLATFORM_ANDROID)
-#define PLAT_TMP "/data/data/com.plorpdroid.android/files/run"
+#define PLAT_TMP "/data/data/com.plorp.android/files/run"
 #else
 #define PLAT_TMP "/tmp"
 #endif

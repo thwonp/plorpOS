@@ -25995,7 +25995,7 @@ static void whats_new(app *a)
 	int n = 0, nn = 0, page, per, pages, i, id, w;
 
 #if defined(PLATFORM_ANDROID)
-	return;   /* plorpOS's notes, not plorpDroid's */
+	return;   /* plorpOS's notes, not plorp's */
 #endif
 	if (!a->running || getenv("TORTOS_AUTOLAUNCH")) return;
 	snprintf(path, sizeof path, "%s/RELEASE-NOTES.txt", P_ROOT);
@@ -30333,7 +30333,7 @@ static void android_begin(app *a)
 	pd_apps_refresh();
 }
 
-/* The Home button, when plorpDroid is the home app: everything open closes and
+/* The Home button, when plorp is the home app: everything open closes and
  * the systems row is next. Menus by g_menu_closing, Muse+ by the SELECT that
  * closes it. Not over a paused game, whose menu stays; and not for longer than
  * a moment, for a screen that answers to neither. */

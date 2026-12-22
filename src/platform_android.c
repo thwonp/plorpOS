@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* An Android app (github.com/thwonp/plorpDroid): the launcher is libmain.so
+/* An Android app (github.com/thwonp/plorp): the launcher is libmain.so
  * inside an SDLActivity, and this file is its device. What the other device
  * files read from the kernel comes from SDL (video, pads, fingers) and from
  * the app through pd_bridge.h (battery, the game's surface, the screen).
@@ -20,8 +20,8 @@
 
 #include "pd_bridge.h"
 
-#define PD_FILES "/data/data/com.plorpdroid.android/files"
-#define PD_CARD  "/storage/emulated/0/plorpDroid"
+#define PD_FILES "/data/data/com.plorp.android/files"
+#define PD_CARD  "/storage/emulated/0/plorp"
 
 /* The app sets the TORTOS_ variables; these are the same places. */
 const char *P_ROOT     = PD_FILES "/res";
@@ -72,7 +72,7 @@ bool plat_video_init(void)
 		 * the phone: PD_SIZE=1080x2400 with --shot. */
 		if (getenv("PD_SIZE") && sscanf(getenv("PD_SIZE"), "%dx%d", &w, &h) == 2) flags = SDL_WINDOW_HIDDEN;
 #endif
-		win = SDL_CreateWindow("plorpDroid", 0, 0, w, h, flags);
+		win = SDL_CreateWindow("plorp", 0, 0, w, h, flags);
 	}
 	if (!win) {
 		fprintf(stderr, "window: %s\n", SDL_GetError());

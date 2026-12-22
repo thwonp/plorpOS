@@ -167,7 +167,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	}
 
 #if defined(PLATFORM_ANDROID)
-	*heading = "plorpDroid";
+	*heading = "plorp";
 #else
 	*heading = "plorpOS";
 #endif

@@ -300,7 +300,7 @@ typedef struct {
 #if defined(PLATFORM_ANDROID)
 	bool apps;               /* that shelf is Apps: Sort By and Hidden Apps */
 	int  hidden_apps;        /* how many are hidden */
-	bool home_app;           /* plorpDroid is the home app */
+	bool home_app;           /* plorp is the home app */
 #endif
 	bool muse;               /* or Muse's; see SM_MUSE_ROWS */
 	bool muse_books;         /* and it shows books rather than music */
