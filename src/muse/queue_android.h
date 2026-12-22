@@ -135,6 +135,8 @@ static int list_gapless(void)
 	int k = L.gapless && !L.book ? list_after(true) : -1;
 
 	if (k < 0 || access(L.e[k].path, R_OK) != 0) return -1;      /* a stream has a gap */
+	/* Round to the start is the launcher's while it answers: shuffle shuffles again. */
+	if (g_client && k <= L.cur && !L.one) return -1;
 	snprintf(g_next, sizeof g_next, "%s", L.e[k].path);
 	g_next_rg = S.rg_mode;
 	g_next_rgf[0] = '\0';
