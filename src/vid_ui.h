@@ -601,6 +601,7 @@ static bool vid_tick(void *ctx)
 
 	(void)ctx;
 	muse_poll();
+	cpu_gov_follow(true);                /* a menu over it sets the shelf's, Muse's powersave */
 #if defined(PLATFORM_RGDS)
 	plat_rgds_child_tick();
 	muse_panel_game_tick(vid_tick_sec);
