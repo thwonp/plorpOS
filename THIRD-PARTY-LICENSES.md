@@ -174,7 +174,7 @@ JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later).
 ## Flycastrophe (`flycastrophe_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
-https://github.com/Helaas/Flycastrophe, 0.4.0 (commit 61993940663b48b0367fa481515d39be49ca319d, no tag), Flycast's libretro
+https://github.com/Helaas/Flycastrophe, main of 2026-12-20 (commit 9ad3d78639d608779a94e90aae7d337e375525c1, after 0.4.0, no tag), Flycast's libretro
 core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Built from that commit by
 `mk/build-flycastrophe-core.sh` with two patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
 frontend sets only the first controller port; `mk/patches/flycastrophe-cache-userdata.patch`: the code cache goes to the
