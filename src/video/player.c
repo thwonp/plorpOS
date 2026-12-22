@@ -575,15 +575,16 @@ static void sound_tick(void)
 #ifndef PLAT_PIPEWIRE
 	/* What is open, said when it is; one that will not open is asked again:
 	 * a headset may still be coming up, or its PCM held by the last user.
-	 * Seldom after a while: bluealsa logs each try, on the card. */
+	 * Seldom after a while: bluealsa logs each try, on the card. A file still
+	 * loading has no output at all: no try, and looked at again at once. */
 	if (!snd.open && ms_now() >= snd.t_try) {
 		char *ao = mpv_get_property_string(mpv, "current-ao");
 		bool null = !ao || !strcmp(ao, "null");
 
 		if (null == snd.none) { snd.open = true; vp_sink_now(snd.none ? NULL : snd.raw); }
 		else if (ao && !snd.none) mpv_command_string(mpv, "ao-reload");
+		snd.t_try = ms_now() + (snd.none ? 0 : !ao ? 100 : ++snd.tries < 10 ? 500 : 10000);
 		mpv_free(ao);
-		snd.t_try = ms_now() + (snd.none ? 0 : ++snd.tries < 10 ? 500 : 10000);
 	}
 #endif
 }
