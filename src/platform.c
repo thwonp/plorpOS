@@ -1089,8 +1089,16 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			if (c == RUN_CONTINUE) {
 				/* Muse may have started or stopped in the menu: said before
 				 * the game makes a sound, as game_menu does. */
+#if defined(PLATFORM_GKD)
+				/* pactl gets no answer about a stopped stream: said first it
+				 * held the way back for its 30 s. A port may be heard for the
+				 * 30 ms it takes now (plorpos-b94k.23). */
+				group_kill(pid, SIGCONT);
+				if (on_tick) child_quiet(pid, on_tick(ctx));
+#else
 				if (on_tick) child_quiet(pid, on_tick(ctx));
 				group_kill(pid, SIGCONT);
+#endif
 			}
 			else if (c == RUN_RESET) {
 				run_end(pid);
