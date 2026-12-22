@@ -145,7 +145,7 @@ int main(void)
 	snprintf(p, sizeof p, "%s/m3.tsv", dir);
 	put(p, "ppsspp-assets\tppsspp-assets.zip\t1\tx\t3\tba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n");
 	OK(coredl_load(p, NULL, cores, dir) == 1);
-	snprintf(p, sizeof p, "%s/ppsspp-assets.zip.sha256", cores);
+	snprintf(p, sizeof p, "%s/.ppsspp-assets.zip.sha256", dir);   /* on the card, with them */
 	put(p, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad 1\n");
 	OK(coredl_state(coredl_at(0)) == CORE_NONE);
 	snprintf(p, sizeof p, "%s/PPSSPP", dir);

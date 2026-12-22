@@ -186,6 +186,14 @@ static void core_path(const core_row *c, const char *tail, char *out, size_t n)
 	snprintf(out, n, "%s/%s%s", g_dir, c->file, tail);
 }
 
+/* What is installed: beside a core, but for files on the card with them, or a
+ * new install of the app would not know them. */
+static void rec_path(const core_row *c, char *out, size_t n)
+{
+	if (coredl_is_assets(c)) snprintf(out, n, "%s/.%s.sha256", g_bios, c->file);
+	else core_path(c, ".sha256", out, n);
+}
+
 core_state coredl_state(const core_row *c)
 {
 	char p[512], have[80] = "";
@@ -193,7 +201,7 @@ core_state coredl_state(const core_row *c)
 
 	core_path(c, "", p, sizeof p);
 	if (!coredl_is_assets(c) && access(p, R_OK) != 0) return CORE_NONE;
-	core_path(c, ".sha256", p, sizeof p);
+	rec_path(c, p, sizeof p);
 	if ((f = fopen(p, "r"))) {
 		if (!fgets(have, sizeof have, f)) have[0] = '\0';
 		fclose(f);
@@ -215,8 +223,8 @@ bool coredl_remove(const core_row *c)
 
 	const core_row *x = coredl_assets(c);
 
-	if (x) { core_path(x, ".sha256", p, sizeof p); unlink(p); }
-	core_path(c, ".sha256", p, sizeof p);
+	if (x) { rec_path(x, p, sizeof p); unlink(p); }
+	rec_path(c, p, sizeof p);
 	unlink(p);
 	core_path(c, "", p, sizeof p);
 	if (unlink(p) != 0 && errno != ENOENT) {
@@ -298,7 +306,7 @@ static void record(core_dl *d)
 	char rec[512], tmp[520];
 	FILE *f;
 
-	core_path(d->c, ".sha256", rec, sizeof rec);
+	rec_path(d->c, rec, sizeof rec);
 	snprintf(tmp, sizeof tmp, "%s.new", rec);
 	if ((f = fopen(tmp, "w"))) {
 		fprintf(f, "%s %s\n", d->c->sha256, d->c->version);
@@ -348,7 +356,7 @@ static void verify_step(core_dl *d)
 	if (ferror(h->f)) { fail(d, "The download could not be read"); return; }
 	sha256_hex(&h->s, hex);
 	if (strcmp(hex, d->c->sha256)) { fail(d, "The download was damaged"); return; }
-	core_path(d->c, ".sha256", rec, sizeof rec);
+	rec_path(d->c, rec, sizeof rec);
 	if (coredl_is_assets(d->c)) {
 		fclose(h->f);
 		free(h);
