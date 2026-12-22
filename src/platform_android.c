@@ -367,7 +367,14 @@ void plat_input_poll(in_state *st)
 			set_btn(st, (in_button)(IN_RSLEFT + i), rstick_dir[i]);
 		}
 	}
-	menu_filter(st);
+	{
+		/* Android's back gesture is a press and a release at once, both in
+		 * this poll: a tap the filter, which goes by the level, cannot see. */
+		bool tap = st->pressed[IN_MENU] && !st->down[IN_MENU];
+
+		menu_filter(st);
+		if (tap) st->pressed[IN_MENU] = true;
+	}
 }
 
 void plat_leds_off(void) { }
