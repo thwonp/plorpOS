@@ -243,6 +243,13 @@ static void event(const SDL_Event *e, in_state *st)
 		}
 		ui_redraw_now();
 		return;
+	case SDL_RENDER_DEVICE_RESET:
+		/* The GL context was lost while we were away, every texture with it:
+		 * made again as after a change of size. */
+		size_gen++;
+		fprintf(stderr, "video: GL context lost\n");
+		ui_redraw_now();
+		return;
 	case SDL_CONTROLLERDEVICEADDED:
 		pad_open(e->cdevice.which);
 		return;

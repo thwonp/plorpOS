@@ -12704,11 +12704,13 @@ static int muse_hk_build(void *ctx, menu_row *rows, int max, const char **headin
 		          ? (menu_row){ "Press L/R or directional", NULL, false }
 		          : (menu_row){ MA_LABEL[MHK_ACT[k]], v[0] ? v : "None", true };
 	}
+#if !defined(PLATFORM_ANDROID)   /* the volume keys are Android's */
 	g_mhk_row[n] = -1; rows[n++] = (menu_row){ "Global", "", false };
 	for (i = MH_VOLUP; i < MH_N; i++) {
 		g_mhk_row[n] = i;
 		rows[n++] = (menu_row){ MUSE_HK[i].label, MA_LABEL[muse_hk_get(i)], true };
 	}
+#endif
 	g_mhk_row[n] = -2; rows[n++] = (menu_row){ "Reset to Default", "", true };
 	rows[n++] = MENU_RULE;
 	rows[n++] = MENU_NOTE(g_mhk_rec != MA_NONE ? "B: cancel" : "A: set    X: clear");
