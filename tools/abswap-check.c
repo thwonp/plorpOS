@@ -45,9 +45,22 @@ static int names_button(const char *s)
 	return 0;
 }
 
+/* The literal at s as the compiler has it, near enough: \xNN is a byte. */
+static void literal(const char *s, char *out, size_t cap)
+{
+	size_t n = 0;
+
+	for (; *s && *s != '"' && n + 1 < cap; s++) {
+		if (s[0] == '\\' && s[1] == 'x' && s[2] && s[3]) { out[n++] = '\xC2'; s += 3; continue; }
+		out[n++] = *s;
+	}
+	out[n] = '\0';
+}
+
 static void sources(int argc, char **argv)
 {
-	char line[4096];
+	char line[4096], text[4096];
+	const char *first = ab_text("A: the first text");
 	int i, seen = 0;
 
 	for (i = 1; i < argc; i++) {
@@ -62,20 +75,27 @@ static void sources(int argc, char **argv)
 			for (q = strchr(line, '"'); q; q = strchr(q + 1, '"')) {
 				if (!names_button(q + 1)) continue;
 				seen++;
+				/* ab_text hands back one it has no room for as it is. */
+				literal(q + 1, text, sizeof text);
+				if (!strcmp(ab_text(text), text)) {
+					printf("  FAIL %s:%d is too long for ab_text: \"%s\"\n", argv[i], no, text);
+					fails++;
+				}
 				/* PL_MOVE_HELP is a name for its text, and the hints'
 				 * table is said where it is drawn. */
 				if (say || in || strstr(line, "#define PL_MOVE_HELP") ||
-				    strstr(line, "{ \"A Play\", IN_ACCEPT }")) break;
+				    strstr(line, "{ \"A Play\", IN_ACCEPT }")) continue;
 				printf("  FAIL %s:%d names a button without ab_text\n", argv[i], no);
 				fails++;
-				break;
 			}
 			in = say && !strchr(say, ';');
 		}
 		fclose(f);
 	}
 	ck(seen >= 20, "the texts are found at all");
-	printf("%d lines name A or B, each through ab_text\n", seen);
+	/* More than it holds, and the oldest is lost under a screen still up. */
+	ck(ab_text("A: the first text") == first, "ab_text has room for every text");
+	printf("%d texts name A or B\n", seen);
 }
 
 int main(int argc, char **argv)
@@ -107,10 +127,9 @@ int main(int argc, char **argv)
 	ck(says("L/R", "L/R") && says("MENU", "MENU") && says("Bluetooth", "Bluetooth") && says("", ""),
 	   "nothing else moves");
 	ck(ab_text(s) == ab_text("A: set    X: clear"), "a row keeps its text between frames");
+	sources(argc, argv);
 	ab_swap_set(false);
 	ck(says("A: set    X: clear", "A: set    X: clear"), "off again: as written");
-
-	sources(argc, argv);
 	if (fails) { printf("%d failed\n", fails); return 1; }
 	printf("ok\n");
 	return 0;
