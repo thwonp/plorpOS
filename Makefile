@@ -63,7 +63,7 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice check-chdread
+         check-libscan check-abswap check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice check-chdread
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -642,7 +642,17 @@ build-native/controls-check: tools/controls-check.c src/controls.c \
                             src/controls.h src/menu.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/controls-check.c src/controls.c
+	      -o $@ tools/controls-check.c src/controls.c src/abswap.c
+
+# Swap A and B in Menus (plorpos-ip8t): what a press counts as, and every
+# text that names A or B naming the button that does it.
+check-abswap: build-native/abswap-check
+	@./build-native/abswap-check $(filter-out src/btnmap.c src/gbpal.c src/hkbind.c src/abswap.c,$(wildcard src/*.c))
+
+build-native/abswap-check: tools/abswap-check.c src/abswap.c src/abswap.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/abswap-check.c src/abswap.c
 
 build-native/menu-check: tools/menu-check.c src/wifi_menu.c src/wifi.c \
                         src/sys_menu.c src/menu.c src/game_menu.c \
@@ -1025,10 +1035,10 @@ build-native/sort-check: tools/sort-check.c src/sort.h src/library.h src/stats.c
 check-bt: build-native/bt-check
 	@./build-native/bt-check
 
-build-native/bt-check: tools/bt-check.c src/bt.c src/bt.h src/bt_menu.c src/bt_menu.h FORCE
+build-native/bt-check: tools/bt-check.c src/bt.c src/bt.h src/bt_menu.c src/bt_menu.h src/abswap.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/bt-check.c src/bt.c src/bt_menu.c
+	      -o $@ tools/bt-check.c src/bt.c src/bt_menu.c src/abswap.c
 
 # Muse's view of the Music folder: the two shapes it reads, the litter a Mac
 # leaves beside every track, and where an album's cover is kept.

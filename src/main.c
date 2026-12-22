@@ -11,6 +11,7 @@
  * Wi-Fi, Bluetooth audio and play time - each one row in one menu, and none of
  * it in the way of starting a game.
  */
+#include "abswap.h"
 #include "atomic.h"
 #include "cheevos.h"
 #include "config.h"
@@ -7154,7 +7155,7 @@ static void gl_draw(app *a, const gl_list *L)
 		}
 	}
 	if (gl_moving(L))
-		ui_text(a->r, ui_font(UI_F_META), PL_MOVE_HELP, TORTOS_SCREEN_W / 2,
+		ui_text(a->r, ui_font(UI_F_META), ab_text(PL_MOVE_HELP), TORTOS_SCREEN_W / 2,
 		        TORTOS_SCREEN_H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
 	else if (L->ntabs > 0) gl_draw_footer(a, L);
 	else if (L->npbar) gl_draw_npbar(a, L);
@@ -8901,6 +8902,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		for (int d = AOUT_SPK; d <= AOUT_USB; d++) u.vlim[d] = aout_limit_pct((aout_dest)d);
 		u.sc_select = g_sc_select;
 		u.sc_hold = g_sc_hold;
+		u.ab_swap = ab_swapped();
 
 		/* The connected headset's name.
 		 *
@@ -9658,7 +9660,7 @@ static void ts_signin_screen(app *a)
 			ui_text(a->r, fm, st == TS_LOGIN ? "Approve this device in Tailscale"
 			                   : online ? "Connecting..." : "Waiting for Wi-Fi", W / 2, H / 2, 0, UI_TEXT);
 		}
-		ui_text(a->r, fs, "X: turn off   B: back", W / 2, H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
+		ui_text(a->r, fs, ab_text("X: turn off   B: back"), W / 2, H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
 		draw_chrome(a->r);
 		plat_present(a->r);
 		SDL_Delay(16);
@@ -9805,7 +9807,7 @@ static void ota_screen(app *a)
 			rows[n++] = MENU_NOTE(l1);
 		}
 		rows[n++] = MENU_RULE;
-		rows[n++] = MENU_NOTE(j.phase == OTA_STAGING ? "Please wait" : "B: cancel");
+		rows[n++] = MENU_NOTE(j.phase == OTA_STAGING ? "Please wait" : ab_text("B: cancel"));
 		if (!screen_draw_due(a, &pace, menu_fingerprint(head, rows, n, -1))) {
 			SDL_Delay(IDLE_POLL_MS);
 			continue;
@@ -10482,7 +10484,7 @@ static int art_rows(menu_row *out, const char *where, const char *counts,
 {
 	out[0] = (menu_row){ "Systems", where,  false };
 	out[1] = (menu_row){ "Art",     counts, false };
-	out[2] = (menu_row){ working ? "B to stop" : "B to close", NULL, false };
+	out[2] = (menu_row){ ab_text(working ? "B to stop" : "B to close"), NULL, false };
 	return 3;
 }
 
@@ -10669,7 +10671,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 					art_head(head, sizeof head, title, one);
 					row[0] = (menu_row){ "Box Art",
 					                     had ? "replaced" : "found", false };
-					row[1] = (menu_row){ "B to close", NULL, false };
+					row[1] = (menu_row){ ab_text("B to close"), NULL, false };
 					tick_tint(a);
 					draw_shelf(a);
 					SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
@@ -10689,7 +10691,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 
 				art_head(head, sizeof head, title, one);
 				rows[0] = (menu_row){ "Box Art", ss_run_where(), false };
-				rows[1] = (menu_row){ "B to stop", NULL, false };
+				rows[1] = (menu_row){ ab_text("B to stop"), NULL, false };
 				tick_tint(a);
 				draw_shelf(a);
 				SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
@@ -10743,7 +10745,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 			                      : p.found ? (had ? "replaced" : "found")
 			                      : had ? "not found, kept the old one"
 			                            : "not found", false };
-			rows[1] = (menu_row){ working ? "B to stop" : "B to close",
+			rows[1] = (menu_row){ ab_text(working ? "B to stop" : "B to close"),
 			                      NULL, false };
 			nrows = 2;
 		} else {
@@ -10949,11 +10951,11 @@ static void ra_sets_screen(app *a)
 		if (st == RS_DONE) {
 			snprintf(head, sizeof head, "Achievement Sets\n%s",
 			         problem ? problem : "Done");
-			rows[nrows++] = (menu_row){ "B to close", NULL, false };
+			rows[nrows++] = (menu_row){ ab_text("B to close"), NULL, false };
 		} else {
 			snprintf(head, sizeof head, "Achievement Sets\n%s",
 			         st == RS_NEXT ? "starting" : fit);
-			rows[nrows++] = (menu_row){ "B to stop", NULL, false };
+			rows[nrows++] = (menu_row){ ab_text("B to stop"), NULL, false };
 		}
 
 		plat_input_poll(&a->in);
@@ -11935,8 +11937,8 @@ static bool stats_screen(app *a)
 			rows[shown++] = MENU_RULE;
 			rows[shown++] = MENU_NOTE(detail);
 		}
-		rows[shown++] = MENU_NOTE(by_sys ? "A: go    Y: by game    L/R: window"
-		                                 : "A: go    Y: by system    L/R: window");
+		rows[shown++] = MENU_NOTE(ab_text(by_sys ? "A: go    Y: by game    L/R: window"
+		                                 : "A: go    Y: by system    L/R: window"));
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; return false; }
@@ -12581,7 +12583,7 @@ static int muse_hk_build(void *ctx, menu_row *rows, int max, const char **headin
 	}
 	g_mhk_row[n] = -2; rows[n++] = (menu_row){ "Reset to Default", "", true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE(g_mhk_rec != MA_NONE ? "B: cancel" : "A: set    X: clear");
+	rows[n++] = MENU_NOTE(ab_text(g_mhk_rec != MA_NONE ? "B: cancel" : "A: set    X: clear"));
 	return n;
 }
 
@@ -15003,7 +15005,7 @@ static void gamelist_import_screen(app *a)
 			rows[n++] = (menu_row){ l2, NULL, false };
 		}
 	}
-	rows[n++] = (menu_row){ "B to close", NULL, false };
+	rows[n++] = (menu_row){ ab_text("B to close"), NULL, false };
 	note_panel(a, heading, rows, n);
 }
 
@@ -15135,7 +15137,7 @@ static int clock_build(void *ctx, menu_row *rows, int max, const char **heading)
 	if (n < max) rows[n++] = (menu_row){ "Time Zone", c->zone, true };
 	if (n + 3 <= max) {
 		rows[n++] = MENU_RULE;
-		rows[n++] = MENU_NOTE("Left/right: change   A: zone list");
+		rows[n++] = MENU_NOTE(ab_text("Left/right: change   A: zone list"));
 		/* Every device here has Wi-Fi, and each system sets its clock from
 		 * the network once it connects, so a time set here lasts until then. */
 		rows[n++] = MENU_NOTE("Wi-Fi sets the clock when connected");
@@ -15336,6 +15338,12 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		db_set_int(db_dev(), "shortcut.hold", g_sc_hold);
 		plat_menu_hold(g_sc_hold != SC_OFF);      /* the next RUN tells Diatom */
 		shortcut_told();
+		return MENU_STAY;
+	}
+	/* Swap A and B in Menus (plorpos-ip8t): from the next press (abswap.h). */
+	if (sel == ST_ABSWAP && (d || key == IN_ACCEPT)) {
+		ab_swap_set(!ab_swapped());
+		db_set_int(db_dev(), "menu.abswap", ab_swapped());
 		return MENU_STAY;
 	}
 #if defined(PLATFORM_MIYOO)
@@ -16647,7 +16655,7 @@ static void sw_draw(app *a, sw_entry *e, int n, int sel, float off, float lift)
 		}
 	}
 	ui_text(a->r, ui_font(UI_F_META),
-	        "A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite",
+	        ab_text("A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite"),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 40 - line_meta, 0, UI_TEXT_DIM);
 	/* Each hint is its button to a tap (plorpos-3yv.58): its own words plus
 	 * half the gap to the next, and a finger's height. */
@@ -16660,9 +16668,9 @@ static void sw_draw(app *a, sw_entry *e, int n, int sel, float off, float lift)
 		int y = TORTOS_SCREEN_H - 40 - line_meta;
 
 		x = TORTOS_SCREEN_W / 2 - ui_text_width(f,
-		    "A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite") / 2;
+		    ab_text("A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite")) / 2;
 		for (k = 0; k < 3; k++) {
-			int w = ui_text_width(f, hint[k].s);
+			int w = ui_text_width(f, ab_text(hint[k].s));
 
 			ui_hit_id(&(SDL_Rect){ x - gap / 2, y - 30, w + gap, line_meta + 60 }, hint[k].b);
 			x += w + gap;
@@ -18144,7 +18152,7 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 			if (!to) continue;
 			snprintf(to + strlen(to), sizeof trk - strlen(to), "%s%s", to[0] ? ", " : "", PAIR[k].name);
 		}
-		snprintf(help, sizeof help, "A: %s%s%s%s%s%s%s%s%s%s    %s", state ? "play" : "pause",
+		snprintf(help, sizeof help, "%s: %s%s%s%s%s%s%s%s%s%s    %s", ab_text("A"), state ? "play" : "pause",
 		         trk[0] ? "    " : "", trk, trk[0] ? ": track" : "",
 		         sk[0] ? "    " : "", sk, sk[0] ? ": skip" : "",
 		         sc[0] ? "    " : "", sc, sc[0] ? ": seek" : "",
@@ -23076,7 +23084,7 @@ static void album_art_screen(app *a)
 			         st.found, st.missing);
 		rows[0] = (menu_row){ "Albums", where,  false };
 		rows[1] = (menu_row){ "Covers", counts, false };
-		rows[2] = (menu_row){ working ? "B to stop" : "B to close", NULL, false };
+		rows[2] = (menu_row){ ab_text(working ? "B to stop" : "B to close"), NULL, false };
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { museart_cancel(); a->running = false; return; }
@@ -23322,6 +23330,14 @@ static const struct { in_button b; int hk; } HK_CAPTURE[] = {
 	{ IN_START, HK_IN_START },   /* with a modifier only (plorpos-f9jd) */
 };
 
+/* What the button printed on the device arrives as: a binding is that button's,
+ * whatever Swap A and B in Menus makes of it here (plorpos-ip8t). */
+static in_button printed(in_button b)
+{
+	if (!ab_swapped()) return b;
+	return b == IN_ACCEPT ? IN_BACK : b == IN_BACK ? IN_ACCEPT : b;
+}
+
 /* The launcher key behind a modifier's wire name (plat_hotkey_modifiers). */
 static in_button hk_modifier_button(const char *wire)
 {
@@ -23401,7 +23417,7 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 			int src = -1;
 
 			for (k = 0; k < sizeof BM_CAPTURE / sizeof BM_CAPTURE[0] && src < 0; k++)
-				if (a->in.pressed[BM_CAPTURE[k].b]) src = bm_src_index(BM_CAPTURE[k].src);
+				if (a->in.pressed[printed(BM_CAPTURE[k].b)]) src = bm_src_index(BM_CAPTURE[k].src);
 			if (src >= 0) {
 				for (i = 0; i < nr; i++)       /* one button, one row */
 					if (held[i] == src) held[i] = -1;
@@ -23458,7 +23474,7 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 		rows[R_RESET] = (menu_row){ "Reset to Default", "", true };
 		rows[NROWS] = MENU_RULE;
 		rows[NROWS + 1] = MENU_NOTE(capturing ? "Press a button    Menu: cancel"
-		                                     : "A: set    X: clear");
+		                                     : ab_text("A: set    X: clear"));
 
 		if (!screen_draw_due(a, &pace, menu_fingerprint("Button Mapping", rows, NROWS + 2, sel))) {
 			SDL_Delay(IDLE_POLL_MS);
@@ -23571,7 +23587,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 				if (a->in.down[hk_modifier_button(mod_wire[m])])
 					held = hk_mod_from_wire(mod_wire[m]);
 			for (k = 0; k < sizeof HK_CAPTURE / sizeof HK_CAPTURE[0] && !t; k++)
-				if (a->in.pressed[HK_CAPTURE[k].b])
+				if (a->in.pressed[printed(HK_CAPTURE[k].b)])
 					t = hk_trig_from(HK_CAPTURE[k].hk, held >= 0);
 			/* No stick direction is a DS hotkey: the stylus has one stick
 			 * and the d-pad folds the other (plorpos-6ei.6). Wait on. */
@@ -23662,7 +23678,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 		if (R_DEFAULT >= 0) rows[R_DEFAULT] = (menu_row){ "Use Shelf Default", NULL, e.own };
 		rows[NROWS] = MENU_RULE;
 		rows[NROWS + 1] = MENU_NOTE(capturing ? "Press button(s)    Menu: cancel"
-		                                     : "A: set    X: clear");
+		                                     : ab_text("A: set    X: clear"));
 
 		if (!screen_draw_due(a, &pace, menu_fingerprint("Hotkeys", rows, NROWS + 2, sel))) {
 			SDL_Delay(IDLE_POLL_MS);
@@ -23749,7 +23765,7 @@ static void cheevos_warning(app *a)
 	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
 	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("A to continue");
+	rows[n++] = MENU_NOTE(ab_text("A to continue"));
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	note_panel(a, "RetroAchievements", rows, n);
@@ -25747,7 +25763,7 @@ static void portmaster_notice(app *a)
 	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
 	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("A to continue");
+	rows[n++] = MENU_NOTE(ab_text("A to continue"));
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	note_panel(a, PORTMASTER, rows, n);
@@ -25818,8 +25834,8 @@ static void whats_new(app *a)
 
 		for (i = 0; i < cnt; i++) rows[r++] = (menu_row){ lines[from + i], MENU_BODY_MARK, true };
 		rows[r++] = MENU_RULE;
-		if (page + 1 < pages) snprintf(more, sizeof more, "A for more (%d/%d)", page + 1, pages);
-		else snprintf(more, sizeof more, "A to continue");
+		if (page + 1 < pages) snprintf(more, sizeof more, "%s for more (%d/%d)", ab_text("A"), page + 1, pages);
+		else snprintf(more, sizeof more, "%s", ab_text("A to continue"));
 		rows[r++] = MENU_NOTE(more);
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
@@ -25863,7 +25879,7 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 			{ "Ports can't run on this", MENU_BODY_MARK, true },
 			{ "version of the system.", MENU_BODY_MARK, true },
 			{ "Update the system image.", MENU_BODY_MARK, true },
-			MENU_RULE, MENU_NOTE("A to continue"),
+			MENU_RULE, MENU_NOTE(ab_text("A to continue")),
 		};
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
@@ -29824,6 +29840,7 @@ int main(int argc, char *argv[])
 		g_sc_hold = db_get_int(db_dev(), "shortcut.hold", SC_SWITCHER);
 		if (g_sc_hold < 0 || g_sc_hold >= SC_COUNT) g_sc_hold = SC_SWITCHER;
 		plat_menu_hold(g_sc_hold != SC_OFF);      /* plorpos-bn9.21 */
+		ab_swap_set(db_get_int(db_dev(), "menu.abswap", 0) != 0);
 		shortcut_told();
 
 		snprintf(cp, sizeof cp, "%s/cacert.pem", P_ROOT);

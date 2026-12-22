@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../src/abswap.h"
 #include "../src/controls.h"
 
 static int fails;
@@ -273,6 +274,30 @@ static void hold_follows_the_setting(void)
 	ctl_hold_does = "Recent";
 }
 
+/* What the shelf's page says a button does. */
+static const char *shelf_says(const char *button)
+{
+	static menu_row rows[CTL_MAX_ROWS];
+	int n = ctl_rows(CTL_SHELF, CTL_COVERFLOW, rows), i;
+
+	for (i = 0; i < n; i++)
+		if (rows[i].label && !ROW_IS_NOTE(rows[i]) && !strcmp(rows[i].label, button)) return rows[i].value;
+	return "";
+}
+
+/* Swap A and B in Menus (plorpos-ip8t): the page names the button that does it. */
+static void swap_follows_the_setting(void)
+{
+	printf("A and B follow Swap A and B in Menus\n");
+	ck(!strcmp(shelf_says("A"), "Open or play") && !strcmp(shelf_says("B"), "Back"), "off: A opens, B is back");
+	ab_swap_set(true);
+	ck(!strcmp(shelf_says("B"), "Open or play") && !strcmp(shelf_says("A"), "Back"), "on: B opens, A is back");
+	every_button_somewhere();
+	no_page_repeats();
+	rows_fit();
+	ab_swap_set(false);
+}
+
 int main(void)
 {
 	printf("controls: what MENU > Controls says\n");
@@ -283,6 +308,7 @@ int main(void)
 	direction_changes_the_shelf();
 	select_follows_the_setting();
 	hold_follows_the_setting();
+	swap_follows_the_setting();
 
 	if (fails) {
 		printf("\n%d failure%s\n", fails, fails == 1 ? "" : "s");

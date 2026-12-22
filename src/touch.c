@@ -325,7 +325,7 @@ bool touch_long_take(void)
 
 void touch_poll(in_state *st)
 {
-	if (touch.pulsing) { set_btn(st, touch.up, false); touch.pulsing = false; }
+	if (touch.pulsing) { set_btn_as(st, touch.up, false); touch.pulsing = false; }
 	if (touch.coasting) touch_coast();
 	/* A finger that stayed put: one that wandered is a drag, even a slow
 	 * one still short of TOUCH_SWIPE_PX at 500 ms - a careful pull on a
@@ -343,7 +343,7 @@ void touch_poll(in_state *st)
 		touch.up = touch.queue[0];
 		touch.pulsing = true;
 		memmove(touch.queue, touch.queue + 1, --touch.qn * sizeof touch.queue[0]);
-		set_btn(st, touch.up, true);
+		set_btn_as(st, touch.up, true);
 	}
 }
 

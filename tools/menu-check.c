@@ -310,6 +310,13 @@ static void tortos_menu_offline(void)
 	u.sc_hold = SC_SWITCHER;
 	sys_menu_system_build(&u, rows, &b, &heading);
 	ck(!strcmp(val(&rows[ST_HOLD]), "Switcher"), "Menu Hold reads Switcher");
+	/* Swap A and B in Menus (plorpos-ip8t) under that, off until set. */
+	ck(ST_ABSWAP == ST_HOLD + 1 && !strcmp(rows[ST_ABSWAP].label, "Swap A and B in Menus")
+	   && !strcmp(val(&rows[ST_ABSWAP]), "off"), "Swap A and B in Menus follows, off");
+	u.ab_swap = true;
+	sys_menu_system_build(&u, rows, &b, &heading);
+	ck(!strcmp(val(&rows[ST_ABSWAP]), "on"), "and on when set");
+	u.ab_swap = false;
 	u.vlim[AOUT_BT] = 100; u.vlim[AOUT_USB] = 40; u.vlim[AOUT_WIRED] = 10;
 	n = sys_menu_vollimit_build(&u, rows, &b, &heading);
 	ck(n == 3 && !strcmp(heading, "Volume Limiter"), "Volume Limiter: three outputs on the Brick");

@@ -32,6 +32,9 @@ bool dsend(const char *fmt, ...);
 
 /* Press or release one button: `pressed` on the edge, `down` while held. */
 void set_btn(in_state *st, in_button b, bool down);
+/* The same for a press that is no button's: a finger's A stays A whatever
+ * Swap A and B in Menus says (abswap.h). */
+void set_btn_as(in_state *st, in_button b, bool down);
 
 /* The level state and its hardware, defined by the device file. mixer_fd and
  * disp_fd read >= 0 when the levels can be changed at all. */
