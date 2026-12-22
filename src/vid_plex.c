@@ -281,6 +281,18 @@ static int scrobble(const char *id, bool on)
 	return plex_call(path, NULL, NULL, 10);
 }
 
+/* The timeline of a play that passes 90 % has counted it already: marked again
+ * it would be two views. No place left and a view says so. */
+static int watched(const char *id, bool on)
+{
+	char *b = NULL;
+	jsv e;
+	bool has = on && metadata(key(id), &b, &e) == 200 && field(e, "viewCount") > 0 && !field(e, "viewOffset");
+
+	free(b);
+	return has ? 200 : scrobble(id, on);
+}
+
 static int late(const char *id, vsrv_late what, long at_ms, long len_ms, long when)
 {
 	char *b, more[60];
@@ -346,7 +358,7 @@ static const vsrv_ops OPS = {
 	.name = "Plex", .tag = "plex", .dir = "plex", .muse = plex_src, .ready = plex_has_server, .identity = plex_identity,
 	.poster_cb = poster_cb, .page = page, .item = item, .poster = poster, .direct = direct, .file = file, .slow = slow,
 	.open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr, .no_answer = plex_no_answer, .downloads = downloads,
-	.report = report, .watched = scrobble, .late = late, .next = next,
+	.report = report, .watched = watched, .late = late, .next = next,
 };
 
 VSRV_SRC(V, "Plex");

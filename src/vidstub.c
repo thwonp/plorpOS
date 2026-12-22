@@ -280,8 +280,9 @@ static void f_tick(void) { }
  *
  * TORTOS_KEYS drives the real screens: button names, "wait:MS", "shot:NAME"
  * (the next frame, to $TORTOS_SHOTS/NAME.png), one each 120 ms; at the end the
- * launcher quits. */
-static struct { const char *at; char shot[64]; unsigned next; } K;
+ * launcher quits. TORTOS_GAPS=MS: says when the loop went that long without
+ * looking at the buttons. */
+static struct { const char *at; char shot[64], last[64]; unsigned next, seen; } K;
 
 void vidstub_poll(in_state *st)
 {
@@ -293,6 +294,12 @@ void vidstub_poll(in_state *st)
 	char w[64];
 	size_t n;
 
+	if (getenv("TORTOS_GAPS")) {
+		unsigned gap = now_ms() - K.seen;
+
+		if (K.seen && gap >= (unsigned)atoi(getenv("TORTOS_GAPS"))) fprintf(stderr, "keys: %u ms without a look, after %s\n", gap, K.last);
+		K.seen = now_ms();
+	}
 	if (!K.at) { K.at = getenv("TORTOS_KEYS"); K.next = now_ms() + 1500; }
 	if (!K.at || K.shot[0] || (int)(now_ms() - K.next) < 0) return;
 	K.at += strspn(K.at, " ");
@@ -301,6 +308,7 @@ void vidstub_poll(in_state *st)
 	snprintf(w, sizeof w, "%.*s", (int)n, K.at);
 	K.at += n;
 	K.next = now_ms() + 120;
+	if (strncmp(w, "wait:", 5)) snprintf(K.last, sizeof K.last, "%s", w);
 	if (!strncmp(w, "wait:", 5)) { K.next = now_ms() + (unsigned)atoi(w + 5); return; }
 	if (!strncmp(w, "shot:", 5)) { snprintf(K.shot, sizeof K.shot, "%s", w + 5); ui_redraw_now(); return; }
 	for (size_t i = 0; i < sizeof N / sizeof *N; i++)
@@ -322,6 +330,7 @@ void vidstub_present(SDL_Renderer *r)
 	}
 	SDL_FreeSurface(s);
 	K.shot[0] = 0;
+	K.seen = 0;                             /* the picture's own time */
 	K.next = now_ms() + 120;
 }
 

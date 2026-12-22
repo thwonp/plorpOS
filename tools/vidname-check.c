@@ -70,7 +70,7 @@ static const struct { const char *in; int n; } SEASONS[] = {
 
 static unsigned char buf[4096];
 static int len;
-static void u(unsigned long long v, int n) { while (n--) buf[len++] = (unsigned char)(v >> (8 * n)); }
+static void u(unsigned long long v, int n) { while (n--) buf[len++] = (unsigned char)(n < 8 ? v >> (8 * n) : 0); }
 static void s(const char *t) { while (*t) buf[len++] = (unsigned char)*t++; }
 static int box(const char *t) { int at = len; u(0, 4); s(t); return at; }
 static void end(int at) { int n = len - at; for (int i = 0; i < 4; i++) buf[at + i] = (unsigned char)(n >> (24 - 8 * i)); }

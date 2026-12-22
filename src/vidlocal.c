@@ -272,7 +272,7 @@ static tab *tab_parse(char *text)
 		e->poster = *b ? strdup(b) : NULL;
 		name_it(e);
 	}
-	qsort(t->e, (size_t)t->n, sizeof *t->e, ent_cmp);
+	if (t->n) qsort(t->e, (size_t)t->n, sizeof *t->e, ent_cmp);
 	return t;
 }
 
@@ -439,7 +439,7 @@ static void carry(tab *t, const tab *was)
 
 	if (!ix) return;
 	for (int i = 0; i < was->n; i++) ix[i] = &was->e[i];
-	qsort(ix, (size_t)was->n, sizeof *ix, rel_cmp);
+	if (was->n) qsort(ix, (size_t)was->n, sizeof *ix, rel_cmp);
 	for (int i = 0; i < t->n; i++) {
 		ent *me = &t->e[i], **o = bsearch(&me, ix, (size_t)was->n, sizeof *ix, rel_cmp);
 
@@ -523,7 +523,7 @@ static void *scan_main(void *arg)
 		walk(t, ROOT_MOVIES, false, 0);
 		walk(t, ROOT_SHOWS, true, 0);
 		carry(t, was);
-		qsort(t->e, (size_t)t->n, sizeof *t->e, ent_cmp);
+		if (t->n) qsort(t->e, (size_t)t->n, sizeof *t->e, ent_cmp);
 		publish(t, true);
 		tab_free(was);
 		was = t;
@@ -809,7 +809,7 @@ static void rows_continue(void)
 			i++;
 		}
 	}
-	qsort(c, (size_t)n, sizeof *c, cont_cmp);
+	if (n) qsort(c, (size_t)n, sizeof *c, cont_cmp);
 	for (int i = 0; i < n; i++) {
 		vid_item *o = row_add();
 

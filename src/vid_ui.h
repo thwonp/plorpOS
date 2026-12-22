@@ -751,6 +751,7 @@ static bool vid_up_next(app *a, const vid_item *it)
 		plat_input_poll(&a->in);
 		muse_poll();
 		vid_tick_all();
+		vid_poll();                          /* the list behind it */
 		if (a->in.quit_requested) { a->running = false; return false; }
 		if (power_check(a) == PWR_POWEROFF) { power_off(a); return false; }
 		if (menu_leaving(a)) { g_menu_closing = false; return false; }
