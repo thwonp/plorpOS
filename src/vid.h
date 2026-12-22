@@ -28,7 +28,7 @@ typedef struct {
 	int  count;          /* a show's or season's episodes, 0 unknown */
 	long dur_ms, at_ms;  /* 0 unknown; where it was left, 0 at the start */
 	bool watched;
-	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched */
+	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched (0 in VL_DOWNLOADS: given up, why() says it) */
 	bool heavy;          /* a card file known to be over vid_caps_device(): it may play in jerks */
 } vid_item;
 
@@ -48,6 +48,7 @@ typedef struct {
 	int w, h;            /* the converted picture's box: the panel */
 	int kbps;            /* and its bit rate */
 	int h264_h, hevc_h;  /* the tallest picture decoded smoothly, 0 none */
+	int h264_kbps, hevc_kbps;   /* and the most bits a second of it */
 } vid_caps_t;
 const vid_caps_t *vid_caps(void);          /* with the Stream Quality chosen */
 const vid_caps_t *vid_caps_device(void);   /* the device's own */
@@ -62,7 +63,9 @@ typedef struct {
 	char proxy[96];      /* http proxy for it, "" none */
 	char session[64];    /* the server's name for this play, "" for a file */
 	bool converted;      /* the server is converting: one audio track, subtitles burned in */
-	long start_ms, dur_ms;
+	long start_ms;       /* where the player seeks to, on the item's own timeline (0: its beginning).
+	                      * A converted url is always the whole item too: nothing is offset. */
+	long dur_ms;
 	char sub[128];       /* a subtitle file to load beside it, "" none */
 	bool sub_on;         /* and show it from the start */
 } vid_play;

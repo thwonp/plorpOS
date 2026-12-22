@@ -130,6 +130,13 @@ static bool probe(int n, vn_probe_t *o)
 	return ok;
 }
 
+static bool heavy(const vn_probe_t *o, long kbps, int h264_h, int hevc_h)
+{
+	const vid_caps_t c = { .h264_h = h264_h, .hevc_h = hevc_h, .h264_kbps = 15000, .hevc_kbps = 8000 };
+
+	return vn_heavy(o, kbps, &c);
+}
+
 int main(int argc, char **argv)
 {
 	vn_name n;
@@ -163,31 +170,34 @@ int main(int argc, char **argv)
 	mk_mp4("avc1", 1920, 1080);
 	OK(probe(len, &o) && o.w == 1920 && o.h == 1080 && o.codec == VC_H264 && o.dur_ms == 5400000,
 	   "mp4: %dx%d %d %ld", o.w, o.h, o.codec, o.dur_ms);
-	OK(vn_heavy(&o, 720, 480) && !vn_heavy(&o, 1080, 480), "h264 1080 against 720, 1080");
+	OK(heavy(&o, 0, 720, 480) && !heavy(&o, 0, 1080, 480), "h264 1080 against 720, 1080");
 	for (int k = 0; k < len; k++) (void)probe(k, &o);       /* cut anywhere: no hang, no crash */
 	for (int k = 0; k < len; k++) { unsigned char was = buf[k]; buf[k] ^= 0xFF; (void)probe(len, &o); buf[k] = was; }
 	mk_mp4("hvc1", 1920, 800);
-	OK(probe(len, &o) && o.codec == VC_HEVC && vn_heavy(&o, 1080, 720) && !vn_heavy(&o, 0, 1080), "a wide hevc");
+	OK(probe(len, &o) && o.codec == VC_HEVC && heavy(&o, 0, 1080, 720) && !heavy(&o, 0, 0, 1080), "a wide hevc");
 	mk_mkv("V_MPEG4/ISO/AVC", 1280, 720);
 	OK(probe(len, &o) && o.w == 1280 && o.h == 720 && o.codec == VC_H264 && o.dur_ms == 5400000,
 	   "mkv: %dx%d %d %ld", o.w, o.h, o.codec, o.dur_ms);
-	OK(!vn_heavy(&o, 720, 0), "h264 720 against 720");
+	OK(!heavy(&o, 0, 720, 0), "h264 720 against 720");
 	for (int k = 0; k < len; k++) (void)probe(k, &o);
 	for (int k = 0; k < len; k++) { unsigned char was = buf[k]; buf[k] ^= 0xFF; (void)probe(len, &o); buf[k] = was; }
 	mk_mkv("V_MPEGH/ISO/HEVC", 1280, 720);
-	OK(probe(len, &o) && vn_heavy(&o, 1080, 480), "hevc 720 against 480");
+	OK(probe(len, &o) && heavy(&o, 0, 1080, 480), "hevc 720 against 480");
 	mk_mkv("V_AV1", 1280, 720);
-	OK(probe(len, &o) && o.codec == VC_AV1 && vn_heavy(&o, 1080, 480), "av1 is held to hevc's limit");
+	OK(probe(len, &o) && o.codec == VC_AV1 && heavy(&o, 0, 1080, 480), "av1 is held to hevc's limit");
 	o = (vn_probe_t){ .w = 1280, .h = 720, .codec = VC_HEVC, .fps = 24, .ten = true };
-	OK(vn_heavy(&o, 1080, 720) && !vn_heavy(&o, 1080, 1080), "10-bit 720 against 720, 1080");
+	OK(heavy(&o, 0, 1080, 720) && !heavy(&o, 0, 1080, 1080), "10-bit 720 against 720, 1080");
 	o = (vn_probe_t){ .w = 1920, .h = 1080, .codec = VC_H264, .fps = 60 };
-	OK(vn_heavy(&o, 1080, 720), "1080 at 60");
+	OK(heavy(&o, 0, 1080, 720), "1080 at 60");
 	o.fps = 30;
-	OK(!vn_heavy(&o, 1080, 720), "1080 at 30");
+	OK(!heavy(&o, 0, 1080, 720), "1080 at 30");
 	o = (vn_probe_t){ .w = 1280, .h = 720, .codec = VC_H264, .fps = 60 };
-	OK(!vn_heavy(&o, 1080, 720), "720 at 60");
+	OK(!heavy(&o, 0, 1080, 720), "720 at 60");
+	OK(!heavy(&o, 15000, 1080, 720) && heavy(&o, 15001, 1080, 720), "h264's most bits");
+	o.codec = VC_HEVC; o.fps = 24;
+	OK(!heavy(&o, 8000, 1080, 720) && heavy(&o, 8001, 1080, 720), "hevc's most bits");
 	memset(buf, 0, sizeof buf);
-	OK(!probe(100, &o) && !vn_heavy(&o, 0, 0), "zeros: unknown, and not heavy");
+	OK(!probe(100, &o) && !heavy(&o, 0, 0, 0), "zeros: unknown, and not heavy");
 
 	if (fails) { printf("vidname-check: %d of %d FAILED\n", fails, runs); return 1; }
 	printf("vidname-check: %d names and headers\n", runs);
