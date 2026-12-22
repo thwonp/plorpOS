@@ -96,14 +96,15 @@ void sha256_hex(sha256_ctx *s, char out[65])
 
 static core_row g_core[COREDL_MAX];
 static int      g_ncore;
-static char     g_base[256], g_dir[384];
+static char     g_base[256], g_dir[384], g_bios[384];
 
 static bool clean_name(const char *s)
 {
 	return *s && *s != '.' && !strchr(s, '/');
 }
 
-int coredl_load(const char *manifest, const char *base_override, const char *cores_dir)
+int coredl_load(const char *manifest, const char *base_override, const char *cores_dir,
+                const char *bios_dir)
 {
 	char line[1536];
 	FILE *f;
@@ -111,6 +112,7 @@ int coredl_load(const char *manifest, const char *base_override, const char *cor
 	g_ncore = 0;
 	g_base[0] = '\0';
 	snprintf(g_dir, sizeof g_dir, "%s", cores_dir);
+	snprintf(g_bios, sizeof g_bios, "%s", bios_dir);
 	if (!(f = fopen(manifest, "r"))) {
 		fprintf(stderr, "cores: no %s\n", manifest);
 		return 0;
@@ -162,6 +164,21 @@ const core_row *coredl_find(const char *id)
 	return NULL;
 }
 
+bool coredl_is_assets(const core_row *c)
+{
+	size_t n = strlen(c->id);
+
+	return n > 7 && !strcmp(c->id + n - 7, "-assets");
+}
+
+const core_row *coredl_assets(const core_row *c)
+{
+	char id[64];
+
+	snprintf(id, sizeof id, "%s-assets", c->id);
+	return coredl_find(id);
+}
+
 /* What is installed is said by a file beside the core holding its hash, so
  * the answer costs no hashing and goes with the core. */
 static void core_path(const core_row *c, const char *tail, char *out, size_t n)
@@ -175,11 +192,13 @@ core_state coredl_state(const core_row *c)
 	FILE *f;
 
 	core_path(c, "", p, sizeof p);
-	if (access(p, R_OK) != 0) return CORE_NONE;
+	if (!coredl_is_assets(c) && access(p, R_OK) != 0) return CORE_NONE;
 	core_path(c, ".sha256", p, sizeof p);
 	if ((f = fopen(p, "r"))) {
 		if (!fgets(have, sizeof have, f)) have[0] = '\0';
 		fclose(f);
+	} else if (coredl_is_assets(c)) {
+		return CORE_NONE;
 	}
 	return strncmp(have, c->sha256, 64) ? CORE_OLD : CORE_OK;
 }
@@ -256,13 +275,53 @@ static void fetch_step(core_dl *d)
 	d->phase = CDL_VERIFY;
 }
 
+/* What was installed, beside it: never a record of the new file with the old
+ * one there, nor the reverse. */
+static void record(core_dl *d)
+{
+	char rec[512], tmp[520];
+	FILE *f;
+
+	core_path(d->c, ".sha256", rec, sizeof rec);
+	snprintf(tmp, sizeof tmp, "%s.new", rec);
+	if ((f = fopen(tmp, "w"))) {
+		fprintf(f, "%s %s\n", d->c->sha256, d->c->version);
+		if (fclose(f) == 0) rename(tmp, rec);
+	}
+	d->phase = CDL_DONE;
+	fprintf(stderr, "cores: %s %s installed\n", d->c->id, d->c->version);
+}
+
+/* Android's own unzip, which every version the app runs on has. */
+static void unpack_begin(core_dl *d)
+{
+	mkdir(g_bios, 0755);
+	d->phase = CDL_UNPACK;
+	d->pid = vfork();
+	if (d->pid == 0) {
+		execlp("unzip", "unzip", "-o", "-q", d->part, "-d", g_bios, (char *)NULL);
+		_exit(127);
+	}
+	if (d->pid < 0) fail(d, "The files could not be unpacked");
+}
+
+static void unpack_step(core_dl *d)
+{
+	int status;
+	pid_t r = waitpid(d->pid, &status, WNOHANG);
+
+	if (r == 0) return;
+	if (r < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) { fail(d, "The files could not be unpacked"); return; }
+	unlink(d->part);
+	record(d);
+}
+
 /* A few MB a step, so the screen keeps drawing. */
 static void verify_step(core_dl *d)
 {
 	static unsigned char buf[256 * 1024];
-	char hex[65], to[512], rec[512], tmp[520];
+	char hex[65], to[512], rec[512];
 	hashing *h = d->hash;
-	FILE *f;
 	size_t n = 0;
 
 	for (int i = 0; i < 12; i++) {
@@ -273,35 +332,38 @@ static void verify_step(core_dl *d)
 	if (ferror(h->f)) { fail(d, "The download could not be read"); return; }
 	sha256_hex(&h->s, hex);
 	if (strcmp(hex, d->c->sha256)) { fail(d, "The download was damaged"); return; }
+	core_path(d->c, ".sha256", rec, sizeof rec);
+	if (coredl_is_assets(d->c)) {
+		fclose(h->f);
+		free(h);
+		d->hash = NULL;
+		unlink(rec);
+		unpack_begin(d);
+		return;
+	}
 	if (fchmod(fileno(h->f), 0444) != 0 || fsync(fileno(h->f)) != 0) { fail(d, "The core could not be saved"); return; }
 	core_path(d->c, "", to, sizeof to);
-	core_path(d->c, ".sha256", rec, sizeof rec);
-	unlink(rec);    /* never a record of the new core beside the old one, nor the reverse */
+	unlink(rec);
 	if (rename(d->part, to) != 0) { fail(d, "The core could not be saved"); return; }
-	snprintf(tmp, sizeof tmp, "%s.new", rec);
-	if ((f = fopen(tmp, "w"))) {
-		fprintf(f, "%s %s\n", d->c->sha256, d->c->version);
-		if (fclose(f) == 0) rename(tmp, rec);
-	}
 	fclose(h->f);
 	free(h);
 	d->hash = NULL;
-	d->phase = CDL_DONE;
-	fprintf(stderr, "cores: %s %s installed\n", d->c->id, d->c->version);
+	record(d);
 }
 
 void coredl_step(core_dl *d)
 {
 	if (d->phase == CDL_FETCH) fetch_step(d);
 	else if (d->phase == CDL_VERIFY) verify_step(d);
+	else if (d->phase == CDL_UNPACK) unpack_step(d);
 }
 
 void coredl_cancel(core_dl *d)
 {
 	int status;
 
-	if (d->phase == CDL_FETCH) { kill(d->pid, SIGKILL); waitpid(d->pid, &status, 0); }
-	if (d->phase == CDL_FETCH || d->phase == CDL_VERIFY) fail(d, "cancelled");
+	if (d->phase == CDL_FETCH || d->phase == CDL_UNPACK) { kill(d->pid, SIGKILL); waitpid(d->pid, &status, 0); }
+	if (CDL_BUSY(d)) fail(d, "cancelled");
 }
 #else
 typedef int coredl_unused;   /* an empty file is no ISO C */

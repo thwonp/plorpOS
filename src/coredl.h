@@ -8,7 +8,11 @@
  *
  * id is the core's name in systems.cfg, url is relative to base. A file is
  * used only after its size and hash match: it is written as <file>.part, made
- * read-only (Android loads no writable code) and renamed. Android only. */
+ * read-only (Android loads no writable code) and renamed.
+ *
+ * A row <id>-assets is no core but a zip of files core <id> reads from the
+ * card's Bios folder: it is unpacked there and only its record is kept.
+ * Android only. */
 #ifndef TORTOS_COREDL_H
 #define TORTOS_COREDL_H
 #include <stdbool.h>
@@ -26,15 +30,19 @@ typedef enum { CORE_NONE, CORE_OLD, CORE_OK } core_state;
 
 /* `base_override`: a file whose first line replaces the manifest's base (a
  * test server), or NULL. Returns the number of cores. */
-int  coredl_load(const char *manifest, const char *base_override, const char *cores_dir);
+int  coredl_load(const char *manifest, const char *base_override, const char *cores_dir,
+                 const char *bios_dir);
 int  coredl_count(void);
 const core_row *coredl_at(int i);
 const core_row *coredl_find(const char *id);      /* NULL: no such core yet */
+const core_row *coredl_assets(const core_row *c); /* what else it needs, NULL: nothing */
+bool coredl_is_assets(const core_row *c);
 core_state coredl_state(const core_row *c);
 bool coredl_remove(const core_row *c);
 
 /* One download, driven a step at a time from a screen's loop. */
-typedef enum { CDL_FETCH, CDL_VERIFY, CDL_DONE, CDL_FAILED } cdl_phase;
+typedef enum { CDL_FETCH, CDL_VERIFY, CDL_UNPACK, CDL_DONE, CDL_FAILED } cdl_phase;
+#define CDL_BUSY(d) ((d)->phase < CDL_DONE)
 typedef struct {
 	const core_row *c;
 	cdl_phase phase;

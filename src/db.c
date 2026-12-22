@@ -230,6 +230,10 @@ static const db_default library_defaults[] = {
 	 * only when absent, at every open, so existing cards get it and a saved choice is never overwritten. */
 	{ "coreopt.NDS.dsperate_threads",                  "free" },
 #endif
+#if defined(PLATFORM_ANDROID)
+	/* As on the GKD: the first four cores are the slow ones of any phone chip. */
+	{ "coreopt.NDS.dsperate_threads",                  "free" },
+#endif
 #if defined(PLATFORM_GKD)
 	/* No panel on the GKD (plorpos-46o.4): "touch" is still the pointer,
 	 * which Diatom moves with the stick and presses with Stylus - R2,

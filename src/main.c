@@ -1065,8 +1065,29 @@ static int alt_core(const system_cfg *s)
 	for (k = 0; k < sizeof ALT_CORES / sizeof *ALT_CORES; k++)
 		if (!strcmp(s->core, ALT_CORES[k].core) && (ALT_CORES[k].on & here) &&
 		    (!ALT_CORES[k].tag || !strcmp(s->tag, ALT_CORES[k].tag)))
+#if defined(PLATFORM_ANDROID)
+		{
+			/* One choice is none: the alternatives are those the manifest has. */
+			for (int j = 1; j < alt_n((int)k); j++)
+				if (coredl_find(alt_core_name((int)k, j))) return (int)k;
+			return -1;
+		}
+#else
 			return (int)k;
+#endif
 	return -1;
+}
+
+/* The j'th core of row k can be had here. Everywhere but on Android each port
+ * ships all of its rows' cores. */
+static bool alt_here(int k, int j)
+{
+#if defined(PLATFORM_ANDROID)
+	return coredl_find(alt_core_name(k, j)) != NULL;
+#else
+	(void)k; (void)j;
+	return true;
+#endif
 }
 
 /* DSperate's states used to be in <shelf>/dsperate on the GKD, GKD BasedOS, RG DS and Rotate (plorpos-0spp.42). One folder
@@ -11369,7 +11390,7 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 	switch (c->ids[sel]) {
 	case GO_CORE:
 		if ((k = alt_core(s)) < 0) break;
-		for (n = 0; n < alt_n(k); n++) opts[n] = n;
+		for (int j = 0; j < alt_n(k); j++) if (alt_here(k, j)) opts[n++] = j;
 		v = go_step(opts, n, c->core, d);
 		engine_game_key(key_, sizeof key_, s, g->file);
 		if (v < 0) db_del(db_dev(), key_);
@@ -15958,7 +15979,8 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 		int k = alt_core(sc);
 
 		if (is_pico8(sc)) v->native = !v->native;
-		else if (k >= 0) v->alt = ((v->alt + (d ? d : 1)) % alt_n(k) + alt_n(k)) % alt_n(k);
+		else if (k >= 0)
+			do v->alt = ((v->alt + (d ? d : 1)) % alt_n(k) + alt_n(k)) % alt_n(k); while (v->alt && !alt_here(k, v->alt));
 		else return MENU_STAY;
 		engine_save(a, sys);
 		/* Each core keeps its own states, and a card with no art shows
@@ -29728,7 +29750,7 @@ static const char *mb_label(long long bytes, char *out, size_t n)
  * looks for. A manifest row that is not here yet shows its id. */
 static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
 	{ "fceumm",            "NES",               "FCEUmm" },
-	{ "gambatte",          "Game Boy, Color",   "Gambatte" },
+	{ "gambatte",          "GB, GB Color",      "Gambatte" },
 	{ "armgba",            "Game Boy Advance",  "arqGBA" },
 	{ "mgba",              "Game Boy, Advance", "mGBA" },
 	{ "snes9x2010",        "SNES",              "Snes9x 2010" },
@@ -29760,6 +29782,14 @@ static const char *core_name(const char *id, const char **plays)
 	return id;
 }
 
+/* What getting it means: the core and its own files, less what is there. */
+static long long core_bytes(const core_row *c)
+{
+	const core_row *x = coredl_assets(c);
+
+	return (coredl_state(c) != CORE_OK ? c->size : 0) + (x && coredl_state(x) != CORE_OK ? x->size : 0);
+}
+
 /* One line said until a button, for what cannot go on. */
 static void core_say(app *a, const char *head, const char *msg)
 {
@@ -29774,21 +29804,31 @@ static void core_say(app *a, const char *head, const char *msg)
 
 /* The cores in `list`, one after another behind a panel. B stops. True when
  * all of them are in. */
-static bool core_get(app *a, const char *head, const core_row *const *list, int n)
+static bool core_get(app *a, const char *head, const core_row *const *cores, int ncores)
 {
+	const core_row *list[COREDL_MAX];
 	ui_pace pace = {0};
 	bool ok = true, stale = false;
 	core_dl d;
+	int n = 0;
+
+	/* A core's own files before it, so it is never there without them. */
+	for (int i = 0; i < ncores; i++) {
+		const core_row *x = coredl_assets(cores[i]);
+
+		if (x && coredl_state(x) != CORE_OK && n < COREDL_MAX) list[n++] = x;
+		if (coredl_state(cores[i]) != CORE_OK && n < COREDL_MAX) list[n++] = cores[i];
+	}
 
 	if (!net_online()) { core_say(a, head, "Downloading needs a network"); return false; }
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	pd_keep_screen_on(true);
 	for (int i = 0; i < n && ok && a->running; i++) {
-		bool had = coredl_state(list[i]) != CORE_NONE;
+		bool had = !coredl_is_assets(list[i]) && coredl_state(list[i]) != CORE_NONE;
 
 		coredl_start(&d, list[i]);
-		while (d.phase == CDL_FETCH || d.phase == CDL_VERIFY) {
+		while (CDL_BUSY(&d)) {
 			char l1[128], l2[64], g[24], t[24];
 			menu_row rows[4];
 
@@ -29799,7 +29839,7 @@ static bool core_get(app *a, const char *head, const core_row *const *list, int 
 			if (menu_leaving(a)) { coredl_cancel(&d); break; }
 			if (n > 1) snprintf(l1, sizeof l1, "%s (%d of %d)", core_name(list[i]->id, NULL), i + 1, n);
 			else       snprintf(l1, sizeof l1, "Downloading %s", core_name(list[i]->id, NULL));
-			if (d.phase == CDL_VERIFY) snprintf(l2, sizeof l2, "Checking...");
+			if (d.phase != CDL_FETCH) snprintf(l2, sizeof l2, d.phase == CDL_VERIFY ? "Checking..." : "Unpacking...");
 			else snprintf(l2, sizeof l2, "%s of %s", mb_label(d.got, g, sizeof g),
 			              mb_label(list[i]->size, t, sizeof t));
 			rows[0] = MENU_NOTE(l1);
@@ -29846,7 +29886,7 @@ static bool core_ensure(app *a)
 		core_say(a, g->title, msg);
 		return false;
 	}
-	snprintf(msg, sizeof msg, "Download core? %s", mb_label(c->size, sz, sizeof sz));
+	snprintf(msg, sizeof msg, "Download core? %s", mb_label(core_bytes(c), sz, sizeof sz));
 	g_pick_first = true;
 	return confirm_panel(a, g->title, msg, "Download") && core_get(a, g->title, &c, 1);
 }
@@ -29856,8 +29896,8 @@ static bool core_ensure(app *a)
 enum { CO_ALL, CO_FIRST };
 typedef struct {
 	app *a;
-	const core_row *want[COREDL_MAX];
-	int  nwant;
+	const core_row *want[COREDL_MAX], *row[COREDL_MAX];
+	int  nwant, nrow;
 	char all[40], val[COREDL_MAX][64];
 } cores_ctx;
 
@@ -29868,6 +29908,8 @@ static void cores_want(cores_ctx *c)
 		const core_row *r = coredl_at(i);
 		core_state st = coredl_state(r);
 		bool want = st == CORE_OLD;
+
+		if (coredl_is_assets(r)) continue;
 
 		for (int s = 0; st == CORE_NONE && s < c->a->sys.count && !want; s++)
 			want = c->a->view[s].list.count > 0 && !c->a->view[s].owner &&
@@ -29885,18 +29927,21 @@ static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 	*heading = "Cores";
 	cores_want(c);
-	for (int i = 0; i < c->nwant; i++) sum += c->want[i]->size;
+	for (int i = 0; i < c->nwant; i++) sum += core_bytes(c->want[i]);
 	if (c->nwant) snprintf(c->all, sizeof c->all, "%d, %s", c->nwant, mb_label(sum, sz, sizeof sz));
 	rows[n++] = (menu_row){ "Get All for My Games", c->nwant ? c->all : "up to date", c->nwant > 0 };
+	c->nrow = 0;
 	for (int i = 0; i < coredl_count() && n < max; i++) {
 		const core_row *r = coredl_at(i);
 		core_state st = coredl_state(r);
 
+		if (coredl_is_assets(r)) continue;
+		c->row[c->nrow++] = r;
 		const char *plays, *name = core_name(r->id, &plays);
 
 		if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "%s, installed", name);
 		else snprintf(c->val[i], sizeof c->val[i], "%s, %s", name,
-		              st == CORE_OLD ? "update" : mb_label(r->size, sz, sizeof sz));
+		              st == CORE_OLD ? "update" : mb_label(core_bytes(r), sz, sizeof sz));
 		rows[n++] = (menu_row){ plays, c->val[i], true };
 	}
 	return n;
@@ -29916,7 +29961,8 @@ static menu_result cores_key(app *a, void *ctx, in_button key, int sel)
 		core_get(a, "Cores", list, n);
 		return MENU_STAY;
 	}
-	if (!(r = coredl_at(sel - CO_FIRST))) return MENU_STAY;
+	if (sel - CO_FIRST >= c->nrow) return MENU_STAY;
+	r = c->row[sel - CO_FIRST];
 	if (coredl_state(r) != CORE_OK) { core_get(a, "Cores", &r, 1); return MENU_STAY; }
 	if (confirm_panel(a, core_name(r->id, NULL), "Its games need it to play. Saves stay.", "Remove")) coredl_remove(r);
 	return MENU_STAY;
@@ -29934,10 +29980,14 @@ static void cores_screen(app *a)
 static const char *cores_label(void)
 {
 	static char v[32];
-	int n = 0;
+	int n = 0, all = 0;
 
-	for (int i = 0; i < coredl_count(); i++) n += coredl_state(coredl_at(i)) != CORE_NONE;
-	snprintf(v, sizeof v, "%d of %d", n, coredl_count());
+	for (int i = 0; i < coredl_count(); i++) {
+		if (coredl_is_assets(coredl_at(i))) continue;
+		all++;
+		n += coredl_state(coredl_at(i)) != CORE_NONE;
+	}
+	snprintf(v, sizeof v, "%d of %d", n, all);
 	return v;
 }
 
@@ -29967,14 +30017,15 @@ static void android_background(bool entering)
 /* Before the scan. */
 static void android_begin(app *a)
 {
-	char m[CFG_STR * 2], b[CFG_STR * 2];
+	char m[CFG_STR * 2], b[CFG_STR * 2], bios[CFG_STR * 2];
 
 	g_droid = a;
 	plat_on_background(android_background);
 	pd_game_service_start();         /* it maps the cores while we scan */
 	snprintf(m, sizeof m, "%s/manifest.tsv", P_ROOT);
 	snprintf(b, sizeof b, "%s/cores-url", P_USERDATA);
-	fprintf(stderr, "cores: %d in the manifest\n", coredl_load(m, b, P_CORES));
+	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
+	fprintf(stderr, "cores: %d in the manifest\n", coredl_load(m, b, P_CORES, bios));
 	apps_read();
 	pd_apps_refresh();
 }

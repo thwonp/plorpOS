@@ -42,7 +42,7 @@ static void put(const char *path, const char *text)
 static cdl_phase run(core_dl *d, const char *id)
 {
 	coredl_start(d, coredl_find(id));
-	while (d->phase == CDL_FETCH || d->phase == CDL_VERIFY) { coredl_step(d); usleep(1000); }
+	while (CDL_BUSY(d)) { coredl_step(d); usleep(1000); }
 	return d->phase;
 }
 
@@ -80,7 +80,7 @@ int main(void)
 	         "short\tshort.so\t1\tx\t3\tabc\n", p, p, p, p);
 	snprintf(p, sizeof p, "%s/manifest.tsv", dir);
 	put(p, m);
-	OK(coredl_load(p, NULL, cores) == 4);        /* the path out and the short hash are refused */
+	OK(coredl_load(p, NULL, cores, dir) == 4);        /* the path out and the short hash are refused */
 	OK(coredl_find("up") == NULL && coredl_find("good") != NULL);
 	OK(coredl_state(coredl_find("good")) == CORE_NONE);
 	OK(run(&d, "good") == CDL_DONE);
@@ -103,11 +103,38 @@ int main(void)
 	snprintf(p, sizeof p, "%s/url", dir);
 	put(p, "http://other/\n");
 	snprintf(m, sizeof m, "%s/manifest.tsv", dir);
-	coredl_load(m, p, cores);
+	coredl_load(m, p, cores, dir);
 	coredl_start(&d, coredl_find("none"));
 	OK(!strncmp(asked, "http://other//", 14));
 	coredl_cancel(&d);
 	OK(d.phase == CDL_FAILED);
+
+	/* A core's own files: unpacked into the bios folder, a record and no zip. */
+	{
+		char cmd[1024], z[256], sum[80] = "", bios[256];
+		long long size;
+		FILE *f;
+
+		snprintf(bios, sizeof bios, "%s/Bios", dir);
+		snprintf(cmd, sizeof cmd, "cd %s && mkdir -p X && echo hi > X/file && zip -qr a.zip X && sha256sum a.zip", dir);
+		OK((f = popen(cmd, "r")) != NULL && fscanf(f, "%64s", sum) == 1 && pclose(f) == 0);
+		snprintf(z, sizeof z, "%s/a.zip", dir);
+		OK(stat(z, &st) == 0);
+		size = st.st_size;
+		snprintf(m, sizeof m, "base\thttp://x/?f=\nfoo\tfoo.so\t1\tx\t3\t%s\nfoo-assets\tfoo-assets.zip\t1\t%s\t%lld\t%s\n",
+		         sum, z, size, sum);
+		snprintf(p, sizeof p, "%s/m2.tsv", dir);
+		put(p, m);
+		OK(coredl_load(p, NULL, cores, bios) == 2);
+		OK(coredl_assets(coredl_find("foo")) == coredl_find("foo-assets"));
+		OK(coredl_is_assets(coredl_find("foo-assets")) && !coredl_is_assets(coredl_find("foo")));
+		OK(coredl_state(coredl_find("foo-assets")) == CORE_NONE);
+		OK(run(&d, "foo-assets") == CDL_DONE && coredl_state(coredl_find("foo-assets")) == CORE_OK);
+		snprintf(p, sizeof p, "%s/X/file", bios);
+		OK(access(p, R_OK) == 0);
+		snprintf(p, sizeof p, "%s/foo-assets.zip.part", cores);
+		OK(access(p, F_OK) != 0);
+	}
 
 	snprintf(p, sizeof p, "%s/apps.tsv", dir);
 	put(p, "b.b/.Main\tzeta\t/i/b.png\t0\na.a/a.Main\tAlpha\t/i/a.png\t1\nnot an app\nc/c\t\t/i/c.png\n");
