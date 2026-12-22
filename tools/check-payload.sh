@@ -237,6 +237,10 @@ for arg in "$@"; do
 			g=$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1)
 			[ "$g" = "$want" ] && ok "$PORT/portmaster/${pair%%:*}.squashfs sha256 ${g:0:12}.. = v2.0.1 pin" || bad "$PORT/portmaster/${pair%%:*}.squashfs sha256 ${g:-missing} != v2.0.1 pin $want (a rebuild from live Debian apt? copy the 2.0.1 file into build/zero40/)"
 		done
+		# its kernel has no loop driver and no zlib squashfs: without these no port starts (plorpos-0spp.54)
+		if [ "$PORT" = zero40 ]; then for f in loop.ko squashfs_zlib.ko; do
+			cmp -s "$P/zero40/portmaster/$f" "$RC_DIR/sd/oakmoss/loop/$f" && ok "zero40/portmaster/$f = sd/oakmoss/loop" || bad "zero40/portmaster/$f missing or not sd/oakmoss/loop's: PortMaster ports cannot start"
+		done; fi
 	fi
 
 	# ---- leftovers and junk -------------------------------------------------

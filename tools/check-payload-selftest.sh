@@ -30,6 +30,8 @@ export SHA_SDL_H700=$(sha256sum "$P/lib/libSDL2-2.0.so.0" | cut -d' ' -f1)
 export SHA_POKEDAISY_DS=$(sha pokedaisy_ds) SHA_DSPERATE_BRICK=$(sha dsperate) SHA_FAKE08=$(sha dsperate)
 
 mkdir -p "$P/zero40/portmaster"; echo "lib32 pinned" >"$P/zero40/portmaster/lib32.squashfs"; echo "pmtools pinned" >"$P/zero40/portmaster/pmtools.squashfs"
+mkdir -p "$T/rc/sd/oakmoss/loop"   # the kernel modules PortMaster needs there (plorpos-0spp.54)
+for f in loop.ko squashfs_zlib.ko; do echo "$f" >"$T/rc/sd/oakmoss/loop/$f"; echo "$f" >"$P/zero40/portmaster/$f"; done
 export SHA_ZERO_LIB32=$(sha256sum "$P/zero40/portmaster/lib32.squashfs" | cut -d' ' -f1) SHA_ZERO_PMTOOLS=$(sha256sum "$P/zero40/portmaster/pmtools.squashfs" | cut -d' ' -f1)
 export DIATOM_ELF_zero40=$P/diatom
 echo "check-payload self-test"
@@ -55,6 +57,9 @@ echo "lib32 pinned" >"$P/zero40/portmaster/lib32.squashfs"
 echo "rebuilt" >"$P/zero40/portmaster/pmtools.squashfs"
 expect 1 "zero40 with a rebuilt pmtools.squashfs fails" "$CHK" zero40="$C"
 echo "pmtools pinned" >"$P/zero40/portmaster/pmtools.squashfs"
+rm "$P/zero40/portmaster/loop.ko"
+expect 1 "zero40 without loop.ko fails" "$CHK" zero40="$C"
+echo "loop.ko" >"$P/zero40/portmaster/loop.ko"
 expect 0 "zero40 restored passes" "$CHK" zero40="$C"
 sed -i '/Dreamcast/d' "$P/systems.cfg"
 expect 1 "dropped shelf fails" "$CHK" h700="$C"

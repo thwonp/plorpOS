@@ -435,7 +435,7 @@ Every port goes through `pm-run.sh SCRIPT [ARGS]`; Delete Game is
 | GKD (BasedOS) | has bash and SDL2, no python3; read-only root. Each run in its own mount namespace (diatom's `retroarch` stand-in over `/usr/bin`; mounts vanish with the last process). `portscale.so` scales small fixed-size SDL games |
 | RG DS (ROCKNIX) | sway: windows moved to the main screen fullscreen; Ren'Py keeps its shape (bars). Tested: native 64/32-bit, LOVE, Mono, .NET, GameMaker (GMLoader 64/32), Java, Godot 3/4, Westonpack (Wayland, X11), box86, Python, Pyxel, Ren'Py, Qt6. Braid needs Panfrost (RG DS is Mali); Dust Racing 2D wants a Qt6 runtime name PortMaster doesn't install |
 | Rotate | sway + Xwayland on the first X11 port; plorpOS's own Mesa (no LLVM, GLES 1) |
-| Zero 28 / 40 (oakMOSS) | the Brick's runner on oakMOSS SDL. First port adds a pad udev rule, `/run` (-> `/tmp/run`) and 32-bit lib links (`/usr/lib32` and neighbours). 32-bit = software GL (no 32-bit GPU driver); GameMaker slow (MEGA MAN Sunrise ~13 fps) |
+| Zero 28 / 40 (oakMOSS) | the Brick's runner on oakMOSS SDL. First port adds a pad udev rule, `/run` (-> `/tmp/run`) and 32-bit lib links (`/usr/lib32` and neighbours). 32-bit = software GL (no 32-bit GPU driver); GameMaker slow (MEGA MAN Sunrise ~13 fps). The Zero 40's kernel lacks loop devices, zlib squashfs and uinput: the runner loads them as modules |
 
 # Device notes
 

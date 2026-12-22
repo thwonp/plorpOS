@@ -93,12 +93,6 @@ In a DS game, touches go to the lower screen.
 
 ### Ports
 
-> **Known issue (2.0.2):** PortMaster ports don't start on the current Zero 40
-> image. Ports mount their libraries with a loop device, and that image's
-> kernel (build #6, February 2026) was built without loop support, so the mount
-> fails and the launcher goes back to the shelf. It is a kernel setting, not
-> something on the card. The Zero 28's kernel has it, and ports run there.
-
 The **Ports** shelf (just before Muse+) opens with **PortMaster**. Run it on
 Wi-Fi; ports install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/`
 folder, so you can also copy them on. Support is unofficial: report problems to

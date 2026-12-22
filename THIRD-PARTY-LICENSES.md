@@ -326,17 +326,21 @@ Kernel modules for USB dongles, built by this project for the H700's BaseOS 4.9.
 `45a6ea8a2bf17b5e02fb13c5e0e4ba975e21f5da`, redistributable under the licences beside it
 (`plorpOS/firmware/licenses/`); `plorpOS/firmware/SOURCES.md` says which file is under which.
 
-### Kernel modules on the Zero 40 and Zero 28 (`plorpOS/usb-audio/`, `plorpOS/usb-bt/`, `plorpOS/uinput.ko`)
+### Kernel modules on the Zero 40 and Zero 28 (`plorpOS/usb-audio/`, `plorpOS/usb-bt/`, `plorpOS/uinput.ko`, `plorpOS/zero40/portmaster/*.ko`)
 
 **Linux kernel** drivers from the Allwinner A133 Tina SDK's linux-4.9.191 tree (the tree oakMOSS builds
-its kernel from), unmodified, built by this project as modules for oakMOSS's kernel, which lacks them.
+its kernel from), unmodified except where said, built by this project as modules for oakMOSS's kernel, which lacks them.
 **GPL-2.0**.
 
 - `snd-hwdep.ko`, `snd-rawmidi.ko`, `snd-usbmidi-lib.ko`, `snd-usb-audio.ko` - ALSA USB audio, for USB DACs.
 - `btusb.ko`, `btintel.ko`, `btbcm.ko`, `btrtl.ko` - USB Bluetooth adapters (Zero 28; `mk/build-zero28-btusb.sh`).
   The Realtek Bluetooth firmware beside them (`plorpOS/firmware/rtl_bt/`) is the H700's, from linux-firmware
   (see above).
-- `uinput.ko` - user-space input, for a Bluetooth headset's buttons (Zero 40).
+- `uinput.ko` - user-space input, for a Bluetooth headset's buttons and the ports' keyboard (Zero 40).
+- `loop.ko`, `squashfs_zlib.ko` - loop devices, and squashfs with zlib under a file system name of its own (the only
+  change; the script holds it), for PortMaster's runtimes (Zero 40; `mk/build-zero40-loop.sh`). Sources:
+  `drivers/block/loop.[ch]` and `fs/squashfs/` of `lichee/linux-4.9` in MagicX's SDK archive
+  `mplus_a133_tina_v1.0.tar.gz`; the script pins their sha256, the kernel config's and the modules'.
 
 ### Mesa on the RG Rotate (`plorpOS/rotate/mesa/`, `plorpOS/rotate/portsmesa.tar.xz` in the update zip)
 
