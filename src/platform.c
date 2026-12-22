@@ -284,8 +284,11 @@ const char *plat_hotkey_modifier(void)
 	return wire[0];
 }
 
+const char *P_CORES;
+
 void paths_init(void)
 {
+	static char cores[512];
 	const char *v;
 	if ((v = getenv("TORTOS_ROOT"))) P_ROOT = v;
 	if ((v = getenv("TORTOS_CARD"))) P_CARD = v;
@@ -294,6 +297,8 @@ void paths_init(void)
 	if ((v = getenv("TORTOS_SHARED"))) P_SHARED = v;
 	if ((v = getenv("TORTOS_WEB")))    P_WEB = v;
 	if ((v = getenv("TORTOS_FONT"))) P_FONT = v;
+	snprintf(cores, sizeof cores, "%s/cores", P_ROOT);
+	P_CORES = (v = getenv("TORTOS_CORES")) ? v : cores;
 }
 
 unsigned plat_now_ms(void) { return SDL_GetTicks(); }
@@ -1449,6 +1454,17 @@ static bool dconnect_within(unsigned connect_ms, unsigned ready_ms)
 	snprintf(a.sun_path, sizeof a.sun_path, "%s", path);
 	t0 = plat_now_ms();
 	while (connect(dsock, (struct sockaddr *)&a, sizeof a) != 0) {
+#if defined(PLATFORM_ANDROID)
+		/* A service on its way up leaves its last process's socket there,
+		 * which refuses until the new one binds; and a socket whose connect
+		 * was refused is used up on some kernels. */
+		if (errno == ECONNREFUSED && plat_now_ms() - t0 < connect_ms) {
+			close(dsock);
+			if ((dsock = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) return false;
+			usleep(50 * 1000);
+			continue;
+		}
+#endif
 		if (errno != ENOENT || plat_now_ms() - t0 >= connect_ms) { dclose(); return false; }
 		usleep(50 * 1000);
 	}
@@ -1483,6 +1499,16 @@ bool plat_resident_ready(void)
 {
 	return dconnect();
 }
+
+#if defined(PLATFORM_ANDROID)
+void plat_resident_restart(void)
+{
+	pid_t pid = dconnect() ? diatom_pid() : -1;
+
+	if (pid > 0) kill(pid, SIGTERM);
+	dclose();
+}
+#endif
 
 bool plat_resident_ready_wait(void)
 {
@@ -1875,6 +1901,9 @@ bool plat_rewind_never(const char *tag)
 
 bool plat_has_rumble(void)
 {
+#if defined(PLATFORM_ANDROID)
+	return true;   /* the app shakes the pad or the device itself */
+#endif
 	static int has = -1;
 
 	if (has >= 0) return has;
@@ -2539,8 +2568,16 @@ static int diatom_wait(void)
 		 * Diatom's ADR-0031. */
 		plat_mute_poll(false);
 		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
+#if defined(PLATFORM_ANDROID)
+		plat_android_pump();
+#endif
 		while ((l = dline(100))) {
-			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
+			if      (strncmp(l, "RUNNING", 7) == 0) {
+				d_got_running = 1;
+#if defined(PLATFORM_ANDROID)
+				screen_yield(true);   /* its first frame is there: over ours */
+#endif
+			}
 			else if (strncmp(l, "STOPPING", 8) == 0) stopping = true;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
 				/* A sleep's PAUSE overtaken by a hold's STOP: the game is
@@ -3186,6 +3223,10 @@ pwr_action plat_power_tap_or_hold(bool down)
 	static bool spurious;             /* this press began just after a wake */
 	unsigned now = plat_now_ms();
 
+#if defined(PLATFORM_ANDROID)
+	(void)down; (void)spurious; (void)now;
+	return PWR_NONE;   /* the button, the timers and an empty battery are Android's */
+#endif
 	/* Before anything a key does: every screen, the music dark, a child and a
 	 * resident game ask here, and each already knows how to power off -
 	 * saving the game and resuming it at the next start. */

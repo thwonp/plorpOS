@@ -12,7 +12,7 @@
  * every stream mixes, the default sink is the output and moves the streams
  * with it, and nothing hands the codec over. The audio paths in main.c and
  * platform.c that the GKD wrote for it are the Rotate's too. */
-#if defined(PLATFORM_GKD) || defined(PLATFORM_ROTATE)
+#if defined(PLATFORM_GKD) || defined(PLATFORM_ROTATE) || defined(PLATFORM_ANDROID)   /* Android mixes the same way */
 #define PLAT_PIPEWIRE 1
 #endif
 
@@ -49,6 +49,7 @@ void plat_geometry_init(SDL_Renderer *r);
 extern const char *P_ROOT;     /* /mnt/SDCARD/plorpOS      */
 extern const char *P_CARD;     /* /mnt/SDCARD             */
 extern const char *P_ROMS;     /* /mnt/SDCARD/Roms        */
+extern const char *P_CORES;    /* P_ROOT/cores, or TORTOS_CORES */
 extern const char *P_USERDATA; /* /mnt/SDCARD/.userdata/tg3040 */
 extern const char *P_SHARED;   /* /mnt/SDCARD/.userdata/shared */
 extern const char *P_WEB;      /* /mnt/SDCARD/plorpOS/res/web - Hare's page */
@@ -86,7 +87,7 @@ bool plat_two_sticks(void);
  * /etc/asound.conf's Playback (softvol over dmix), which is all default is
  * without a DAC - not sysdefault, the bare card, which would not share. Muse
  * gets the same name in MUSE_CODEC for its own fallback. */
-#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && defined(__aarch64__)
+#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_ANDROID) && defined(__aarch64__)
 #define AOUT_CODEC_PCM "Playback"   /* the Bricks; not the desktop build */
 #else
 #define AOUT_CODEC_PCM ""
@@ -141,6 +142,18 @@ bool plat_video_init_over_child(void);
 void plat_window_show(bool on);
 #endif
 void plat_present(SDL_Renderer *r);
+#if defined(PLATFORM_ANDROID)
+/* Called when the app leaves the screen (entering) and then ten times a second
+ * until it is back; the launcher's thread waits in plat_input_poll meanwhile. */
+void plat_on_background(void (*fn)(bool entering));
+/* Counts the screen's changes of size: a turned or folded phone. */
+unsigned plat_size_generation(void);
+/* The resident ends (saving first) and the app starts it again: it keeps every
+ * core it has loaded, so one that was updated is the old one until then. */
+void plat_resident_restart(void);
+/* SDL's events while a game runs, from diatom_wait. */
+void plat_android_pump(void);
+#endif
 #if defined(PLATFORM_MIYOO)
 /* Draw the next frame at half size and let the present upscale it: a quarter
  * of the pixels while a shelf moves (plorpos-f1p.14.3). Lasts for one present;

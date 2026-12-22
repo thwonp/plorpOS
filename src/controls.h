@@ -33,7 +33,7 @@
  * touch.c reads (plorpos-3yv.59, plorpos-rgds.24). */
 typedef enum {
 	CTL_MOVING, CTL_SHELF, CTL_GAME, CTL_MUSE, CTL_ANYWHERE,
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS)
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ANDROID)
 	CTL_TOUCH,
 #endif
 	CTL_PAGES

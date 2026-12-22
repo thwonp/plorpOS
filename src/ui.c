@@ -1342,6 +1342,43 @@ static SDL_Texture *make_card(SDL_Renderer *r, const char *title, unsigned rgb,
 	return t;
 }
 
+#if defined(PLATFORM_ANDROID)
+void ui_app_card(SDL_Surface **s, unsigned rgb)
+{
+	int cw = px(CARD_W), ch = px(CARD_H), side = cw * 56 / 100, w, h, y;
+	SDL_Surface *card = SDL_CreateRGBSurfaceWithFormat(0, cw, ch, 32, SDL_PIXELFORMAT_ARGB8888);
+	SDL_Surface *in = SDL_ConvertSurfaceFormat(*s, SDL_PIXELFORMAT_ARGB8888, 0), *icon = NULL;
+
+	if (card && in && in->w > 0 && in->h > 0) {
+		w = in->w >= in->h ? side : side * in->w / in->h;
+		h = in->h >= in->w ? side : side * in->h / in->w;
+		icon = SDL_CreateRGBSurfaceWithFormat(0, w > 0 ? w : 1, h > 0 ? h : 1, 32, SDL_PIXELFORMAT_ARGB8888);
+	}
+	if (icon) {
+		for (y = 0; y < ch; y++) {     /* make_card's face */
+			Uint8 v = (Uint8)(38 - 18 * (float)y / ch);
+
+			SDL_FillRect(card, &(SDL_Rect){ 0, y, cw, 1 },
+			             SDL_MapRGBA(card->format, (Uint8)(v * 0.86f), (Uint8)(v * 0.92f),
+			                         (Uint8)(v * 1.20f), 255));
+		}
+		SDL_FillRect(card, &(SDL_Rect){ 0, 0, cw, px(6) },
+		             SDL_MapRGBA(card->format, (Uint8)(rgb >> 16), (Uint8)(rgb >> 8), (Uint8)rgb, 255));
+		SDL_SetSurfaceBlendMode(in, SDL_BLENDMODE_NONE);
+		SDL_SoftStretchLinear(in, NULL, icon, NULL);
+		SDL_SetSurfaceBlendMode(icon, SDL_BLENDMODE_BLEND);
+		SDL_BlitSurface(icon, NULL, card, &(SDL_Rect){ (cw - icon->w) / 2, (ch - icon->h) / 2, 0, 0 });
+		round_corners(card, px(CARD_RADIUS));
+		SDL_FreeSurface(*s);
+		*s = card;
+		card = NULL;
+	}
+	SDL_FreeSurface(icon);
+	SDL_FreeSurface(in);
+	SDL_FreeSurface(card);
+}
+#endif
+
 SDL_Texture *ui_make_card(SDL_Renderer *r, const char *title, unsigned rgb,
                           int *w, int *h)
 {

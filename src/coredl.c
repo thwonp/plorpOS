@@ -1,0 +1,308 @@
+/* SPDX-License-Identifier: MIT */
+#include "coredl.h"
+
+#if defined(PLATFORM_ANDROID) || defined(ANDROID_HOST_CHECK)
+#include "net.h"
+#include "plat_tmp.h"
+
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+/* ---- SHA-256 (FIPS 180-4) ---------------------------------------------- */
+
+static const uint32_t K[64] = {
+	0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+	0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+	0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+	0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+	0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+	0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+	0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+	0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+};
+#define ROR(x, n) ((x) >> (n) | (x) << (32 - (n)))
+
+static void sha_block(uint32_t *h, const unsigned char *p)
+{
+	uint32_t w[64], v[8];
+	int i;
+
+	for (i = 0; i < 16; i++)
+		w[i] = (uint32_t)p[i * 4] << 24 | (uint32_t)p[i * 4 + 1] << 16 |
+		       (uint32_t)p[i * 4 + 2] << 8 | p[i * 4 + 3];
+	for (; i < 64; i++) {
+		uint32_t a = w[i - 15], b = w[i - 2];
+
+		w[i] = w[i - 16] + (ROR(a, 7) ^ ROR(a, 18) ^ a >> 3) + w[i - 7] + (ROR(b, 17) ^ ROR(b, 19) ^ b >> 10);
+	}
+	memcpy(v, h, sizeof v);
+	for (i = 0; i < 64; i++) {
+		uint32_t t1 = v[7] + (ROR(v[4], 6) ^ ROR(v[4], 11) ^ ROR(v[4], 25)) +
+		              ((v[4] & v[5]) ^ (~v[4] & v[6])) + K[i] + w[i];
+		uint32_t t2 = (ROR(v[0], 2) ^ ROR(v[0], 13) ^ ROR(v[0], 22)) +
+		              ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]));
+
+		memmove(v + 1, v, 7 * sizeof *v);
+		v[4] += t1;
+		v[0] = t1 + t2;
+	}
+	for (i = 0; i < 8; i++) h[i] += v[i];
+}
+
+void sha256_init(sha256_ctx *s)
+{
+	static const uint32_t H[8] = { 0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+	                               0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19 };
+	memcpy(s->h, H, sizeof H);
+	s->len = 0;
+	s->n = 0;
+}
+
+void sha256_add(sha256_ctx *s, const void *data, size_t n)
+{
+	const unsigned char *p = data;
+
+	s->len += n;
+	while (n) {
+		size_t k = 64 - s->n;
+
+		if (!s->n && n >= 64) { sha_block(s->h, p); p += 64; n -= 64; continue; }
+		if (k > n) k = n;
+		memcpy(s->buf + s->n, p, k);
+		s->n += k; p += k; n -= k;
+		if (s->n == 64) { sha_block(s->h, s->buf); s->n = 0; }
+	}
+}
+
+void sha256_hex(sha256_ctx *s, char out[65])
+{
+	uint64_t bits = s->len * 8;
+	unsigned char pad[72] = { 0x80 }, l[8];
+	int i;
+
+	for (i = 0; i < 8; i++) l[i] = (unsigned char)(bits >> (56 - 8 * i));
+	sha256_add(s, pad, (s->n < 56 ? 56 : 120) - s->n);
+	sha256_add(s, l, 8);
+	for (i = 0; i < 8; i++) snprintf(out + i * 8, 9, "%08x", s->h[i]);
+}
+
+/* ---- the manifest -------------------------------------------------------- */
+
+static core_row g_core[COREDL_MAX];
+static int      g_ncore;
+static char     g_base[256], g_dir[384];
+
+static bool clean_name(const char *s)
+{
+	return *s && *s != '.' && !strchr(s, '/');
+}
+
+int coredl_load(const char *manifest, const char *base_override, const char *cores_dir)
+{
+	char line[1536];
+	FILE *f;
+
+	g_ncore = 0;
+	g_base[0] = '\0';
+	snprintf(g_dir, sizeof g_dir, "%s", cores_dir);
+	if (!(f = fopen(manifest, "r"))) {
+		fprintf(stderr, "cores: no %s\n", manifest);
+		return 0;
+	}
+	while (fgets(line, sizeof line, f) && g_ncore < COREDL_MAX) {
+		char *fld[9] = { 0 }, *p = line;
+		core_row *c = &g_core[g_ncore];
+		int n = 0;
+
+		line[strcspn(line, "\r\n")] = '\0';
+		if (!line[0] || line[0] == '#') continue;
+		while (n < 9) {
+			fld[n++] = p;
+			if (!(p = strchr(p, '\t'))) break;
+			*p++ = '\0';
+		}
+		if (!strcmp(fld[0], "base")) { snprintf(g_base, sizeof g_base, "%s", n > 1 ? fld[1] : ""); continue; }
+		if (n < 6 || !clean_name(fld[0]) || !clean_name(fld[1]) || strlen(fld[5]) != 64) continue;
+		memset(c, 0, sizeof *c);
+		snprintf(c->id, sizeof c->id, "%s", fld[0]);
+		snprintf(c->file, sizeof c->file, "%s", fld[1]);
+		snprintf(c->version, sizeof c->version, "%s", fld[2]);
+		snprintf(c->url, sizeof c->url, "%s", fld[3]);
+		c->size = atoll(fld[4]);
+		snprintf(c->sha256, sizeof c->sha256, "%s", fld[5]);
+		if (n > 6) snprintf(c->license, sizeof c->license, "%s", fld[6]);
+		if (c->size <= 0) continue;
+		g_ncore++;
+	}
+	fclose(f);
+	if (base_override && (f = fopen(base_override, "r"))) {
+		if (fgets(line, sizeof line, f)) {
+			line[strcspn(line, "\r\n \t")] = '\0';
+			if (line[0]) snprintf(g_base, sizeof g_base, "%s", line);
+		}
+		fclose(f);
+		fprintf(stderr, "cores: from %s\n", g_base);
+	}
+	return g_ncore;
+}
+
+int coredl_count(void) { return g_ncore; }
+const core_row *coredl_at(int i) { return i >= 0 && i < g_ncore ? &g_core[i] : NULL; }
+
+const core_row *coredl_find(const char *id)
+{
+	for (int i = 0; i < g_ncore; i++)
+		if (!strcmp(g_core[i].id, id)) return &g_core[i];
+	return NULL;
+}
+
+/* What is installed is said by a file beside the core holding its hash, so
+ * the answer costs no hashing and goes with the core. */
+static void core_path(const core_row *c, const char *tail, char *out, size_t n)
+{
+	snprintf(out, n, "%s/%s%s", g_dir, c->file, tail);
+}
+
+core_state coredl_state(const core_row *c)
+{
+	char p[512], have[80] = "";
+	FILE *f;
+
+	core_path(c, "", p, sizeof p);
+	if (access(p, R_OK) != 0) return CORE_NONE;
+	core_path(c, ".sha256", p, sizeof p);
+	if ((f = fopen(p, "r"))) {
+		if (!fgets(have, sizeof have, f)) have[0] = '\0';
+		fclose(f);
+	}
+	return strncmp(have, c->sha256, 64) ? CORE_OLD : CORE_OK;
+}
+
+bool coredl_remove(const core_row *c)
+{
+	char p[512];
+
+	core_path(c, ".sha256", p, sizeof p);
+	unlink(p);
+	core_path(c, "", p, sizeof p);
+	if (unlink(p) != 0 && errno != ENOENT) {
+		fprintf(stderr, "cores: %s: %s\n", p, strerror(errno));
+		return false;
+	}
+	fprintf(stderr, "cores: %s removed\n", c->id);
+	return true;
+}
+
+/* ---- a download ---------------------------------------------------------- */
+
+typedef struct { FILE *f; sha256_ctx s; } hashing;
+
+static void fail(core_dl *d, const char *why)
+{
+	hashing *h = d->hash;
+
+	if (h) { if (h->f) fclose(h->f); free(h); d->hash = NULL; }
+	unlink(d->part);
+	unlink(d->cfg);
+	d->err = why;
+	d->phase = CDL_FAILED;
+	fprintf(stderr, "cores: %s: %s\n", d->c->id, why);
+}
+
+bool coredl_start(core_dl *d, const core_row *c)
+{
+	char url[600];
+
+	memset(d, 0, sizeof *d);
+	d->c = c;
+	core_path(c, ".part", d->part, sizeof d->part);
+	snprintf(d->cfg, sizeof d->cfg, "%s/core-%ld.curl", PLAT_TMP, (long)getpid());
+	snprintf(url, sizeof url, "%s%s", strstr(c->url, "://") ? "" : g_base, c->url);
+	mkdir(g_dir, 0755);
+	unlink(d->part);
+	d->phase = CDL_FETCH;
+	if ((d->pid = net_spawn_get(url, d->part, d->cfg, 1800)) <= 0) { fail(d, "Could not start the download"); return false; }
+	fprintf(stderr, "cores: %s from %s\n", c->id, url);
+	return true;
+}
+
+static void fetch_step(core_dl *d)
+{
+	struct stat st;
+	int status;
+	pid_t r;
+
+	if (stat(d->part, &st) == 0) d->got = st.st_size;
+	r = waitpid(d->pid, &status, WNOHANG);
+	if (r == 0) {
+		/* A server sending more than was promised is not sending our file. */
+		if (d->got > d->c->size) { kill(d->pid, SIGKILL); waitpid(d->pid, &status, 0); fail(d, "The download was the wrong size"); }
+		return;
+	}
+	unlink(d->cfg);
+	if (r < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) { fail(d, "The download failed"); return; }
+	if (stat(d->part, &st) != 0 || st.st_size != d->c->size) { fail(d, "The download was the wrong size"); return; }
+	d->got = st.st_size;
+	hashing *h = calloc(1, sizeof *h);
+	if (!h || !(h->f = fopen(d->part, "rb"))) { free(h); fail(d, "The download could not be read"); return; }
+	sha256_init(&h->s);
+	d->hash = h;
+	d->phase = CDL_VERIFY;
+}
+
+/* A few MB a step, so the screen keeps drawing. */
+static void verify_step(core_dl *d)
+{
+	static unsigned char buf[256 * 1024];
+	char hex[65], to[512], rec[512], tmp[520];
+	hashing *h = d->hash;
+	FILE *f;
+	size_t n = 0;
+
+	for (int i = 0; i < 12; i++) {
+		if (!(n = fread(buf, 1, sizeof buf, h->f))) break;
+		sha256_add(&h->s, buf, n);
+	}
+	if (n) return;
+	if (ferror(h->f)) { fail(d, "The download could not be read"); return; }
+	sha256_hex(&h->s, hex);
+	if (strcmp(hex, d->c->sha256)) { fail(d, "The download was damaged"); return; }
+	if (fchmod(fileno(h->f), 0444) != 0 || fsync(fileno(h->f)) != 0) { fail(d, "The core could not be saved"); return; }
+	core_path(d->c, "", to, sizeof to);
+	core_path(d->c, ".sha256", rec, sizeof rec);
+	unlink(rec);    /* never a record of the new core beside the old one, nor the reverse */
+	if (rename(d->part, to) != 0) { fail(d, "The core could not be saved"); return; }
+	snprintf(tmp, sizeof tmp, "%s.new", rec);
+	if ((f = fopen(tmp, "w"))) {
+		fprintf(f, "%s %s\n", d->c->sha256, d->c->version);
+		if (fclose(f) == 0) rename(tmp, rec);
+	}
+	fclose(h->f);
+	free(h);
+	d->hash = NULL;
+	d->phase = CDL_DONE;
+	fprintf(stderr, "cores: %s %s installed\n", d->c->id, d->c->version);
+}
+
+void coredl_step(core_dl *d)
+{
+	if (d->phase == CDL_FETCH) fetch_step(d);
+	else if (d->phase == CDL_VERIFY) verify_step(d);
+}
+
+void coredl_cancel(core_dl *d)
+{
+	int status;
+
+	if (d->phase == CDL_FETCH) { kill(d->pid, SIGKILL); waitpid(d->pid, &status, 0); }
+	if (d->phase == CDL_FETCH || d->phase == CDL_VERIFY) fail(d, "cancelled");
+}
+#else
+typedef int coredl_unused;   /* an empty file is no ISO C */
+#endif

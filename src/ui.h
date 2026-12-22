@@ -339,7 +339,7 @@ typedef enum {
  * tap on which types at once - records them by id instead; any tap on one
  * hands the id to ui_hit_take, read on the screen's next poll (-1: none).
  * ui_hit_clear drops what was recorded so far, as a backdrop drew it. */
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40) || defined(PLATFORM_ANDROID)
 #define UI_TOUCH 1          /* a touch panel drives the UI (touch.c) */
 #endif
 #ifdef UI_TOUCH
@@ -362,6 +362,12 @@ static inline void ui_hit_id(const SDL_Rect *r, int id) { (void)r; (void)id; }
 static inline void ui_hit_modal(const SDL_Rect *panel) { (void)panel; }
 static inline void ui_hit_clear(void) { }
 static inline int  ui_hit_take(void) { return -1; }
+#endif
+
+#if defined(PLATFORM_ANDROID)
+/* An app's icon made into a card beside the box art: the generated card's face
+ * and band, the icon whole in its middle. Replaces *s; unchanged on failure. */
+void ui_app_card(SDL_Surface **s, unsigned rgb);
 #endif
 
 #endif

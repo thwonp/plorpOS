@@ -4,7 +4,11 @@
 
 #include <stdbool.h>
 
+#if defined(PLATFORM_ANDROID)
+#define CFG_MAX_SYSTEMS 32   /* the 22 below, Favorites, Muse and Apps */
+#else
 #define CFG_MAX_SYSTEMS 24   /* seventeen shipped, plus Favorites and Muse; 16 and then 20 were nearly exact */
+#endif
 #define CFG_STR 256
 
 typedef struct {

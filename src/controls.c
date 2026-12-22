@@ -10,7 +10,7 @@ static const char *const NAMES[CTL_PAGES] = {
 	[CTL_GAME]     = "In a game",
 	[CTL_MUSE]     = "In Muse+",
 	[CTL_ANYWHERE] = "Anywhere",
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS)
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ANDROID)
 	[CTL_TOUCH]    = "Touch",
 #endif
 };
@@ -80,7 +80,9 @@ static int game(menu_row *out)
 		out[n++] = (menu_row){ "MENU (held)", ctl_hold_does, false };
 	if (ctl_select_game)
 		out[n++] = (menu_row){ "SELECT", ctl_select_game, false };
+#if !defined(PLATFORM_ANDROID)
 	out[n++] = (menu_row){ "POWER",  "Tap sleep, hold off", false };
+#endif
 	/* No turbo row: X/Y and GBA's L2/R2 turbo were retired for Turbo
 	 * Assign, a hotkey the player binds (plorpos-tkh). */
 	return n;
@@ -121,17 +123,23 @@ static int anywhere(menu_row *out)
 	/* MENU is here rather than on a shelf page because it is the same promise
 	 * wherever you are: the settings for whatever is in front of you. In a
 	 * game it is a different menu, and that page says so. */
+#if defined(PLATFORM_ANDROID)
+	out[n++] = (menu_row){ "MENU",          "Settings",      false };
+	out[n++] = (menu_row){ "MENU is",       "Home or Back",  false };
+	out[n++] = (menu_row){ "or hold Start", "then Select",   false };
+#else
 	out[n++] = (menu_row){ "MENU",          "Settings",   false };
 	out[n++] = (menu_row){ "Volume rocker", "Sound",      false };
 	out[n++] = (menu_row){ ctl_bright_keys, "Brightness", false };
 	out[n++] = (menu_row){ "POWER",         "Tap sleep, hold off", false };
+#endif
 #if defined(PLATFORM_RGDS)
 	out[n++] = (menu_row){ "Anbernic+Home", "Swap screens", false };   /* plorpos-rgds.33.2 */
 #endif
 	return n;
 }
 
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS)
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ANDROID)
 /* What touch_at, touch_drag and touch_poll make of a finger, and the edges
  * gesture_read turns into buttons (plorpos-3yv.59). Taps, drags, the
  * switcher's cards and the DS's lower screen do what they look like they do,
@@ -164,7 +172,7 @@ int ctl_rows(ctl_page p, ctl_dir dir, menu_row *out)
 	case CTL_GAME:     n = game(out);        break;
 	case CTL_MUSE:     n = muse(out);        break;
 	case CTL_ANYWHERE: n = anywhere(out);    break;
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS)
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ANDROID)
 	case CTL_TOUCH:    n = touch(out);       break;
 #endif
 	default:           n = moving(dir, out); break;

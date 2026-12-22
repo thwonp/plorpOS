@@ -37,6 +37,8 @@ static const char *curl_bin(void)
 	size_t i;
 
 	if (found) return found;
+	/* An app's own curl, in the one folder Android lets it run files from. */
+	if (getenv("PD_CURL")) return found = getenv("PD_CURL");
 	for (i = 0; i < sizeof tried / sizeof tried[0]; i++) {
 		if (access(tried[i], X_OK) == 0) { found = tried[i]; return found; }
 	}

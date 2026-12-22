@@ -227,7 +227,7 @@ int bt_sweep_cache(const char *root)
 
 /* The TrimUI radio, and the H700's under BaseOS (plorpos-7ny.26), which has
  * the same BlueZ tools but no hcitool. */
-#if defined(__linux__)
+#if defined(__linux__) && !defined(PLATFORM_ANDROID)
 
 #include <dirent.h>
 #include <fcntl.h>

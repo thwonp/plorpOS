@@ -63,7 +63,7 @@ typedef enum {
 /* A side mute switch: the Bricks only. The GKD, the H700s (the Rotate
  * defines PLATFORM_H700 too) and the oakMOSS boards (Brick code, no switch) have
  * none; Playback Settings' Sleep Button Lock is a plain software toggle there. */
-#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_OAKMOSS)
+#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_OAKMOSS) && !defined(PLATFORM_ANDROID)
 #define SYS_HAS_MUTESW 1
 #else
 #define SYS_HAS_MUTESW 0
@@ -73,13 +73,17 @@ typedef enum {
  * the port can tell apart - Bluetooth where there is a radio, a USB DAC, and
  * the 3.5 mm jack where its switch is read. The Flip has none of the three
  * (no row at all there), the Rotate no jack. The speaker has no limit. */
+#if defined(PLATFORM_ANDROID)   /* the volume and its limits are Android's */
+#define VL_HAS_BT 0
+#else
 #define VL_HAS_BT SYS_HAS_BT
-#if !defined(PLATFORM_MIYOO)
+#endif
+#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ANDROID)
 #define VL_HAS_DAC 1
 #else
 #define VL_HAS_DAC 0
 #endif
-#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ROTATE)
+#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_ANDROID)
 #define VL_HAS_WIRED 1
 #else
 #define VL_HAS_WIRED 0
@@ -105,6 +109,12 @@ typedef enum { SC_MUSE, SC_SWITCHER, SC_OFF, SC_COUNT } sc_action;
 /* Settings > System Settings: the clock, the two timers, the battery
  * indicator, and the side switch where there is one. */
 typedef enum {
+#if defined(PLATFORM_ANDROID)
+	/* Doors: Android's settings, always there whatever is hidden on the Apps
+	 * shelf; the choice of home app; and the apps hidden. The clock, the
+	 * sound's output and the timers are Android's. */
+	ST_ANDROID, ST_HOMEAPP, ST_HIDDEN,
+#else
 	ST_CLOCK,
 	ST_AUDIO,                   /* Audio Output, from the top menu (plorpos-eiz) */
 #if SYS_HAS_VLIM
@@ -118,6 +128,7 @@ typedef enum {
 #endif
 	ST_SLEEP,                   /* Battery Percentage: UI Settings (plorpos-bn9.11) */
 #endif
+#endif   /* !PLATFORM_ANDROID */
 	ST_SELECT,                  /* Select Shortcut (plorpos-bn9.12) */
 	ST_HOLD,                    /* Menu Hold (plorpos-bn9.13) */
 #if defined(PLATFORM_ROTATE)
@@ -286,6 +297,11 @@ typedef struct { char a[24], b[CFG_STR], c[16], d[40];
 typedef struct {
 	bool games;              /* the system menu, rather than TortOS's own */
 	bool fav;                /* and that shelf is Favorites; see SM_FAV_ROWS */
+#if defined(PLATFORM_ANDROID)
+	bool apps;               /* that shelf is Apps: Sort By and Hidden Apps */
+	int  hidden_apps;        /* how many are hidden */
+	bool home_app;           /* plorpDroid is the home app */
+#endif
 	bool muse;               /* or Muse's; see SM_MUSE_ROWS */
 	bool muse_books;         /* and it shows books rather than music */
 	muse_src muse_src;       /* and the Source chosen (plorpos-9rf.2) */

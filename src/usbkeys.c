@@ -18,7 +18,7 @@
 #include "usbkeys.h"
 #include "platform.h"
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(PLATFORM_ANDROID)
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>

@@ -45,7 +45,7 @@ static void *dl_sqlite(void)
 {
 	static const char *names[] = {
 		"libsqlite3.so.0",      /* what the device actually ships */
-		"libsqlite3.so",
+		"libsqlite3.so",        /* and the Android app's own build */
 		"libsqlite3.dylib",     /* so the check runs on a dev machine */
 	};
 	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {

@@ -25,8 +25,13 @@
 #include <time.h>
 
 #include "wifi.h"
+#if defined(PLATFORM_ANDROID)
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(PLATFORM_ANDROID)
 
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -1433,7 +1438,8 @@ bool wifi_rocknix_syncthing_handover(void)
 
 #endif /* PLATFORM_GKD */
 
-#else  /* host build: no radio, and the shelf still has to run */
+#else  /* host build: no radio, and the shelf still has to run. Android's radio
+        * is Android's: only the state is asked. */
 
 bool wifi_up(void) { return false; }
 void wifi_down(void) { }
@@ -1450,6 +1456,29 @@ wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap)
 {
 	if (ssid && ssid_cap) ssid[0] = '\0';
 	if (ip && ip_cap) ip[0] = '\0';
+#if defined(PLATFORM_ANDROID)
+	{
+		struct ifaddrs *ifa, *p;
+		bool up = false;
+
+		if (getifaddrs(&ifa) != 0) return WIFI_OFF;
+		for (p = ifa; p && !up; p = p->ifa_next) {
+			if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET ||
+			    !(p->ifa_flags & IFF_UP) || (p->ifa_flags & IFF_LOOPBACK)) continue;
+			/* wlan and eth are a network another machine can reach; a phone's
+			 * mobile data still counts as online (net_online). */
+			if (strncmp(p->ifa_name, "wlan", 4) && strncmp(p->ifa_name, "eth", 3)) continue;
+			up = true;
+			if (ip && ip_cap)
+				inet_ntop(AF_INET, &((struct sockaddr_in *)p->ifa_addr)->sin_addr, ip, (socklen_t)ip_cap);
+		}
+		freeifaddrs(ifa);
+		/* The network's name needs the location permission, which a launcher
+		 * has no business asking for. */
+		if (up && ssid && ssid_cap) snprintf(ssid, (size_t)ssid_cap, "connected");
+		return up ? WIFI_CONNECTED : WIFI_IDLE;
+	}
+#endif
 	return WIFI_OFF;
 }
 bool wifi_forget(const char *ssid) { (void)ssid; return false; }
