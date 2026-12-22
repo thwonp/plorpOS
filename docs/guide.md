@@ -901,8 +901,12 @@ Movies and TV shows from the card, Plex and Jellyfin. The card is beside Muse+
 - Movies: `Videos/Movies/`, a file or a folder each, `Title (Year).mkv`.
 - Shows: `Videos/TV Shows/<Show>/Season 1/`, `Show - S01E02 - Name.mkv`.
 - Posters: an image with the movie's name, or `poster.jpg` in its folder.
+- Subtitles: a file with the video's name, `Film.srt` or `Film.en.srt`.
 
 A file that is more than the device plays smoothly says so, and asks first.
+1080p at 60 fps plays at about 36 pictures a second on the Brick family, the
+Zeros, the H700s and the RG DS, or at up to 60 if it is a phone's or a game
+capture's. The GKD and the RG Rotate show all 60.
 
 ### Buttons
 
@@ -914,6 +918,19 @@ A file that is more than the device plays smoothly says so, and asks first.
 | **L2 / R2** | tabs: Continue Watching, Movies, TV Shows, Downloads (servers only) |
 | **L1 / R1** | a screen up or down |
 | **MENU** | Source, Subtitles, Audio, Autoplay Next, Sign In; on a server, the two rows below too |
+
+While a video plays:
+
+| Button | Does |
+|---|---|
+| **A / START** | pause, play |
+| **Left / Right** | 10 seconds back or on; held, in bigger steps |
+| **L1 / R1** | 5 minutes back or on |
+| **Up / Down** | next / previous chapter; without chapters, 1 minute on or back |
+| **X** | next subtitles, or off (a converted video has the ones it was started with) |
+| **Y** | next audio track |
+| **MENU** | Audio, Subtitles, Subtitle Delay, Aspect, Next Episode, Start Over, Quit |
+| **B** | hides the bar; again, back to the list. The place is kept |
 
 ### Conversion
 
