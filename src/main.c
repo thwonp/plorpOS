@@ -26333,12 +26333,15 @@ static void launch_one(app *a)
 			.fill   = is_nds_tag(a->sys.systems[o].tag)
 			          ? FILL_NAME[game_fill(a, o, &v->list.items[v->cursor])] : NULL,
 		};
-		/* The last frame drawn here stays up until the game's first. */
+		/* The last frame drawn here stays up until the game's first. On every
+		 * page of the display: Diatom's GPU start shows another one of them. */
 		if (!strcmp(s->tag, "N64") && n64_cache_empty()) {
-			draw_shelf(a);
-			toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
-			draw_chrome(a->r);
-			plat_present(a->r);
+			for (int page = 0; page < 3; page++) {
+				draw_shelf(a);
+				toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
+				draw_chrome(a->r);
+				plat_present(a->r);
+			}
 		}
 		if (plat_resident_send(&g)) {
 			int r;
