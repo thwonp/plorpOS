@@ -518,7 +518,7 @@ static void press(in_button b, int n)
 
 /* ---- control: the sound's device ---- */
 
-static struct { char raw[200]; bool named, none, open; long long t_try; } snd;
+static struct { char raw[200]; bool named, none, open; int tries; long long t_try; } snd;
 
 #ifndef PLAT_PIPEWIRE
 static void sound_to(const char *dev)
@@ -542,6 +542,7 @@ static void sound_tick(void)
 		snd.none = k.none;
 		snd.named = k.named;
 		snd.open = false;
+		snd.tries = 0;
 		snd.t_try = 0;
 		/* Muse took the sound, or the headset went: paused either way, and
 		 * it stays so, as Muse does. */
@@ -560,7 +561,8 @@ static void sound_tick(void)
 	}
 #ifndef PLAT_PIPEWIRE
 	/* What is open, said when it is; one that will not open is asked again:
-	 * a headset may still be coming up, or its PCM held by the last user. */
+	 * a headset may still be coming up, or its PCM held by the last user.
+	 * Seldom after a while: bluealsa logs each try, on the card. */
 	if (!snd.open && ms_now() >= snd.t_try) {
 		char *ao = mpv_get_property_string(mpv, "current-ao");
 		bool null = !ao || !strcmp(ao, "null");
@@ -568,7 +570,7 @@ static void sound_tick(void)
 		if (null == snd.none) { snd.open = true; vp_sink_now(snd.none ? NULL : snd.raw); }
 		else if (ao && !snd.none) mpv_command_string(mpv, "ao-reload");
 		mpv_free(ao);
-		snd.t_try = ms_now() + (snd.none ? 0 : 500);
+		snd.t_try = ms_now() + (snd.none ? 0 : ++snd.tries < 10 ? 500 : 10000);
 	}
 #endif
 }
