@@ -29818,7 +29818,7 @@ static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
 	{ "arq_snes",          "SNES",              "arqSNES" },
 	{ "arq_n64",           "Nintendo 64",       "arqN64" },
 	{ "dsperate",          "Nintendo DS",       "DSperate" },
-	{ "pokedaisy_gbc",     "Pokemon GB/GBC",   "PokeDaisy" },
+	{ "pokedaisy_gbc",     "Pokemon GB",       "PokeDaisy" },
 	{ "pokedaisy_gba",     "Pokemon GBA",       "PokeDaisy" },
 	{ "pokedaisy_ds",      "Pokemon DS",        "PokeDaisy" },
 	{ "picodrive",         "Sega 8/16-bit",     "PicoDrive" },
