@@ -224,10 +224,10 @@ static void f_play_cancel(void) { g_play = 0; fprintf(stderr, "fake: play cancel
 
 static int f_subs(const vid_track **out)
 {
-	static const vid_track T[] = { { "1", "English", true }, { "2", "English (SDH)", false }, { "3", "Spanish (Latin America)", false } };
+	static const vid_track T[] = { { "", "Off", false }, { "1", "English", true }, { "2", "English (SDH)", false }, { "3", "Spanish (Latin America)", false } };
 
 	*out = T;
-	return 3;
+	return 4;
 }
 
 static void f_report(const vid_item *it, const vid_play *p, bool paused, long at, long len)

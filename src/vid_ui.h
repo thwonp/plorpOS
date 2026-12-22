@@ -903,7 +903,7 @@ static void vid_play_subs(app *a, const vid_item *it)
 	enum { MAX = 40 };
 	const vid_src *s = vid_cur();
 	static vid_track t[MAX];
-	const char *labels[MAX + 1];
+	const char *labels[MAX];
 	const vid_track *list = NULL;
 	vid_play p;
 	int n, r, at = 0, k;
@@ -918,13 +918,12 @@ static void vid_play_subs(app *a, const vid_item *it)
 	if (r < 0) vid_say(a, s->why()[0] ? s->why() : "The video could not be opened");
 	if (r <= 0) return;
 	if (n <= 0) { vid_say(a, "Nothing to choose here. The player's menu has the subtitles in the file."); return; }
-	labels[0] = "Off";
-	for (int i = 0; i < n; i++) {
-		labels[i + 1] = t[i].label;
-		if (t[i].on) at = i + 1;
+	for (int i = 0; i < n; i++) {        /* "Off" is the first of them */
+		labels[i] = t[i].label;
+		if (t[i].on) at = i;
 	}
-	if ((k = vid_pick(a, "Subtitles", labels, n + 1, at)) < 0) return;
-	vid_play_from(a, it, it->at_ms, k ? t[k - 1].id : "");
+	if ((k = vid_pick(a, "Subtitles", labels, n, at)) < 0) return;
+	vid_play_from(a, it, it->at_ms, t[k].id);
 }
 
 /* ---- X: an item's menu --------------------------------------------------- */

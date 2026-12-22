@@ -103,7 +103,7 @@ typedef struct vid_src {
 	int  (*play_poll)(vid_play *out);      /* a ready one ends in stopped or play_cancel */
 	void (*play_cancel)(void);
 	/* The subtitles that can be asked for (play_ask's sub) instead, once
-	 * play_poll says 1: how many, `on` the one shown. In a file played as it
+	 * play_poll says 1: how many, `on` the one shown, "Off" (id "") first. In a file played as it
 	 * is, the tracks inside are the player's to choose and are not here.
 	 * Good until the next play_ask. NULL: none (Local). */
 	int  (*subs)(const vid_track **out);
