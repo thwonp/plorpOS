@@ -7334,7 +7334,8 @@ static void gl_draw(app *a, const gl_list *L)
 	if (first < 0) first = 0;
 #ifdef UI_VSCROLL
 	list_view *lv = gl_view(L->key);
-	Uint32 id = fnv_str(2166136261u + (Uint32)L->key, L->header ? L->header : "");
+	/* A shelf by its name: its place changes when Favorites comes or goes. */
+	Uint32 id = fnv_str(2166136261u + (Uint32)(L->key < 0 ? L->key : 0), L->header ? L->header : "");
 	int shown = g.rows;
 
 	/* Another list, another size of text or screen, or one that fits now. */
