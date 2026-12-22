@@ -25398,8 +25398,7 @@ static int run_alone(app *a, char *const argv[], run_menu_fn on_menu,
 #endif
 	free_all_textures(a);
 	ui_quit();
-	plat_input_quit();
-	plat_video_quit();
+	plat_video_quit();                   /* the buttons stay: see joy_kept */
 
 	rc = plat_run(argv, child_env, P_ROOT, on_menu, on_tick, a);
 #if defined(PLAT_STILL)

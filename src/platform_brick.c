@@ -253,6 +253,10 @@ static bool hat_dir[4], stick_dir[4], rstick_dir[4];
  * (child_hide). */
 static bool raw_pad;
 
+/* The pad was grabbed since SDL's joystick was opened: it may have missed a
+ * release, and would hold that button down for good. */
+static bool joy_missed;
+
 /* TORTOS_INPUT_DEBUG=1 logs raw evdev codes and SDL button indices, so one
  * press tells you exactly which device a control arrives on. */
 static int dbg_input;
@@ -615,6 +619,16 @@ gesture gesture_read(void)
 }
 #endif
 
+/* SDL's joystick is left open over a child (run_alone), as it is over a
+ * resident game: opening it took 150-190 ms of the way back to the list
+ * (plorpos-b94k.13). Opened again if the pad went, or was grabbed. */
+static bool joy_kept(void)
+{
+	if (!joy || joy_missed) return false;
+	SDL_JoystickUpdate();
+	return SDL_JoystickGetAttached(joy);
+}
+
 bool plat_input_init(void)
 {
 	char marker[512];
@@ -623,7 +637,9 @@ bool plat_input_init(void)
 	/* Under native PICO-8's menu the pad is grabbed and read raw (raw_pad):
 	 * SDL's joystick would see nothing, and starting it took 80-100 ms of
 	 * the menu's budget (plorpos-reo.8). */
-	if (!raw_pad) {
+	if (!raw_pad && !joy_kept()) {
+		plat_input_quit();
+		joy_missed = false;
 		if (SDL_InitSubSystem(SDL_INIT_JOYSTICK) != 0) {
 			fprintf(stderr, "joystick init: %s\n", SDL_GetError());
 			return false;
@@ -662,7 +678,7 @@ void plat_input_flush(void)
 	memset(stick_dir, 0, sizeof stick_dir);
 	memset(rstick_dir, 0, sizeof rstick_dir);
 	SDL_JoystickUpdate();
-	menu_filter_reset(joy && SDL_JoystickGetButton(joy, joy_sdl(JOY_MENU)));
+	menu_filter_reset(joy && !raw_pad && SDL_JoystickGetButton(joy, joy_sdl(JOY_MENU)));
 #ifdef PLATFORM_ZERO40
 	touch_reset();
 #ifdef __linux__
@@ -683,6 +699,7 @@ void plat_input_flush(void)
 
 void plat_input_quit(void)
 {
+	if (raw_pad || !SDL_WasInit(SDL_INIT_JOYSTICK)) return;   /* the menu over a child opened none */
 	if (joy) { SDL_JoystickClose(joy); joy = NULL; }
 	SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
 	/* keep the raw descriptors; they are display-independent */
@@ -739,7 +756,7 @@ bool child_hide(pid_t pid)
 		return false;
 	}
 	memset(hat_dir, 0, sizeof hat_dir);
-	raw_pad = true;
+	raw_pad = joy_missed = true;
 	return true;
 #else
 	return false;
