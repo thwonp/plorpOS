@@ -3575,6 +3575,10 @@ static void muse_show(sysview *v, bool books)
 }
 
 static SDL_Texture *g_backdrop;   /* backdrop_cached */
+/* fill_disc's. One per renderer: a texture belongs to the renderer that made
+ * it, and the RG DS draws the battery on its second panel too
+ * (plorpos-rgds.18.3.1). */
+static struct { SDL_Renderer *r; SDL_Texture *t; } g_disctex[2];
 
 static void free_all_textures(app *a)
 {
@@ -3596,6 +3600,10 @@ static void free_all_textures(app *a)
 	np_forget();
 	vid_textures_forget();
 	if (g_backdrop) { SDL_DestroyTexture(g_backdrop); g_backdrop = NULL; }
+	/* The next renderer can be at the same address: the battery stood
+	 * without its disc after a menu over PICO-8 (plorpos-b94k.13). */
+	for (int k = 0; k < 2; k++) if (g_disctex[k].t) SDL_DestroyTexture(g_disctex[k].t);
+	memset(g_disctex, 0, sizeof g_disctex);
 }
 
 
@@ -6020,10 +6028,6 @@ static void battery_indicator_changed(void) { g_batt_show = -1; ui_redraw_now();
  * smooth at any render scale: a stack of scan lines drawn in layout units is
  * resampled with the rest of the frame and comes out ragged. */
 #define DISC_TEX 128
-/* One per renderer: a texture belongs to the renderer that made it, and the
- * RG DS draws the battery on its second panel too (plorpos-rgds.18.3.1). */
-static struct { SDL_Renderer *r; SDL_Texture *t; } g_disctex[2];
-
 static void fill_disc(SDL_Renderer *r, int cx, int cy, int rad)
 {
 	Uint8 cr, cg, cb, ca;

@@ -291,6 +291,9 @@ void plat_present(SDL_Renderer *r)
 
 void plat_video_quit(void)
 {
+	if (lo_tex) { SDL_DestroyTexture(lo_tex); lo_tex = NULL; }   /* plat_lowres's: the renderer's own */
+	free(lo_buf);
+	lo_buf = NULL;
 	if (ren) { SDL_DestroyRenderer(ren); ren = NULL; }
 	if (surf) { SDL_FreeSurface(surf); surf = NULL; }
 	if (fb) munmap(fb, fix.smem_len);
