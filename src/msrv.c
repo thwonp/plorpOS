@@ -18,6 +18,7 @@
 
 #include "net.h"
 #include "playlist.h"
+#include "replace.h"
 
 #define TIMELINE_MS    5000
 #define PLAYED_AT      0.90   /* where Plex counts a play */
@@ -844,7 +845,7 @@ static void *sync_main(void *arg)
 	}
 	if (fflush(f) != 0 || fsync(fileno(f)) != 0) { fclose(f); unlink(tmp); m->sync_failed = 1; goto out; }
 	fclose(f);
-	if (rename(tmp, p) != 0) { unlink(tmp); m->sync_failed = 1; goto out; }
+	if (replace_file(tmp, p) != 0) { unlink(tmp); m->sync_failed = 1; goto out; }
 	if (inc) fprintf(stderr, "%s: %d tracks, %d changed, updated in %u ms\n", m->o->tag, s.n, changed, now_ms() - t0);
 	else fprintf(stderr, "%s: %d tracks synced in %u ms\n", m->o->tag, s.n, now_ms() - t0);
 	if (changed) m->sync_new = 1;            /* -1 (a full sync) included */
@@ -987,7 +988,7 @@ static bool download_one(msrv *m, int key, char reason)
 		snprintf(cov, sizeof cov, "%s/cover.jpg", dir);
 		if (!exists(cov)) {
 			snprintf(part, sizeof part, "%s.part", cov);
-			if (m->o->cover_get(m, thumb, part, &m->dl_cancel) != 200 || rename(part, cov) != 0)
+			if (m->o->cover_get(m, thumb, part, &m->dl_cancel) != 200 || replace_file(part, cov) != 0)
 				unlink(part);
 		}
 	}
@@ -1425,7 +1426,7 @@ bool msrv_cover_fetch(msrv *m, const char *thumb, const char *b)
 		if ((s = strrchr(d, '/'))) { *s = '\0'; mkdirs(d); }
 	}
 	code = m->o->cover_get(m, thumb, part, NULL);
-	if (code == 200 && rename(part, dest) == 0) return true;
+	if (code == 200 && replace_file(part, dest) == 0) return true;
 	unlink(part);
 	if (code == 0) m->o->base_failed(m);
 	return false;
