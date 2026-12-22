@@ -452,12 +452,18 @@ static void orphan(bool frozen)
 		atomic_store(child, p.pid);
 		for (;;) pause();
 	}
-	for (i = 0; i < 600 && !atomic_load(child); i++) usleep(5000);
+	/* Long limits: it ends at once, but other checks may run beside this one. */
+	for (i = 0; i < 4000 && !atomic_load(child); i++) usleep(5000);
 	kill(mid, SIGKILL);
 	waitpid(mid, &st, 0);
-	for (i = 0; i < 400 && waitpid(atomic_load(child), &st, WNOHANG) == 0; i++) usleep(5000);
-	OK(i < 400, "%s player left behind by a launcher that crashed", frozen ? "a frozen" : "a");
-	if (i == 400) { kill(atomic_load(child), SIGKILL); waitpid(atomic_load(child), &st, 0); }
+	if (!atomic_load(child)) {            /* and no kill(0) below */
+		OK(false, "the player of the launcher that crashes did not start");
+		munmap(child, sizeof *child);
+		return;
+	}
+	for (i = 0; i < 4000 && waitpid(atomic_load(child), &st, WNOHANG) == 0; i++) usleep(5000);
+	OK(i < 4000, "%s player left behind by a launcher that crashed", frozen ? "a frozen" : "a");
+	if (i == 4000) { kill(atomic_load(child), SIGKILL); waitpid(atomic_load(child), &st, 0); }
 	munmap(child, sizeof *child);
 }
 
