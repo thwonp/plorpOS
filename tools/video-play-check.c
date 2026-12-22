@@ -135,6 +135,10 @@ int mpv_get_property(mpv_handle *h, const char *k, mpv_format f, void *out)
 	return -1;
 }
 
+/* No hook is ever called: what it sets (lighten) is for four A53 cores, not this PC. */
+int mpv_hook_add(mpv_handle *h, uint64_t u, const char *n, int p) { (void)h; (void)u; (void)n; (void)p; return 0; }
+int mpv_hook_continue(mpv_handle *h, uint64_t id) { (void)h; (void)id; return 0; }
+
 char *mpv_get_property_string(mpv_handle *h, const char *k)
 {
 	int ao = atomic_load(&W->ao);
