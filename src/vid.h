@@ -20,6 +20,7 @@ typedef enum { VK_MOVIE, VK_SHOW, VK_SEASON, VK_EPISODE } vid_kind;
 typedef struct {
 	vid_kind kind;
 	char id[512];        /* the source's own: a card path, a ratingKey, a Jellyfin id */
+	unsigned long long srv;   /* the server and account the id is of (two servers use the same ones); 0 on Local */
 	char title[256];     /* an episode's own title */
 	char show[160];      /* an episode's or season's show, "" for a movie */
 	char thumb[512];     /* what vid_src.poster takes; "" for none */
@@ -98,7 +99,9 @@ typedef struct vid_src {
 	bool (*poster)(const vid_item *it, char *path, size_t n);
 
 	/* The play: asked (sub: a vid_track id, "" for none, NULL for the
-	 * server's own choice), then polled: 0 waiting, 1 ready, -1 failed. */
+	 * server's own choice), then polled: 0 waiting, 1 ready, -1 failed.
+	 * A start_ms that is the item's own at_ms means "where it was left": a
+	 * server that knows a newer place is believed over an old list. */
 	void (*play_ask)(const vid_item *it, long start_ms, const char *sub);
 	int  (*play_poll)(vid_play *out);      /* a ready one ends in stopped or play_cancel */
 	void (*play_cancel)(void);

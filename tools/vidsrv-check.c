@@ -1,14 +1,19 @@
 /* SPDX-License-Identifier: MIT */
 /* Download Original, and the way out, through the servers' core (src/vidsrv.c)
- * with a made-up backend: what is asked about an item, then the file itself from a server of
- * our own on this machine. That half needs curl and a network up. */
+ * with made-up backends and a server of our own on this machine: what is asked
+ * about an item, the files themselves, two sources and several servers sharing
+ * one card, and above all that no file of the user's changes. Needs curl. */
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -34,6 +39,8 @@ static const char BODY[] = "the file, byte for byte";
 static int g_port;
 static volatile int g_converted;
 static bool g_allowed = true;
+static volatile bool g_net = true;
+bool vsrv_check_online(void) { return g_net; }
 
 /* atomic.c's, for a card: here it would wait for all this computer is writing. */
 void sync(void) { }
@@ -46,7 +53,7 @@ void sync(void) { }
 #define SEG    100000
 static char g_card[64];
 static volatile long long g_size = 1LL << 40, g_eat_at, g_leave, g_least = 1LL << 40;
-static struct { volatile int hits, ranged, seg[SEGS]; } *g_srv;      /* what the server was asked for */
+static struct { volatile int hits, ranged, from, seg[SEGS]; } *g_srv;      /* what the server was asked for */
 
 static char film(long i) { return (char)(i * 31 + i / 251); }
 
@@ -59,7 +66,7 @@ static long long on_card(const char *dir)
 	char p[1200];
 
 	while (d && (e = readdir(d))) {
-		if (e->d_name[0] == '.') continue;
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
 		snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
 		if (stat(p, &st) == 0) n += S_ISDIR(st.st_mode) ? on_card(p) : (long long)st.st_size;
 	}
@@ -150,14 +157,43 @@ static const vsrv_ops OPS = {
 	.item = item, .poster = poster, .file = file_url, .slow = no, .open = open_conv, .hdr = hdr, .no_answer = quiet, .downloads = allowed, .report = report,
 };
 
+static char byte_of(const char *who, const char *id, long i)
+{
+	unsigned h = 7;
+
+	for (; *who; who++) h = h * 31 + (unsigned char)*who;
+	for (; *id; id++) h = h * 31 + (unsigned char)*id;
+	return (char)(film(i) ^ (char)(h ^ h >> 8));
+}
+
 static void answer(int c, const char *q)
 {
 	const char *r = strcasestr(q, "\r\nRange: bytes=");
 	long from = r ? atol(r + 15) : 0;
-	char b[20000];
+	char b[20000], who[16], id[16], how[16];
+	long size;
 	int k;
 
-	if (!strncmp(q, "GET /slow ", 10) || !strncmp(q, "GET /nosize ", 12)) {
+	/* /f/<who>/<id>/<size>/<how>: a file no other server has the like of. */
+	if (sscanf(q, "GET /f/%15[^/]/%15[^/]/%ld/%15[a-z] ", who, id, &size, how) == 4) {
+		long at = from, end = !strcmp(how, "cut") && size > 100000 ? 100000 : size;
+
+		if (from) { g_srv->ranged++; g_srv->from = (int)from; }
+		if (!strcmp(how, "none")) { dprintf(c, "HTTP/1.1 404 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return; }
+		if (from) dprintf(c, "HTTP/1.1 206 Partial\r\nContent-Range: bytes %ld-%ld/%ld\r\n", from, size - 1, size);
+		else dprintf(c, "HTTP/1.1 200 OK\r\n");
+		dprintf(c, "Content-Length: %ld\r\nConnection: close\r\n\r\n", size - from);
+		while (at < end) {
+			for (k = 0; k < (int)sizeof b && at < end; k++) b[k] = byte_of(who, id, at++);
+			if (write(c, b, (size_t)k) != k) return;
+			if (strcmp(how, "fast")) usleep(20 * 1000);
+		}
+	} else if (!strncmp(q, "POST /echo ", 11)) {
+		const char *body = strstr(q, "\r\n\r\n");
+
+		body = body ? body + 4 : "";
+		dprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s", strlen(body), body);
+	} else if (!strncmp(q, "GET /slow ", 10) || !strncmp(q, "GET /nosize ", 12)) {
 		g_srv->hits++;
 		g_srv->ranged += from > 0;
 		if (from) dprintf(c, "HTTP/1.1 206 Partial\r\nContent-Range: bytes %ld-%d/%d\r\n", from, FILM - 1, FILM);
@@ -190,12 +226,14 @@ static pid_t serve(void)
 	int s = socket(AF_INET, SOCK_STREAM, 0);
 	pid_t p;
 
-	if (s < 0 || bind(s, (void *)&a, sizeof a) || listen(s, 4) || getsockname(s, (void *)&a, &l)) return -1;
+	if (s < 0 || bind(s, (void *)&a, sizeof a) || listen(s, 16) || getsockname(s, (void *)&a, &l)) return -1;
 	g_port = ntohs(a.sin_port);
 	signal(SIGPIPE, SIG_IGN);
 	g_srv = mmap(NULL, sizeof *g_srv, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	if (g_srv == MAP_FAILED) return -1;
 	if ((p = fork())) { close(s); return p; }
+	prctl(PR_SET_PDEATHSIG, SIGKILL);
+	signal(SIGCHLD, SIG_IGN);
 	for (;;) {
 		char b[2048];
 		int c = accept(s, NULL, NULL);
@@ -203,7 +241,7 @@ static pid_t serve(void)
 		if (c < 0) _exit(0);
 		ssize_t r = read(c, b, sizeof b - 1);
 
-		if (r > 0) { b[r] = '\0'; answer(c, b); }
+		if (r > 0 && !fork()) { b[r] = '\0'; answer(c, b); _exit(0); }
 		close(c);
 	}
 }
@@ -267,6 +305,25 @@ static long whole(const char *rel, bool hls, bool *good)
 	return i;
 }
 
+/* The part there is, under the card. */
+static const char *part_of(void)
+{
+	static char p[300];
+	struct dirent *e;
+	DIR *d;
+
+	snprintf(p, sizeof p, "%s/Videos/.parts", g_card);
+	if (!(d = opendir(p))) return "none";
+	strcpy(p, "none");
+	while ((e = readdir(d))) {
+		const char *x = strstr(e->d_name, ".part");
+
+		if (x && !x[5]) snprintf(p, sizeof p, "Videos/.parts/%.200s", e->d_name);
+	}
+	closedir(d);
+	return p;
+}
+
 /* 64 MB stay free on the card, whatever else writes to it (plorpos-b94k.6). */
 static void full_card(vsrv *v)
 {
@@ -277,14 +334,18 @@ static void full_card(vsrv *v)
 	long n;
 	int i;
 
+	vsrv_dl_cancel(v, &(vid_item){ .id = "wmv" });
+	vsrv_dl_cancel(v, &(vid_item){ .id = "conv" });
+	g_srv->ranged = 0;
+	for (i = 0; i < 200 && strcmp(part_of(), "none"); i++) usleep(10000);
 	card_has(ROOM + FILM - 1000);
 	OK(fetched(v, "slow", true) == -1 && !strcmp(vsrv_dl_why(v, &s), NOROOM), "no room for it: %s", vsrv_dl_why(v, &s));
-	OK(!g_srv->hits && whole("Videos/Movies/Film slow.part", false, &good) <= 0, "refused before it starts");
+	OK(!g_srv->hits && whole(part_of(), false, &good) <= 0, "refused before it starts");
 
 	card_has(ROOM + FILM + 1000000);
 	eaten(500000, ROOM + 300000);
 	OK(fetched(v, "slow", true) == -1 && !strcmp(vsrv_dl_why(v, &s), NOROOM), "the room went: %s", vsrv_dl_why(v, &s));
-	n = whole("Videos/Movies/Film slow.part", false, &good);
+	n = whole(part_of(), false, &good);
 	OK(n >= 500000 && n < FILM && good, "what came is kept: %ld", n);
 	vsrv_check_free(g_card);
 	OK(g_least >= ROOM, "an original left %lld KB free", g_least >> 10);
@@ -302,6 +363,8 @@ static void full_card(vsrv *v)
 	vsrv_check_free(g_card);
 	OK(g_least >= ROOM, "one of unknown size left %lld KB free", g_least >> 10);
 
+	vsrv_dl_cancel(v, &z);
+	for (i = 0; i < 200 && strcmp(part_of(), "none"); i++) usleep(10000);
 	card_has(ROOM + 1000000);
 	OK(fetched(v, "hls", false) == -2 && !strcmp(vsrv_dl_why(v, &h), NOROOM), "no room to convert: %s", vsrv_dl_why(v, &h));
 	OK(!g_srv->seg[0], "nothing was converted for it");
@@ -309,7 +372,7 @@ static void full_card(vsrv *v)
 	card_has(ROOM + (16 << 20));
 	eaten(6 * SEG, ROOM + SEG / 2);
 	OK(fetched(v, "hls", false) == -2 && !strcmp(vsrv_dl_why(v, &h), NOROOM), "the room went: %s", vsrv_dl_why(v, &h));
-	n = whole("Videos/Movies/Film hls.part", true, &good);
+	n = whole(part_of(), true, &good);
 	OK(n == 6 * SEG && good, "six segments are kept: %ld", n);
 	vsrv_check_free(g_card);
 	OK(g_least >= ROOM, "a conversion left %lld KB free", g_least >> 10);
@@ -329,6 +392,8 @@ static void full_card(vsrv *v)
 	OK(same(g_card, "Videos/Movies/Film again.mkv"), "and it is there");
 }
 
+#include "vidsrv-check-card.h"
+
 int main(void)
 {
 	char dir[] = "/tmp/vidsrv-XXXXXX", sh[64], cmd[80];
@@ -336,13 +401,16 @@ int main(void)
 	pid_t srv = serve();
 	vsrv *v;
 
+	if (!net_online()) { printf("vidsrv-check: SKIPPED, nothing was checked: no curl on this machine\n"); return 1; }
 	if (srv < 0 || !mkdtemp(dir)) { printf("vidsrv-check: could not start\n"); return 1; }
 	snprintf(sh, sizeof sh, "%s/shared", dir);
 	mkdir(sh, 0755);
 	snprintf(g_card, sizeof g_card, "%s", dir);
 	plex_init(dir, sh);
+	power_cut(dir);                                 /* first: it forks */
 	v = vsrv_new(&OPS, dir, sh);
 
+	g_caps = &ALWAYS;
 	for (int i = 0; i < 2; i++) {                   /* Convert Videos: Always, then Never */
 		g_caps = i ? &ANY : &ALWAYS;
 		OK(ask(v, "small") == VO_YES, "within the limits");
@@ -355,7 +423,7 @@ int main(void)
 	g_allowed = true;
 
 	g_caps = &ALWAYS;
-	if (net_online()) {
+	{
 		OK(fetched(v, "small", true) == 1 && same(dir, "Videos/Movies/Film small.mkv"), "the original");
 		OK(fetched(v, "big", true) == 1 && same(dir, "Videos/Movies/Film big.mkv"), "the original, over the limits");
 		OK(!g_converted, "no conversion was asked for");
@@ -363,7 +431,7 @@ int main(void)
 		OK(!g_converted, "nor behind the user's back");
 		OK(fetched(v, "conv", false) == -2 && g_converted == 1, "for this device: converted");
 		full_card(v);
-	} else printf("  (no network or curl: the downloads themselves are not checked)\n");
+	}
 
 	{
 		vid_item a = { .kind = VK_MOVIE, .id = "seen" }, b = { .kind = VK_MOVIE, .id = "half" };
@@ -385,6 +453,9 @@ int main(void)
 		}
 		OK(strstr(all, "\tseen\t") && strstr(all, "\thalf\t30000\t"), "both kept for later: %s", all);
 	}
+	g_caps = &ANY;
+	users_card(dir);
+	settings();
 	kill(srv, SIGTERM);
 	waitpid(srv, NULL, 0);
 	snprintf(cmd, sizeof cmd, "rm -rf %s", dir);

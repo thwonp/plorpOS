@@ -26,6 +26,7 @@
 #include "atomic.h"
 #include "net.h"
 #include "tailscale.h"
+#include "vidname.h"
 
 #define PAGE_FIRST   50        /* a screenful at once ... */
 #define PAGE         500       /* ... then the rest in fewer requests */
@@ -35,36 +36,48 @@
 #define RETRY_MS     30000
 #define STACK        (256 * 1024)
 #define LOCAL_MAX    32
+#define SIDES        3
+#define PARTS        "Videos/.parts"
 #define LIVE_MAX     8
 #define ROOM         (64LL << 20)       /* left free on the card, always */
 #define SEG_SYNC     4                  /* segments between two journal lines */
+#ifndef FLUSH
+#define FLUSH        (8LL << 20)        /* an original is flushed to the card each time this much more is there */
+#endif
+#define PLACE_MS     2000               /* a file on the card waits this long for the server's place */
 #define END_MS       1500               /* the way out waits this long for a server */
 #define FAT_MAX      0xFFFFFFFFLL       /* FAT32's largest file */
 #define FAT_MAGIC    0x4d44
 
-enum { VJ_PLAY, VJ_REPORT, VJ_STOP, VJ_CLOSE, VJ_WATCHED, VJ_NEXT, VJ_ORIG, VJ_ERASE, VJ_ERRANDS };
+enum { VJ_PLAY, VJ_REPORT, VJ_STOP, VJ_CLOSE, VJ_WATCHED, VJ_NEXT, VJ_ORIG, VJ_ERASE, VJ_PART, VJ_PLACE, VJ_ERRANDS };
+
+/* A download: wanted ('Q'), here ('D') or given up ('F'). The card is the
+ * user's: what is here is removed only while it is as we made it, by its size
+ * as by its name, and nothing is ever written over. */
+typedef struct {
+	vid_item it;
+	char st;
+	bool orig;
+	char path[420];                /* 'D': under the card, else "" (it is a part: part_path) */
+	char why[160];                 /* 'F': the reason, until a restart */
+	long long size;
+	struct { char ext[6]; long long size; } side[SIDES];   /* what we put beside it; "show": its show's poster.jpg */
+} dl_t;
 
 typedef struct vjob {
 	int kind;
 	unsigned seq;
+	unsigned long long srv;        /* where `id` is from */
 	char id[64], sid[64], src[64], sub[48];
-	char path[420];
-	bool has_sub, conv, on, first;
+	dl_t *d;                       /* VJ_ERASE: its record */
+	unsigned long long key;        /* VJ_PART */
+	bool has_sub, conv, on, first, left;   /* left: from where it was left, not from `at` */
 	int  what;
 	long at, len, when;
 	struct vjob *next;
 } vjob;
 
-/* A download: wanted ('Q'), here ('D') or given up ('F'). */
-typedef struct {
-	vid_item it;
-	char st;
-	bool orig;
-	char scope[20];
-	char path[420];                /* under the card; with its extension once here */
-	char why[160];                 /* 'F': the reason, until a restart */
-	long long size;
-} dl_t;
+typedef struct { unsigned long long srv; char id[64]; vsrv_late what; long at; } late_id;
 
 struct vsrv {
 	const vsrv_ops *o;
@@ -85,7 +98,7 @@ struct vsrv {
 
 	char why[160], why_ui[160], dl_why[160], dl_why_ui[160];
 	/* places and marks made here, newer than a cached list, under mu */
-	struct { char id[64]; long at; bool watched; long when; } local[LOCAL_MAX];
+	struct { unsigned long long srv; char id[64]; long at; bool watched; long when; } local[LOCAL_MAX];
 	int nlocal;
 	long touched;                  /* when the last of them was made */
 
@@ -99,6 +112,7 @@ struct vsrv {
 	vid_play pout;
 	vsrv_sess cur;
 	vid_track tracks[VP_SUBS + 1]; int ntracks;
+	unsigned place_ms;             /* a file on the card, waiting since then for the server's place; 0 not */
 	volatile int play_off;         /* the play being opened is not wanted any more */
 	bool playing_conv;             /* a conversion is being watched: downloads' wait */
 	char rp_id[512], rp_sid[64]; bool rp_paused; unsigned rp_ms;   /* the main thread's */
@@ -113,7 +127,7 @@ struct vsrv {
 	/* conversions the server may still be running, under mu; stale: to be stopped */
 	struct { char sid[64]; bool stale; } live[LIVE_MAX];
 	int nlive;
-	volatile bool late;            /* late.tsv has something */
+	late_id *late; int nlate;      /* the items late.tsv has, under mu */
 	pthread_mutex_t late_mu; bool ending;   /* vsrv_end writes it too */
 	unsigned last_errand;
 	bool errand_out;
@@ -123,7 +137,7 @@ struct vsrv {
 	pthread_cond_t dcv;
 	dl_t *dl; int ndl, cdl;
 	unsigned dl_gen;
-	char dl_id[512]; char dl_part[1000]; long long dl_size; int dl_pct; int dl_done;
+	char dl_id[512]; unsigned long long dl_srv; char dl_part[1000]; long long dl_size; int dl_pct; int dl_done;
 	bool dl_wait_net;
 	volatile int dl_stop;
 	bool kicked;
@@ -137,6 +151,9 @@ struct vsrv {
 #define LOCK()   pthread_mutex_lock(&v->mu)
 #define UNLOCK() pthread_mutex_unlock(&v->mu)
 #define now_ms   msrv_now_ms
+/* What another thread's request is told to stop by. */
+#define GET(x)   __atomic_load_n(&(x), __ATOMIC_RELAXED)
+#define SET(x, to) __atomic_store_n(&(x), to, __ATOMIC_RELAXED)
 
 /* ---- small helpers ------------------------------------------------------------- */
 
@@ -147,13 +164,22 @@ static unsigned long long fnv(unsigned long long h, const char *s)
 }
 #define FNV0 14695981039346656037ull
 
-static void scope(vsrv *v, char *out, size_t n)
+/* The server and account signed in to, as vid_item's srv. An id means nothing
+ * without it: every Plex server has an item 1. */
+static unsigned long long scope(vsrv *v)
 {
+	unsigned long long h;
 	char id[300];
 
 	v->o->identity(id, sizeof id);
-	snprintf(out, n, "%016llx", fnv(FNV0, id));
+	h = fnv(FNV0, id);
+	return h ? h : 1;
 }
+
+static unsigned long long srv_of(vsrv *v, const vid_item *it) { return it->srv ? it->srv : scope(v); }
+
+/* Now, for a field whose 0 is "not". */
+static unsigned stamp(void) { unsigned t = now_ms(); return t ? t : 1; }
 
 static bool offline(vsrv *v) { return msrv_get_offline(v->o->muse()); }
 
@@ -175,6 +201,8 @@ static const char *why_of(vsrv *v, int code)
 	}
 	return "The server could not do this";
 }
+
+static const char OTHER[] = "This is from another server or account";
 
 static bool ok2(int code) { return code >= 200 && code < 300; }
 
@@ -201,6 +229,14 @@ static void tmpf(vsrv *v, const char *tag, char *out, size_t n)
 
 /* A GET of the core's own to a server address, signed; it ends early when
  * `go_on` says no. */
+/* An address out of a server's reply: one with a line break in it would go on
+ * as another line of curl's or the player's settings. */
+static bool url_ok(const char *s)
+{
+	for (; *s; s++) if ((unsigned char)*s < ' ' || *s == 0x7f) return false;
+	return true;
+}
+
 static int fetch_while(vsrv *v, const char *url, const char *dest, long long from, int *rc, int timeout_s,
                        const volatile int *cancel, bool (*go_on)(void *), void *arg)
 {
@@ -210,6 +246,7 @@ static int fetch_while(vsrv *v, const char *url, const char *dest, long long fro
 
 	if (rc) *rc = -1;
 	if (offline(v)) return 0;
+	if (!url_ok(url)) return -1;
 	code = net_fetch_from(url, h, nh, dest, from, rc, 5, timeout_s, cancel, go_on, arg);
 	memset(hdr, 0, sizeof hdr);
 	if (code == 0) v->o->no_answer();
@@ -274,12 +311,13 @@ static void push(vsrv *v, vjob *j)
 	UNLOCK();
 }
 
-static vjob *job(int kind, const char *id)
+static vjob *job(int kind, unsigned long long srv, const char *id)
 {
 	vjob *j = calloc(1, sizeof *j);
 
 	if (!j) return NULL;
 	j->kind = kind;
+	j->srv = srv;
 	j->when = (long)time(NULL);
 	if (id) snprintf(j->id, sizeof j->id, "%.63s", id);
 	return j;
@@ -287,12 +325,9 @@ static vjob *job(int kind, const char *id)
 
 /* ---- lists ------------------------------------------------------------------------ */
 
-static void list_path(vsrv *v, vid_list_kind k, const char *parent, char *out, size_t n)
+static void list_path(vsrv *v, unsigned long long srv, vid_list_kind k, const char *parent, char *out, size_t n)
 {
-	char sc[20];
-
-	scope(v, sc, sizeof sc);
-	snprintf(out, n, "%s/lists/%s-%d-%08x.tsv", v->dir, sc, (int)k, (unsigned)fnv(FNV0, parent));
+	snprintf(out, n, "%s/lists/%016llx-%d-%08x.tsv", v->dir, srv, (int)k, (unsigned)fnv(FNV0, parent));
 }
 
 /* Rows for the main thread to take at its next poll: theirs now. False when
@@ -336,7 +371,7 @@ static unsigned long long row_hash(unsigned long long h, const vid_item *it)
 }
 
 /* The cached list: its rows (malloc'd), -1 without one. */
-static int cache_read(vsrv *v, const char *path, vid_item **out, unsigned long long *hash, long *mtime)
+static int cache_read(vsrv *v, unsigned long long srv, const char *path, vid_item **out, unsigned long long *hash, long *mtime)
 {
 	FILE *f = fopen(path, "r");
 	struct stat st;
@@ -356,12 +391,12 @@ static int cache_read(vsrv *v, const char *path, vid_item **out, unsigned long l
 			if (!x) break;
 			r = x;
 		}
-		if (vp_row_read(line, &r[n])) { *hash = row_hash(*hash, &r[n]); n++; }
+		if (vp_row_read(line, &r[n])) { r[n].srv = srv; *hash = row_hash(*hash, &r[n]); n++; }
 	}
 	fclose(f);
 	LOCK();
 	for (k = 0; k < v->nlocal; k++) {
-		if (v->local[k].when < *mtime) continue;
+		if (v->local[k].srv != srv || v->local[k].when < *mtime) continue;
 		for (i = 0; i < n; i++)
 			if (!strcmp(r[i].id, v->local[k].id)) { r[i].at_ms = v->local[k].at; r[i].watched = v->local[k].watched; }
 	}
@@ -383,7 +418,7 @@ static int only_here(vsrv *v, vid_list_kind k, vid_item *r, int n)
 			          : k == VL_SEASONS ? x->it.kind == VK_EPISODE && !strcmp(x->it.show, r[i].show) && x->it.season == r[i].season
 			          : !strcmp(x->it.id, r[i].id);
 
-			if (x->st != 'D' || !same) continue;
+			if (x->st != 'D' || x->it.srv != r[i].srv || !same) continue;
 			if (o != i) r[o] = r[i];
 			o++;
 			break;
@@ -416,19 +451,19 @@ static void list_read(vsrv *v, const ask_t *a)
 {
 	char path[900], tmp[930];
 	vid_item *r, *last = NULL;
-	unsigned long long was, h = FNV0;
+	unsigned long long was, h = FNV0, srv = scope(v);
 	long mtime = 0, now = (long)time(NULL);
 	int n, had, start = 0, count = 0, total = 0, code = 0, nlast = 0, w;
 	bool lib = a->k == VL_MOVIES || a->k == VL_SHOWS, more = true, stale;
 	FILE *f;
 
-	list_path(v, a->k, a->parent, path, sizeof path);
+	list_path(v, srv, a->k, a->parent, path, sizeof path);
 	if (offline(v) && (a->k == VL_MOVIES || a->k == VL_CONTINUE)) {
 		n = from_here(v, a->k, &r);
 		put(v, a->seq, r, n, n, true, false, VS_DONE);
 		return;
 	}
-	had = cache_read(v, path, &r, &was, &mtime);
+	had = cache_read(v, srv, path, &r, &was, &mtime);
 	if (offline(v)) {
 		n = had > 0 ? only_here(v, a->k, r, had) : 0;
 		put(v, a->seq, r, n, n, true, false, VS_DONE);
@@ -453,6 +488,7 @@ static void list_read(vsrv *v, const ask_t *a)
 
 		r = NULL;
 		code = v->o->page(a->k, a->parent, start, start ? PAGE : PAGE_FIRST, &r, &made, &got, &tot);
+		if (code == 200 && scope(v) != srv) code = 0;      /* another server's rows by now */
 		if (code != 200) { free(r); break; }
 		if (tot > total) total = tot;
 		start += got;
@@ -464,6 +500,7 @@ static void list_read(vsrv *v, const ask_t *a)
 			for (j = 0; j < nlast && strcmp(last[j].id, r[i].id); j++) {}
 			if (j < nlast) continue;
 			if (k != i) r[k] = r[i];
+			r[k].srv = srv;
 			h = row_hash(h, &r[k]);
 			if (f) vp_row_write(f, &r[k]);
 			k++;
@@ -504,7 +541,7 @@ static void list_read(vsrv *v, const ask_t *a)
 		put(v, a->seq, NULL, 0, 0, false, true, VS_DONE);
 		return;
 	}
-	if (had == -2 || (n = cache_read(v, path, &r, &was, &mtime)) < 0) {
+	if (had == -2 || (n = cache_read(v, srv, path, &r, &was, &mtime)) < 0) {
 		why_set(v, "The card could not be written");
 		put(v, a->seq, NULL, 0, 0, false, false, VS_DONE);
 		return;
@@ -545,6 +582,19 @@ static void list_start(vsrv *v)
 /* vid_item's dl. One given up is neither here nor coming: it can be asked for again. */
 static signed char dl_mark(const dl_t *d) { return d->st == 'D' ? 1 : d->st == 'Q' ? 2 : 0; }
 
+/* A place or mark made here that the server may not have yet: waiting in
+ * late.tsv, or still with the worker. Under the lock. */
+static bool unsent(vsrv *v, unsigned long long srv, const char *id)
+{
+	const vjob *j;
+	int i;
+
+	for (i = 0; i < v->nlate; i++) if (v->late[i].srv == srv && !strcmp(v->late[i].id, id)) return true;
+	for (j = v->now ? v->now : v->q; j; j = j == v->now ? v->q : j->next)
+		if ((j->kind == VJ_REPORT || j->kind == VJ_STOP || j->kind == VJ_WATCHED) && j->srv == srv && !strcmp(j->id, id)) return true;
+	return false;
+}
+
 static int cmp_here(const void *pa, const void *pb)
 {
 	const vid_item *a = pa, *b = pb;
@@ -556,6 +606,8 @@ static int cmp_here(const void *pa, const void *pb)
 	if (a->episode != b->episode) return a->episode - b->episode;
 	return strcmp(a->id, b->id);
 }
+
+static void dl_save(vsrv *v);
 
 static void rows_from_downloads(vsrv *v)
 {
@@ -600,9 +652,11 @@ void vsrv_ask(vsrv *v, vid_list_kind k, const char *parent, bool refresh)
 }
 
 /* What is known here about rows from..n: on the card or not, and for one that
- * is, the newer of the two places. */
+ * is, the newer of the two places: the server's (`fresh`: these rows are what
+ * it says now), but for one it has not been told yet. */
 static void dress(vsrv *v, int from, bool fresh)
 {
+	bool learned = false;
 	int d, i;
 
 	LOCK();
@@ -613,10 +667,26 @@ static void dress(vsrv *v, int from, bool fresh)
 		for (i = from; i < v->n; i++) {
 			vid_item *r = &v->rows[i];
 
-			if (strcmp(r->id, x->it.id)) continue;
+			if (r->srv != x->it.srv || strcmp(r->id, x->it.id)) continue;
 			r->dl = dl_mark(x);
-			if (fresh && !v->late) { x->it.at_ms = r->at_ms; x->it.watched = r->watched; }
-			else if (v->late) { r->at_ms = x->it.at_ms; r->watched = x->it.watched; }
+			if (unsent(v, r->srv, r->id)) { r->at_ms = x->it.at_ms; r->watched = x->it.watched; }
+			else if (fresh && (x->it.at_ms != r->at_ms || x->it.watched != r->watched)) {
+				x->it.at_ms = r->at_ms;
+				x->it.watched = r->watched;
+				learned = true;
+			}
+		}
+	}
+	if (learned) dl_save(v);
+	for (d = 0; d < v->nlate; d++) {
+		const late_id *l = &v->late[d];
+
+		for (i = from; i < v->n; i++) {
+			vid_item *r = &v->rows[i];
+
+			if (r->srv != l->srv || strcmp(r->id, l->id)) continue;
+			r->at_ms = l->what == VT_PLACE ? l->at : 0;
+			if (l->what != VT_PLACE) r->watched = l->what == VT_WATCHED;
 		}
 	}
 	v->dl_seen = v->dl_gen;
@@ -659,7 +729,7 @@ vid_state vsrv_poll(vsrv *v, const vid_item **rows, int *n, unsigned *gen)
 		}
 		dress(v, from, fresh);
 		v->gen++;
-	}
+	} else if (any && fresh) dress(v, 0, true);       /* the cached rows are the server's too */
 	free(r);
 	if (dl) {
 		if (v->kind == VL_DOWNLOADS) rows_from_downloads(v);
@@ -688,7 +758,9 @@ static void dl_save(vsrv *v)
 	for (i = 0; i < v->ndl; i++) {
 		const dl_t *d = &v->dl[i];
 
-		fprintf(f, "%c\t%d\t%s\t%s\t%lld\t", d->st, d->orig, d->scope, d->path, d->size);
+		fprintf(f, "%c\t%d\t%016llx\t%s\t%lld\t", d->st, d->orig, d->it.srv, d->path, d->size);
+		for (int k = 0; k < SIDES && d->side[k].size; k++) fprintf(f, "%s:%lld ", d->side[k].ext, d->side[k].size);
+		fputc('\t', f);
 		vp_row_write(f, &d->it);
 	}
 	atomic_commit_lazy(f, p);
@@ -707,36 +779,71 @@ static dl_t *dl_push(vsrv *v)
 	return &v->dl[v->ndl++];
 }
 
+static void card_path(vsrv *v, const char *rel, char *out, size_t n) { snprintf(out, n, "%s/%s", v->card, rel); }
+
+static long long size_of(const char *p)
+{
+	struct stat st;
+
+	return stat(p, &st) == 0 ? (long long)st.st_size : 0;
+}
+
+/* A path under Videos/ and nowhere else. "Once Upon a Time... in" is one. */
+static bool in_videos(const char *rel)
+{
+	const char *p;
+
+	if (strncmp(rel, "Videos/", 7)) return false;
+	for (p = rel; p; p = strchr(p, '/')) {
+		p += *p == '/';
+		if (!strncmp(p, "..", 2) && (p[2] == '/' || !p[2])) return false;
+	}
+	return true;
+}
+
+/* The copy is on the card, and is the one we made; `p`: where. */
+static bool ours(vsrv *v, const dl_t *d, char *p, size_t n)
+{
+	card_path(v, d->path, p, n);
+	return d->path[0] && d->size > 0 && size_of(p) == d->size;
+}
+
 static void dl_load(vsrv *v)
 {
-	char p[760], line[2400];
+	char p[1000], line[2600];
 	FILE *f;
 
 	dl_file(v, p, sizeof p);
 	if (!(f = fopen(p, "r"))) return;
 	while (fgets(line, sizeof line, f)) {
-		char *t[6] = { line };
-		int n = 1;
+		char *t[7] = { line }, *s;
+		int n = 1, used;
 		dl_t d = { 0 }, *x;
 
-		while (n < 6 && (t[n] = strchr(t[n - 1], '\t'))) *t[n]++ = '\0', n++;
-		if (n < 6 || !strchr("QDF", t[0][0]) || strstr(t[3], "..") || !vp_row_read(t[5], &d.it)) continue;
+		while (n < 7 && (t[n] = strchr(t[n - 1], '\t'))) *t[n]++ = '\0', n++;
+		if (n < 7 || !strchr("QDF", t[0][0]) || (t[3][0] && !in_videos(t[3])) || !vp_row_read(t[6], &d.it)) continue;
 		d.st = t[0][0];
 		d.orig = atoi(t[1]) != 0;
-		snprintf(d.scope, sizeof d.scope, "%s", t[2]);
+		if (!(d.it.srv = strtoull(t[2], NULL, 16))) continue;
 		snprintf(d.path, sizeof d.path, "%s", t[3]);
 		d.size = atoll(t[4]);
+		for (n = 0, s = t[5]; n < SIDES && sscanf(s, "%5[a-z]:%lld %n", d.side[n].ext, &d.side[n].size, &used) == 2; n++) s += used;
+		/* Cut off between moving it in and writing that down: it is here. */
+		if (d.st != 'D' && d.path[0]) {
+			if (ours(v, &d, p, sizeof p)) d.st = 'D';
+			else { d.path[0] = '\0'; d.size = 0; memset(d.side, 0, sizeof d.side); }
+		}
 		if ((x = dl_push(v))) *x = d;
 	}
 	fclose(f);
 }
 
 /* Under the lock. */
-static dl_t *dl_find(vsrv *v, const char *id)
+static dl_t *dl_find(vsrv *v, unsigned long long srv, const char *id)
 {
 	int i;
 
-	for (i = 0; i < v->ndl; i++) if (!strcmp(v->dl[i].it.id, id)) return &v->dl[i];
+	for (i = 0; i < v->ndl; i++) if (v->dl[i].it.srv == srv && !strcmp(v->dl[i].it.id, id)) return &v->dl[i];
 	return NULL;
 }
 
@@ -756,8 +863,6 @@ static bool is_file(const char *p)
 	return stat(p, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
-static void card_path(vsrv *v, const char *rel, char *out, size_t n) { snprintf(out, n, "%s/%s", v->card, rel); }
-
 /* A path without its extension. */
 static void stem(const char *path, char *out, size_t n)
 {
@@ -769,32 +874,34 @@ static void stem(const char *path, char *out, size_t n)
 /* ---- places ------------------------------------------------------------------------- */
 
 /* A place or a mark made here, on everything this side keeps. The main thread's. */
-static void mark(vsrv *v, const char *id, long at, bool watched)
+static void mark(vsrv *v, unsigned long long srv, const char *id, long at, bool watched)
 {
 	dl_t *d;
 	int i;
 
 	for (i = 0; i < v->n; i++)
-		if (!strcmp(v->rows[i].id, id)) { v->rows[i].at_ms = at; v->rows[i].watched = watched; v->gen++; }
+		if (v->rows[i].srv == srv && !strcmp(v->rows[i].id, id)) { v->rows[i].at_ms = at; v->rows[i].watched = watched; v->gen++; }
 	LOCK();
-	for (i = 0; i < v->nlocal && strncmp(v->local[i].id, id, sizeof v->local[0].id - 1); i++) {}
+	for (i = 0; i < v->nlocal && (v->local[i].srv != srv || strncmp(v->local[i].id, id, sizeof v->local[0].id - 1)); i++) {}
 	if (i == LOCAL_MAX) {
 		memmove(&v->local[0], &v->local[1], sizeof v->local[0] * (LOCAL_MAX - 1));
 		i--;
 	} else if (i == v->nlocal) v->nlocal++;
+	v->local[i].srv = srv;
 	snprintf(v->local[i].id, sizeof v->local[i].id, "%.63s", id);
 	v->local[i].at = at;
 	v->local[i].watched = watched;
 	v->touched = v->local[i].when = (long)time(NULL);
-	if ((d = dl_find(v, id))) { d->it.at_ms = at; d->it.watched = watched; dl_save(v); }
+	if ((d = dl_find(v, srv, id))) { d->it.at_ms = at; d->it.watched = watched; dl_save(v); }
 	UNLOCK();
 }
 
-/* late.tsv: "<what> <id> <at> <len> <when> <scope>", one line an item. The
+/* late.tsv: "<what> <id> <at> <len> <when> <srv>", one line an item. One that
+ * cannot be sent, its server being signed out of, keeps nothing else back. The
  * worker's, and vsrv_end's: late_mu. */
 static void late_file(vsrv *v, char *out, size_t n) { snprintf(out, n, "%s/late.tsv", v->dir); }
 
-typedef struct { int what; char id[64]; long at, len, when; char scope[20]; } late_t;
+typedef struct { int what; char id[64]; long at, len, when; unsigned long long srv; } late_t;
 
 static int late_read(vsrv *v, late_t **out)
 {
@@ -808,7 +915,7 @@ static int late_read(vsrv *v, late_t **out)
 		while (fgets(line, sizeof line, f)) {
 			late_t *y;
 
-			if (sscanf(line, "%d\t%63[^\t]\t%ld\t%ld\t%ld\t%19s", &x.what, x.id, &x.at, &x.len, &x.when, x.scope) != 6) continue;
+			if (sscanf(line, "%d\t%63[^\t]\t%ld\t%ld\t%ld\t%llx", &x.what, x.id, &x.at, &x.len, &x.when, &x.srv) != 6) continue;
 			if (!(y = realloc(l, sizeof *l * (size_t)(n + 1)))) break;
 			l = y;
 			l[n++] = x;
@@ -819,6 +926,23 @@ static int late_read(vsrv *v, late_t **out)
 	return n;
 }
 
+static void late_known(vsrv *v, const late_t *l, int n)
+{
+	late_id *k = n ? malloc(sizeof *k * (size_t)n) : NULL;
+	int i;
+
+	if (!k) n = 0;
+	for (i = 0; i < n; i++) {
+		k[i] = (late_id){ .srv = l[i].srv, .what = (vsrv_late)l[i].what, .at = l[i].at };
+		snprintf(k[i].id, sizeof k[i].id, "%s", l[i].id);
+	}
+	LOCK();
+	free(v->late);
+	v->late = k;
+	v->nlate = n;
+	UNLOCK();
+}
+
 static void late_write(vsrv *v, const late_t *l, int n)
 {
 	char p[760];
@@ -826,15 +950,15 @@ static void late_write(vsrv *v, const late_t *l, int n)
 	int i;
 
 	late_file(v, p, sizeof p);
-	v->late = n > 0;
+	late_known(v, l, n);
 	if (!n) { unlink(p); return; }
 	if (!(f = atomic_open(p, 0644))) return;
 	for (i = 0; i < n; i++)
-		fprintf(f, "%d\t%s\t%ld\t%ld\t%ld\t%s\n", l[i].what, l[i].id, l[i].at, l[i].len, l[i].when, l[i].scope);
+		fprintf(f, "%d\t%s\t%ld\t%ld\t%ld\t%016llx\n", l[i].what, l[i].id, l[i].at, l[i].len, l[i].when, l[i].srv);
 	atomic_commit(f, p);
 }
 
-static void late_add(vsrv *v, const char *id, vsrv_late what, long at, long len, long when)
+static void late_add(vsrv *v, unsigned long long srv, const char *id, vsrv_late what, long at, long len, long when)
 {
 	late_t *l, *y;
 	int n, i, o = 0;
@@ -842,12 +966,11 @@ static void late_add(vsrv *v, const char *id, vsrv_late what, long at, long len,
 	pthread_mutex_lock(&v->late_mu);
 	n = late_read(v, &l);
 
-	for (i = 0; i < n; i++) if (strcmp(l[i].id, id)) l[o++] = l[i];
+	for (i = 0; i < n; i++) if (l[i].srv != srv || strcmp(l[i].id, id)) l[o++] = l[i];
 	if ((y = realloc(l, sizeof *l * (size_t)(o + 1)))) {
 		l = y;
-		l[o] = (late_t){ .what = (int)what, .at = at, .len = len, .when = when };
+		l[o] = (late_t){ .what = (int)what, .at = at, .len = len, .when = when, .srv = srv };
 		snprintf(l[o].id, sizeof l[o].id, "%s", id);
-		scope(v, l[o].scope, sizeof l[o].scope);
 		o++;
 	}
 	late_write(v, l, o);
@@ -856,15 +979,16 @@ static void late_add(vsrv *v, const char *id, vsrv_late what, long at, long len,
 }
 
 /* The server has it now: an older one waiting is not to undo it. */
-static void late_forget(vsrv *v, const char *id)
+static void late_forget(vsrv *v, unsigned long long srv, const char *id)
 {
 	late_t *l;
 	int n, i, o = 0;
 
-	if (!v->late) return;
+	LOCK(); n = v->nlate; UNLOCK();
+	if (!n) return;
 	pthread_mutex_lock(&v->late_mu);
 	n = late_read(v, &l);
-	for (i = 0; i < n; i++) if (strcmp(l[i].id, id)) l[o++] = l[i];
+	for (i = 0; i < n; i++) if (l[i].srv != srv || strcmp(l[i].id, id)) l[o++] = l[i];
 	if (o != n) late_write(v, l, o);
 	pthread_mutex_unlock(&v->late_mu);
 	free(l);
@@ -873,15 +997,13 @@ static void late_forget(vsrv *v, const char *id)
 static void late_send(vsrv *v)
 {
 	late_t *l;
-	char sc[20];
 	int n = late_read(v, &l), i, o = 0, sent = 0;
 	bool dead = false;
 
-	scope(v, sc, sizeof sc);
 	for (i = 0; i < n; i++) {
 		int code = 0;
 
-		if (!dead && !strcmp(l[i].scope, sc)) {
+		if (!dead && l[i].srv == scope(v)) {
 			code = v->o->late(l[i].id, (vsrv_late)l[i].what, l[i].at, l[i].len, l[i].when);
 			dead = code <= 0;
 		}
@@ -895,7 +1017,6 @@ static void late_send(vsrv *v)
 		late_write(v, l, o);
 		fprintf(stderr, "%s: %d video places made offline sent, %d kept\n", v->o->tag, sent, o);
 	}
-	if (!v->ending) v->late = o > 0;
 	pthread_mutex_unlock(&v->late_mu);
 	free(l);
 }
@@ -985,6 +1106,9 @@ static void live_sweep(vsrv *v)
 		fprintf(stderr, "%s: stopped a video conversion left running\n", v->o->tag);
 	}
 }
+
+/* The server the job is about can be told now. */
+static bool told(vsrv *v, const vjob *j) { return j->srv == scope(v) && !offline(v) && net_online(); }
 
 /* ---- the play --------------------------------------------------------------------------- */
 
@@ -1077,11 +1201,11 @@ static void do_play(vsrv *v, vjob *j)
 	const char *px;
 	vid_caps_t c;
 	int code = -1, nm = 0, mi, i, nt = 0;
-	bool direct = false, file = false, wanted;
+	bool direct = false, file = false, wanted, left;
 
 	LOCK();
 	wanted = j->seq == v->pseq;
-	if (wanted) v->play_off = 0;
+	if (wanted) SET(v->play_off, 0);
 	UNLOCK();
 	if (!m || !it || !t || !wanted) goto out;
 	code = v->o->item(j->id, it, show, sizeof show, m, VP_MEDIA, &nm);
@@ -1107,7 +1231,8 @@ static void do_play(vsrv *v, vjob *j)
 	} else
 		code = conv_open(v, j->id, &m[mi], mi, &c, u && !file ? u->id : "", &s, p.url, sizeof p.url,
 		                 why, sizeof why, &v->play_off);
-	if (code != 200) goto out;
+	if (code == 200 && !url_ok(p.url)) { code = -1; snprintf(why, sizeof why, "The server gave an address that cannot be used"); }
+	if (code != 200) { if (s.conv) conv_close(v, s.sid); goto out; }
 	if (beside && v->o->sub(j->id, &m[mi], beside, url, sizeof url)) {
 		snprintf(p.sub, sizeof p.sub, "/tmp/tortos-v%s-sub.%s", v->o->tag, beside->ext);
 		unlink(p.sub);
@@ -1120,7 +1245,9 @@ static void do_play(vsrv *v, vjob *j)
 	snprintf(s.src, sizeof s.src, "%s", m[mi].id);
 	p.converted = !direct;
 	p.heavy &= direct;
-	p.start_ms = j->at;
+	/* The list the play came from may be old: this was played elsewhere since. */
+	LOCK(); left = j->left && !unsent(v, j->srv, j->id); UNLOCK();
+	p.start_ms = left ? it->at_ms : j->at;
 	p.dur_ms = m[mi].dur_ms > 0 ? m[mi].dur_ms : it->dur_ms;
 	fprintf(stderr, "%s: video %dx%d %s %d-bit %d kbps %s\n", v->o->tag, m[mi].w, m[mi].h, m[mi].vcodec,
 	        m[mi].depth, m[mi].kbps, direct ? "as it is" : "converted");
@@ -1147,10 +1274,30 @@ out:
 	free(m); free(it); free(t);
 }
 
+/* Where the server has it, for a file played from the card. */
+static void do_place(vsrv *v, vjob *j)
+{
+	vp_media *m = malloc(sizeof *m * VP_MEDIA);
+	vid_item *it = malloc(sizeof *it);
+	char show[320];
+	int nm, code = m && it && told(v, j) ? v->o->item(j->id, it, show, sizeof show, m, VP_MEDIA, &nm) : 0;
+
+	LOCK();
+	if (j->seq == v->pseq && v->place_ms) {
+		if (code == 200 && !unsent(v, j->srv, j->id)) v->pout.start_ms = it->at_ms;
+		v->place_ms = 0;
+		v->pst = 1;
+	}
+	UNLOCK();
+	free(m); free(it);
+}
+
 void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub)
 {
+	unsigned long long srv = srv_of(v, it);
+	bool cur = srv == scope(v), left = start_ms == it->at_ms, gone = false;
+	bool ask = left && cur && v->o->ready() && !offline(v) && net_online();
 	char path[1000] = "";
-	bool gone = false;
 	dl_t *d;
 	vjob *j;
 
@@ -1159,28 +1306,35 @@ void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub)
 	v->why[0] = '\0';
 	v->pst = 0;
 	v->ntracks = 0;
-	if ((d = dl_find(v, it->id)) && d->st == 'D') {
-		card_path(v, d->path, path, sizeof path);
-		if (is_file(path)) {
+	if ((d = dl_find(v, srv, it->id)) && d->st == 'D') {
+		if (ours(v, d, path, sizeof path)) {
 			memset(&v->pout, 0, sizeof v->pout);
 			memset(&v->cur, 0, sizeof v->cur);
 			snprintf(v->pout.url, sizeof v->pout.url, "%s", path);
 			v->pout.start_ms = start_ms;
 			v->pout.dur_ms = d->it.dur_ms;
-			v->pst = 1;
+			/* With no server there a moment ago, not even a moment's wait. */
+			ask = ask && !unsent(v, srv, it->id) && (!v->quiet_ms || now_ms() - v->quiet_ms > 60000) &&
+			      (j = job(VJ_PLACE, srv, it->id));
+			if (ask) { v->place_ms = stamp(); j->seq = v->pseq; }
+			else v->pst = 1;
 			UNLOCK();
+			if (ask) push(v, j);
 			return;
 		}
-		/* Removed some other way. A card not in yet looks the same, so only
+		/* Removed some other way, or another file by now. A card not in yet looks the same, so only
 		 * with the folder it was in there is the record dropped. */
 		*strrchr(path, '/') = '\0';
 		gone = access(path, F_OK) == 0;
 		if (gone) dl_drop(v, d);
 	}
+	if (!cur) { snprintf(v->why, sizeof v->why, "%s", OTHER); v->pst = -1; }
 	UNLOCK();
-	if (!(j = job(VJ_PLAY, it->id))) { v->pst = -1; return; }
+	if (!cur) return;
+	if (!(j = job(VJ_PLAY, srv, it->id))) { v->pst = -1; return; }
 	j->seq = v->pseq;
 	j->at = start_ms > 0 ? start_ms : 0;
+	j->left = left;
 	if (sub) { j->has_sub = true; snprintf(j->sub, sizeof j->sub, "%s", sub); }
 	push(v, j);
 }
@@ -1190,6 +1344,7 @@ int vsrv_play_poll(vsrv *v, vid_play *out)
 	int st;
 
 	LOCK();
+	if (v->place_ms && now_ms() - v->place_ms > PLACE_MS) { v->place_ms = 0; v->pst = 1; }
 	if ((st = v->pst) == 1) *out = v->pout;
 	UNLOCK();
 	return st;
@@ -1210,15 +1365,16 @@ static void play_end(vsrv *v, bool close)
 
 	LOCK();
 	v->pseq++;
-	v->play_off = 1;
+	SET(v->play_off, 1);
 	if (close && v->pst == 1 && v->cur.conv) snprintf(sid, sizeof sid, "%s", v->cur.sid);
 	v->pst = 0;
+	v->place_ms = 0;
 	v->playing_conv = false;
 	memset(&v->pout, 0, sizeof v->pout);
 	memset(&v->cur, 0, sizeof v->cur);
 	pthread_cond_signal(&v->dcv);
 	UNLOCK();
-	if (sid[0] && (j = job(VJ_CLOSE, NULL))) { snprintf(j->sid, sizeof j->sid, "%s", sid); push(v, j); }
+	if (sid[0] && (j = job(VJ_CLOSE, 0, NULL))) { snprintf(j->sid, sizeof j->sid, "%s", sid); push(v, j); }
 }
 
 void vsrv_play_cancel(vsrv *v) { play_end(v, true); }
@@ -1234,6 +1390,7 @@ static void job_play(vsrv *v, vjob *j, const vid_play *p)
 
 void vsrv_reported(vsrv *v, const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms)
 {
+	unsigned long long srv = srv_of(v, it);
 	unsigned now = now_ms();
 	bool same = !strcmp(v->rp_id, it->id) && !strcmp(v->rp_sid, p->session) && v->rp_ms;
 	vjob *j;
@@ -1246,14 +1403,14 @@ void vsrv_reported(vsrv *v, const vid_item *it, const vid_play *p, bool paused, 
 	/* One still waiting to go says this instead. */
 	LOCK();
 	for (j = v->q; j; j = j->next)
-		if (j->kind == VJ_REPORT && !strncmp(j->id, it->id, sizeof j->id - 1)) {
+		if (j->kind == VJ_REPORT && j->srv == srv && !strncmp(j->id, it->id, sizeof j->id - 1)) {
 			j->at = at_ms; j->len = len_ms;
 			j->on |= paused && !v->rp_paused;
 			j->what = paused ? VR_PAUSED : VR_PLAYING;
 			break;
 		}
 	UNLOCK();
-	if (!j && (j = job(VJ_REPORT, it->id))) {
+	if (!j && (j = job(VJ_REPORT, srv, it->id))) {
 		job_play(v, j, p);
 		j->first = !same;
 		j->what = paused ? VR_PAUSED : VR_PLAYING;
@@ -1267,7 +1424,8 @@ void vsrv_reported(vsrv *v, const vid_item *it, const vid_play *p, bool paused, 
 
 void vsrv_stopped(vsrv *v, const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done)
 {
-	vjob *j = job(VJ_STOP, it->id);
+	unsigned long long srv = srv_of(v, it);
+	vjob *j = job(VJ_STOP, srv, it->id);
 
 	if (len_ms <= 0) len_ms = it->dur_ms;
 	if (at_ms <= 0) at_ms = p->start_ms;
@@ -1283,31 +1441,34 @@ void vsrv_stopped(vsrv *v, const vid_item *it, const vid_play *p, long at_ms, lo
 	v->rp_ms = 0;
 	play_end(v, false);
 	if (j) push(v, j);
-	mark(v, it->id, done ? 0 : at_ms, done || it->watched);
+	mark(v, srv, it->id, done ? 0 : at_ms, done || it->watched);
 }
 
 void vsrv_set_watched(vsrv *v, const vid_item *it, bool on)
 {
-	vjob *j = job(VJ_WATCHED, it->id);
+	unsigned long long srv = srv_of(v, it);
+	vjob *j = job(VJ_WATCHED, srv, it->id);
 
 	if (j) { j->on = on; push(v, j); }
-	mark(v, it->id, 0, on);
+	mark(v, srv, it->id, 0, on);
 }
 
 static void do_report(vsrv *v, vjob *j)
 {
 	vsrv_report r = { .id = j->id, .src = j->src, .sid = j->sid, .conv = j->conv, .at_ms = j->at, .len_ms = j->len };
+	unsigned quiet;
 	int code = 0;
 
 	/* With no server there, a film from the card asks again once a minute. */
-	if (!offline(v) && net_online() && (!v->quiet_ms || now_ms() - v->quiet_ms > 60000)) {
+	LOCK(); quiet = v->quiet_ms; UNLOCK();
+	if (told(v, j) && (!quiet || now_ms() - quiet > 60000)) {
 		if (j->first) { r.what = VR_START; code = v->o->report(&r); }
 		r.what = j->what;
 		if (!j->first || (ok2(code) && j->what == VR_PAUSED)) code = v->o->report(&r);
-		v->quiet_ms = code > 0 ? 0 : now_ms();
-		if (ok2(code)) late_forget(v, j->id);
+		LOCK(); v->quiet_ms = code > 0 ? 0 : stamp(); UNLOCK();
+		if (ok2(code)) late_forget(v, j->srv, j->id);
 	}
-	if (code <= 0 && j->on) late_add(v, j->id, VT_PLACE, j->at, j->len, j->when);   /* paused: sleep may follow */
+	if (code <= 0 && j->on) late_add(v, j->srv, j->id, VT_PLACE, j->at, j->len, j->when);   /* paused: sleep may follow */
 }
 
 static void do_stop(vsrv *v, vjob *j)
@@ -1315,31 +1476,31 @@ static void do_stop(vsrv *v, vjob *j)
 	vsrv_report r = { .id = j->id, .src = j->src, .sid = j->sid, .conv = j->conv, .at_ms = j->at, .len_ms = j->len };
 	int code = 0;
 
-	v->quiet_ms = 0;
-	if (!offline(v) && net_online()) {
+	LOCK(); v->quiet_ms = 0; UNLOCK();
+	if (told(v, j)) {
 		if (j->first) { r.what = VR_START; code = v->o->report(&r); }
 		if (!j->first || ok2(code)) { r.what = VR_STOPPED; code = v->o->report(&r); }
 		if (ok2(code) && j->on) code = v->o->watched(j->id, true);
 	}
 	if (j->conv) conv_close(v, j->sid);
-	if (ok2(code)) late_forget(v, j->id);
-	else late_add(v, j->id, j->on ? VT_WATCHED : VT_PLACE, j->at, j->len, j->when);
+	if (ok2(code)) late_forget(v, j->srv, j->id);
+	else late_add(v, j->srv, j->id, j->on ? VT_WATCHED : VT_PLACE, j->at, j->len, j->when);
 }
 
 /* ---- Up Next ------------------------------------------------------------------------------ */
 
 /* The nearest later episode of the show on the card. */
-static bool next_here(vsrv *v, const char *id, vid_item *out)
+static bool next_here(vsrv *v, unsigned long long srv, const char *id, vid_item *out)
 {
 	const dl_t *me, *best = NULL;
 	int i;
 
 	LOCK();
-	if ((me = dl_find(v, id)))
+	if ((me = dl_find(v, srv, id)))
 		for (i = 0; i < v->ndl; i++) {
 			const dl_t *d = &v->dl[i];
 
-			if (d->st != 'D' || d->it.kind != VK_EPISODE || strcmp(d->it.show, me->it.show)) continue;
+			if (d->st != 'D' || d->it.srv != srv || d->it.kind != VK_EPISODE || strcmp(d->it.show, me->it.show)) continue;
 			if (d->it.season < me->it.season || (d->it.season == me->it.season && d->it.episode <= me->it.episode)) continue;
 			if (!me->it.season && d->it.season) continue;       /* nothing follows the specials */
 			if (best && (d->it.season > best->it.season ||
@@ -1354,13 +1515,14 @@ static bool next_here(vsrv *v, const char *id, vid_item *out)
 static void do_next(vsrv *v, vjob *j)
 {
 	vid_item it;
-	int code = offline(v) ? 0 : v->o->next(j->id, &it), st = code == 200 ? 1 : -1;
+	int code = offline(v) || j->srv != scope(v) ? 0 : v->o->next(j->id, &it), st = code == 200 ? 1 : -1;
 
-	if (code <= 0 && next_here(v, j->id, &it)) st = 1;
+	it.srv = j->srv;
+	if (code <= 0 && next_here(v, j->srv, j->id, &it)) st = 1;
 	LOCK();
 	if (j->seq == v->nseq) {
 		if (st == 1) {
-			dl_t *d = dl_find(v, it.id);
+			dl_t *d = dl_find(v, it.srv, it.id);
 
 			it.dl = d ? dl_mark(d) : 0;
 			v->nout = it;
@@ -1372,7 +1534,7 @@ static void do_next(vsrv *v, vjob *j)
 
 void vsrv_next_ask(vsrv *v, const vid_item *it)
 {
-	vjob *j = it->kind == VK_EPISODE ? job(VJ_NEXT, it->id) : NULL;
+	vjob *j = it->kind == VK_EPISODE ? job(VJ_NEXT, srv_of(v, it), it->id) : NULL;
 
 	LOCK(); v->nseq++; v->nst = j ? 0 : -1; UNLOCK();
 	if (!j) return;
@@ -1392,7 +1554,8 @@ int vsrv_next_poll(vsrv *v, vid_item *out)
 
 /* ---- the worker ------------------------------------------------------------------------------ */
 
-static void erase(vsrv *v, const char *rel);
+static void erase(vsrv *v, const dl_t *d);
+static void erase_part(vsrv *v, unsigned long long key);
 
 static void do_orig(vsrv *v, vjob *j)
 {
@@ -1404,8 +1567,10 @@ static void do_orig(vsrv *v, vjob *j)
 	vid_orig st = VO_FAILED;
 	bool heavy;
 
-	if (m && it) code = offline(v) ? 0 : v->o->item(j->id, it, show, sizeof show, m, VP_MEDIA, &nm);
-	if (code != 200) why = why_of(v, code);
+	bool cur = j->srv == scope(v);
+
+	if (m && it && cur) code = offline(v) ? 0 : v->o->item(j->id, it, show, sizeof show, m, VP_MEDIA, &nm);
+	if (code != 200) why = cur ? why_of(v, code) : OTHER;
 	else if (!nm) why = "The server has no file for this";
 	else if (!v->o->downloads()) why = "This server does not allow downloads";
 	else st = vp_original(m, nm, vid_caps_device(), &heavy) < 0 ? VO_NEVER : heavy ? VO_HEAVY : VO_YES;
@@ -1420,7 +1585,7 @@ static void do_orig(vsrv *v, vjob *j)
 
 void vsrv_dl_ask(vsrv *v, const vid_item *it)
 {
-	vjob *j = job(VJ_ORIG, it->id);
+	vjob *j = job(VJ_ORIG, srv_of(v, it), it->id);
 
 	LOCK(); v->oseq++; v->ost = j ? VO_WAIT : VO_FAILED; v->why[0] = '\0'; UNLOCK();
 	if (!j) return;
@@ -1458,8 +1623,8 @@ void vsrv_end(vsrv *v)
 	v->q = NULL;
 	UNLOCK();
 	for (j = now.id[0] ? &now : now.next; j; j = j->next) {       /* the oldest first */
-		if (j->kind == VJ_STOP) late_add(v, j->id, j->on ? VT_WATCHED : VT_PLACE, j->at, j->len, j->when);
-		if (j->kind == VJ_WATCHED) late_add(v, j->id, j->on ? VT_WATCHED : VT_UNWATCHED, 0, 0, j->when);
+		if (j->kind == VJ_STOP) late_add(v, j->srv, j->id, j->on ? VT_WATCHED : VT_PLACE, j->at, j->len, j->when);
+		if (j->kind == VJ_WATCHED) late_add(v, j->srv, j->id, j->on ? VT_WATCHED : VT_UNWATCHED, 0, 0, j->when);
 	}
 }
 
@@ -1479,20 +1644,22 @@ static void *worker(void *arg)
 		UNLOCK();
 		switch (j->kind) {
 		case VJ_PLAY:    do_play(v, j); break;
+		case VJ_PLACE:   do_place(v, j); break;
 		case VJ_REPORT:  do_report(v, j); break;
 		case VJ_STOP:    do_stop(v, j); break;
 		case VJ_CLOSE:   conv_close(v, j->sid); break;
 		case VJ_NEXT:    do_next(v, j); break;
 		case VJ_ORIG:    do_orig(v, j); break;
-		case VJ_ERASE:   erase(v, j->path); break;
+		case VJ_ERASE:   erase(v, j->d); break;
+		case VJ_PART:    erase_part(v, j->key); break;
 		case VJ_WATCHED:
-			code = offline(v) ? 0 : v->o->watched(j->id, j->on);
-			if (code <= 0) late_add(v, j->id, j->on ? VT_WATCHED : VT_UNWATCHED, 0, 0, j->when);
-			else late_forget(v, j->id);
+			code = told(v, j) ? v->o->watched(j->id, j->on) : 0;
+			if (code <= 0) late_add(v, j->srv, j->id, j->on ? VT_WATCHED : VT_UNWATCHED, 0, 0, j->when);
+			else late_forget(v, j->srv, j->id);
 			break;
 		case VJ_ERRANDS:
 			live_sweep(v);
-			if (v->late) late_send(v);
+			late_send(v);
 			LOCK(); v->errand_out = false; UNLOCK();
 			break;
 		}
@@ -1500,6 +1667,7 @@ static void *worker(void *arg)
 		v->now = NULL;
 		if (j->kind == VJ_REPORT || j->kind == VJ_STOP || j->kind == VJ_WATCHED) v->busy--;
 		UNLOCK();
+		free(j->d);
 		free(j);
 	}
 	return NULL;
@@ -1519,27 +1687,28 @@ bool vsrv_poster_fetch(vsrv *v, const char *thumb, const char *base)
 	return false;
 }
 
-static void poster_base(vsrv *v, const char *thumb, char *out, size_t n)
+static void poster_base(vsrv *v, unsigned long long srv, const char *thumb, char *out, size_t n)
 {
-	char sc[20];
+	char h[20];
 
-	scope(v, sc, sizeof sc);
-	snprintf(out, n, "%s/posters/%016llx", v->dir, fnv(fnv(FNV0, sc), thumb));
+	snprintf(h, sizeof h, "%016llx", srv);
+	snprintf(out, n, "%s/posters/%016llx", v->dir, fnv(fnv(FNV0, h), thumb));
 }
 
 bool vsrv_poster(vsrv *v, const vid_item *it, char *path, size_t n)
 {
+	unsigned long long srv = srv_of(v, it);
 	char base[800];
 	unsigned now = now_ms();
 	dl_t *d;
 	int i;
 
 	if (it->thumb[0]) {
-		poster_base(v, it->thumb, base, sizeof base);
+		poster_base(v, srv, it->thumb, base, sizeof base);
 		snprintf(path, n, "%s.jpg", base);
 		if (access(path, F_OK) == 0) return true;
-		if (!offline(v)) {
-			unsigned long long h = fnv(FNV0, it->thumb);
+		if (srv == scope(v) && !offline(v)) {
+			unsigned long long h = fnv(FNV0, base);
 
 			/* One that could not be had is not asked for again each frame. */
 			for (i = 0; i < 64 && v->wish[i].h != h; i++) {}
@@ -1556,7 +1725,7 @@ bool vsrv_poster(vsrv *v, const vid_item *it, char *path, size_t n)
 	if (it->dl <= 0) return false;
 	base[0] = '\0';
 	LOCK();
-	if ((d = dl_find(v, it->id)) && d->st == 'D') stem(d->path, base, sizeof base);
+	if ((d = dl_find(v, srv, it->id)) && d->st == 'D') stem(d->path, base, sizeof base);
 	UNLOCK();
 	if (!base[0]) return false;
 	snprintf(path, n, "%s/%s.jpg", v->card, base);
@@ -1599,96 +1768,174 @@ static bool card_is_fat(vsrv *v)
 	return statfs(v->card, &f) == 0 && (unsigned long)f.f_type == FAT_MAGIC;
 }
 
-static long long size_of(const char *p)
+/* The part of a download on its way: one folder for all, and a name that says
+ * whose it is - two servers have the same film - and that it is ours. */
+static unsigned long long part_key(const vid_item *it)
 {
-	struct stat st;
+	char h[20];
 
-	return stat(p, &st) == 0 ? (long long)st.st_size : 0;
+	snprintf(h, sizeof h, "%016llx", it->srv);
+	return fnv(fnv(FNV0, h), it->id);
 }
 
-/* A copy and what was put beside it, then the folders it leaves empty. Never
- * outside Videos/. A folder with anything else in it stays. */
-static void erase(vsrv *v, const char *rel)
+static void part_path(vsrv *v, unsigned long long key, char *out, size_t n)
 {
-	static const char *const EXT[] = { ".jpg", ".srt", ".ass", ".vtt", ".part", ".part.idx" };
-	char st[420], p[1000];
-	size_t i;
-
-	if (strncmp(rel, "Videos/", 7) || strstr(rel, "..")) return;
-	card_path(v, rel, p, sizeof p);
-	unlink(p);
-	stem(rel, st, sizeof st);
-	for (i = 0; i < sizeof EXT / sizeof EXT[0]; i++) {
-		snprintf(p, sizeof p, "%s/%s%s", v->card, st, EXT[i]);
-		unlink(p);
-	}
-	if (!strncmp(rel, "Videos/TV Shows/", 16)) {
-		DIR *d;
-		struct dirent *e;
-		int others = 0;
-
-		card_path(v, rel, p, sizeof p);
-		*strrchr(p, '/') = '\0';
-		rmdir(p);
-		*strrchr(p, '/') = '\0';
-		if (!(d = opendir(p))) return;
-		while ((e = readdir(d)))
-			others += strcmp(e->d_name, ".") && strcmp(e->d_name, "..") && strcmp(e->d_name, "poster.jpg");
-		closedir(d);
-		if (others) return;
-		snprintf(p + strlen(p), sizeof p - strlen(p), "/poster.jpg");
-		unlink(p);
-		*strrchr(p, '/') = '\0';
-		rmdir(p);
-	}
+	snprintf(out, n, "%s/" PARTS "/%s-%016llx.part", v->card, v->o->tag, key);
 }
 
-/* The place of a new copy, with no name another file has. */
-static void dest_pick(vsrv *v, const vid_item *it, const char *ext, char *rel, size_t n)
+/* A part and its journal, unless they are wanted again by now. Moved aside
+ * first: gigabytes on exFAT take a while to free. */
+static void erase_part(vsrv *v, unsigned long long key)
 {
-	char base[400], p[1000];
-	int k, i;
-	bool taken;
+	char p[1000], q[1010];
+	bool wanted = false;
+	int i;
 
-	vp_dest(it, base, sizeof base);
-	for (k = 1; k < 50; k++) {
-		if (k == 1) snprintf(rel, n, "%s.%s", base, ext);
-		else snprintf(rel, n, "%s (%d).%s", base, k, ext);
-		card_path(v, rel, p, sizeof p);
-		taken = access(p, F_OK) == 0;
+	part_path(v, key, p, sizeof p);
+	LOCK();
+	for (i = 0; i < v->ndl; i++) wanted |= v->dl[i].st != 'D' && part_key(&v->dl[i].it) == key;
+	if (!wanted) {
+		snprintf(q, sizeof q, "%s.idx", p);
+		unlink(q);
+		snprintf(q, sizeof q, "%s.old", p);
+		rename(p, q);
+	}
+	UNLOCK();
+	if (!wanted) unlink(q);
+}
+
+/* Parts no download is left for: cancelled just before a power cut, say. */
+static void parts_sweep(vsrv *v)
+{
+	char p[1000];
+	size_t t = strlen(v->o->tag);
+	struct dirent *e;
+	DIR *d;
+
+	card_path(v, PARTS, p, sizeof p);
+	if (!(d = opendir(p))) return;
+	while ((e = readdir(d))) {
+		const char *s = e->d_name;
+		char *end, hex[17];
+		unsigned long long key;
+		bool wanted = false;
+		vjob *j;
+		int i;
+
+		if (strncmp(s, v->o->tag, t) || s[t] != '-' || strspn(s + t + 1, "0123456789abcdef") != 16) continue;
+		snprintf(hex, sizeof hex, "%.16s", s + t + 1);
+		key = strtoull(hex, &end, 16);
+		s += t + 17;
+		if (strcmp(s, ".part") && strcmp(s, ".part.idx") && strcmp(s, ".part.old")) continue;
 		LOCK();
-		for (i = 0; i < v->ndl; i++) taken |= !strcmp(v->dl[i].path, rel) && strcmp(v->dl[i].it.id, it->id);
+		for (i = 0; i < v->ndl; i++) wanted |= v->dl[i].st != 'D' && part_key(&v->dl[i].it) == key;
 		UNLOCK();
-		if (!taken) return;
+		if (wanted || !(j = job(VJ_PART, 0, NULL))) continue;
+		j->key = key;
+		push(v, j);
 	}
+	closedir(d);
 }
 
-static void copy_file(const char *from, const char *to)
+static void side_add(dl_t *d, const char *ext, long long size)
 {
-	size_t len;
-	char *b = msrv_slurp(from, &len);
-	FILE *f = b && len ? fopen(to, "wb") : NULL;
+	int i;
+
+	for (i = 0; i < SIDES && d->side[i].size; i++) {}
+	if (i == SIDES || size <= 0) return;
+	snprintf(d->side[i].ext, sizeof d->side[i].ext, "%s", ext);
+	d->side[i].size = size;
+}
+
+/* "Videos/TV Shows/<show>/" of a path there: its length, 0 for a film's. */
+static size_t show_dir(const char *rel)
+{
+	const char *s = strncmp(rel, "Videos/TV Shows/", 16) ? NULL : strchr(rel + 16, '/');
+
+	return s ? (size_t)(s + 1 - rel) : 0;
+}
+
+/* Where one of a copy's sides is. */
+static void side_path(vsrv *v, const dl_t *d, int i, char *out, size_t n)
+{
+	char st[420];
+
+	stem(d->path, st, sizeof st);
+	if (!strcmp(d->side[i].ext, "show")) snprintf(out, n, "%s/%.*sposter.jpg", v->card, (int)show_dir(d->path), d->path);
+	else snprintf(out, n, "%s/%s.%s", v->card, st, d->side[i].ext);
+}
+
+/* A copy, what we put beside it, and the folders it leaves empty. What is not
+ * as we made it, or serves another video by now, stays. */
+static void erase(vsrv *v, const dl_t *d)
+{
+	char st[1000], p[1100];
+	bool shared;
+	int i;
+
+	if (!in_videos(d->path) || !ours(v, d, p, sizeof p)) return;
+	unlink(p);
+	stem(p, st, sizeof st);
+	shared = vn_stem_used(st, true);
+	for (i = 0; i < SIDES && d->side[i].size; i++) {
+		if (shared || !strcmp(d->side[i].ext, "show")) continue;
+		side_path(v, d, i, p, sizeof p);
+		if (size_of(p) == d->side[i].size) unlink(p);
+	}
+	if (!show_dir(d->path)) return;
+	card_path(v, d->path, p, sizeof p);
+	*strrchr(p, '/') = '\0';
+	rmdir(p);
+	for (i = 0; i < SIDES && d->side[i].size; i++) {
+		struct dirent *e;
+		bool others = false;
+		DIR *dir;
+
+		if (strcmp(d->side[i].ext, "show")) continue;
+		side_path(v, d, i, p, sizeof p);
+		if (size_of(p) != d->side[i].size) continue;
+		*strrchr(p, '/') = '\0';
+		if (!(dir = opendir(p))) return;
+		while ((e = readdir(dir)))
+			others |= strcmp(e->d_name, ".") && strcmp(e->d_name, "..") && strcmp(e->d_name, "poster.jpg");
+		closedir(dir);
+		if (others) return;
+		side_path(v, d, i, p, sizeof p);
+		unlink(p);
+	}
+	snprintf(p, sizeof p, "%s/%.*s", v->card, (int)show_dir(d->path) - 1, d->path);
+	rmdir(p);
+}
+
+/* `from` as a new file: its size, 0 where there is one already. */
+static long long copy_new(const char *from, const char *to)
+{
+	size_t len = 0;
+	char *b = from[0] ? msrv_slurp(from, &len) : NULL;
+	FILE *f = b && len ? fopen(to, "wbx") : NULL;
+	bool ok = false;
 
 	if (f) {
-		bool ok = fwrite(b, 1, len, f) == len;
-
-		if (fclose(f) != 0 || !ok) unlink(to);
+		ok = fwrite(b, 1, len, f) == len;
+		ok &= fclose(f) == 0;
+		if (!ok) unlink(to);
 	}
 	free(b);
+	return ok ? (long long)len : 0;
 }
 
-/* A poster at `to`, from the cache or the server; one there already stays. */
-static void poster_to(vsrv *v, const char *thumb, const char *to)
+/* A poster in the cache, fetched if need be: its path, "" without one. */
+static void poster_file(vsrv *v, unsigned long long srv, const char *thumb, char *out, size_t n)
 {
-	char base[800], jpg[820];
+	char base[800];
 
-	if (!thumb[0] || access(to, F_OK) == 0) return;
-	poster_base(v, thumb, base, sizeof base);
-	snprintf(jpg, sizeof jpg, "%s.jpg", base);
-	if (access(jpg, F_OK) == 0 || vsrv_poster_fetch(v, thumb, base)) copy_file(jpg, to);
+	out[0] = '\0';
+	if (!thumb[0]) return;
+	poster_base(v, srv, thumb, base, sizeof base);
+	snprintf(out, n, "%s.jpg", base);
+	if (access(out, F_OK) != 0 && !vsrv_poster_fetch(v, thumb, base)) out[0] = '\0';
 }
 
-/* The fetched file into place, with what goes beside it. */
 /* Why a download fails: said now, and kept with its entry when it gives up. */
 static void dl_err(vsrv *v, const char *s)
 {
@@ -1696,89 +1943,236 @@ static void dl_err(vsrv *v, const char *s)
 	snprintf(v->dl_why, sizeof v->dl_why, "%s", s);      /* the download thread's own */
 }
 
-static dl_res dl_finish(vsrv *v, dl_t *d, const vid_item *it, const char *show, const vp_media *m,
-                        const vp_sub *u, const char *part)
-{
-	char dest[1000], st[420], p[1100], url[1200];
-	int fd = open(part, O_RDONLY);
+/* Both sources put copies into the same folders: one at a time. */
+static pthread_mutex_t g_place = PTHREAD_MUTEX_INITIALIZER;
+static vsrv *g_all[4];
 
-	card_path(v, d->path, dest, sizeof dest);
+/* `rel` (no extension) is some file's name, or that of a copy on record. */
+static bool stem_taken(vsrv *v, const char *rel)
+{
+	char p[1000], st[420];
+	bool taken;
+	size_t k;
+	int i;
+
+	card_path(v, rel, p, sizeof p);
+	taken = vn_stem_used(p, false);
+	for (k = 0; !taken && k < sizeof g_all / sizeof *g_all && (v = g_all[k]); k++) {
+		LOCK();
+		for (i = 0; i < v->ndl && !taken; i++) {
+			stem(v->dl[i].path, st, sizeof st);
+			taken = !strcasecmp(st, rel);
+		}
+		UNLOCK();
+	}
+	return taken;
+}
+
+/* The path and size of `d` on its entry. */
+static void dl_note(vsrv *v, const dl_t *d)
+{
+	dl_t *x;
+
+	LOCK();
+	if ((x = dl_find(v, d->it.srv, d->it.id))) {
+		snprintf(x->path, sizeof x->path, "%s", d->path);
+		x->size = d->size;
+		dl_save(v);
+	}
+	UNLOCK();
+}
+
+/* The fetched file into place under a name nothing there has, with what goes
+ * beside it. The name is made with an empty file first, so that not even one
+ * that appears this moment is written over. */
+static dl_res dl_finish(vsrv *v, dl_t *d, const vid_item *it, const char *show, const vp_media *m,
+                        const vp_sub *u, const char *ext, const char *part)
+{
+	char base[400], st[420], dest[1000], p[1100], url[1200], pic[820], spic[820] = "", sub[128] = "";
+	int fd = open(part, O_RDONLY), k, i, rc;
+	bool ok;
+
 	if (fd >= 0) { fsync(fd); close(fd); }
-	stem(d->path, st, sizeof st);
-	snprintf(p, sizeof p, "%s/%s.jpg", v->card, st);
-	poster_to(v, it->thumb, p);
+	poster_file(v, d->it.srv, it->thumb, pic, sizeof pic);
+	if (it->kind == VK_EPISODE) poster_file(v, d->it.srv, show, spic, sizeof spic);
 	if (u && v->o->sub(it->id, m, u, url, sizeof url)) {
-		snprintf(p, sizeof p, "%s/%s.%s", v->card, st, u->ext);
-		if (access(p, F_OK) != 0 && fetch(v, url, p, 0, NULL, 20, &v->dl_stop) != 200) unlink(p);
+		tmpf(v, "sub", sub, sizeof sub);
+		if (fetch(v, url, sub, 0, &rc, 20, &v->dl_stop) != 200 || rc) { unlink(sub); sub[0] = '\0'; }
 	}
-	if (it->kind == VK_EPISODE) {
-		snprintf(p, sizeof p, "%s", dest);
-		*strrchr(p, '/') = '\0';
-		snprintf(strrchr(p, '/'), 20, "/poster.jpg");
-		poster_to(v, show, p);
+	vp_dest(it, base, sizeof base);
+	card_path(v, base, dest, sizeof dest);
+	*strrchr(dest, '/') = '\0';
+
+	pthread_mutex_lock(&g_place);
+	msrv_mkdirs(dest);
+	for (k = 1, fd = -1; k < 100 && fd < 0; k++) {
+		if (k == 1) snprintf(st, sizeof st, "%s", base);
+		else snprintf(st, sizeof st, "%s (%d)", base, k);
+		if (stem_taken(v, st)) continue;
+		snprintf(d->path, sizeof d->path, "%s.%s", st, ext);
+		card_path(v, d->path, dest, sizeof dest);
+		if ((fd = open(dest, O_WRONLY | O_CREAT | O_EXCL, 0644)) < 0 && errno != EEXIST) break;
 	}
-	if (rename(part, dest) != 0) { dl_err(v, "The card could not be written"); return DL_FAIL; }
+	if ((ok = fd >= 0)) {
+		close(fd);
+		d->size = size_of(part);
+		dl_note(v, d);
+		snprintf(p, sizeof p, "%s/%s.jpg", v->card, st);
+		side_add(d, "jpg", copy_new(pic, p));
+		if (sub[0]) {
+			snprintf(p, sizeof p, "%s/%s.%s", v->card, st, u->ext);
+			side_add(d, u->ext, copy_new(sub, p));
+		}
+		if (show_dir(d->path)) {
+			long long n;
+
+			snprintf(p, sizeof p, "%s/%.*sposter.jpg", v->card, (int)show_dir(d->path), d->path);
+			if (!(n = copy_new(spic, p))) {        /* there already: ours with another episode? */
+				LOCK();
+				for (i = 0; i < v->ndl; i++)
+					for (k = 0; k < SIDES && !strncmp(v->dl[i].path, d->path, show_dir(d->path)); k++)
+						if (!strcmp(v->dl[i].side[k].ext, "show")) n = v->dl[i].side[k].size;
+				UNLOCK();
+				if (n != size_of(p)) n = 0;
+			}
+			side_add(d, "show", n);
+		}
+		if (!(ok = rename(part, dest) == 0)) {
+			unlink(dest);
+			for (i = 0; i < SIDES && d->side[i].size; i++) {
+				if (!strcmp(d->side[i].ext, "show")) continue;
+				side_path(v, d, i, p, sizeof p);
+				unlink(p);
+			}
+		}
+	}
+	pthread_mutex_unlock(&g_place);
+	if (sub[0]) unlink(sub);
+	if (!ok) {
+		d->path[0] = '\0';
+		d->size = 0;
+		memset(d->side, 0, sizeof d->side);
+		dl_note(v, d);
+		dl_err(v, "The card could not be written");
+		return DL_FAIL;
+	}
 	snprintf(p, sizeof p, "%s.idx", part);
 	unlink(p);
-	d->size = size_of(dest);
 	return DL_OK;
 }
 
-typedef struct { vsrv *v; const char *part; long long size; } dl_fit;
+/* An original on its way. After a power cut a file can have its length without
+ * its bytes, so the journal says how far it is known to be on the card. The
+ * flush has a thread: on a slow card it takes many seconds. */
+typedef struct {
+	vsrv *v; const char *part; long long size;
+	FILE *j;
+	long long upto;                /* flushed, or being flushed, so far */
+	pthread_t th; bool on; int done;
+} dl_fit;
 
-/* Does what is still to come of an original fit? Asked all the while it comes:
- * other things write to the card too. With no size known, or more sent than was
- * said, a few MB stand for what is written between two looks. */
-static bool still_fits(void *arg)
+static void *flush_main(void *arg)
 {
-	const dl_fit *f = arg;
+	dl_fit *f = arg;
+	int fd = open(f->part, O_RDONLY);
+
+	if (fd >= 0 && fdatasync(fd) == 0) {
+		fprintf(f->j, "s %lld\n", f->upto);
+		fflush(f->j);
+	}
+	if (fd >= 0) close(fd);
+	__atomic_store_n(&f->done, 1, __ATOMIC_RELEASE);
+	return NULL;
+}
+
+/* Does what is still to come of an original fit? Other things write to the
+ * card too. With no size known, or more sent than was said, a few MB stand for
+ * what is written between two looks. */
+static bool still_fits(const dl_fit *f)
+{
 	long long have = card_free(f->v), left = f->size - size_of(f->part);
 
 	if (!f->size || left < 0) left = 8 << 20;
 	return have < 0 || have > left + ROOM;
 }
 
+/* Asked all the while it comes. */
+static bool dl_watch(void *arg)
+{
+	dl_fit *f = arg;
+	long long have = size_of(f->part);
+
+	if (f->on && __atomic_load_n(&f->done, __ATOMIC_ACQUIRE)) { pthread_join(f->th, NULL); f->on = false; }
+	if (!f->on && have - f->upto >= FLUSH) {
+		f->upto = have;
+		f->done = 0;
+		f->on = pthread_create(&f->th, &f->v->at, flush_main, f) == 0;
+	}
+	return still_fits(f);
+}
+
+/* The bytes of a part its journal vouches for; -1: it is not this file's. */
+static long long dl_safe(const char *idx, const char *tag, long long have)
+{
+	size_t n;
+	char *was = msrv_slurp(idx, &n), *p, end;
+	long long len, safe = 0;
+
+	if (!was || strncmp(was, tag, strlen(tag))) { free(was); return -1; }
+	for (p = was + strlen(tag); p && *p; p = strchr(p, '\n'), p += p != NULL)
+		if (sscanf(p, "s %lld%c", &len, &end) == 2 && end == '\n' && len > safe && len <= have) safe = len;
+	free(was);
+	return safe;
+}
+
 /* The file as the server has it, the rest of it asked for by range. The
- * journal holds which file it is, so a part of another is not added to. */
+ * journal's first line holds which file it is, so a part of another is not
+ * added to. */
 static dl_res dl_original(vsrv *v, dl_t *d, const vp_media *m, const char *part)
 {
-	char url[1200], idx[1010], tag[420], *was;
-	long long have = size_of(part);
+	char url[1200], idx[1010], tag[420];
+	long long have = size_of(part), safe;
+	dl_res res = DL_RETRY;
+	bool wanted;
 	int code, rc;
-	size_t len;
-	FILE *f;
-	dl_fit fit = { v, part, m->size };
+	dl_fit fit = { .v = v, .part = part, .size = m->size };
 
 	snprintf(idx, sizeof idx, "%s.idx", part);
 	snprintf(tag, sizeof tag, "o %s %lld\n", m->part[0] ? m->part : m->id, m->size);
-	was = msrv_slurp(idx, &len);
-	if (!was || strcmp(was, tag) || (m->size && have > m->size)) {
-		unlink(part);
-		have = 0;
-		if (!(f = fopen(idx, "w"))) { free(was); dl_err(v, "The card could not be written"); return DL_FAIL; }
-		fputs(tag, f);
-		fclose(f);
-	}
-	free(was);
+	safe = dl_safe(idx, tag, have);
+	if (safe < 0 || (m->size && safe > m->size)) { unlink(part); unlink(idx); safe = -1; have = 0; }
+	else if (safe < have) have = truncate(part, (off_t)safe) == 0 ? safe : -1;
+	if (have < 0 || !(fit.j = fopen(idx, safe < 0 ? "w" : "a"))) { dl_err(v, "The card could not be written"); return DL_FAIL; }
+	if (safe < 0) { fputs(tag, fit.j); fflush(fit.j); }
+	fit.upto = have;
 	if (m->size > FAT_MAX && card_is_fat(v)) {
 		dl_err(v, "Too large for this card's format (FAT32)");
-		return DL_FAIL;
+		res = DL_FAIL;
+		goto out;
 	}
-	if (!still_fits(&fit)) { dl_err(v, NO_ROOM); return DL_FAIL; }
+	if (!still_fits(&fit)) { dl_err(v, NO_ROOM); res = DL_FAIL; goto out; }
 	LOCK(); v->dl_size = m->size; UNLOCK();
-	if (m->size && have == m->size) return DL_OK;
-	if (!v->o->file(d->it.id, m, url, sizeof url)) return DL_RETRY;
-	code = fetch_while(v, url, part, have, &rc, 0, &v->dl_stop, still_fits, &fit);
-	if (v->dl_stop) return DL_CANCEL;
-	if ((code == 200 || code == 206) && rc == 0 && (!m->size || size_of(part) == m->size)) return DL_OK;
-	if (!still_fits(&fit)) { dl_err(v, NO_ROOM); return DL_FAIL; }
-	if (code == 416 || rc == 33) { unlink(part); return DL_RETRY; }       /* not a place in this file */
-	if (rc == 23) { dl_err(v, "The card could not be written"); return DL_FAIL; }
-	if (code == 401 || code == 403 || code == 404) {
+	if (m->size && have == m->size) { res = DL_OK; goto out; }
+	if (!v->o->file(d->it.id, m, url, sizeof url)) goto out;
+	code = fetch_while(v, url, part, have, &rc, 0, &v->dl_stop, dl_watch, &fit);
+	if (fit.on) pthread_join(fit.th, NULL);
+	if (GET(v->dl_stop)) res = DL_CANCEL;
+	else if ((code == 200 || code == 206) && rc == 0 && (!m->size || size_of(part) == m->size)) res = DL_OK;
+	else if (!still_fits(&fit)) { dl_err(v, NO_ROOM); res = DL_FAIL; }
+	else if (code == 416 || rc == 33) { unlink(part); unlink(idx); goto out; }      /* not a place in this file */
+	else if (rc == 23) { dl_err(v, "The card could not be written"); res = DL_FAIL; }
+	else if (code == 401 || code == 403 || code == 404) {
 		dl_err(v, code == 403 ? "This server does not allow downloads" : why_of(v, code));
-		return DL_FAIL;
+		res = DL_FAIL;
 	}
-	return DL_RETRY;
+	LOCK(); wanted = dl_find(v, d->it.srv, d->it.id) != NULL; UNLOCK();
+	if (wanted && size_of(part) > fit.upto) {      /* cut off, not a power cut: all of it counts */
+		fit.upto = size_of(part);
+		flush_main(&fit);
+	}
+out:
+	fclose(fit.j);
+	return res;
 }
 
 /* `n` bytes of `seg` added to the open part: false when the card would not. */
@@ -1835,7 +2229,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 	}
 	code = conv_open(v, d->it.id, m, mi, &c, sub, &s, url, 2400, why, sizeof why, &v->dl_stop);
 	if (code == 200) code = fetch_text(v, url, &text, 40, &v->dl_stop);
-	if (v->dl_stop) { res = DL_CANCEL; goto out; }
+	if (GET(v->dl_stop)) { res = DL_CANCEL; goto out; }
 	if (code != 200) {
 		if (code == 401 || code == 403 || code == 404 || why[0]) {
 			dl_err(v, why[0] ? why : why_of(v, code));
@@ -1867,11 +2261,11 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 		/* One not converted yet is asked for again; the server is given a minute. */
 		for (tries = 0; tries < 60; tries++) {
 			code = fetch(v, at, seg, 0, &rc, 60, &v->dl_stop);
-			if (v->dl_stop || code <= 0 || (code == 200 && rc == 0)) break;
+			if (GET(v->dl_stop) || code <= 0 || (code == 200 && rc == 0)) break;
 			if (code == 200) continue;               /* cut off on the way */
 			usleep(1000 * 1000);
 		}
-		if (v->dl_stop) { res = DL_CANCEL; break; }
+		if (GET(v->dl_stop)) { res = DL_CANCEL; break; }
 		if (code != 200 || rc != 0 || (!size_of(seg) && i < n - 1)) break;
 		if (!room_for(v, size_of(seg))) { dl_err(v, NO_ROOM); res = DL_FAIL; break; }
 		if (len + size_of(seg) > FAT_MAX && card_is_fat(v)) {
@@ -1903,8 +2297,8 @@ out:
 	return res;
 }
 
-/* Download `d` (a copy of its entry) as far as it goes now; its path and size
- * are the caller's to record. *moved: some more of it came. */
+/* Download `d` (a copy of its entry) as far as it goes now; what it says of
+ * the copy is the caller's to record. *moved: some more of it came. */
 static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 {
 	vp_media *m = malloc(sizeof *m * VP_MEDIA);
@@ -1919,6 +2313,7 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 	*moved = false;
 	if (!m || !it) goto out;
 	code = v->o->item(d->it.id, it, show, sizeof show, m, VP_MEDIA, &nm);
+	it->srv = d->it.srv;
 	if (code != 200 || !nm) {
 		if (code == 200 || code == 404 || code == 401 || code == 403) {
 			dl_err(v, code == 200 ? "The server has no file for this" : why_of(v, code));
@@ -1943,28 +2338,9 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 		for (i = 0; i < m[mi].nsub && !u; i++)
 			if (m[mi].sub[i].external && m[mi].sub[i].ext[0]) { u = &m[mi].sub[i]; file = true; }
 	}
-	{
-		const char *ext = direct ? vp_ext(m[mi].container) : "ts";
-		const char *dot = strrchr(d->path, '.');
-		dl_t *x;
-
-		if (!d->path[0] || !dot || strcmp(dot + 1, ext)) {
-			if (d->path[0]) erase(v, d->path);       /* begun the other way */
-			dest_pick(v, it, ext, d->path, sizeof d->path);
-			LOCK();
-			if ((x = dl_find(v, d->it.id))) { snprintf(x->path, sizeof x->path, "%s", d->path); dl_save(v); }
-			UNLOCK();
-		}
-	}
-	card_path(v, d->path, part, sizeof part);
-	*strrchr(part, '/') = '\0';
+	card_path(v, PARTS, part, sizeof part);
 	msrv_mkdirs(part);
-	{
-		char st[420];
-
-		stem(d->path, st, sizeof st);
-		snprintf(part, sizeof part, "%s/%s.part", v->card, st);
-	}
+	part_path(v, part_key(&d->it), part, sizeof part);
 	LOCK();
 	snprintf(v->dl_part, sizeof v->dl_part, "%s", direct ? part : "");
 	v->dl_size = 0;
@@ -1976,10 +2352,10 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 	*moved = size_of(part) > before;
 	if (res == DL_OK) {
 		it->at_ms = d->it.at_ms;
-		res = dl_finish(v, d, it, show, &m[mi], file ? u : NULL, part);
+		res = dl_finish(v, d, it, show, &m[mi], file ? u : NULL, direct ? vp_ext(m[mi].container) : "ts", part);
 		if (res == DL_OK) {
 			LOCK();
-			if (v->late) it->watched = d->it.watched;
+			if (unsent(v, it->srv, it->id)) it->watched = d->it.watched;
 			UNLOCK();
 			d->it = *it;                          /* the item in full, whatever list it came from */
 		}
@@ -2007,20 +2383,21 @@ static void *dl_main(void *arg)
 	vsrv *v = arg;
 	int fails = 0;
 	char last[512] = "";
+	unsigned long long last_srv = 0;
 
 	for (;;) {
 		dl_t *d = malloc(sizeof *d), *x;
-		char sc[20];
+		unsigned long long srv;
 		dl_res res;
 		bool have = false, moved;
 		int i;
 
 		if (!d) { dl_nap(v, 5000); continue; }
-		scope(v, sc, sizeof sc);
+		srv = scope(v);
 		LOCK();
 		v->dl_id[0] = '\0';
 		for (i = 0; i < v->ndl && !have; i++)
-			if (v->dl[i].st == 'Q' && !strcmp(v->dl[i].scope, sc)) { *d = v->dl[i]; have = true; }
+			if (v->dl[i].st == 'Q' && v->dl[i].it.srv == srv) { *d = v->dl[i]; have = true; }
 		if (!have) {
 			free(d);
 			v->dl_done = 0;
@@ -2036,16 +2413,22 @@ static void *dl_main(void *arg)
 			dl_nap(v, 5000);
 			continue;
 		}
-		if (strcmp(last, d->it.id)) { snprintf(last, sizeof last, "%s", d->it.id); fails = 0; }
+		if (last_srv != srv || strcmp(last, d->it.id)) {
+			snprintf(last, sizeof last, "%s", d->it.id);
+			last_srv = srv;
+			fails = 0;
+		}
 		LOCK();
-		if (!dl_find(v, d->it.id)) { UNLOCK(); free(d); continue; }    /* cancelled just now */
+		if (!dl_find(v, srv, d->it.id)) { UNLOCK(); free(d); continue; }    /* cancelled just now */
 		snprintf(v->dl_id, sizeof v->dl_id, "%s", d->it.id);
-		v->dl_stop = 0;
+		v->dl_srv = srv;
+		SET(v->dl_stop, 0);
 		UNLOCK();
 		res = dl_one(v, d, &moved);
 		LOCK();
 		v->dl_part[0] = '\0';
-		x = dl_find(v, d->it.id);
+		v->dl_id[0] = '\0';                        /* from here on a cancel does its own clearing up */
+		x = dl_find(v, srv, d->it.id);
 		if (res == DL_OK && x) {
 			long at = x->it.at_ms;
 
@@ -2063,14 +2446,17 @@ static void *dl_main(void *arg)
 		}
 		if (moved) fails = 0;
 		UNLOCK();
-		if (!x && d->path[0]) erase(v, d->path);     /* cancelled while it ran */
+		if (!x) {                                  /* cancelled while it ran */
+			erase(v, d);
+			erase_part(v, part_key(&d->it));
+		}
 		if (res == DL_WAIT) dl_nap(v, 3000);
 		if (res == DL_RETRY) {
 			fails++;
 			if (fails == 1) fprintf(stderr, "%s: a video download was cut off, trying again\n", v->o->tag);
 			if (fails > 20 && net_online()) {        /* the server answers, this does not work */
 				LOCK();
-				if ((x = dl_find(v, d->it.id))) {
+				if ((x = dl_find(v, srv, d->it.id))) {
 					x->st = 'F';
 					snprintf(x->why, sizeof x->why, "The download kept failing");
 					dl_save(v);
@@ -2095,19 +2481,18 @@ static void dl_kick(vsrv *v)
 
 void vsrv_dl_add(vsrv *v, const vid_item *it, bool original)
 {
-	char sc[20];
+	unsigned long long srv = srv_of(v, it);
 	dl_t *d;
 
 	if (it->kind != VK_MOVIE && it->kind != VK_EPISODE) return;
-	scope(v, sc, sizeof sc);
 	LOCK();
-	if ((d = dl_find(v, it->id)) && d->st != 'F') { UNLOCK(); return; }
+	if ((d = dl_find(v, srv, it->id)) && d->st != 'F') { UNLOCK(); return; }
 	if (!d && (d = dl_push(v))) d->it = *it;
 	if (d) {
+		d->it.srv = srv;
 		d->it.dl = 0;
 		d->st = 'Q';
 		d->orig = original;
-		snprintf(d->scope, sizeof d->scope, "%s", sc);
 		dl_save(v);
 		dl_kick(v);
 	}
@@ -2116,38 +2501,42 @@ void vsrv_dl_add(vsrv *v, const vid_item *it, bool original)
 
 /* Its entry gone, and its files: by the thread writing them if that is under
  * way, else by the worker - a large file takes a while to go on exFAT. */
-static bool dl_remove(vsrv *v, const char *id, bool here)
+static bool dl_remove(vsrv *v, const vid_item *it, bool here)
 {
-	char path[420] = "";
+	unsigned long long srv = srv_of(v, it);
+	dl_t *d, *was = malloc(sizeof *was);
 	bool found = false, running = false;
 	vjob *j;
-	dl_t *d;
 
+	if (!was) return false;
 	LOCK();
-	if ((d = dl_find(v, id)) && (d->st == 'D') == here) {
+	if ((d = dl_find(v, srv, it->id)) && (d->st == 'D') == here) {
 		found = true;
-		snprintf(path, sizeof path, "%s", d->path);
+		*was = *d;
 		dl_drop(v, d);
-		running = !strcmp(v->dl_id, id);
-		if (running) v->dl_stop = 1;
+		running = v->dl_srv == srv && !strcmp(v->dl_id, it->id);
+		if (running) SET(v->dl_stop, 1);
 	}
 	UNLOCK();
-	if (path[0] && !running && (j = job(VJ_ERASE, NULL))) {
-		snprintf(j->path, sizeof j->path, "%s", path);
+	if (found && !running && (j = job(here ? VJ_ERASE : VJ_PART, 0, NULL))) {
+		j->key = part_key(&was->it);
+		if (here) { j->d = was; was = NULL; }
 		push(v, j);
 	}
+	free(was);
 	return found;
 }
 
-void vsrv_dl_cancel(vsrv *v, const vid_item *it) { dl_remove(v, it->id, false); }
-bool vsrv_del(vsrv *v, const vid_item *it) { return dl_remove(v, it->id, true); }
+void vsrv_dl_cancel(vsrv *v, const vid_item *it) { dl_remove(v, it, false); }
+bool vsrv_del(vsrv *v, const vid_item *it) { return dl_remove(v, it, true); }
 
 const char *vsrv_dl_why(vsrv *v, const vid_item *it)
 {
+	unsigned long long srv = srv_of(v, it);
 	dl_t *d;
 
 	LOCK();
-	d = dl_find(v, it->id);
+	d = dl_find(v, srv, it->id);
 	snprintf(v->dl_why_ui, sizeof v->dl_why_ui, "%s", d && d->st == 'F' ? d->why : "");
 	UNLOCK();
 	return v->dl_why_ui;
@@ -2179,12 +2568,13 @@ bool vsrv_owns_file(vsrv *v, const char *path, vid_item *out)
 {
 	size_t c = strlen(v->card);
 	bool found = false;
+	char p[1000];
 	int i;
 
 	if (strncmp(path, v->card, c) || path[c] != '/') return false;
 	LOCK();
 	for (i = 0; i < v->ndl && !found; i++)
-		if (v->dl[i].st == 'D' && !strcmp(v->dl[i].path, path + c + 1)) {
+		if (v->dl[i].st == 'D' && !strcmp(v->dl[i].path, path + c + 1) && ours(v, &v->dl[i], p, sizeof p)) {
 			*out = v->dl[i].it;
 			out->dl = 1;
 			found = true;
@@ -2212,13 +2602,14 @@ const char *vsrv_why(vsrv *v)
 
 void vsrv_tick(vsrv *v)
 {
+	unsigned long long srv = scope(v);
 	unsigned now = now_ms();
 	bool stale = false;
 	vjob *j;
 	int i;
 
 	if (offline(v)) {
-		LOCK(); if (v->dl_id[0]) v->dl_stop = 1; UNLOCK();
+		LOCK(); if (v->dl_id[0]) SET(v->dl_stop, 1); UNLOCK();
 		return;
 	}
 	if (v->last_errand && now - v->last_errand < RETRY_MS) return;
@@ -2229,9 +2620,10 @@ void vsrv_tick(vsrv *v)
 		for (i = 0; i < v->ndl; i++) if (v->dl[i].st == 'Q') { v->kicked = true; dl_kick(v); break; }
 	}
 	for (i = 0; i < v->nlive; i++) stale |= v->live[i].stale;
-	stale = (stale || v->late) && !v->errand_out;
+	for (i = 0; i < v->nlate; i++) stale |= v->late[i].srv == srv;
+	stale &= !v->errand_out;
 	UNLOCK();
-	if (!stale || !net_online() || !(j = job(VJ_ERRANDS, NULL))) return;
+	if (!stale || !net_online() || !(j = job(VJ_ERRANDS, 0, NULL))) return;
 	LOCK(); v->errand_out = true; UNLOCK();
 	push(v, j);
 }
@@ -2241,6 +2633,8 @@ vsrv *vsrv_new(const vsrv_ops *ops, const char *card, const char *shared)
 	vsrv *v = calloc(1, sizeof *v);
 	pthread_condattr_t ca;
 	char p[760];
+	late_t *l;
+	int n;
 
 	if (!v) return NULL;
 	v->o = ops;
@@ -2262,9 +2656,13 @@ vsrv *vsrv_new(const vsrv_ops *ops, const char *card, const char *shared)
 	msrv_mkdirs(p);
 	v->cq = coverq_new(ops->poster_cb);
 	dl_load(v);
+	for (n = 0; n < (int)(sizeof g_all / sizeof *g_all) - 1 && g_all[n] && strcmp(g_all[n]->dir, v->dir); n++) {}
+	g_all[n] = v;
+	parts_sweep(v);
 	live_load(v);
-	late_file(v, p, sizeof p);
-	v->late = access(p, F_OK) == 0;
+	n = late_read(v, &l);
+	late_known(v, l, n);
+	free(l);
 	return v;
 }
 

@@ -23,6 +23,10 @@
 
 #define RA_URL "https://retroachievements.org/dorequest.php"
 
+#ifdef VIDSRV_CHECK
+bool vsrv_check_online(void);
+#endif
+
 static char g_ca[512];
 
 void net_set_ca_path(const char *path)
@@ -56,18 +60,26 @@ static const char *curl_bin(void)
 }
 
 /* Quote for curl's config-file syntax: values are double quoted, and inside
- * them only backslash and quote need escaping. Nothing here is attacker
- * controlled today - hashes, ids and a token - but a ROM title will end up in
- * one of these eventually and this is the cheap moment to be right. */
-static void cfg_quote(FILE *f, const char *v)
+ * them backslash and quote need escaping. So do line breaks: what follows a
+ * raw one is read as curl's next option, and titles, addresses and tokens come
+ * from servers. */
+static void cfg_quote_n(FILE *f, const char *v, size_t n)
 {
 	fputc('"', f);
-	for (; *v; v++) {
+	for (; n; n--, v++) {
+		if (*v == '\n') { fputs("\\n", f); continue; }
+		if (*v == '\r') { fputs("\\r", f); continue; }
 		if (*v == '"' || *v == '\\') fputc('\\', f);
 		fputc(*v, f);
 	}
 	fputc('"', f);
 }
+
+static void cfg_quote(FILE *f, const char *v) { cfg_quote_n(f, v, strlen(v)); }
+
+/* The same for an address or a header, which end at a line break: some feeds
+ * leave one behind an address, and one in a header would begin another. */
+static void cfg_line(FILE *f, const char *v) { cfg_quote_n(f, v, strcspn(v, "\r\n")); }
 
 /* Through tailscaled while it is connected, where Tailscale runs in userspace
  * (the GKD, ts_proxy): the tailnet is only reachable that way, and every
@@ -129,7 +141,7 @@ static bool write_get_config(const char *path, const char *url,
 	if (g_ca[0]) { fprintf(f, "cacert = "); cfg_quote(f, g_ca); fputc('\n', f); }
 	fprintf(f, "user-agent = "); cfg_quote(f, NET_UA); fputc('\n', f);
 	cfg_proxy(f);
-	fprintf(f, "url = "); cfg_quote(f, url); fputc('\n', f);
+	fprintf(f, "url = "); cfg_line(f, url); fputc('\n', f);
 	fclose(f);
 	return true;
 }
@@ -177,7 +189,7 @@ static bool write_config(const char *path, const char *url, bool get,
 		fputc('\n', f);
 	}
 	if (get) fprintf(f, "get\n");
-	fprintf(f, "url = "); cfg_quote(f, url); fputc('\n', f);
+	fprintf(f, "url = "); cfg_line(f, url); fputc('\n', f);
 	fclose(f);
 	return true;
 }
@@ -340,9 +352,9 @@ static int fetch(const char *url, const char *method, const char *const *headers
 	if (g_ca[0]) { fprintf(f, "cacert = "); cfg_quote(f, g_ca); fputc('\n', f); }
 	fprintf(f, "user-agent = "); cfg_quote(f, NET_UA); fputc('\n', f);
 	cfg_proxy(f);
-	for (i = 0; i < nh; i++) { fprintf(f, "header = "); cfg_quote(f, headers[i]); fputc('\n', f); }
+	for (i = 0; i < nh; i++) { fprintf(f, "header = "); cfg_line(f, headers[i]); fputc('\n', f); }
 	if (body) { fprintf(f, "data-binary = "); cfg_quote(f, body); fputc('\n', f); }
-	fprintf(f, "url = "); cfg_quote(f, url); fputc('\n', f);
+	fprintf(f, "url = "); cfg_line(f, url); fputc('\n', f);
 	fclose(f);
 
 	if (pipe(pfd) != 0) { unlink(cfg); return -1; }
@@ -372,7 +384,7 @@ static int fetch(const char *url, const char *method, const char *const *headers
 
 		if (w == pid) break;
 		if (w < 0 && errno != EINTR) { st = -1; break; }
-		if (cancel && (*cancel || (go_on && !go_on(arg)))) {
+		if (cancel && (__atomic_load_n(cancel, __ATOMIC_RELAXED) || (go_on && !go_on(arg)))) {
 			kill(pid, SIGKILL);
 			waitpid(pid, &st, 0);
 			st = -1;
@@ -602,6 +614,9 @@ int net_spawn_get(const char *url, const char *out, const char *cfg, int timeout
 
 bool net_online(void)
 {
+#ifdef VIDSRV_CHECK                           /* tools/vidsrv-check.c's server is this machine */
+	return curl_bin() && vsrv_check_online();
+#endif
 	struct ifaddrs *ifa, *p;
 	bool up = false;
 

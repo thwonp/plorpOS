@@ -1,0 +1,728 @@
+/* SPDX-License-Identifier: MIT */
+/* vidsrv-check's second half: two sources, each signed in to one server or
+ * another, on a card with the user's own files. */
+
+/* ---- the servers ---- */
+
+typedef struct {
+	const char *who, *id, *title, *show;
+	int season, episode;
+	long size;
+	const char *how;            /* how the file comes: fast, slow, cut (after 100 KB), none */
+	bool sub;
+	long at; bool watched;      /* what the server has; under g_mx */
+	int told, late;             /* how often it was told of the item, and late */
+} film_t;
+
+static film_t FILMS[] = {
+	{ "s1", "1", "Alpha", "", 0, 0, 60000, "fast", true, 0, false, 0, 0 },
+	{ "s1", "2", "Once Upon a Time... in Check", "", 0, 0, 50000, "fast", false, 0, false, 0, 0 },
+	{ "s1", "3", "Slow One", "", 0, 0, 1200000, "slow", false, 0, false, 0, 0 },
+	{ "s1", "4", "Never Whole", "", 0, 0, 900000, "cut", false, 0, false, 0, 0 },
+	{ "s1", "5", "Film", "", 0, 0, 40000, "fast", true, 0, false, 0, 0 },
+	{ "s1", "6", "Not There", "", 0, 0, 40000, "none", false, 0, false, 0, 0 },
+	{ "s1", "e1", "Pilot", "Show", 1, 1, 30000, "fast", true, 0, false, 0, 0 },
+	{ "s1", "e2", "Second", "Show", 1, 2, 31000, "fast", false, 0, false, 0, 0 },
+	{ "s1", "o1", "One", "Other Show", 1, 1, 32000, "fast", false, 0, false, 0, 0 },
+	{ "s1", "o2", "Two", "Other Show", 1, 2, 33000, "fast", false, 0, false, 0, 0 },
+	{ "s2", "1", "Beta", "", 0, 0, 61000, "fast", false, 0, false, 0, 0 },
+	{ "j1", "a", "Alpha", "", 0, 0, 62000, "fast", true, 0, false, 0, 0 },
+	{ "j1", "c", "Slow One", "", 0, 0, 1200000, "slow", false, 0, false, 0, 0 },
+};
+#define NFILMS ((int)(sizeof FILMS / sizeof *FILMS))
+#define MIN 60000L
+
+static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
+static const char *g_who[2] = { "s1", "j1" };       /* "": signed out */
+static bool g_mute, g_badurl, g_nodl;               /* no answer; an address with a line break; downloads refused */
+static int g_closed;
+
+static void sign(int src, const char *who) { pthread_mutex_lock(&g_mx); g_who[src] = who; pthread_mutex_unlock(&g_mx); }
+static void mute(bool on) { pthread_mutex_lock(&g_mx); g_mute = on; pthread_mutex_unlock(&g_mx); }
+
+static film_t *film_of(int src, const char *id)
+{
+	for (int i = 0; i < NFILMS; i++) if (!strcmp(FILMS[i].who, g_who[src]) && !strcmp(FILMS[i].id, id)) return &FILMS[i];
+	return NULL;
+}
+
+static void row_of(const film_t *f, vid_item *it)
+{
+	memset(it, 0, sizeof *it);
+	it->kind = f->show[0] ? VK_EPISODE : VK_MOVIE;
+	snprintf(it->id, sizeof it->id, "%s", f->id);
+	snprintf(it->title, sizeof it->title, "%s", f->title);
+	snprintf(it->show, sizeof it->show, "%s", f->show);
+	snprintf(it->thumb, sizeof it->thumb, "%s-%s", f->who, f->id);
+	it->season = f->season; it->episode = f->episode;
+	it->dur_ms = 100 * MIN; it->at_ms = f->at; it->watched = f->watched;
+}
+
+static int c_item(int src, const char *id, vid_item *it, char *show, size_t sn, vp_media *m, int max, int *nm)
+{
+	film_t *f;
+	int code = 404;
+
+	(void)max;
+	*nm = 0;
+	pthread_mutex_lock(&g_mx);
+	if (g_mute) code = 0;
+	else if ((f = film_of(src, id))) {
+		row_of(f, it);
+		snprintf(show, sn, "%s", f->show);
+		memset(m, 0, sizeof *m);
+		*nm = 1;
+		snprintf(m->id, sizeof m->id, "%s", id);
+		snprintf(m->container, sizeof m->container, "mkv");
+		snprintf(m->vcodec, sizeof m->vcodec, "h264");
+		m->w = 1280; m->h = 720; m->depth = 8; m->fps = 24; m->parts = 1; m->dur_ms = 100 * MIN; m->size = f->size;
+		if (f->sub) {
+			m->nsub = 1;
+			m->sub[0] = (vp_sub){ .id = "7", .label = "English", .ext = "srt", .external = true };
+		}
+		code = 200;
+	}
+	pthread_mutex_unlock(&g_mx);
+	return code;
+}
+
+static int c_page(int src, vid_list_kind k, int start, vid_item **rows, int *made, int *got, int *total)
+{
+	int n = 0, code = 0;
+
+	pthread_mutex_lock(&g_mx);
+	if (!g_mute) {
+		code = 200;
+		*rows = malloc(sizeof **rows * NFILMS);
+		for (int i = 0; i < NFILMS && !start; i++)
+			if (!strcmp(FILMS[i].who, g_who[src]) && (k == VL_MOVIES) == !FILMS[i].show[0]) row_of(&FILMS[i], &(*rows)[n++]);
+		*made = *got = *total = n;
+	}
+	pthread_mutex_unlock(&g_mx);
+	return code;
+}
+
+static bool c_url(int src, const char *id, char *url, size_t n)
+{
+	film_t *f;
+	bool ok;
+
+	pthread_mutex_lock(&g_mx);
+	if ((ok = (f = film_of(src, id)) != NULL))
+		snprintf(url, n, "http://127.0.0.1:%d/f/%s/%s/%ld/%s%s", g_port, f->who, id, f->size, f->how,
+		         g_badurl ? "\noutput = \"evil\"" : "");
+	pthread_mutex_unlock(&g_mx);
+	return ok;
+}
+
+static int c_place(int src, const char *id, long at, int watched, bool late)
+{
+	film_t *f;
+	int code = 404;
+
+	pthread_mutex_lock(&g_mx);
+	if (g_mute) code = 0;
+	else if ((f = film_of(src, id))) {
+		f->at = at;
+		if (watched >= 0) f->watched = watched;
+		f->told++;
+		f->late += late;
+		code = 200;
+	}
+	pthread_mutex_unlock(&g_mx);
+	return code;
+}
+
+static int c_poster(const char *t, const char *dest)
+{
+	FILE *f = fopen(dest, "w");
+
+	if (!f) return 0;
+	fprintf(f, "the poster of %s", t);
+	fclose(f);
+	return 200;
+}
+
+static int c_close(const char *sid) { (void)sid; g_closed++; return 200; }
+static bool c_dl(void) { return !g_nodl; }
+static bool c_sub(const char *id, const vp_media *m, const vp_sub *u, char *url, size_t n)
+{
+	(void)id; (void)m; (void)u;
+	snprintf(url, n, "http://127.0.0.1:%d/words.srt", g_port);
+	return true;
+}
+
+#define BACKEND(S, TAG) \
+	static vsrv *V##S; \
+	static bool ready##S(void) { return g_who[S][0] != '\0'; } \
+	static void who##S(char *o, size_t n) { pthread_mutex_lock(&g_mx); snprintf(o, n, "%s/me", g_who[S]); pthread_mutex_unlock(&g_mx); } \
+	static bool pcb##S(const char *t, const char *b) { return vsrv_poster_fetch(V##S, t, b); } \
+	static int page##S(vid_list_kind k, const char *p, int s, int n, vid_item **r, int *m, int *g, int *t) { (void)p; (void)n; return c_page(S, k, s, r, m, g, t); } \
+	static int item##S(const char *id, vid_item *it, char *sh, size_t sn, vp_media *m, int max, int *nm) { return c_item(S, id, it, sh, sn, m, max, nm); } \
+	static bool direct##S(const char *id, const vp_media *m, const char *sid, char *u, size_t n) { (void)m; (void)sid; return c_url(S, id, u, n); } \
+	static bool file##S(const char *id, const vp_media *m, char *u, size_t n) { (void)m; return c_url(S, id, u, n); } \
+	static int report##S(const vsrv_report *r) { return c_place(S, r->id, r->at_ms, -1, false); } \
+	static int watched##S(const char *id, bool on) { return c_place(S, id, 0, on, false); } \
+	static int late##S(const char *id, vsrv_late w, long at, long len, long when) { (void)len; (void)when; \
+		return c_place(S, id, w == VT_PLACE ? at : 0, w == VT_PLACE ? -1 : w == VT_WATCHED, true); } \
+	static int next##S(const char *id, vid_item *o) { (void)id; (void)o; return 0; } \
+	static const vsrv_ops OPS##S = { \
+		.name = TAG, .tag = TAG, .dir = TAG, .muse = plex_src, .ready = ready##S, .identity = who##S, .poster_cb = pcb##S, \
+		.page = page##S, .item = item##S, .poster = c_poster, .direct = direct##S, .file = file##S, .slow = no, \
+		.open = open_conv, .close = c_close, .sub = c_sub, .hdr = hdr, .no_answer = quiet, .downloads = c_dl, \
+		.report = report##S, .watched = watched##S, .late = late##S, .next = next##S, \
+	}
+BACKEND(0, "srva");
+BACKEND(1, "srvb");
+
+/* ---- the card ---- */
+
+#define SOON(c) ({ int i_; for (i_ = 0; !(c) && i_ < 1500; i_++) usleep(10000); (c); })
+
+static char g_sh[80];
+
+static void restart(void)
+{
+	vsrv_end(V0);
+	vsrv_end(V1);
+	V0 = vsrv_new(&OPS0, g_card, g_sh);
+	V1 = vsrv_new(&OPS1, g_card, g_sh);
+}
+
+static void put(const char *rel, const char *text)
+{
+	char p[400];
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/%s", g_card, rel);
+	for (char *c = p + strlen(g_card) + 1; *c; c++) if (*c == '/') { *c = '\0'; mkdir(p, 0755); *c = '/'; }
+	if ((f = fopen(p, "w"))) { fputs(text, f); fclose(f); }
+}
+
+static long there(const char *rel)
+{
+	char p[400];
+	struct stat st;
+
+	snprintf(p, sizeof p, "%s/%s", g_card, rel);
+	return stat(p, &st) == 0 ? (long)st.st_size : -1;
+}
+
+/* Every byte of `rel` is that server's. */
+static bool is(const char *rel, const char *who, const char *id)
+{
+	char p[400];
+	FILE *f;
+	long i = 0;
+	bool good = true;
+	int c;
+
+	snprintf(p, sizeof p, "%s/%s", g_card, rel);
+	if (!(f = fopen(p, "r"))) return false;
+	for (; (c = getc(f)) != EOF; i++) good &= (char)c == byte_of(who, id, i);
+	fclose(f);
+	for (c = 0; c < NFILMS; c++) if (!strcmp(FILMS[c].who, who) && !strcmp(FILMS[c].id, id)) good &= i == FILMS[c].size;
+	return good;
+}
+
+static int parts(void)
+{
+	char p[200];
+	struct dirent *e;
+	DIR *d;
+	int n = 0;
+
+	snprintf(p, sizeof p, "%s/Videos/.parts", g_card);
+	if (!(d = opendir(p))) return 0;
+	while ((e = readdir(d)))
+		n += !strncmp(e->d_name, "srv", 3) && strspn(e->d_name + 5, "0123456789abcdef") == 16 && e->d_name[21] == '.';
+	closedir(d);
+	return n;
+}
+
+/* Every file under Videos/ with its md5. */
+static char *tree(void)
+{
+	static char t[2][8000];
+	static int k;
+	char cmd[300], *o = t[k++ % 2];
+	size_t n;
+	FILE *f;
+
+	snprintf(cmd, sizeof cmd, "cd %s && find Videos -type f -print0 | sort -z | xargs -0 md5sum", g_card);
+	if (!(f = popen(cmd, "r"))) return strcpy(o, "?");
+	n = fread(o, 1, sizeof t[0] - 1, f);
+	o[n] = '\0';
+	pclose(f);
+	return o;
+}
+
+static char g_before[8000];
+
+/* All that was there before is there still, as it was. */
+static bool intact(void)
+{
+	char *now = tree(), was[8000], *l, *sv;
+
+	strcpy(was, g_before);
+	for (l = strtok_r(was, "\n", &sv); l; l = strtok_r(NULL, "\n", &sv))
+		if (!strstr(now, l)) { printf("  changed or gone: %s\n", l); return false; }
+	return true;
+}
+
+static bool row(vsrv *v, vid_list_kind k, const char *id, vid_item *out)
+{
+	const vid_item *r = NULL;
+	vid_state st = VS_WAIT;
+	unsigned g;
+	int n = 0;
+
+	vsrv_ask(v, k, "x", true);
+	for (int i = 0; i < 1500 && (st == VS_WAIT || st == VS_MORE); i++) {
+		usleep(5000);
+		st = vsrv_poll(v, &r, &n, &g);
+	}
+	for (int i = 0; i < n; i++) if (!strcmp(r[i].id, id)) { *out = r[i]; return true; }
+	return false;
+}
+
+static vid_item want(vsrv *v, const char *id)
+{
+	vid_item it = { .kind = VK_MOVIE };
+
+	OK(row(v, id[0] == 'e' || id[0] == 'o' ? VL_EPISODES : VL_MOVIES, id, &it), "no row %s", id);
+	return it;
+}
+
+/* What became of the download: vid_item's dl, 0 no longer listed. */
+static int state(vsrv *v, const vid_item *it)
+{
+	const vid_item *r;
+	unsigned g;
+	int n;
+
+	vsrv_ask(v, VL_DOWNLOADS, NULL, false);
+	vsrv_poll(v, &r, &n, &g);
+	for (int i = 0; i < n; i++) if (r[i].srv == it->srv && !strcmp(r[i].id, it->id)) return r[i].dl;
+	return 0;
+}
+
+static int get(vsrv *v, const vid_item *it)
+{
+	int st;
+
+	vsrv_dl_add(v, it, true);
+	(void)SOON((st = state(v, it)) != 2);
+	return st;
+}
+
+static void drop(vsrv *v, const vid_item *it, const char *rel)
+{
+	OK(vsrv_del(v, it), "delete %s", rel);
+	OK(SOON(there(rel) < 0), "%s is still there", rel);
+	OK(state(v, it) == 0, "still listed");
+}
+
+static bool play(vsrv *v, const vid_item *it, long ms, vid_play *p)
+{
+	int st;
+
+	vsrv_play_ask(v, it, ms, NULL);
+	(void)SOON((st = vsrv_play_poll(v, p)) != 0);
+	return st == 1;
+}
+
+/* ---- a power cut ---- */
+
+/* The launcher is killed with half a film here, and what the card had not
+ * written yet comes back as noise. */
+static void power_cut(const char *dir)
+{
+	char p[400], idx[500] = ".", line[100];
+	vid_item it;
+	long safe = 0, n = 0, len;
+	pid_t pid;
+	FILE *f;
+
+	snprintf(g_card, sizeof g_card, "%s", dir);
+	snprintf(g_sh, sizeof g_sh, "%s/shared", dir);
+	if (!(pid = fork())) {
+		V0 = vsrv_new(&OPS0, g_card, g_sh);
+		it = want(V0, "3");
+		get(V0, &it);
+		_exit(0);
+	}
+	snprintf(p, sizeof p, "%s/Videos/.parts", dir);
+	(void)SOON(on_card(p) > 700000);
+	kill(pid, SIGKILL);
+	waitpid(pid, NULL, 0);
+	usleep(200000);                              /* its curl goes with it */
+	{
+		DIR *d = opendir(p);
+		struct dirent *e;
+
+		while (d && (e = readdir(d))) if (strstr(e->d_name, ".idx")) snprintf(idx, sizeof idx, "%s/%s", p, e->d_name);
+		if (d) closedir(d);
+	}
+	if ((f = fopen(idx, "r"))) {
+		while (fgets(line, sizeof line, f)) if (sscanf(line, "s %ld", &len) == 1) safe = len;
+		fclose(f);
+	}
+	*strrchr(idx, '.') = '\0';
+	if ((f = fopen(idx, "r+"))) {
+		fseek(f, 0, SEEK_END);
+		n = ftell(f);
+		fseek(f, safe, SEEK_SET);
+		for (len = safe; len < n; len++) fputc('#', f);
+		fclose(f);
+	}
+	OK(safe > 0 && n > safe && n < 1200000, "cut at %ld of which %ld are safe", n, safe);
+	V0 = vsrv_new(&OPS0, g_card, g_sh);
+	V1 = vsrv_new(&OPS1, g_card, g_sh);
+	g_srv->ranged = 0;
+	vsrv_tick(V0);
+	it = want(V0, "3");
+	OK(SOON(state(V0, &it) == 1), "goes on by itself");
+	OK(g_srv->ranged >= 1 && g_srv->from == safe, "from %d, not %ld", g_srv->from, safe);
+	OK(is("Videos/Movies/Slow One.mkv", "s1", "3"), "the film is whole after a power cut");
+	drop(V0, &it, "Videos/Movies/Slow One.mkv");
+}
+
+/* ---- the user's files ---- */
+
+static void users_card(const char *dir)
+{
+	static const char *const MINE[] = {
+		"Movies/Alpha.mkv", "Movies/alpha.srt", "Movies/Alpha.jpg", "Movies/FILM.mp4", "Movies/Film.srt", "Movies/Film.jpg",
+		"Movies/Once Upon a Time... in Check.mkv", "Movies/Never Whole.mkv", "Movies/Never Whole.part", "Movies/Slow One.avi",
+		"Movies/Not There.mkv", "Movies/Not There.srt", "Movies/Not There.jpg", "Movies/Beta.mkv",
+		"TV Shows/Show/poster.jpg", "TV Shows/Show/Season 1/notes.txt", "TV Shows/Show/Season 1/Show - S01E01 - Pilot.mkv",
+		".parts/holiday.part", ".parts/srva-notes.part", ".parts/srva-0123456789abcdefg.part",
+	};
+	char p[300], q[400];
+	vid_item a, b, c, d, e, f;
+	vid_play pl;
+	int i;
+
+	(void)dir;
+	snprintf(p, sizeof p, "rm -rf %s/Videos", g_card);
+	if (system(p)) { }
+	for (i = 0; i < (int)(sizeof MINE / sizeof *MINE); i++) {
+		snprintf(p, sizeof p, "Videos/%s", MINE[i]);
+		snprintf(q, sizeof q, "the user's own %s", MINE[i]);
+		put(p, q);
+	}
+	strcpy(g_before, tree());
+	restart();
+
+	/* One title on the card, and wanted from both sources at once. */
+	a = want(V0, "1");
+	b = want(V1, "a");
+	OK(a.dl == 0 && a.srv && b.srv && a.srv != b.srv, "rows say where they are from");
+	vsrv_dl_add(V0, &a, true);
+	vsrv_dl_add(V1, &b, true);
+	OK(SOON(state(V0, &a) != 2 && state(V1, &b) != 2) && state(V0, &a) == 1 && state(V1, &b) == 1, "both came");
+	i = is("Videos/Movies/Alpha (2).mkv", "s1", "1") ? 2 : 3;
+	snprintf(p, sizeof p, "Videos/Movies/Alpha (%d).mkv", i);
+	snprintf(q, sizeof q, "Videos/Movies/Alpha (%d).mkv", 5 - i);
+	OK(is(p, "s1", "1") && is(q, "j1", "a"), "each its own");
+	OK(there("Videos/Movies/Alpha (2).srt") > 0 && there("Videos/Movies/Alpha (3).jpg") > 0, "with what goes beside them");
+	OK(intact(), "after two of one title");
+	snprintf(p, sizeof p, "%s/Videos/Movies/Alpha (%d).mkv", g_card, i);
+	OK(vsrv_owns_file(V0, p, &c) && c.srv == a.srv && !strcmp(c.id, "1") && !vsrv_owns_file(V1, p, &c), "whose file it is");
+
+	/* Large ones together: a part each. */
+	c = want(V0, "3");
+	d = want(V1, "c");
+	vsrv_dl_add(V0, &c, true);
+	vsrv_dl_add(V1, &d, true);
+	OK(SOON(parts() >= 4), "two parts and their journals: %d", parts());
+	OK(SOON(state(V0, &c) != 2 && state(V1, &d) != 2), "both over");
+	i = is("Videos/Movies/Slow One (2).mkv", "s1", "3") ? 2 : 3;
+	snprintf(p, sizeof p, "Videos/Movies/Slow One (%d).mkv", i);
+	snprintf(q, sizeof q, "Videos/Movies/Slow One (%d).mkv", 5 - i);
+	OK(is(p, "s1", "3") && is(q, "j1", "c"), "neither has the other's bytes");
+	OK(parts() == 0 && intact(), "after two large ones: %d", parts());
+	drop(V0, &c, p);
+	drop(V1, &d, q);
+
+	/* The user puts a video beside a copy: what is named after both stays. */
+	put("Videos/Movies/alpha (2).MP4", "another cut");
+	put("Videos/Movies/Alpha (3).mp4", "another cut");
+	snprintf(p, sizeof p, "Videos/Movies/Alpha (%d).mkv", is("Videos/Movies/Alpha (2).mkv", "s1", "1") ? 2 : 3);
+	drop(V0, &a, p);
+	snprintf(p, sizeof p, "Videos/Movies/Alpha (%d).mkv", is("Videos/Movies/Alpha (2).mkv", "j1", "a") ? 2 : 3);
+	drop(V1, &b, p);
+	usleep(200000);
+	OK(there("Videos/Movies/Alpha (2).srt") > 0 && there("Videos/Movies/Alpha (2).jpg") > 0 &&
+	   there("Videos/Movies/Alpha (3).srt") > 0 && there("Videos/Movies/Alpha (3).jpg") > 0, "shared with another video");
+	snprintf(p, sizeof p, "rm -f %s/Videos/Movies/*lpha\\ \\(*", g_card);
+	if (system(p)) { }
+
+	/* A copy the user has put another file over is the user's. */
+	e = want(V0, "5");
+	OK(get(V0, &e) == 1 && is("Videos/Movies/Film (2).mkv", "s1", "5"), "beside FILM.mp4: another name");
+	OK(intact(), "after a name in another case");
+	put("Videos/Movies/Film (2).mkv", "a better one");
+	put("Videos/Movies/Film (2).srt", "corrected by hand");
+	snprintf(p, sizeof p, "%s/Videos/Movies/Film (2).mkv", g_card);
+	OK(!vsrv_owns_file(V0, p, &c), "not ours any more");
+	OK(play(V0, &e, 0, &pl) && !strncmp(pl.url, "http", 4), "nor played for it: %s", pl.url);
+	vsrv_play_cancel(V0);
+	OK(get(V0, &e) == 1 && is("Videos/Movies/Film (3).mkv", "s1", "5"), "fetched again under a new name");
+	put("Videos/Movies/Film (3).srt", "corrected by hand");
+	drop(V0, &e, "Videos/Movies/Film (3).mkv");
+	OK(SOON(there("Videos/Movies/Film (3).jpg") < 0) && there("Videos/Movies/Film (3).srt") > 0 &&
+	   there("Videos/Movies/Film (2).mkv") > 0, "only what is as we made it goes");
+	snprintf(p, sizeof p, "rm -f %s/Videos/Movies/Film\\ \\(*", g_card);
+	if (system(p)) { }
+
+	/* Given up, then deleted; given up, then Try Again; dots in the title. */
+	f = want(V0, "6");
+	OK(get(V0, &f) == -1, "not on the server");
+	OK(intact(), "after a failure");
+	vsrv_dl_cancel(V0, &f);
+	OK(SOON(parts() == 0) && intact(), "a failed one deleted");
+	f = want(V0, "2");
+	g_nodl = true;
+	OK(get(V0, &f) == -1, "refused");
+	g_nodl = false;
+	OK(get(V0, &f) == 1 && is("Videos/Movies/Once Upon a Time... in Check (2).mkv", "s1", "2"), "Try Again");
+	OK(intact(), "after Try Again");
+	restart();
+	OK(state(V0, &f) == 1, "remembered, dots and all");
+	drop(V0, &f, "Videos/Movies/Once Upon a Time... in Check (2).mkv");
+	OK(intact(), "and deleted");
+
+	/* Cancelled: under way, between two tries, and before it began. */
+	c = want(V0, "3");
+	vsrv_dl_add(V0, &c, true);
+	f = want(V0, "2");
+	vsrv_dl_add(V0, &f, true);
+	OK(SOON(on_card(g_card) > 0 && parts() == 2), "under way");
+	usleep(300000);
+	vsrv_dl_cancel(V0, &f);
+	vsrv_dl_cancel(V0, &c);
+	OK(SOON(parts() == 0), "cancelled under way: %d", parts());
+	c = want(V0, "4");
+	vsrv_dl_add(V0, &c, true);
+	{
+		char st[80] = "";
+
+		OK(SOON(vsrv_dl_status(V0, st, sizeof st) && strstr(st, "waiting") && parts() == 2), "between two tries: %s", st);
+		usleep(100000);
+	}
+	vsrv_dl_cancel(V0, &c);
+	OK(SOON(parts() == 0), "cancelled between two tries: %d", parts());
+	OK(intact(), "after the cancels");
+
+	/* A show the user has some of, and one that is all ours. */
+	a = want(V0, "e1");
+	b = want(V0, "e2");
+	OK(get(V0, &a) == 1 && get(V0, &b) == 1, "episodes");
+	OK(is("Videos/TV Shows/Show/Season 1/Show - S01E01 - Pilot (2).mkv", "s1", "e1"), "a second pilot");
+	OK(intact(), "after episodes");
+	drop(V0, &b, "Videos/TV Shows/Show/Season 1/Show - S01E02 - Second.mkv");
+	drop(V0, &a, "Videos/TV Shows/Show/Season 1/Show - S01E01 - Pilot (2).mkv");
+	OK(SOON(there("Videos/TV Shows/Show/Season 1/Show - S01E01 - Pilot (2).srt") < 0) && intact(), "after deleting them");
+	a = want(V0, "o1");
+	b = want(V0, "o2");
+	OK(get(V0, &a) == 1 && get(V0, &b) == 1 && there("Videos/TV Shows/Other Show/poster.jpg") > 0, "a show with a poster of ours");
+	restart();
+	drop(V0, &a, "Videos/TV Shows/Other Show/Season 1/Other Show - S01E01 - One.mkv");
+	usleep(100000);
+	OK(there("Videos/TV Shows/Other Show/poster.jpg") > 0, "the poster is the other one's too");
+	/* Signed out, a copy can still be deleted. */
+	sign(0, "");
+	drop(V0, &b, "Videos/TV Shows/Other Show/Season 1/Other Show - S01E02 - Two.mkv");
+	OK(SOON(there("Videos/TV Shows/Other Show") < 0), "and nothing of the show is left");
+	sign(0, "s1");
+
+	/* A part no download is left for goes at a start; one that is wanted stays. */
+	c = want(V0, "4");
+	vsrv_dl_add(V0, &c, true);
+	OK(SOON(parts() == 2), "a part: %d", parts());
+	sign(0, "");
+	vsrv_play_cancel(V0);                        /* wakes the old thread: nothing for it now */
+	usleep(300000);
+	put("Videos/.parts/srva-00000000000000aa.part", "left over");
+	put("Videos/.parts/srva-00000000000000aa.part.idx", "left over");
+	put("Videos/.parts/srvb-00000000000000aa.part.old", "left over");
+	restart();
+	sign(0, "s1");
+	OK(SOON(there("Videos/.parts/srva-00000000000000aa.part") < 0 && there("Videos/.parts/srva-00000000000000aa.part.idx") < 0 &&
+	        there("Videos/.parts/srvb-00000000000000aa.part.old") < 0), "left over parts go");
+	OK(parts() == 2, "a wanted one stays: %d", parts());
+	vsrv_dl_cancel(V0, &c);
+	OK(SOON(parts() == 0), "until it is not");
+
+	/* Everything gone again: the card is as it was, to the byte. */
+	usleep(200000);
+	{
+		char *now = tree();
+
+		OK(!strcmp(now, g_before), "the card was\n%s and is\n%s", g_before, now);
+	}
+}
+
+/* ---- places, servers and addresses ---- */
+
+static long at_of(const char *who, const char *id)
+{
+	long at = -1;
+
+	pthread_mutex_lock(&g_mx);
+	for (int i = 0; i < NFILMS; i++) if (!strcmp(FILMS[i].who, who) && !strcmp(FILMS[i].id, id)) at = FILMS[i].at;
+	pthread_mutex_unlock(&g_mx);
+	return at;
+}
+
+static int late_of(const char *who, const char *id)
+{
+	int n = 0;
+
+	pthread_mutex_lock(&g_mx);
+	for (int i = 0; i < NFILMS; i++) if (!strcmp(FILMS[i].who, who) && !strcmp(FILMS[i].id, id)) n = FILMS[i].late;
+	pthread_mutex_unlock(&g_mx);
+	return n;
+}
+
+static void at_set(const char *who, const char *id, long at)
+{
+	pthread_mutex_lock(&g_mx);
+	for (int i = 0; i < NFILMS; i++) if (!strcmp(FILMS[i].who, who) && !strcmp(FILMS[i].id, id)) { FILMS[i].at = at; FILMS[i].watched = false; }
+	pthread_mutex_unlock(&g_mx);
+}
+
+static void servers(void)
+{
+	vid_item a, b, c, x, y;
+	vid_play p;
+	char path[300];
+
+	/* Item 1 of two servers: Alpha here, Beta there. */
+	restart();
+	a = want(V0, "1");
+	OK(get(V0, &a) == 1, "Alpha");
+	sign(0, "s2");
+	b = want(V0, "1");
+	OK(!strcmp(b.title, "Beta") && b.dl == 0 && b.srv != a.srv, "Beta is not on the card");
+	OK(play(V0, &b, 0, &p) && strstr(p.url, "/f/s2/1/"), "Beta plays from its server: %s", p.url);
+	vsrv_stopped(V0, &b, &p, 7 * MIN, 100 * MIN, false);
+	OK(SOON(at_of("s2", "1") == 7 * MIN) && at_of("s1", "1") == 0, "and its place goes there");
+	OK(!vsrv_del(V0, &b) && there("Videos/Movies/Alpha (2).mkv") > 0, "there is no copy of Beta to delete");
+	OK(state(V0, &a) == 1 && row(V0, VL_DOWNLOADS, "1", &x) && !strcmp(x.title, "Alpha") && !x.at_ms, "Alpha is listed still");
+	OK(play(V0, &x, 0, &p) && strstr(p.url, "Alpha (2).mkv"), "and plays: %s", p.url);
+	vsrv_stopped(V0, &x, &p, 30 * MIN, 100 * MIN, false);
+	snprintf(path, sizeof path, "%s/Videos/Movies/Alpha (2).mkv", g_card);
+	OK(vsrv_owns_file(V0, path, &y) && y.srv == a.srv && y.at_ms == 30 * MIN, "its place is kept with it");
+	OK(get(V0, &b) == 1 && is("Videos/Movies/Beta (2).mkv", "s2", "1") && state(V0, &a) == 1, "both, one id");
+	vsrv_tick(V0);
+	usleep(300000);
+	OK(at_of("s2", "1") == 7 * MIN, "Beta's place is Beta's: %ld", at_of("s2", "1"));
+
+	/* What waits for one server keeps nothing back from another: Beta's place
+	 * there is newer than the card's. */
+	at_set("s2", "1", 50 * MIN);
+	usleep(1100000);                             /* a cache knows its age in seconds */
+	b = want(V0, "1");
+	OK(b.dl == 1 && b.at_ms == 50 * MIN, "the server's place: %ld", b.at_ms / MIN);
+	OK(row(V0, VL_DOWNLOADS, "1", &x), "listed");
+	OK(vsrv_owns_file(V0, (snprintf(path, sizeof path, "%s/Videos/Movies/Beta (2).mkv", g_card), path), &y) && y.at_ms == 50 * MIN,
+	   "on its copy too: %ld", y.at_ms / MIN);
+	OK(late_of("s2", "1") == 0, "and nothing old is sent");
+
+	/* Back at the first: told what waited, and only that. */
+	sign(0, "s1");
+	restart();
+	OK(at_of("s1", "1") == 0, "not told yet");
+	c = want(V0, "1");
+	OK(c.at_ms == 30 * MIN, "a place not sent yet is the one shown: %ld", c.at_ms / MIN);
+	vsrv_tick(V0);
+	OK(SOON(at_of("s1", "1") == 30 * MIN) && late_of("s1", "1") == 1 && late_of("s2", "1") == 0, "told now");
+	drop(V0, &c, "Videos/Movies/Alpha (2).mkv");
+	OK(there("Videos/Movies/Beta (2).mkv") > 0, "Beta stays");
+	drop(V0, &b, "Videos/Movies/Beta (2).mkv");
+}
+
+/* An old list, and a place made elsewhere since. */
+static void old_list(void)
+{
+	vid_item a, b;
+	vid_play p;
+
+	at_set("s1", "1", 10 * MIN);
+	at_set("s1", "5", 10 * MIN);
+	a = want(V0, "1");
+	b = want(V0, "5");
+	OK(get(V0, &b) == 1, "a copy");
+	b = want(V0, "5");
+	at_set("s1", "1", 50 * MIN);
+	at_set("s1", "5", 50 * MIN);
+	OK(play(V0, &a, a.at_ms, &p) && p.start_ms == 50 * MIN, "resumed at %ld", p.start_ms / MIN);
+	vsrv_play_cancel(V0);
+	OK(play(V0, &a, 0, &p) && !p.start_ms, "Start Over starts over");
+	vsrv_play_cancel(V0);
+	OK(play(V0, &a, 20 * MIN, &p) && p.start_ms == 20 * MIN, "a place of the launcher's own stands");
+	vsrv_play_cancel(V0);
+	OK(play(V0, &b, b.at_ms, &p) && p.url[0] == '/' && p.start_ms == 50 * MIN, "a copy at %ld", p.start_ms / MIN);
+	vsrv_play_cancel(V0);
+	OK(play(V0, &b, 0, &p) && p.url[0] == '/' && !p.start_ms, "and over");
+	vsrv_play_cancel(V0);
+	/* One not told yet is newer than the server's. */
+	mute(true);
+	b.at_ms = 60 * MIN;
+	OK(play(V0, &b, b.at_ms, &p) && p.start_ms == 60 * MIN, "no answer: as the list has it");
+	vsrv_stopped(V0, &b, &p, 61 * MIN, 100 * MIN, false);
+	usleep(1200000);
+	mute(false);
+	b.at_ms = 61 * MIN;
+	OK(play(V0, &b, b.at_ms, &p) && p.start_ms == 61 * MIN, "not sent yet: %ld", p.start_ms / MIN);
+	vsrv_play_cancel(V0);
+	restart();
+	vsrv_tick(V0);
+	OK(SOON(at_of("s1", "5") == 61 * MIN), "sent");
+	drop(V0, &b, "Videos/Movies/Film (2).mkv");
+}
+
+/* Line breaks from a server are not curl's next option. */
+static void addresses(void)
+{
+	static const char TEXT[] = "one\noutput = \"evil-body\"\r\n\\two\\n \"three\"\n";
+	char url[300], out[200], got[200] = "", evil[200], h0[300];
+	const char *h[2] = { h0, "Content-Type: text/plain" };
+	vid_item a;
+	vid_play p;
+	FILE *f;
+
+	snprintf(evil, sizeof evil, "%s/evil", g_card);
+	snprintf(out, sizeof out, "%s/echo", g_card);
+	snprintf(url, sizeof url, "http://127.0.0.1:%d/echo", g_port);
+	snprintf(h0, sizeof h0, "X-Token: a\noutput = \"%s\"", evil);
+	OK(net_fetch_body(url, "POST", h, 2, TEXT, out, 5, 5, NULL) == 200, "a body with line breaks");
+	if ((f = fopen(out, "r"))) { got[fread(got, 1, sizeof got - 1, f)] = '\0'; fclose(f); }
+	OK(!strcmp(got, TEXT), "arrives as it is: %s", got);
+	OK(access(evil, F_OK) != 0, "a header is one line");
+	/* As a feed may leave one: the address before it still works. */
+	snprintf(url, sizeof url, "http://127.0.0.1:%d/x\r\noutput = \"%s\"\n", g_port, evil);
+	unlink(out);
+	OK(net_fetch(url, "GET", NULL, 0, out, 5, 5, NULL) == 200 && access(out, F_OK) == 0 && access(evil, F_OK) != 0, "an address is one line");
+	unlink(out);
+	pthread_mutex_lock(&g_mx); g_badurl = true; pthread_mutex_unlock(&g_mx);
+	a = want(V0, "1");
+	OK(!play(V0, &a, 0, &p) && vsrv_why(V0)[0], "refused for the player: %s", vsrv_why(V0));
+	vsrv_play_cancel(V0);
+	pthread_mutex_lock(&g_mx); g_badurl = false; pthread_mutex_unlock(&g_mx);
+}
+
+static void settings(void)
+{
+	char *now;
+
+	servers();
+	old_list();
+	addresses();
+	usleep(200000);
+	now = tree();
+	OK(!strcmp(now, g_before), "in the end the card was\n%s and is\n%s", g_before, now);
+}

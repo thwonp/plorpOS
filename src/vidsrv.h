@@ -17,7 +17,8 @@
  * Kept in <P_SHARED>/<dir>/video/: lists/ and posters/ (caches, safe to
  * delete), downloads.tsv (what is on the card or wanted there, and the server
  * item each file is), late.tsv (what the server has not been told yet) and
- * live.tsv (conversions running, stopped at the next start if we never did). */
+ * live.tsv (conversions running, stopped at the next start if we never did). A
+ * download on its way is in Videos/.parts/ on the card, under a name of ours. */
 
 typedef struct vsrv vsrv;
 
