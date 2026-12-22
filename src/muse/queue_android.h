@@ -7,13 +7,16 @@
  * order it would play to a file and says QUEUE:
  *
  *   in   QUEUE   file=               read it: a line of cur= loop=0|1|one
- *                                    book= gapless= stop=, then per track
+ *                                    book= gapless=, then per track
  *                                    path= title= artist= album= art=
  *        SKIP    by=1|-1|0           from the notification (muse_ctl)
- *        SLEEP   in= line=           pause in that many seconds, 0 never; or
- *                                    past this place in the file, 0 none
+ *        SLEEP   in= line= end=      the Sleep Timer: pause in that many seconds,
+ *                                    0 never; or past this place in the file,
+ *                                    0 none; or end=1, stop at the file's end
  *   out  MOVED                       Muse went to another track by itself: the
  *                                    META and STATE that follow say which
+ *        SLEEP   in= line= end=      on connecting, when one is set: for a
+ *                                    launcher that started again since
  *
  * And PLAT_TMP "/muse.place", where it is and in what, for a launcher that
  * was not there to hear it: the launcher deletes it whenever it hears Muse.
@@ -26,12 +29,14 @@ typedef struct { char *path, *title, *artist, *album, *art; } qent;
 static struct {
 	qent *e;
 	int   n, cur;
-	bool  loop, one, book, gapless, stop;
+	bool  loop, one, book, gapless;
 } L;                                     /* under S.mu */
 static long long g_auto_at;              /* under S.mu: when to go on alone, 0 no */
 static bool      g_client;               /* under S.mu: a launcher is connected */
+static struct { long long at; double line; bool end; } g_sleep;   /* under S.mu: mono ms, 0 off */
 
 static void arg(const char *line, const char *key, char *out, size_t n);
+static void send_line(int fd, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 static void list_free(qent *e, int n)
 {
@@ -54,7 +59,7 @@ static void list_read(const char *file)
 	char line[4096], v[16];
 	qent *e = NULL, *old;
 	int n = 0, cap = 0, cur, oldn;
-	bool loop, one, book, gapless, stop;
+	bool loop, one, book, gapless;
 	FILE *f = fopen(file, "r");
 
 	if (!f) { say("queue %s: %s", file, strerror(errno)); return; }
@@ -63,7 +68,6 @@ static void list_read(const char *file)
 	arg(line, "loop", v, sizeof v);    loop = v[0] == '1'; one = v[0] == 'o';
 	arg(line, "book", v, sizeof v);    book = v[0] == '1';
 	arg(line, "gapless", v, sizeof v); gapless = v[0] == '1';
-	arg(line, "stop", v, sizeof v);    stop = v[0] == '1';
 	while (fgets(line, sizeof line, f)) {
 		if (n == cap) {
 			qent *g = realloc(e, sizeof *e * (size_t)(cap = cap ? cap * 2 : 64));
@@ -82,7 +86,7 @@ static void list_read(const char *file)
 	pthread_mutex_lock(&S.mu);
 	old = L.e; oldn = L.n;
 	L.e = e; L.n = n; L.cur = cur;
-	L.loop = loop; L.one = one; L.book = book; L.gapless = gapless; L.stop = stop;
+	L.loop = loop; L.one = one; L.book = book; L.gapless = gapless;
 	g_auto_at = 0;                       /* the launcher is there */
 	pthread_mutex_unlock(&S.mu);
 	list_free(old, oldn);
@@ -96,7 +100,7 @@ static int list_after(bool ended)
 	int k = ended && L.one ? L.cur : L.cur + 1;
 
 	if (k >= L.n && (L.loop || L.one)) k = 0;
-	return list_has(k) && !(ended && L.stop) ? k : -1;
+	return list_has(k) && !(ended && g_sleep.end) ? k : -1;
 }
 
 static int list_before(void)
@@ -105,6 +109,19 @@ static int list_before(void)
 
 	if (k < 0 && L.loop) k = L.n - 1;
 	return list_has(k) ? k : -1;
+}
+
+/* Stopped at a file's end by the Sleep Timer: the next one waits at its start,
+ * as the launcher's own End of Chapter leaves it. Called locked. */
+static void list_wait_next(void)
+{
+	g_sleep.end = false;
+	if (!L.book || !list_has(L.cur + 1)) return;
+	L.cur++;
+	snprintf(S.path, sizeof S.path, "%s", L.e[L.cur].path);
+	S.title[0] = '\0';
+	S.heard = S.len = 0;
+	say("sleep timer: stopped at the file's end");
 }
 
 /* Play entry i, or the first after it that opens. */
@@ -287,31 +304,36 @@ static void place_write(void)
 		say("place: %s", strerror(errno));
 }
 
-static long long g_sleep_at;             /* socket thread only: mono ms, 0 off */
-static double    g_sleep_line;           /* socket thread only: s in the file, 0 none */
-
 /* The Sleep Timer without the launcher. With it, it has paused already. */
 static void sleep_check(void)
 {
 	qcmd q;
 	bool due, line;
 
-	if (!g_sleep_at && g_sleep_line <= 0) return;
 	memset(&q, 0, sizeof q);
 	pthread_mutex_lock(&S.mu);
-	due = g_sleep_at && mono_ms() >= g_sleep_at;
-	line = g_sleep_line > 0 && S.heard >= g_sleep_line + 3;
+	due = g_sleep.at && mono_ms() >= g_sleep.at;
+	line = g_sleep.line > 0 && S.heard >= g_sleep.line + 3;
 	if (due || line) {
 		if (S.state == ST_PLAYING) {
 			q.c = C_PAUSE;
 			q_push(&q);
-			if (line) { q.c = C_SEEK; q.at = g_sleep_line; q_push(&q); }
+			if (line) { q.c = C_SEEK; q.at = g_sleep.line; q_push(&q); }
 			pthread_cond_signal(&S.cv);
 		}
 		g_auto_at = 0;
-		g_sleep_at = 0;
-		g_sleep_line = 0;
+		g_sleep.at = 0;
+		g_sleep.line = 0;
 	}
 	pthread_mutex_unlock(&S.mu);
 	if (due || line) say("sleep timer ran out");
+}
+
+static void sleep_say(int fd)
+{
+	pthread_mutex_lock(&S.mu);
+	if (g_sleep.at || g_sleep.line > 0 || g_sleep.end)
+		send_line(fd, "SLEEP\tin=%.1f\tline=%.1f\tend=%d",
+		          g_sleep.at ? (double)(g_sleep.at - mono_ms()) / 1000 : 0.0, g_sleep.line, g_sleep.end);
+	pthread_mutex_unlock(&S.mu);
 }

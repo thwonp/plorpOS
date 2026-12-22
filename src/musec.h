@@ -125,6 +125,10 @@ void musec_set_art(bool (*art)(const char *rel, char *out, size_t n));
  * or gone: when it runs out (plat_now_ms, 0 off), and the End of Chapter's
  * place in the file (0 none). Asked on every poll; sent when it changes. */
 void musec_sleep(unsigned at_ms, double chapter_end);
+/* Once, after this process started and found Muse with a Sleep Timer set by
+ * the one before it, and once the queue is what Muse plays: at_ms as above,
+ * `end` for End of Chapter. Nothing is sent by musec_sleep until then. */
+bool musec_sleep_take(unsigned *at_ms, bool *end);
 #endif
 /* Auto Rewind: on, a book paused 10 s or more resumes 3 to 30 s back. The
  * steps, for a book opened again from its kept place. */

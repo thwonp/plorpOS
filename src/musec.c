@@ -26,6 +26,7 @@
 #if defined(PLATFORM_ANDROID)
 #define PLACE_FILE PLAT_TMP "/muse.place"    /* src/muse/queue_android.h */
 static void place_take(void);
+static void sleep_found(const char *line);
 #endif
 
 static char    g_bin[256], g_root[256];
@@ -695,6 +696,8 @@ static void event(const char *line)
 	if (!strncmp(line, "READY", 5)) {
 		if (g_pending) play_current();
 #if defined(PLATFORM_ANDROID)
+	} else if (!strncmp(line, "SLEEP", 5)) {
+		sleep_found(line);
 	} else if (!strncmp(line, "MOVED", 5)) {
 		/* Muse went on by itself (queue_say): the STATE after this says to
 		 * which track, and the queue follows it as after a restart. */
@@ -1108,7 +1111,7 @@ static void put_field(FILE *f, const char *key, const char *v)
 
 static void queue_say(void)
 {
-	static struct { unsigned gen; int fd, pos, n, mode; bool book, gapless, stop; } was = { .fd = -1 }, is;
+	static struct { unsigned gen; int fd, pos, n, mode; bool book, gapless; } was = { .fd = -1 }, is;
 	static unsigned at_ms;
 	int a, b, i, fd;
 	bool whole;
@@ -1116,7 +1119,7 @@ static void queue_say(void)
 
 	memset(&is, 0, sizeof is);
 	is.gen = g_queue_generation; is.fd = g_fd; is.pos = g_order.pos; is.n = g_qn; is.mode = (int)g_mode;
-	is.book = g_book; is.gapless = g_gapless; is.stop = g_stop_after;
+	is.book = g_book; is.gapless = g_gapless;
 	/* Not for a queue only shown, and again now and then for a server's: its
 	 * tracks reach the card, or its address changes. */
 	if (g_fd < 0 || g_qn <= 0 || !g_order.order || g_restored || g_wait_remote) return;
@@ -1128,9 +1131,9 @@ static void queue_say(void)
 	whole = a == 0 && b == g_qn;
 	fd = open(QUEUE_FILE ".part", O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	if (fd < 0 || !(f = fdopen(fd, "w"))) { if (fd >= 0) close(fd); return; }
-	fprintf(f, "QUEUE\tcur=%d\tloop=%s\tbook=%d\tgapless=%d\tstop=%d\n", g_order.pos - a,
+	fprintf(f, "QUEUE\tcur=%d\tloop=%s\tbook=%d\tgapless=%d\n", g_order.pos - a,
 	        g_book || g_mode == MUQ_IN_ORDER ? "0" : g_mode == MUQ_REPEAT_ONE ? "one" : whole ? "1" : "0",
-	        g_book, g_gapless, g_stop_after);
+	        g_book, g_gapless);
 	for (i = a; i < b; i++) {
 		static musec_remote r;
 		const char *q = g_q[g_order.order[i]];
@@ -1156,19 +1159,51 @@ static void queue_say(void)
 		sendf("QUEUE\tfile=%s", QUEUE_FILE);
 }
 
+static struct { unsigned at; bool end, found, mine; } g_slp;   /* a timer found in Muse */
+
+bool musec_sleep_take(unsigned *at_ms, bool *end)
+{
+	if (!g_slp.found || g_restored || g_orphan[0] || g_qn == 0) return false;
+	g_slp.found = false;
+	*at_ms = g_slp.at;
+	*end = g_slp.end;
+	return true;
+}
+
 void musec_sleep(unsigned at_ms, double chapter_end)
 {
 	static unsigned was_at;
 	static double was_end;
+	static bool was_file;
 	static int was_fd = -1;
+	bool any = at_ms || chapter_end > 0 || g_stop_after;
 
 	if (g_fd < 0) { was_fd = -1; return; }
-	if (at_ms == was_at && chapter_end == was_end && g_fd == was_fd) return;
+	if (g_slp.found && any) g_slp.found = false;            /* the player's new one wins */
+	if (g_slp.found || (!any && !g_slp.mine)) return;       /* not ours to clear */
+	if (at_ms == was_at && chapter_end == was_end && g_stop_after == was_file && g_fd == was_fd) return;
+	g_slp.mine = true;
 	was_at = at_ms;
 	was_end = chapter_end;
+	was_file = g_stop_after;
 	was_fd = g_fd;
-	/* 3 s late: the launcher's own comes first, and puts the device to sleep. */
-	sendf("SLEEP\tin=%.1f\tline=%.1f", at_ms ? (int)(at_ms - plat_now_ms()) / 1000.0 + 3 : 0.0, chapter_end);
+	/* 3 s late: the launcher's own comes first. */
+	sendf("SLEEP\tin=%.1f\tline=%.1f\tend=%d", at_ms ? (int)(at_ms - plat_now_ms()) / 1000.0 + 3 : 0.0,
+	      chapter_end, g_stop_after);
+}
+
+static void sleep_found(const char *line)
+{
+	char v[16];
+
+	if (g_slp.mine) return;
+	field(line, "in", v, sizeof v);
+	g_slp.at = atof(v) > 3 ? (plat_now_ms() + (unsigned)((atof(v) - 3) * 1000)) | 1u : 0;
+	field(line, "line", v, sizeof v);
+	g_slp.end = atof(v) > 0;
+	field(line, "end", v, sizeof v);
+	if (v[0] == '1') g_slp.end = true;
+	g_slp.found = true;
 }
 
 /* Back from being frozen, or behind another app: what Muse said meanwhile is

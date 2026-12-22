@@ -684,7 +684,8 @@ static void *player(void *arg)
 			S.ev_end = S.ev_state = 1;
 #if defined(PLATFORM_ANDROID)
 			/* A book cut short keeps its place: not on to the next file. */
-			if (list_after(true) >= 0 && !(S.end_cut && L.book))
+			if (g_sleep.end) list_wait_next();
+			else if (list_after(true) >= 0 && !(S.end_cut && L.book))
 				g_auto_at = mono_ms() + (g_client ? AUTO_MS : 0);
 #endif
 			wake();
@@ -824,10 +825,15 @@ static void command(int fd, const char *line)
 		return;
 	}
 	if (!strncmp(line, "SLEEP", 5)) {
+		pthread_mutex_lock(&S.mu);
 		arg(line, "in", v, sizeof v);
-		g_sleep_at = atof(v) > 0 ? mono_ms() + (long long)(atof(v) * 1000) : 0;
+		g_sleep.at = atof(v) > 0 ? mono_ms() + (long long)(atof(v) * 1000) : 0;
 		arg(line, "line", v, sizeof v);
-		g_sleep_line = atof(v);
+		g_sleep.line = atof(v);
+		arg(line, "end", v, sizeof v);
+		g_sleep.end = v[0] == '1';
+		pthread_mutex_unlock(&S.mu);
+		say("%.*s", (int)strcspn(line, "\r\n"), line);
 		return;
 	}
 #endif
@@ -1183,6 +1189,9 @@ int main(void)
 				cfd = n;
 				have = 0;
 				send_line(cfd, "READY\tproto=2");
+#if defined(PLATFORM_ANDROID)
+				sleep_say(cfd);
+#endif
 				announce(cfd, 1);
 			}
 		}
