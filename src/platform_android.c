@@ -395,6 +395,19 @@ void plat_input_poll(in_state *st)
 	}
 }
 
+/* Over a game, whose fingers the activity reads: a three-finger tap is what
+ * Select Shortcut says, a pinch what Menu Hold does, as on the shelf. */
+int     gesture_fd(void) { return pd_touch_fd(); }
+void    gesture_tight(bool on) { (void)on; }
+gesture gesture_read(void)
+{
+	switch (pd_touch_take()) {
+	case 1:  return GESTURE_TOP;
+	case 2:  return GESTURE_SWITCHER;
+	default: return GESTURE_NONE;
+	}
+}
+
 void plat_leds_off(void) { }
 
 /* ---- levels: Android's ------------------------------------------------- */

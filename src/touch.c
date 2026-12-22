@@ -13,6 +13,13 @@
 
 #include <string.h>
 
+#if defined(PLATFORM_ANDROID)
+/* Swipes in from the top and bottom are Android's: a three-finger tap is Select
+ * there and a pinch the game switcher (pd_touch.h). */
+#include "pd_touch.h"
+static pd_multi multi;
+#endif
+
 #define TOUCH_SWIPE_PX  60     /* farther than this is a swipe: the first step */
 #define TOUCH_STEP_PX   200    /* then each this much farther, one more */
 #define TOUCH_HOLD_MS   500
@@ -206,6 +213,17 @@ void touch_event(const SDL_Event *e, float w, float h)
 	if (w <= 0 || h <= 0) w = h = 720;
 	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION)
 		touch_note();
+#if defined(PLATFORM_ANDROID)
+	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION) {
+		pd_finger f = e->type == SDL_FINGERDOWN ? PD_FINGER_DOWN : e->type == SDL_FINGERUP ? PD_FINGER_UP : PD_FINGER_MOVE;
+		pd_touch g = pd_multi_step(&multi, f, e->tfinger.fingerId, e->tfinger.x * w, e->tfinger.y * h, w < h ? w : h, plat_now_ms());
+
+		if (g != PD_TOUCH_NONE) {
+			touch_queue(g == PD_TOUCH_TAP3 ? IN_SELECT : IN_SWITCHER, 1);
+			touch.held = true;             /* nothing more from these fingers */
+		}
+	}
+#endif
 
 	if (e->type == SDL_FINGERDOWN) {
 		if (touch.fingers++ == 0) {
@@ -255,7 +273,9 @@ void touch_event(const SDL_Event *e, float w, float h)
 			}
 			if (touch.most == 1 && !touch.held && touch.vedge &&
 			    (touch.y - touch.y0) * touch.vedge >= TOUCH_SWIPE_PX) {
+#if !defined(PLATFORM_ANDROID)
 				touch_queue(touch.vedge > 0 ? IN_SELECT : IN_SWITCHER, 1);
+#endif
 				touch.held = true;
 			}
 		}
@@ -286,7 +306,11 @@ void touch_event(const SDL_Event *e, float w, float h)
 				touch.cpos = 0;
 				touch.ct = plat_now_ms();
 			}
+#if defined(PLATFORM_ANDROID)
+		} else if (touch.most >= 3 || (touch.most == 2 && multi.strayed)) { }   /* pd_multi_step's */
+#else
 		} else if (touch.most >= 3) touch_queue(IN_MENU, 1);
+#endif
 		else if (touch.most == 2)   touch_at(IN_X);
 		/* Nor a tap after a slow drag that fell short of a step: it would be A
 		 * on the item under the finger - a launch (plorpos-3yv.69). */
@@ -354,6 +378,9 @@ void touch_reset(void)
 
 	memset(&touch, 0, sizeof touch);
 	touch.free = keep;
+#if defined(PLATFORM_ANDROID)
+	memset(&multi, 0, sizeof multi);
+#endif
 }
 #endif
 

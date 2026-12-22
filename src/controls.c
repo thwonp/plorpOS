@@ -153,6 +153,14 @@ static int touch(menu_row *out)
 
 	out[n++] = (menu_row){ "Hold",           "Favorite, as Y", false };
 	out[n++] = (menu_row){ "Two fingers",    "Game details",   false };
+#if defined(PLATFORM_ANDROID)
+	/* As SELECT and a Menu hold, on the shelf and in a game (pd_touch.h). */
+	if (ctl_select_does)
+		out[n++] = (menu_row){ "Three-finger tap", ctl_select_does, false };
+	if (ctl_hold_does)
+		out[n++] = (menu_row){ "Pinch in",       ctl_hold_does,    false };
+	out[n++] = (menu_row){ "Side edge in",   "Back",           false };
+#else
 	out[n++] = (menu_row){ "Three fingers",  "Menu",           false };
 	out[n++] = (menu_row){ "Side edge in",   "Back",           false };
 	/* A swipe down is SELECT on the shelf (touch.c), so it follows the
@@ -162,6 +170,7 @@ static int touch(menu_row *out)
 	/* A swipe up counts as a Menu hold (plorpos-bn9.13). */
 	if (ctl_hold_does)
 		out[n++] = (menu_row){ "Bottom edge up", ctl_hold_does, false };
+#endif
 	return n;
 }
 #endif
