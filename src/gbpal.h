@@ -12,8 +12,10 @@
  * tells a player nothing. */
 #if defined(PLATFORM_ANDROID)
 #define GBPAL_COUNT 4    /* arqGB's own four screens: it has no palettes */
+#define GBPAL_OTHER "pokedaisy_gbc"   /* the core with option names of its own: gbpal_opts' `other` */
 #else
 #define GBPAL_COUNT 17
+#define GBPAL_OTHER "gambatte"
 #endif
 
 /* The menu's label, and what palette.GB.<file> stores. */
@@ -25,9 +27,9 @@ int gbpal_find(const char *label);
 /* The two core options that make entry i, in the shape plat_coreopt hands
  * out: "mgba_gb_colors_preset=N" and "mgba_gb_colors=<value>" for an mGBA core
  * (mGBA, PokeDaisy's Game Boy core), Gambatte's colorization pair when
- * `gambatte`. One list for both, kept by label, so a game's palette and a
+ * `other`, that is when the core is GBPAL_OTHER. One list for both, kept by label, so a game's palette and a
  * shelf's default survive a change of core (plorpos-ssa). False if either
  * does not fit. */
-int gbpal_opts(int i, int gambatte, char *preset, size_t pcap, char *colors, size_t ccap);
+int gbpal_opts(int i, int other, char *preset, size_t pcap, char *colors, size_t ccap);
 
 #endif

@@ -1003,6 +1003,11 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	/* mGBA's own core with the PokeDaisy companion over it: the Game Boy, Color and Advance
 	 * shelves share the mgba core, so one row serves all three. Chosen per game, not per shelf: PokeDaisy is
 	 * for the Pokemon games, mGBA stays every other game's (plorpos-oe0.28). */
+#if defined(PLATFORM_ANDROID)
+	/* The Game Boy and Color shelves are arqGBA's there (its Game Boy side is arqGB), and PokeDaisy is over arqGB. */
+	{ "armgba", "arqGBA", "pokedaisy_gbc", "PokeDaisy", "armgba", ALT_ON_ALL, true, "GB", "pokedaisy" },
+	{ "armgba", "arqGBA", "pokedaisy_gbc", "PokeDaisy", "armgba", ALT_ON_ALL, true, "GBC", "pokedaisy" },
+#endif
 	/* PokeDaisy is two cores, one per job (plorpos-oe0.45). The Game Boy Advance shelf's pokedaisy_gba is the companion over
 	 * armGBA (a recompiler: a frame takes 4.2 ms on the Brick against 7.1 with mGBA, EXPAND on); its Game Boy side (Gambatte,
 	 * GPL-2.0 only) cannot be in the core, so the Game Boy and Color shelves' pokedaisy_gbc is the companion over mGBA. A tag
@@ -24650,7 +24655,7 @@ static void palette_screen(app *a, gm_ctx *gm)
 	sysview *sv = &a->view[a->sys_cursor];
 	int o = shelf_owner(a, a->sys_cursor, sv->cursor);
 	pal_ctx c = { gm, &sv->list.items[sv->cursor], 0, a->sys.systems[o].tag,
-	              !strcmp(shelf_core(a, o, sv->list.items[sv->cursor].file), "gambatte") };
+	              !strcmp(shelf_core(a, o, sv->list.items[sv->cursor].file), GBPAL_OTHER) };
 	menu_style st = gm->st;
 
 	c.cur = palette_of(a, o, c.g);
@@ -26316,7 +26321,7 @@ static void launch_one(app *a)
 	 * older card stored for the whole system cannot decide it. */
 	{
 		int pal = palette_of(a, o, &v->list.items[v->cursor]);
-		if (pal >= 0) gbpal_opts(pal, !strcmp(shelf_core(a, o, romfile), "gambatte"),
+		if (pal >= 0) gbpal_opts(pal, !strcmp(shelf_core(a, o, romfile), GBPAL_OTHER),
 		                         palp, sizeof palp, palc, sizeof palc);
 	}
 	{

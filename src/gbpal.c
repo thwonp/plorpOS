@@ -5,12 +5,12 @@
 #include <string.h>
 
 #if defined(PLATFORM_ANDROID)
-/* arqGBA is the only Game Boy core there: arq_gba_gb_screen's values. */
-static const struct { const char *label, *value; } PAL[GBPAL_COUNT] = {
-	{ "Grayscale",   "grayscale" },
-	{ "Game Boy",    "measured" },
-	{ "GB Pocket",   "pocket measured" },
-	{ "GB Light",    "light" },
+/* arqGBA's arq_gba_gb_screen, and the nearest of the palettes PokeDaisy over arqGB has, by mGBA's names. */
+static const struct { const char *label, *value, *pokedaisy; } PAL[GBPAL_COUNT] = {
+	{ "Grayscale",   "grayscale",       "Grayscale" },
+	{ "Game Boy",    "measured",        "DMG Green" },
+	{ "GB Pocket",   "pocket measured", "GB Pocket" },
+	{ "GB Light",    "light",           "GB Light" },
 };
 #else
 /* Values exactly as mgba 0.11 declares mgba_gb_colors - arrows and all, they
@@ -62,17 +62,21 @@ int gbpal_find(const char *label)
 	return 0;
 }
 
-int gbpal_opts(int i, int gambatte, char *preset, size_t pcap, char *colors, size_t ccap)
+int gbpal_opts(int i, int other, char *preset, size_t pcap, char *colors, size_t ccap)
 {
 	int a, b;
 
 	if (i < 0 || i >= GBPAL_COUNT) i = 0;
 #if defined(PLATFORM_ANDROID)
-	(void)gambatte;
+	if (other) {
+	a = snprintf(preset, pcap, "mgba_gb_colors_preset=0");
+	b = snprintf(colors, ccap, "mgba_gb_colors=%s", PAL[i].pokedaisy);
+	} else {
 	a = snprintf(preset, pcap, "arq_gba_gb_screen=%s", PAL[i].value);
 	b = snprintf(colors, ccap, "arq_gba_gb_contrast=0");   /* its default; the right stick turns it */
+	}
 #else
-	if (gambatte) {
+	if (other) {
 	/* Gambatte (plorpos-f1p.77, every port's since plorpos-ssa): a colorization mode, and under Internal
 	 * the palette's name. Both apply as the game runs, Auto included once the core re-reads them, but
 	 * Auto's per-game table is read at load, as mgba's was. Auto sends a fixed one beside it, which
