@@ -468,6 +468,7 @@ static void app_item_screen(app *a);
 static bool app_open(app *a);
 static void apps_shelf_row(app *a);
 static const char *cores_label(void);
+static const char *core_name(const char *id, const char **plays);
 static void about_droid_screen(app *a);
 static void cores_screen(app *a);
 static bool core_ensure(app *a);
@@ -8934,7 +8935,11 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		const system_cfg *sc = &a->sys.systems[sys];
 
 		u.sys_name   = sc->name;
+#if defined(PLATFORM_ANDROID)
+		u.sys_core   = core_name(sc->core, NULL);
+#else
 		u.sys_core   = sc->core;
+#endif
 		/* By what it HAS, not by its name or its position: a shelf with no
 		 * core and no folder is the built one, and a check can hand that
 		 * over without inventing a flag day. */
@@ -30068,11 +30073,19 @@ static void text_line(text_lines *t, const char *s, size_t len)
  * drawn as dots, its ruler not at all. */
 static void text_fold(text_lines *t, TTF_Font *f, char *s, int w)
 {
-	char buf[512];
+	char buf[512], *row = NULL;
 
 	if (s[0] == '|') {
+		char *o;
+
 		if (strspn(s, "|-: ") == strlen(s)) return;
-		for (char *p = s; (p = strchr(p, '|')); p++) *p = p == s || !p[1] ? ' ' : '\t';
+		if (!(o = row = malloc(strlen(s) * 2 + 1))) return;
+		for (char *p = s + 1; *p; p++) {
+			if (*p != '|') *o++ = *p;
+			else if (p[1]) { memcpy(o, "\xc2\xb7", 2); o += 2; }   /* a middle dot */
+		}
+		*o = '\0';
+		s = row + strspn(row, " ");
 	}
 	do {
 		size_t fit = 0, k = 0;
@@ -30099,6 +30112,7 @@ static void text_fold(text_lines *t, TTF_Font *f, char *s, int w)
 		s += fit;
 		s += strspn(s, " \t");
 	} while (*s);
+	free(row);
 }
 
 static void text_screen(app *a, const char *title, const char *path)
