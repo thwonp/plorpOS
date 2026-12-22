@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* See musec.h. The protocol is src/muse/muse.c's. */
+#include "plat_tmp.h"
 #include "musec.h"
 
 #include <errno.h>
@@ -18,7 +19,7 @@
 #include "platproc.h"
 #include "tailscale.h"
 
-#define MUSE_SOCK "/tmp/muse.sock"
+#define MUSE_SOCK PLAT_TMP "/muse.sock"
 
 static char    g_bin[256], g_root[256];
 static int     g_fd = -1;
@@ -876,7 +877,7 @@ static void headset_keys(void)
 
 	if (primed && now - looked < 100) return;
 	looked = now;
-	f = fopen("/tmp/tortos_btkey", "r");
+	f = fopen(PLAT_TMP "/tortos_btkey", "r");
 	if (f && fscanf(f, "%15s %ld", act, &stamp) == 2 && stamp != seen) {
 		bool fresh = primed;
 

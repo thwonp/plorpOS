@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* The GPU clock floor: see gpufloor.h. */
+#include "plat_tmp.h"
 #include "gpufloor.h"
 
 #include <dirent.h>
@@ -10,7 +11,7 @@
 
 static char g_devfreq[96] = "/sys/class/devfreq";
 static char g_thermal[96] = "/sys/class/thermal";
-static char g_keep[96]    = "/tmp/plorpos.gpumin";
+static char g_keep[96]    = PLAT_TMP "/plorpos.gpumin";
 
 static bool     g_held;     /* the floor is up */
 static bool     g_off;      /* tripped or failed: no more this game */

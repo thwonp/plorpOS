@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* See logpack.h. */
+#include "plat_tmp.h"
 #include "logpack.h"
 
 #include <ctype.h>
@@ -128,7 +129,7 @@ bool logpack_build(const char *logs_dir, const char *about,
                    const char *const *secrets, int n,
                    const char *folder, const char *out, char *err, size_t en)
 {
-	char stage[] = "/tmp/tortos-logpack.XXXXXX", dir[512], path[1024], from[1024];
+	char stage[] = PLAT_TMP "/tortos-logpack.XXXXXX", dir[512], path[1024], from[1024];
 	DIR *d;
 	struct dirent *e;
 	FILE *f;

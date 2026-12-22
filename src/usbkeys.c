@@ -14,6 +14,7 @@
  * (/tmp/tortos_btkey, tmpfs), which musec_poll hands to Muse; volume keys
  * step the level as the device's own keys do. Presses only, not the
  * kernel's auto-repeat. */
+#include "plat_tmp.h"
 #include "usbkeys.h"
 #include "platform.h"
 
@@ -87,12 +88,12 @@ static void find(void)
 static void btkey_write(const char *act)
 {
 	struct timespec t;
-	FILE *f = fopen("/tmp/tortos_btkey.new", "w");
+	FILE *f = fopen(PLAT_TMP "/tortos_btkey.new", "w");
 
 	if (!f) return;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	fprintf(f, "%s %ld\n", act, (long)t.tv_sec * 1000 + t.tv_nsec / 1000000);
-	if (fclose(f) == 0) rename("/tmp/tortos_btkey.new", "/tmp/tortos_btkey");
+	if (fclose(f) == 0) rename(PLAT_TMP "/tortos_btkey.new", PLAT_TMP "/tortos_btkey");
 }
 
 void usbkeys_poll(bool volume)

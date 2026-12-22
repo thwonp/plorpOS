@@ -11,6 +11,7 @@
  * Wi-Fi, Bluetooth audio and play time - each one row in one menu, and none of
  * it in the way of starting a game.
  */
+#include "plat_tmp.h"
 #include "atomic.h"
 #include "cheevos.h"
 #include "config.h"
@@ -4164,7 +4165,7 @@ static const char *aout_bt_sink(void)
 	primed = true;
 	last = now;
 	sink[0] = g_bt_link[0] = '\0';
-	f = fopen("/tmp/tortos_btsink", "r");
+	f = fopen(PLAT_TMP "/tortos_btsink", "r");
 	if (f) {
 		if (fgets(sink, sizeof sink, f)) sink[strcspn(sink, "\r\n")] = '\0';
 		if (fgets(g_bt_link, sizeof g_bt_link, f))
@@ -4477,7 +4478,7 @@ static void bt_volume_follow(const char *out, bool fresh)
 	 * number (sent 32, back came 28), so adopting the echo stepped the level
 	 * back and forth. A real press that close to a key press costs one step. */
 	if (now - looked >= 100) {
-		FILE *f = stat("/tmp/tortos_btvol", &st) == 0 ? fopen("/tmp/tortos_btvol", "r") : NULL;
+		FILE *f = stat(PLAT_TMP "/tortos_btvol", &st) == 0 ? fopen(PLAT_TMP "/tortos_btvol", "r") : NULL;
 		char who[64];
 		int  hv, want;
 		long stamp;
@@ -10277,7 +10278,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 
 	snprintf(logs, sizeof logs, "%s/logs", P_USERDATA);
 	snprintf(name, nn, "%s.tar.gz", folder);
-	snprintf(path, pn, "/tmp/%s", name);
+	snprintf(path, pn, PLAT_TMP "/%s", name);
 	if (!logpack_build(logs, about, secrets, n, folder, path, err, sizeof err)) {
 		fprintf(stderr, "logs: could not pack them: %s\n", err);
 		return false;
@@ -23035,7 +23036,7 @@ static void album_art_screen(app *a)
 	/* The one async slot, which an account answer from a game just quit may
 	 * still be holding - the same reason Box Art gives it up first. */
 	sync_abandon();
-	working = museart_begin(jobs, n, "/tmp/tortos-musicbrainz.json");
+	working = museart_begin(jobs, n, PLAT_TMP "/tortos-musicbrainz.json");
 	free(jobs);
 	fprintf(stderr, "album art: %d album%s to ask about\n", n, n == 1 ? "" : "s");
 

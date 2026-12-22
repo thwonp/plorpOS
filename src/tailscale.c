@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "plat_tmp.h"
 #include "tailscale.h"
 
 #if TS_ROWS
@@ -19,7 +20,7 @@
 #include "platform.h"
 #include "rajson.h"
 
-#define TS_SOCK   "/tmp/tailscaled.sock"
+#define TS_SOCK   PLAT_TMP "/tailscaled.sock"
 
 bool ts_on(void)
 {

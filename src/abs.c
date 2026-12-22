@@ -4,6 +4,7 @@
  * /auth/refresh with x-refresh-token, /api/libraries/<id>/items,
  * /api/items/batch/get, /api/items/<id>/file/<ino>, /api/me and
  * /api/me/progress/<id>. Measured against server 2.37.2, 2026-11-20. */
+#include "plat_tmp.h"
 #include "abs.h"
 #include "coverq.h"
 #include "muselib.h"
@@ -199,7 +200,7 @@ static void tmpfile_for(const char *tag, char *out, size_t n)
 	unsigned k;
 
 	LOCK(); k = ++seq; UNLOCK();
-	snprintf(out, n, "/tmp/tortos-abs-%s-%ld-%u", tag, (long)getpid(), k);
+	snprintf(out, n, PLAT_TMP "/tortos-abs-%s-%ld-%u", tag, (long)getpid(), k);
 }
 
 /* ---- requests ------------------------------------------------------------------------ */

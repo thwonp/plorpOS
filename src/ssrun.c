@@ -3,6 +3,7 @@
  * card, the shrinker and the shelf's paths, while that half is the reading and
  * the judging and is linked by tools/ss-check.c with no SDL anywhere near it.
  * ADR-0001 is what that seam is for. */
+#include "plat_tmp.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +20,7 @@
 #include "ss.h"
 
 
-#define SS_TMP "/tmp/tortos-ss-reply.json"
+#define SS_TMP PLAT_TMP "/tortos-ss-reply.json"
 
 /* Sized from what actually goes in them, the way artscrape.c sizes its own.
  * A destination sized "like the directory" is how the cross compiler came to

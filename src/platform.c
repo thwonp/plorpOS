@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT AND PolyForm-Noncommercial-1.0.0 */
+#include "plat_tmp.h"
 #include "atomic.h"
 #include "btnmap.h"
 #include "clock.h"   /* CLOCK_ZONES[].posix: plat_clock_zone without a zone file */
@@ -629,8 +630,8 @@ static int lv_hold_wait(const lv_hold *h)
 /* Where native PICO-8's sound goes, for pico8sdl.so's watcher to follow
  * (plorpos-7ny.35): "-" nothing, "" the default device, else the headset's
  * PCM and its link id - a headset that went and came back reopens. tmpfs. */
-#define PICO8_AUDIO     "/tmp/plorpos-pico8-audio"       /* tools/pico8sdl.c's too */
-#define PICO8_AUDIO_NOW "/tmp/plorpos-pico8-audio-now"   /* what it has open */
+#define PICO8_AUDIO     PLAT_TMP "/plorpos-pico8-audio"       /* tools/pico8sdl.c's too */
+#define PICO8_AUDIO_NOW PLAT_TMP "/plorpos-pico8-audio-now"   /* what it has open */
 
 static char pa_said[192];
 
@@ -1204,7 +1205,7 @@ static int    d_skip_said = -1;      /* the SETSKIP mask Diatom last heard */
 const char *plat_resident_socket(void)
 {
 	const char *v = getenv("TORTOS_DIATOM_SOCKET");
-	return v ? v : "/tmp/diatom.sock";
+	return v ? v : PLAT_TMP "/diatom.sock";
 }
 
 static void dclose(void)

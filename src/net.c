@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* See net.h for why this shells out to curl and why the request is a file. */
+#include "plat_tmp.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
@@ -214,7 +215,7 @@ static int run_curl(const char *cfg, int out_fd)
 
 /* A path no other call can be using: per process AND per call.
  *
- * It was per process alone - "/tmp/tortos-ra-<pid>.curl" - which every thread
+ * It was per process alone - PLAT_TMP "/tortos-ra-<pid>.curl" - which every thread
  * in the launcher shares, and the response goes beside it as ".body". That held
  * only while every synchronous request ran on the main thread, one after
  * another. The moment two overlap, a sign-in on the main thread and an unlock
@@ -226,7 +227,7 @@ static void tmp_config(char *out, size_t n)
 {
 	static atomic_uint seq;
 
-	snprintf(out, n, "/tmp/tortos-ra-%ld-%u.curl", (long)getpid(),
+	snprintf(out, n, PLAT_TMP "/tortos-ra-%ld-%u.curl", (long)getpid(),
 	         (unsigned)atomic_fetch_add(&seq, 1));
 }
 
@@ -399,7 +400,7 @@ bool net_post_async(const net_field *f, int n, const char *path, int timeout_s)
 	if (g_async > 0 && net_async_poll() == 0) return false;
 	if (!bin) return false;
 
-	snprintf(g_async_cfg, sizeof g_async_cfg, "/tmp/tortos-ra-async-%ld.curl",
+	snprintf(g_async_cfg, sizeof g_async_cfg, PLAT_TMP "/tortos-ra-async-%ld.curl",
 	         (long)getpid());
 	if (!write_config(g_async_cfg, RA_URL, false, f, n, timeout_s)) return false;
 
@@ -470,7 +471,7 @@ bool net_get_async(const char *url, const char *path, int timeout_s)
 	if (g_async > 0 && net_async_poll() == 0) return false;   /* genuinely busy */
 	if (!bin) return false;
 
-	snprintf(g_async_cfg, sizeof g_async_cfg, "/tmp/tortos-get-async-%ld.curl",
+	snprintf(g_async_cfg, sizeof g_async_cfg, PLAT_TMP "/tortos-get-async-%ld.curl",
 	         (long)getpid());
 	snprintf(g_async_dest, sizeof g_async_dest, "%s", path);
 	if (snprintf(g_async_part, sizeof g_async_part, "%s.part", path)
