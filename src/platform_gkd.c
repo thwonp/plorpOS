@@ -1085,6 +1085,10 @@ int levels_key(int code, bool *bright) { (void)code; (void)bright; return 0; }
 
 /* Asked of the kernel, not home_down: while plat_run has the pad, only it
  * reads it, and only for Menu. */
+#ifdef PLATFORM_RGDS
+bool rgds_home_held(void);
+bool levels_alt(void) { return rgds_home_held(); }   /* Home is on a node of its own here */
+#else
 bool levels_alt(void)
 {
 	unsigned char bits[KEY_MAX / 8 + 1] = { 0 };
@@ -1092,6 +1096,7 @@ bool levels_alt(void)
 	return fd_pad >= 0 && ioctl(fd_pad, EVIOCGKEY(sizeof bits), bits) >= 0 &&
 	       (bits[BTN_TRIGGER_HAPPY1 / 8] >> (BTN_TRIGGER_HAPPY1 % 8) & 1);
 }
+#endif
 
 /* A helper to completion - swaymsg - with its chatter kept out of the
  * log. true when it ran and said 0. */
@@ -1598,7 +1603,11 @@ bool rgds_home_held(void) { return key_held(fd_home, KEY_F1); }
 static void swap_tick(void)
 {
 	static bool held_was;
-	bool held = key_held(fd_pad, BTN_MODE) && rgds_home_held();
+	/* Home first: asking for a node's held keys (EVIOCGKEY) empties its queue
+	 * of key events, and the pad's are plat_run's to read. Asked every tick,
+	 * Menu never reached it: no switcher over a video, a port or native
+	 * PICO-8, bar a press that fell between the two (plorpos-b94k). */
+	bool held = rgds_home_held() && key_held(fd_pad, BTN_MODE);
 
 	if (held && !held_was) swap_primary();
 	held_was = held;
@@ -1701,8 +1710,9 @@ void plat_input_poll(in_state *st)
 	keys_read(st);
 #ifdef PLATFORM_RGDS
 	/* Beside a game the level keys are Diatom's, which reads them too: here
-	 * they would step the level a second time (plorpos-rgds.28). */
-	if (b_session && b_game)
+	 * they would step the level a second time (plorpos-rgds.28). Beside a
+	 * video or a port nobody else does: plat_run waits in its tick. */
+	if (b_session && b_game && plat_run_child() <= 0)
 		for (int k = IN_VOLUP; k <= IN_BRIGHTDN; k++)   /* the four, in a row */
 			st->pressed[k] = st->down[k] = false;
 	if (b_session && b_game) {
