@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "ui.h"
+#include "abswap.h"
 #include "platform.h"
 
 #include <math.h>
@@ -1654,7 +1655,7 @@ void ui_hint(SDL_Renderer *r, int x, int y, const char *btn,
                       const char *label)
 {
 	TTF_Font *fm = ui_font(UI_F_META);
-	int bw = ui_text_width(fm, btn);
+	int bw = ui_text_width(fm, btn = ab_text(btn));
 	/* The chip was sized to the LINE SKIP and the glyph drawn from the em
 	 * box's top, so all of the unused descender depth landed below the text
 	 * and every button sat high in its own box. These labels are A, B, X, Y,
@@ -1677,5 +1678,5 @@ void ui_hint(SDL_Renderer *r, int x, int y, const char *btn,
 int ui_hint_width(const char *btn, const char *label)
 {
 	TTF_Font *fm = ui_font(UI_F_META);
-	return ui_text_width(fm, btn) + 14 + 6 + ui_text_width(fm, label) + 18;
+	return ui_text_width(fm, ab_text(btn)) + 14 + 6 + ui_text_width(fm, label) + 18;
 }

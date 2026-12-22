@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* See bt_menu.h. No SDL, deliberately. */
 #include "bt_menu.h"
+#include "abswap.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -13,21 +14,21 @@ const char *bt_menu_footer(const bt_ui *u)
 	 * do and only at boot. A toggle is still worth offering - it saves the
 	 * preference - but it must not promise anything for right now. */
 	if (u->state == BT_NO_ADAPTER && u->live_start)
-		return u->pref ? "A: turn off" : "A: turn on";
-	if (u->state == BT_NO_ADAPTER)  return "A: turn on at the next boot";
-	if (u->state == BT_POWERED_OFF) return "A: turn on";
+		return u->pref ? ab_text("A: turn off") : ab_text("A: turn on");
+	if (u->state == BT_NO_ADAPTER)  return ab_text("A: turn on at the next boot");
+	if (u->state == BT_POWERED_OFF) return ab_text("A: turn on");
 	if (u->scanning)                return "Searching...";
 	if (u->n == 0)                  return "Y: search";
 	/* On the toggle row rather than a device. */
 	/* Not "turn Bluetooth off": the heading and the row it is under both
 	 * say Bluetooth already, and a footer repeating it is noise. */
-	if (u->cursor < 0) return "A: turn off   Y: search";
+	if (u->cursor < 0) return ab_text("A: turn off   Y: search");
 	if (u->cursor >= u->n) return "Y: search";
 	if (u->dev[u->cursor].connected)
-		return "A: disconnect   Y: search   X: forget";
+		return ab_text("A: disconnect   Y: search   X: forget");
 	if (u->dev[u->cursor].bonded)
-		return "A: connect   Y: search   X: forget";
-	return "A: pair   Y: search";
+		return ab_text("A: connect   Y: search   X: forget");
+	return ab_text("A: pair   Y: search");
 }
 
 int bt_menu_build(const bt_ui *u, menu_row *out, int max, int visible)

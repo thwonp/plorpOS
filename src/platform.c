@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT AND PolyForm-Noncommercial-1.0.0 */
+#include "abswap.h"
 #include "atomic.h"
 #include "btnmap.h"
 #include "clock.h"   /* CLOCK_ZONES[].posix: plat_clock_zone without a zone file */
@@ -309,6 +310,13 @@ volatile sig_atomic_t g_terminating;
 void plat_terminate(void) { g_terminating = 1; }
 
 void set_btn(in_state *st, in_button b, bool down)
+{
+	if (b == IN_ACCEPT || b == IN_BACK)      /* Swap A and B in Menus */
+		b = ab_press(b == IN_BACK, down) ? IN_BACK : IN_ACCEPT;
+	set_btn_as(st, b, down);
+}
+
+void set_btn_as(in_state *st, in_button b, bool down)
 {
 	if (b == IN_NONE) return;
 	if (down && !st->down[b]) {

@@ -185,6 +185,7 @@ devices. Not on the Miyoo Mini Flip.
 | **Auto Sleep** | idle time before it sleeps, as a POWER tap. Counts only on the shelf and in menus, never during play |
 | **Select Shortcut** | what SELECT opens where it opened Muse+: `Muse+` (default), `Switcher` or `off`. Inside Muse+ SELECT still closes it |
 | **Menu Hold** | what holding MENU opens: `Switcher` (default), `Muse+` or `off` |
+| **Swap A and B in Menus** | `on`: B confirms and A goes back (Xbox layout) on every plorpOS screen, Muse+ and the in-game menu included. Games keep their buttons (see Button Mapping). Off by default |
 
 - **Menu Hold** on `Muse+` works from any screen. In a game, the game pauses
   under Muse+ and another hold goes back to it. Leave Muse+ any other way and
