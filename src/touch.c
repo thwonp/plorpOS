@@ -16,6 +16,7 @@
 #if defined(PLATFORM_ANDROID)
 /* Swipes in from the top and bottom are Android's: a three-finger tap is Select
  * there and a pinch the game switcher (pd_touch.h). */
+#include "pd_bridge.h"
 #include "pd_touch.h"
 static pd_multi multi;
 #endif
@@ -214,6 +215,15 @@ void touch_event(const SDL_Event *e, float w, float h)
 	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION)
 		touch_note();
 #if defined(PLATFORM_ANDROID)
+	if (e->type == SDL_FINGERDOWN && touch.fingers == 0) (void)pd_touch_taken();
+	if (e->type == SDL_FINGERUP && pd_touch_taken()) {
+		/* A gesture of Android's own, a swipe from the side: none of it was for us. */
+		touch.fingers = touch.steps = touch.qn = 0;
+		touch.moved = touch.rel = touch.coasting = false;
+		touch.held = true;
+		memset(&multi, 0, sizeof multi);
+		return;
+	}
 	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION) {
 		pd_finger f = e->type == SDL_FINGERDOWN ? PD_FINGER_DOWN : e->type == SDL_FINGERUP ? PD_FINGER_UP : PD_FINGER_MOVE;
 		pd_touch g = pd_multi_step(&multi, f, e->tfinger.fingerId, e->tfinger.x * w, e->tfinger.y * h, w < h ? w : h, plat_now_ms());
@@ -268,6 +278,9 @@ void touch_event(const SDL_Event *e, float w, float h)
 			} else if (touch.most == 1 && !touch.held && !touch.edge && !touch.vedge) touch_drag();
 			if (touch.most == 1 && !touch.held && touch.edge &&
 			    (touch.x - touch.x0) * touch.edge >= TOUCH_SWIPE_PX) {
+#if defined(PLATFORM_ANDROID)
+				if (!pd_side_edges_androids())
+#endif
 				touch_queue(IN_BACK, 1);
 				touch.held = true;
 			}
