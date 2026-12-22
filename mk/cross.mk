@@ -179,6 +179,9 @@ $(BUILD)/vp/%.o: src/%.c $(CREDS) $(wildcard src/*.h src/video/*.h) mk/cross.mk
 	@mkdir -p $(@D)
 	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -c $< -o $@
 $(BUILD)/plorpos-video: $(VP_OBJ) $(VP_LIB) $(VIDEO)/link.txt
+	@grep -aq vd-lavc-thin $(VIDEO)/lib/libmpv.a || { \
+		echo "$(VIDEO) is older than mk/mpv-thin.patch, and mpv ignores an option it lacks without a word;" \
+		     "run: mk/build-video-libs.sh" >&2; exit 1; }
 	@rm -f $(BUILD)/vp/launcher.a
 	@$(patsubst %gcc,%ar,$(CC)) rcs $(BUILD)/vp/launcher.a $(VP_LIB)
 	$(patsubst %gcc,%g++,$(CC)) -s -o $@ $(VP_OBJ) $(BUILD)/vp/launcher.a \

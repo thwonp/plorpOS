@@ -17,12 +17,13 @@ typedef struct mpv_node {
 typedef struct mpv_node_list { int num; mpv_node *values; char **keys; } mpv_node_list;
 
 typedef enum { MPV_EVENT_NONE, MPV_EVENT_SHUTDOWN, MPV_EVENT_LOG_MESSAGE, MPV_EVENT_END_FILE,
-               MPV_EVENT_FILE_LOADED, MPV_EVENT_PLAYBACK_RESTART } mpv_event_id;
+               MPV_EVENT_FILE_LOADED, MPV_EVENT_PLAYBACK_RESTART, MPV_EVENT_HOOK } mpv_event_id;
 typedef enum { MPV_END_FILE_REASON_EOF, MPV_END_FILE_REASON_STOP, MPV_END_FILE_REASON_ERROR } mpv_end_file_reason;
 enum { MPV_ERROR_UNKNOWN_FORMAT = -17 };
 typedef struct { mpv_event_id event_id; int error; uint64_t reply_userdata; void *data; } mpv_event;
 typedef struct { mpv_end_file_reason reason; int error; } mpv_event_end_file;
 typedef struct { const char *prefix, *level, *text; } mpv_event_log_message;
+typedef struct { const char *name; uint64_t id; } mpv_event_hook;
 
 mpv_handle *mpv_create(void);
 int mpv_initialize(mpv_handle *);
@@ -40,5 +41,7 @@ int mpv_command_node_async(mpv_handle *, uint64_t, mpv_node *);
 int mpv_request_log_messages(mpv_handle *, const char *);
 mpv_event *mpv_wait_event(mpv_handle *, double);
 void mpv_wakeup(mpv_handle *);
+int mpv_hook_add(mpv_handle *, uint64_t, const char *, int);
+int mpv_hook_continue(mpv_handle *, uint64_t);
 
 #endif
