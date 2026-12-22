@@ -23,6 +23,8 @@ typedef struct {
 	chd_file *chd;
 	int       type;        /* CD_TRACK_* */
 	uint32_t  first;       /* the track's first data frame in the CHD */
+	uint32_t  frames;      /* data frames in the track */
+	uint32_t  lba;         /* its sector number to rhash: 0, or a GD-ROM's place on the disc */
 	uint32_t  frame;       /* bytes per frame (2448: sector + subcode) */
 	uint32_t  per_hunk;    /* frames per hunk */
 	uint32_t  cached;      /* hunk in buf, or UINT32_MAX */
@@ -51,25 +53,40 @@ static int track_type(const char *s)
 	return CD_TRACK_MODE1;
 }
 
-/* One track's metadata, in any of the three tag formats chdman has written. */
+/* One track's metadata, in any of the three tag formats chdman has written for
+ * a CD or GD-ROM. A DVD (a PSP disc) has no tracks, only a "DVD " tag: it is
+ * one run of bare 2048-byte sectors, so it reads as a single MODE1 track - what
+ * RetroAchievements' own CHD reader does (RALibretro's HashCHD.cpp). */
 static bool track_meta(chd_file *chd, int i, int *type, int *frames, int *pregap,
-                       bool *pregap_stored)
+                       bool *pregap_stored, bool *gdrom)
 {
 	static const uint32_t TAGS[] = { CDROM_TRACK_METADATA2_TAG,
 	                                 CDROM_TRACK_METADATA_TAG, GDROM_TRACK_METADATA_TAG };
 	char meta[256], ty[32], sub[32], pgtype[32] = "";
+	const char *gap;
 	uint32_t len = 0;
 	int n, no;
+
+	*pregap = 0;
+	*pregap_stored = false;
 
 	for (n = 0; n < 3; n++)
 		if (chd_get_metadata(chd, TAGS[n], (uint32_t)i, meta, sizeof meta - 1,
 		                     &len, NULL, NULL) == CHDERR_NONE) break;
-	if (n == 3) return false;
+	if (n == 3) {
+		if (i || chd_get_metadata(chd, DVD_METADATA_TAG, 0, meta, sizeof meta - 1,
+		                          &len, NULL, NULL) != CHDERR_NONE) return false;
+		*type = CD_TRACK_MODE1;
+		*frames = (int)chd_get_header(chd)->unitcount;
+		return true;
+	}
+	*gdrom = TAGS[n] == GDROM_TRACK_METADATA_TAG;
 	meta[len < sizeof meta ? len : sizeof meta - 1] = '\0';
-	*pregap = 0;
-	if (sscanf(meta, "TRACK:%d TYPE:%31s SUBTYPE:%31s FRAMES:%d PREGAP:%d PGTYPE:%31s",
-	           &no, ty, sub, frames, pregap, pgtype) < 4)
+	if (sscanf(meta, "TRACK:%d TYPE:%31s SUBTYPE:%31s FRAMES:%d", &no, ty, sub, frames) < 4)
 		return false;
+	/* A GD-ROM's has a PAD: field before this one. */
+	if ((gap = strstr(meta, " PREGAP:")))
+		sscanf(gap, " PREGAP:%d PGTYPE:%31s", pregap, pgtype);
 	*type = track_type(ty);
 	*pregap_stored = pgtype[0] == 'V';
 	return true;
@@ -81,13 +98,14 @@ static void *chd_open_track(const char *path, uint32_t want)
 	chd_track *t;
 	const chd_header *hd;
 	int type[CD_MAX_TRACKS], frames[CD_MAX_TRACKS], pregap[CD_MAX_TRACKS];
-	bool stored[CD_MAX_TRACKS];
+	bool stored[CD_MAX_TRACKS], gdrom = false;
 	int n = 0, pick = -1, i;
-	uint32_t at = 0;
+	uint32_t at = 0, lba = 0, skip;
 
 	if (chd_open(path, CHD_OPEN_READ, NULL, &chd) != CHDERR_NONE) return NULL;
 	while (n < CD_MAX_TRACKS &&
-	       track_meta(chd, n, &type[n], &frames[n], &pregap[n], &stored[n]))
+	       track_meta(chd, n, &type[n], &frames[n], &pregap[n], &stored[n],
+	                  &gdrom))
 		n++;
 
 	if (want == RC_HASH_CDTRACK_FIRST_DATA) {
@@ -105,8 +123,11 @@ static void *chd_open_track(const char *path, uint32_t want)
 
 	/* Tracks follow each other, each padded to a multiple of 4 frames. A
 	 * stored pregap counts in FRAMES, ahead of the track's own data. */
-	for (i = 0; i < pick; i++) at += (uint32_t)((frames[i] + 3) & ~3);
-	if (stored[pick]) at += (uint32_t)pregap[pick];
+	for (i = 0; i < pick; i++) {
+		at  += (uint32_t)((frames[i] + 3) & ~3);
+		lba += (uint32_t)frames[i];
+	}
+	skip = stored[pick] ? (uint32_t)pregap[pick] : 0;
 
 	hd = chd_get_header(chd);
 	t = calloc(1, sizeof *t);
@@ -117,21 +138,33 @@ static void *chd_open_track(const char *path, uint32_t want)
 	}
 	t->chd      = chd;
 	t->type     = type[pick];
-	t->first    = at;
+	t->first    = at + skip;
+	t->frames   = (uint32_t)frames[pick] > skip ? (uint32_t)frames[pick] - skip : 0;
+	/* A GD-ROM's filesystem is in track 3 and names absolute sectors, so rhash
+	 * has to be told where the track is on the disc. The tracks before it add
+	 * up to that: chdman stretches each one's FRAMES to the next one's start,
+	 * so track 3 comes out at 45000, where the format puts the high-density
+	 * area. A CD's game track is its first data track, and rhash's offsets
+	 * count from there. */
+	t->lba      = gdrom ? lba + skip : 0;
 	t->frame    = hd->unitbytes;
 	t->per_hunk = hd->hunkbytes / hd->unitbytes;
 	t->cached   = UINT32_MAX;
 	return t;
 }
 
-/* `sector` counts from the track's first data frame: first_track_sector says
- * 0, and rhash adds its offsets to that. */
+/* `sector` is on first_track_sector's scale. Outside the track there is nothing
+ * to read, and rhash relies on being told so: a Dreamcast game whose boot file
+ * is not in track 3 has it in the last one. */
 static size_t chd_read_sector(chd_track *t, uint32_t sector, void *out, size_t want)
 {
-	uint32_t f = t->first + sector, hunk = f / t->per_hunk;
+	uint32_t f, hunk;
 	const uint8_t *s;
 	size_t skip = 0, size = 2048;
 
+	if (sector < t->lba || sector - t->lba >= t->frames) return 0;
+	f = t->first + (sector - t->lba);
+	hunk = f / t->per_hunk;
 	if (hunk != t->cached) {
 		if (chd_read(t->chd, hunk, t->buf) != CHDERR_NONE) return 0;
 		t->cached = hunk;
@@ -212,7 +245,7 @@ static void close_track(void *h)
 static uint32_t first_track_sector(void *h)
 {
 	track *t = h;
-	return t->chd ? 0 : g_default.first_track_sector(t->h);
+	return t->chd ? ((chd_track *)t->h)->lba : g_default.first_track_sector(t->h);
 }
 
 void chd_cdreader(rc_hash_cdreader_t *r)

@@ -154,6 +154,12 @@ every frame (diatom
   - Five real failures in a row stop the run as offline.
 - DS games hash like RA does (header, ARM9, ARM7, icon) via rcheevos'
   `hash_rom.c`, not the whole 128 MB cart.
+- Discs hash by what boots them, also with rcheevos' code; `src/chdread.c` gives
+  it a CHD's tracks. A GD-ROM track is numbered from its place on the disc
+  (track 3 at sector 45000: its file table is absolute), a DVD (PSP) is one
+  track (plorpos-kvzz). `make check-chdread`.
+- The PSP has no memory until PPSSPP has booted, some frames after the load, so
+  diatom asks the core again every frame until it does (plorpos-kvzz.1).
 - HTTPS: the Brick's `curl 7.54.1`/`OpenSSL 1.1.0i` has no trust store, the
   Mini Flip and GKD ship their own curl; `res/ssl/cacert.pem` ships on every
   card ([README](../res/ssl/README.md)).

@@ -1,0 +1,24 @@
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 120581daf..21802779b 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1976,15 +1976,16 @@ bool retro_unserialize(const void *data, size_t size) {
+ void *retro_get_memory_data(unsigned id)
+ {
+    // Frontends query this right after retro_load_game(), before the
+-   // deferred boot in retro_run() has mapped PSP memory.
+-   if (id == RETRO_MEMORY_SYSTEM_RAM && Memory::IsActive())
++   // deferred boot in retro_run() has mapped PSP memory. While that boot runs
++   // on its own thread the memory is only half there.
++   if (id == RETRO_MEMORY_SYSTEM_RAM && !g_pendingBoot && Memory::IsActive())
+       return Memory::GetPointerWriteUnchecked(PSP_GetKernelMemoryBase());
+    return NULL;
+ }
+ 
+ size_t retro_get_memory_size(unsigned id)
+ {
+-	if (id == RETRO_MEMORY_SYSTEM_RAM && Memory::IsActive())
++	if (id == RETRO_MEMORY_SYSTEM_RAM && !g_pendingBoot && Memory::IsActive())
+ 		return Memory::g_MemorySize;
+ 	return 0;
+ }
