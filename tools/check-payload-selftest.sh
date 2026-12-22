@@ -29,6 +29,11 @@ export SHA_ARQN64=$(sha arq_n64) SHA_FLYCASTROPHE=$(sha flycastrophe) SHA_PPSSPP
 export SHA_SDL_H700=$(sha256sum "$P/lib/libSDL2-2.0.so.0" | cut -d' ' -f1)
 export SHA_POKEDAISY_DS=$(sha pokedaisy_ds) SHA_DSPERATE_BRICK=$(sha dsperate) SHA_FAKE08=$(sha dsperate)
 
+pmtools() { # libSDL2.so's target: the h700 tools image
+	rm -rf "$T/pm"; mkdir -p "$T/pm/lib" "$P/h700/portmaster"; ln -s "$1" "$T/pm/lib/libSDL2.so"
+	mksquashfs "$T/pm" "$P/h700/portmaster/pmtools.squashfs" -noappend -quiet >/dev/null 2>&1
+}
+pmtools /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0
 mkdir -p "$P/zero40/portmaster"; echo "lib32 pinned" >"$P/zero40/portmaster/lib32.squashfs"; echo "pmtools pinned" >"$P/zero40/portmaster/pmtools.squashfs"
 mkdir -p "$T/rc/sd/oakmoss/loop"   # the kernel modules PortMaster needs there (plorpos-0spp.54)
 for f in loop.ko squashfs_zlib.ko; do echo "$f" >"$T/rc/sd/oakmoss/loop/$f"; echo "$f" >"$P/zero40/portmaster/$f"; done
@@ -50,6 +55,10 @@ echo "libSDL2 SDL_PANEL_CCW but not the pinned build" >"$P/lib/libSDL2-2.0.so.0"
 expect 1 "h700 SDL with PANEL but off the pin fails" "$CHK" h700="$C"
 cp "$T/sdl.good" "$P/lib/libSDL2-2.0.so.0"
 expect 0 "good SDL restored passes" "$CHK" h700="$C"
+pmtools /mnt/SDCARD/TortOS/lib/libSDL2-2.0.so.0
+expect 1 "h700 tools image from before the folder rename fails" "$CHK" h700="$C"
+pmtools /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0
+expect 0 "rebuilt tools image passes" "$CHK" h700="$C"
 expect 0 "zero40 with the pinned PortMaster squashfs passes" "$CHK" zero40="$C"
 echo "rebuilt from apt" >"$P/zero40/portmaster/lib32.squashfs"
 expect 1 "zero40 with a rebuilt lib32.squashfs fails" "$CHK" zero40="$C"

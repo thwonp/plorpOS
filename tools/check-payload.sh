@@ -230,6 +230,15 @@ for arg in "$@"; do
 		[ "$g" = "$SHA_SDL_H700" ] && ok "lib/libSDL2-2.0.so.0 sha256 ${g:0:12}.. = pin" || bad "lib/libSDL2-2.0.so.0 sha256 ${g:-none} != pin $SHA_SDL_H700 (stale sysroot-h700?)"
 	fi
 
+	# ---- H700 / GKD: the tools image's libSDL2.so leads to the SDL in this payload ----------------------
+	# An image built before the folder rename links into TortOS/lib: no libSDL2.so on a card without that
+	# folder, so SoLoud starts no audio and Apotris crashes at its first sound (plorpos-7ny.44.10).
+	case $PORT in h700|gkd350based|gkdb)
+		case $PORT in h700) f=$P/h700/portmaster/pmtools.squashfs;; *) f=$P/gkdb/portmaster/pmtools.squashfs;; esac
+		g=$(unsquashfs -ll "$f" 2>/dev/null | sed -n 's#.*lib/libSDL2\.so -> ##p')
+		[ "$g" = /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0 ] && ok "pmtools.squashfs: libSDL2.so -> $g" || bad "pmtools.squashfs: libSDL2.so -> ${g:-missing}, want /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0 (a stale build/h700/pmtools.squashfs? run mk/build-pmtools-h700.sh)";;
+	esac
+
 	# ---- Zero 40 / 28: the v2.0.1 PortMaster runtimes, not a late apt rebuild --------------------------
 	if [ "$PORT" = zero40 ] || [ "$PORT" = zero28 ]; then
 		for pair in "lib32:$SHA_ZERO_LIB32" "pmtools:$SHA_ZERO_PMTOOLS"; do
