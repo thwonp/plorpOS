@@ -7,11 +7,11 @@
 # Installed to vendor/cores-brick; the Saturn shelf on every card but the Flip and Nano (plorpos-0spp.16).
 #
 # PGO: upstream ships its ARC-S cores with a GCC profile (+LTO), but the profile is not published and fits one compiler +
-# source exactly. Ours, mk/pgo/yabanjin.tgz, was trained on the RG28XX with our GCC (plorpos-0spp.15, docs/building.md):
-# 2-14 % less CPU a frame than the plain build in every scene measured, held-out games included, same pictures.
+# source exactly. Ours, mk/pgo/yabanjin.tgz, was trained on the Zero 28 with our GCC (plorpos-0spp.49, docs/building.md):
+# 3-10 % less CPU a frame than the plain build in every scene measured, held-out games included, same pictures.
 #
 #   mk/build-yabanjin-core.sh                       with mk/pgo/yabanjin.tgz + LTO, install to vendor/cores-brick
-#   mk/build-yabanjin-core.sh --plain               no PGO, no LTO (the 0spp.14 build), install to vendor/cores-brick
+#   mk/build-yabanjin-core.sh --plain               no PGO, no LTO, install to vendor/cores-brick
 #   mk/build-yabanjin-core.sh --instrument          training core -> $SRC/out/yabanjin_libretro.gen.so (not installed);
 #                                                   on the device it writes its profile under /tmp/yabanjin-pgo when the
 #                                                   process exits (lrbench, not the resident diatom: see docs/building.md)
@@ -25,9 +25,9 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-yabanjin}
 REPO=${YABANJIN_REPO:-https://github.com/PitiBatou/yabanjin.git}
-PIN=6fde7e932199e813399218fe0170fd1828ae8389 # tag v0.6.0 (2026-12-08)
-SHA_PGO=1fbd626aaf1c6fffc361b24324ae58bd2d60d22cfb5c4b792e1620e0266a2aa5   # with mk/pgo/yabanjin.tgz (round 2, sha256 7d9daab9...)
-SHA_PLAIN=b625e13aeea5915fb078f562ac3d198e907cb2f799f404d397f6e8d9af7885cf # the 0spp.14 device-tested build + its version string
+PIN=29de5c8ba1a323a6d8992e70cf6a2d7b9ee06ec2 # tag v0.7.0 (2026-12-15)
+SHA_PGO=35d0acca753f55c8b111a0282c7900898bb78e75465813c19a43e026bdd646e4   # with mk/pgo/yabanjin.tgz (sha256 650882c1...)
+SHA_PLAIN=70d287a4bdd9775bd9c33aa7858a8c4ae80a7f6ea6e893cb571375ecf0f7de59
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 GLIBC_MAX=29 # the Brick has 2.33, BaseOS 2.35; hold the cores-brick line (arqGBA, DSperate 4.x) at 2.29
 PGO_DEV=/tmp/yabanjin-pgo # where the training core writes on the device
@@ -90,5 +90,5 @@ if [ "$SHA" != "-" ] && [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
-echo "  built  yabanjin v0.6.0 (${PIN%${PIN#???????}}) for H700/Brick, A53, $KIND"
+echo "  built  yabanjin v0.7.0 (${PIN%${PIN#???????}}) for H700/Brick, A53, $KIND"
 echo "  sha256 $GOT"
