@@ -917,6 +917,7 @@ static void mpv_setup(void)
 	opt("demuxer-lavf-o", s);
 
 	opt("audio-channels", "stereo");
+	opt("gapless-audio", "no");             /* a device that went is left at once, not drained */
 	opt("audio-fallback-to-null", "yes");   /* no sound to be had: the picture still plays */
 #ifdef VIDEO_HOST
 	opt("ao", getenv("VIDEO_AO") ? getenv("VIDEO_AO") : "null");
