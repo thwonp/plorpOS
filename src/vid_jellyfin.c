@@ -146,7 +146,7 @@ static int poster(const char *thumb, const char *dest)
 	         (int)(tag - thumb), thumb, tag + 1);
 	if (!address(path, url, sizeof url)) return 0;
 	jellyfin_auth(h, sizeof h);
-	code = net_fetch_from(url, hs, 1, dest, 0, &rc, 5, 30, NULL);
+	code = net_fetch_from(url, hs, 1, dest, 0, &rc, 5, 30, NULL, NULL, NULL);
 	return code == 200 && rc != 0 ? 0 : code;
 }
 

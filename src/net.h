@@ -79,9 +79,11 @@ int net_fetch_hdr(const char *url, const char *out_path, const char *hdr_path,
  * file and appends it to `out_path`. `rc`, when given, is curl's own exit
  * status (-1: it did not run or was canceled) - 0 only when the whole body
  * came, which the HTTP status alone does not say: a transfer cut off halfway
- * is still a 200. */
+ * is still a 200. `go_on`, when given (with a `cancel`), is asked about 20 times
+ * a second while it runs; false ends it like a cancel. */
 int net_fetch_from(const char *url, const char *const *headers, int nh, const char *out_path,
-                   long long from, int *rc, int connect_s, int timeout_s, const volatile int *cancel);
+                   long long from, int *rc, int connect_s, int timeout_s, const volatile int *cancel,
+                   bool (*go_on)(void *), void *arg);
 
 /* The same request, started and left to run. Nothing waits for it.
  *
