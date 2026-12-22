@@ -32,8 +32,14 @@
 #elif defined(PLATFORM_H700)            /* 4 A53 at 1.5 GHz */
 /* Measured on the RG34XXSP: H.264 1080 clean at 53 % of the CPU; HEVC 720
  * clean at 32 %, 1080 marginal (1.1 to 1.4 % dropped or late, 72 %); 10-bit
- * HEVC 720 clean only once converted to 8, at 73 %. Inferred for the other
- * H700 models: the same chip, some with other panels. */
+ * HEVC 720 clean only once converted to 8, at 73 %. H.264 1080 at 60 fps, by
+ * lighten() in video/player.c: with B-frames 32 to 36 pictures a second (10 to
+ * 16 Mbit/s, 45 to 59 %); without, 59 of 60 at 12 Mbit/s (65 %) and 30 at 16
+ * and 20 (64 %). With the clock held at 1.2 GHz, for a slower sibling, 12
+ * Mbit/s still played, 16 with B-frames and 20 without stuttered: hence 13000.
+ * Inferred for the other H700 models: the same chip, some with other panels. */
+#define H264_60 1080
+#define H264_60_KBPS 13000
 #define H264 1080
 #define HEVC 720
 #define H264_KBPS 12000                 /* guess: 10000 measured */
@@ -66,7 +72,7 @@
 #define HEVC_KBPS 5000                  /* guess at 720: 2200 measured */
 #endif
 
-#ifndef H264_60                         /* not measured (H700, RG DS, Rotate, GKD), or no */
+#ifndef H264_60                         /* not measured (RG DS, Rotate, GKD), or no */
 #define H264_60 0
 #endif
 #ifndef H264_60_KBPS                    /* H264_KBPS */
