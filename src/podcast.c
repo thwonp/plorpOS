@@ -115,7 +115,7 @@ static int split(char *s, char **f, int max)
 }
 
 /* Written whole or not at all: <path>.new, then renamed over. */
-static bool write_file(const char *path, const char *data, size_t len)
+static bool write_file_by(int (*put)(const char *, const char *), const char *path, const char *data, size_t len)
 {
 	char tmp[1100];
 	FILE *f;
@@ -125,10 +125,11 @@ static bool write_file(const char *path, const char *data, size_t len)
 	if (!(f = fopen(tmp, "wb"))) return false;
 	ok = fwrite(data, 1, len, f) == len;
 	ok = fclose(f) == 0 && ok;
-	if (ok && replace_file(tmp, path) == 0) return true;
+	if (ok && put(tmp, path) == 0) return true;
 	unlink(tmp);
 	return false;
 }
+static bool write_file(const char *path, const char *data, size_t len) { return write_file_by(rename, path, data, len); }
 
 /* ---- the shows (subs.tsv) ---------------------------------------------------------- */
 
@@ -412,7 +413,7 @@ static int sync_one(int k)
 
 		free(was);
 		if (!same) {
-			if (!write_file(p, buf, out)) added = -1;
+			if (!write_file_by(replace_file, p, buf, out)) added = -1;
 			else g_sync_new = 1;
 		}
 	}

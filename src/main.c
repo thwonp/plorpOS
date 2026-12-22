@@ -2468,7 +2468,7 @@ static void pc_compact(void)
 			if (sz > PC_FILE_MAX / 2) break;
 			for (k = 0; k < e[i].n; k++) fprintf(f, "k:%s\n", e[i].path);
 		}
-		if (fclose(f) == 0) replace_file(tmp, path);
+		if (fclose(f) == 0) rename(tmp, path);
 	}
 	for (i = 0; i < n; i++) free(e[i].path);
 	free(e);
@@ -18776,7 +18776,7 @@ static void tl_compact(const char *path)
 		snprintf(tmp, sizeof tmp, "%s.tmp", path);
 		if ((f = fopen(tmp, "w"))) {
 			for (i = 0; i < n; i++) if (keep[i]) fputs(ln[i], f);
-			if (fclose(f) == 0) replace_file(tmp, path);
+			if (fclose(f) == 0) rename(tmp, path);
 		}
 		free(keep);
 	}
@@ -18999,7 +18999,7 @@ static void bm_delete(int al, long long when)
 		fputs(line, out);
 	}
 	fclose(in);
-	if (fclose(out) == 0) replace_file(tmp, path);
+	if (fclose(out) == 0) rename(tmp, path);
 }
 
 /* Where a bookmark is: its chapter in the file playing, else as the

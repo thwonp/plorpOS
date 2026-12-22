@@ -12,7 +12,6 @@
 #include "cards.h"
 #include "clock.h"
 #include "db.h"
-#include "replace.h"
 
 /* --- libsqlite3, declared rather than included ---------------------------
  * There is no sqlite3.h on the device or in the sysroot. These nine entry
@@ -892,7 +891,7 @@ bool db_write_boot_env(void)
 		return false;
 	}
 	if (fclose(f) != 0) { unlink(tmp); return false; }
-	if (replace_file(tmp, g_boot_env) != 0) { unlink(tmp); return false; }
+	if (rename(tmp, g_boot_env) != 0) { unlink(tmp); return false; }
 	{
 		char dir[1100];
 		char *sl;

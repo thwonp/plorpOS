@@ -111,7 +111,7 @@ static void cfg_save_locked(void)
 	fflush(f);
 	fsync(fd);
 	fclose(f);
-	replace_file(tmp, p);
+	rename(tmp, p);
 }
 
 static void cfg_load(void)
@@ -1316,7 +1316,7 @@ static void unsent_save(bool now)
 	for (int i = 0; i < g_nunsent; i++)
 		fprintf(f, "%s\t%.2f\t%.2f\t%d\t%d\t%lld\n", g_unsent[i].id, g_unsent[i].cur, g_unsent[i].dur,
 		        g_unsent[i].fin, g_unsent[i].now, g_unsent[i].known);
-	if (fclose(f) == 0) replace_file(tmp, p);
+	if (fclose(f) == 0) rename(tmp, p);
 }
 
 static void unsent_load(void)

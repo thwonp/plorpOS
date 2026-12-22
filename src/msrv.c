@@ -331,7 +331,7 @@ void msrv_cfg_save(msrv *m)
 	fflush(f);
 	fsync(fd);
 	fclose(f);
-	replace_file(tmp, p);
+	rename(tmp, p);
 }
 
 static void cfg_load(msrv *m)
@@ -917,7 +917,7 @@ static void manifest_set(msrv *m, int key, char reason, bool on)
 	}
 	if (on && !had) fprintf(out, "%d\t%c\n", key, reason);
 	fclose(out);
-	replace_file(tmp, p);
+	rename(tmp, p);
 	pthread_mutex_unlock(&m->man_mu);
 }
 
@@ -2170,7 +2170,7 @@ static void pls_save_locked(msrv *m)
 	for (i = 0; i < m->npls; i++)
 		fprintf(f, "%s\t%d\t%d\t%s\n", m->pls[i].id[0] ? m->pls[i].id : "0", m->pls[i].smart,
 		        m->pls[i].dl, m->pls[i].name);
-	if (fclose(f) == 0) replace_file(tmp, p);
+	if (fclose(f) == 0) rename(tmp, p);
 	else unlink(tmp);
 }
 
@@ -2266,7 +2266,7 @@ static void pl_file_write(msrv *m, const char *name, const int *keys, int n)
 		        m->tab.al[tr->album].key, tr->key, ext_of(tr->part));
 	}
 	UNLOCK();
-	if (fclose(f) == 0) replace_file(tmp, p);
+	if (fclose(f) == 0) rename(tmp, p);
 	else unlink(tmp);
 }
 
@@ -2299,7 +2299,7 @@ static void pl_local_write(msrv *m, const char *name)
 			fprintf(o, "../%s\n", f + pl);
 	UNLOCK();
 	free(keys);
-	if (fclose(o) == 0) replace_file(tmp, p);
+	if (fclose(o) == 0) rename(tmp, p);
 	else unlink(tmp);
 }
 
@@ -2727,7 +2727,7 @@ static void fav_save(msrv *m)
 	if (!(f = fopen(tmp, "w"))) return;
 	for (i = 0; i < m->nfav; i++)
 		fprintf(f, "%c %d %d %d\n", m->fav[i].album ? 'a' : 't', m->fav[i].key, m->fav[i].l, m->fav[i].b);
-	if (fclose(f) == 0) replace_file(tmp, p);
+	if (fclose(f) == 0) rename(tmp, p);
 	else unlink(tmp);
 }
 
