@@ -671,7 +671,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 				httpd_reply_status(r, 500, "that name is too long");
 				return;
 			}
-			if (replace_file(part, abs) != 0) {
+			if (replace_file_behind(part, abs) != 0) {
 				remove(part);
 				httpd_reply_status(r, 500, "could not put that in place");
 				note("failed: %s", base_of(abs));

@@ -44,6 +44,14 @@ static int files(const char *dir)
 	return n;
 }
 
+static const char *aside_of(const char *root, const char *path)
+{
+	static char a[1600];
+
+	replace_aside(root, path, a, sizeof a);
+	return a;
+}
+
 int main(void)
 {
 	char dir[512], aside[512], path[700], tmp[720], longn[1200];
@@ -138,6 +146,45 @@ int main(void)
 		replace_restore(dir);
 		ck(has(path, "old") && files(aside) == 0, "back after a SIGKILL", 1);
 	}
+	/* The upload's and the shrinker's way: cut off after the sync, before the drop. */
+	for (int behind = 0; behind < 2; behind++) {
+		put(path, "old"); put(tmp, "new"); fflush(stdout);
+		if (fork() == 0) {
+			replace_test_stop = 3;
+			if ((behind ? replace_file_behind : replace_file_keep)(tmp, path) != 0) _exit(1);
+			pause(); _exit(1);           /* the thread ends the process */
+		}
+		wait4(-1, &st, 0, NULL);
+		ck(WIFEXITED(st) && WEXITSTATUS(st) == 0, "ended between swap and drop", behind);
+		ck(has(path, "new") && files(aside) == 1, "the new one is in, the old one still aside", behind);
+		replace_restore(dir);
+		ck(has(path, "new") && files(aside) == 0, "the new one stays, the aside goes", behind);
+	}
+	/* The same name again while the first drop is pending: that drop leaves the second's aside alone. */
+	{
+		replace_old one, two;
+		put(path, "0"); put(tmp, "1");
+		ck(replace_swap(tmp, path, &one, true) == 0 && one.path[0], "first upload", 0);
+		put(tmp, "2");
+		ck(replace_swap(tmp, path, &two, true) == 0 && two.path[0], "second upload", 0);
+		replace_drop(&one);
+		ck(has(path, "2") && has(aside_of(root, path), "1"), "the first drop leaves the second's aside", 0);
+		replace_drop(&two);
+		ck(has(path, "2") && files(aside) == 0, "the second drop takes it", 0);
+	}
+	/* Twenty uploads of one name in a row, threads and all. */
+	{
+		char v[8]; int i;
+		for (i = 0; i < 20; i++) {
+			snprintf(v, sizeof v, "v%d", i); put(tmp, v);
+			ck(replace_file_behind(tmp, path) == 0 && has(path, v), "an upload is in at once", i);
+		}
+		for (i = 0; i < 500 && files(aside); i++) usleep(20000);
+		ck(has(path, v) && files(aside) == 0, "the last one stays, no aside is left", 0);
+	}
+	/* Nothing there before: no aside, no thread. */
+	unlink(path); put(tmp, "first");
+	ck(replace_file_behind(tmp, path) == 0 && has(path, "first") && files(aside) == 0, "a new file", 1);
 	/* No aside folder to be had, or on another mount: a plain rename. */
 	rmdir(aside); put(aside, "a file"); put(tmp, "new");
 	ck(replace_file_sync(tmp, path) == 0 && has(path, "new"), "a file where the folder goes", 0);

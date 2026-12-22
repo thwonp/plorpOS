@@ -13,7 +13,7 @@
  *
  *   1. path -> <card>/.plorpos-aside/<path, / as %2F>   the old one, aside
  *   2. tmp  -> path                                     the new one, in
- *   3. sync (replace_file_sync only), then unlink the aside
+ *   3. sync (not in replace_file), then unlink the aside
  *
  * A stop after 1 leaves no file at path, so replace_restore() runs at the start
  * of both programs, before anything looks for a save, and in the launcher after
@@ -27,8 +27,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -105,37 +107,45 @@ static inline int replace_lock(const char *root, bool make)
 	return -1;
 }
 
-/* Step 3, the new file being on the card. */
-static inline void replace_drop(const char *aside)
+/* The old file, set aside; path is "" when nothing was. Which file it is, for a
+ * later replacement may have put another one there. */
+typedef struct { char path[1600]; ino_t ino; off_t size; time_t mtime; } replace_old;
+
+/* Step 3, the new file being on the card. Does nothing when nothing was set aside. */
+static inline void replace_drop(const replace_old *old)
 {
 	char root[1600];
+	struct stat st;
 	int fd;
 
-	snprintf(root, sizeof root, "%s", aside);
+	if (!old->path[0]) return;
+	snprintf(root, sizeof root, "%s", old->path);
 	*strstr(root, REPLACE_DIR "/") = '\0';
 	if ((fd = replace_lock(root, false)) < 0) return;   /* the next start does it */
-	unlink(aside);
+	if (stat(old->path, &st) == 0 && st.st_ino == old->ino && st.st_size == old->size && st.st_mtime == old->mtime)
+		unlink(old->path);
 	close(fd);
 }
 
-/* Steps 1 and 2. 0 or -1 as rename; aside is "" when nothing was set aside. sure: the caller waits for the card. */
-static inline int replace_swap(const char *tmp, const char *path, char *aside, size_t n, bool sure)
+/* Steps 1 and 2. 0 or -1 as rename. sure: an aside still there waits for the card before it goes. */
+static inline int replace_swap(const char *tmp, const char *path, replace_old *old, bool sure)
 {
 	char root[1200];
+	struct stat st;
 	int e, fd;
 
-	aside[0] = '\0';
-	if (access(path, F_OK) != 0 || !replace_root(path, root, sizeof root) ||
-	    !replace_aside(root, path, aside, n) || (fd = replace_lock(root, true)) < 0) {
-		aside[0] = '\0';
+	old->path[0] = '\0';
+	if (stat(path, &st) != 0 || !replace_root(path, root, sizeof root) ||
+	    !replace_aside(root, path, old->path, sizeof old->path) || (fd = replace_lock(root, true)) < 0) {
+		old->path[0] = '\0';
 		return rename(tmp, path);
 	}
-	if (access(aside, F_OK) == 0) {      /* the last replacement's, not dropped yet */
-		if (sure) sync();            /* path on the card first; else as sure as a plain rename */
-		unlink(aside);
+	if (access(old->path, F_OK) == 0) {  /* the last replacement's, not dropped yet */
+		if (sure) sync();            /* path on the card first */
+		unlink(old->path);
 	}
-	if (rename(path, aside) != 0) {
-		aside[0] = '\0';
+	if (rename(path, old->path) != 0 || stat(old->path, &st) != 0) {
+		old->path[0] = '\0';
 		e = rename(tmp, path);
 		close(fd);
 		return e;
@@ -143,26 +153,65 @@ static inline int replace_swap(const char *tmp, const char *path, char *aside, s
 	REPLACE_STEP(1);
 	if (rename(tmp, path) != 0) {
 		e = errno;
-		rename(aside, path);
-		aside[0] = '\0';
+		rename(old->path, path);
+		old->path[0] = '\0';
 		close(fd);
 		errno = e;
 		return -1;
 	}
+	old->ino = st.st_ino;
+	old->size = st.st_size;
+	old->mtime = st.st_mtime;
 	REPLACE_STEP(2);
 	close(fd);
 	return 0;
 }
 
-/* Replaced, and on the card when it returns. */
+/* Replaced, and on the card when it returns, on every device. */
 static inline int replace_file_sync(const char *tmp, const char *path)
 {
-	char aside[1600];
+	replace_old old;
 
-	if (replace_swap(tmp, path, aside, sizeof aside, true) != 0) return -1;
+	if (replace_swap(tmp, path, &old, true) != 0) return -1;
 	sync();
 	REPLACE_STEP(3);
-	if (aside[0]) replace_drop(aside);
+	replace_drop(&old);
+	return 0;
+}
+
+/* The old one goes only once the new one is on the card; no sync where nothing was
+ * set aside, so a plain rename on every other device. replace_file_keep() waits for
+ * that; replace_file_behind() leaves it to a thread, or without one to the next start. */
+static inline int replace_file_keep(const char *tmp, const char *path)
+{
+	replace_old old;
+
+	if (replace_swap(tmp, path, &old, true) != 0) return -1;
+	if (old.path[0]) sync();
+	REPLACE_STEP(3);
+	replace_drop(&old);
+	return 0;
+}
+
+static inline void *replace_behind(void *old)
+{
+	sync();
+	REPLACE_STEP(3);
+	replace_drop(old);
+	free(old);
+	return NULL;
+}
+
+static inline int replace_file_behind(const char *tmp, const char *path)
+{
+	replace_old old, *own;
+	pthread_t t;
+
+	if (replace_swap(tmp, path, &old, true) != 0) return -1;
+	if (!old.path[0] || !(own = malloc(sizeof *own))) return 0;
+	*own = old;
+	if (pthread_create(&t, NULL, replace_behind, own) == 0) pthread_detach(t);
+	else free(own);
 	return 0;
 }
 
@@ -170,17 +219,18 @@ static inline int replace_file_sync(const char *tmp, const char *path)
  * leave the name on space already given back, as a rename does on any driver
  * that frees; this one's plain rename does not. Only for what is made again or
  * hardly matters: scan and server lists, fetched covers, screenshots,
- * downloads, the music queue, the active achievements. A state, a save or a
- * shrunk cover, which may be the player's own, takes replace_file_sync(). What
- * a player made (playlists, favorites, bookmarks, listening history, sign-ins,
+ * downloads, the music queue, the active achievements. A state or a save
+ * takes replace_file_sync(); a shrunk cover, which may be the player's own,
+ * replace_file_keep(); a file sent over Wi-Fi, replace_file_behind(). What a
+ * player made (playlists, favorites, bookmarks, listening history, sign-ins,
  * subscriptions), and boot.env, which the boot script sources, stay with
  * rename(): it leaks a cluster an edit, and is safe. */
 static inline int replace_file(const char *tmp, const char *path)
 {
-	char aside[1600];
+	replace_old old;
 
-	if (replace_swap(tmp, path, aside, sizeof aside, false) != 0) return -1;
-	if (aside[0]) replace_drop(aside);
+	if (replace_swap(tmp, path, &old, false) != 0) return -1;
+	replace_drop(&old);
 	return 0;
 }
 
