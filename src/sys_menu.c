@@ -270,7 +270,10 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	/* plorpos-bn9.13: MENU held - the switcher, Muse+ from anywhere, a game
 	 * included, or nothing. On a touch panel the edge swipes follow the two:
 	 * from the top as SELECT, from the bottom as the hold (plorpos-d98.21). */
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40) || defined(PLATFORM_ANDROID)   /* UI_TOUCH */
+#if defined(PLATFORM_ANDROID)
+	out[ST_SELECT]   = (menu_row){ "Select, 3-Finger Tap", sys_menu_sc_label(u->sc_select), true };
+	out[ST_HOLD]     = (menu_row){ "Menu Hold, Pinch In", sys_menu_sc_label(u->sc_hold), true };
+#elif defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
 	out[ST_SELECT]   = (menu_row){ "Select Shortcut (Top Swipe)", sys_menu_sc_label(u->sc_select), true };
 	out[ST_HOLD]     = (menu_row){ "Menu Hold (Bottom Swipe)", sys_menu_sc_label(u->sc_hold), true };
 #else

@@ -307,7 +307,7 @@ void touch_event(const SDL_Event *e, float w, float h)
 				touch.ct = plat_now_ms();
 			}
 #if defined(PLATFORM_ANDROID)
-		} else if (touch.most >= 3 || (touch.most == 2 && multi.strayed)) { }   /* pd_multi_step's */
+		} else if (touch.most >= 3 || (touch.most == 2 && (multi.strayed || now - touch.t0 > PD_TAP_MS))) { }   /* pd_multi_step's */
 #else
 		} else if (touch.most >= 3) touch_queue(IN_MENU, 1);
 #endif
