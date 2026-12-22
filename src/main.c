@@ -2918,6 +2918,20 @@ static void state_path(app *a, int s, const game_entry *g, char *out, size_t n)
 	slot_state_path(a, s, g, SLOT_AUTO, out, n);
 }
 
+/* The first of the player's slots with nothing in it: where Diatom puts the
+ * resume point when the game's save is newer (plorpos-lxzb.17). "" when all
+ * are taken - a slot the player filled is never given away. */
+static int g_older_slot;               /* the one offered at this launch, for the notice */
+static void older_slot_path(app *a, int s, const game_entry *g, char *out, size_t n)
+{
+	for (g_older_slot = 1; g_older_slot <= GM_SLOTS; g_older_slot++) {
+		slot_state_path(a, s, g, g_older_slot, out, n);
+		if (access(out, F_OK) != 0) return;
+	}
+	g_older_slot = 0;
+	out[0] = '\0';
+}
+
 /* The launcher owns the paths, so the launcher makes the directories - the
  * emulator writes where it is told and fails where it cannot. A missing mkdir
  * here once cost every preview on the card, silently, because writing to a
@@ -5402,12 +5416,26 @@ static void on_cheevo_unlocked(int id)
  * sentence was cut at 34 on the Zero 28's 640 px, and the 480 px portraits fit fewer. Diatom's NOTICE: a word for the player that is not an error. state_compat_failed: a state from another
  * version of the core did not load and was rolled back; the game goes on from its start. state_kept: the core refused the
  * state (a DS game's, after its BIOS files were added or removed), and the next save keeps it beside the new one
- * (plorpos-0spp.53). The same overlay as the others. Any other code is ignored. */
+ * (plorpos-0spp.53). save_newer: the game's save changed after the resume point was made (another device, a power loss),
+ * so the game started from the save and the point is in the slot offered at the launch; save_newer_kept: every slot was
+ * taken, so the next save sets it aside as .kept (plorpos-lxzb.17). The same overlay as the others. Any other code is
+ * ignored. */
 static void on_notice(const char *code)
 {
 	char p[CFG_STR * 2];
 
 	bool kept = !strcmp(code, "state_kept");
+	bool slot = !strcmp(code, "save_newer");
+	char body[32];
+
+	if (slot || !strcmp(code, "save_newer_kept")) {
+		if (slot) snprintf(body, sizeof body, "Old point in Slot %d", g_older_slot);   /* 20 at most, as above */
+		else      snprintf(body, sizeof body, "Old point set aside");
+		snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
+		if (notice_render("Started from newer save", body, p))
+			plat_resident_line("OVERLAY\tpath=%s\tms=4000", p);
+		return;
+	}
 
 	if (!kept && strcmp(code, "state_compat_failed")) return;
 	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
@@ -26108,7 +26136,7 @@ static void launch_one(app *a)
 	int o = shelf_owner(a, a->sys_cursor, v->cursor);
 	const system_cfg *s = &a->sys.systems[o];
 	char core[CFG_STR * 2], elf[CFG_STR * 2], rom[LIB_PATH * 2];
-	char st[LIB_PATH * 2], pv[LIB_PATH * 2], apv[LIB_PATH * 2];
+	char st[LIB_PATH * 2], pv[LIB_PATH * 2], apv[LIB_PATH * 2], older[LIB_PATH * 2];
 	/* Every launch, native ones too (PICO-8, Ports), which never reach
 	 * aout_before_launch: the game loads at its own governor. */
 	g_game_gov = game_gov(a, o, &v->list.items[v->cursor]);
@@ -26123,7 +26151,7 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[20 + 2 * PLAT_COREOPT_MAX + 10];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	char *argv[22 + 2 * PLAT_COREOPT_MAX + 10];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
 	                                * and --disc (plorpos-gkd.47) */
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
 	char discs[16] = "";
@@ -26250,6 +26278,7 @@ static void launch_one(app *a)
 	 * always comes up where it was left. */
 	t_a = plat_now_ms();
 	state_path(a, o, &v->list.items[v->cursor], st, sizeof st);
+	older_slot_path(a, o, &v->list.items[v->cursor], older, sizeof older);
 	/* The scratch, not the Auto card - see pause_preview_path. The card is
 	 * written from this only when the game actually ends, below. */
 	pause_preview_path(pv, sizeof pv);
@@ -26365,7 +26394,7 @@ static void launch_one(app *a)
 			.tag = s->tag, .core = core, .rom = rom,
 			/* Games Auto-Resume Off (plorpos-pyz.1): the Auto state is not
 			 * loaded, but still written on the way out, as always. */
-			.resume = gs_auto_resume() ? st : NULL, .exit_state = st,
+			.resume = gs_auto_resume() ? st : NULL, .older = older, .exit_state = st,
 			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
 			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL },
@@ -26675,7 +26704,10 @@ static void launch_one(app *a)
 		argv[n++] = (char *)"--system";          argv[n++] = bios;
 		argv[n++] = (char *)"--display";
 		argv[n++] = (char *)DMODES[game_dmode(a, o, &v->list.items[v->cursor])].name;
-		if (gs_auto_resume()) { argv[n++] = (char *)"--load-state"; argv[n++] = st; }
+		if (gs_auto_resume()) {
+			argv[n++] = (char *)"--load-state";  argv[n++] = st;
+			argv[n++] = (char *)"--older-state"; argv[n++] = older;
+		}
 		argv[n++] = (char *)"--state-on-exit";   argv[n++] = st;
 		if (disc >= 0) {
 			snprintf(discs, sizeof discs, "%d", disc);
