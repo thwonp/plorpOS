@@ -348,3 +348,18 @@ bool texload_ready(void)
 	SDL_UnlockMutex(g_lock);
 	return any;
 }
+
+bool texload_busy(void)
+{
+	bool any;
+
+	if (!g_thread[0]) return false;
+	SDL_LockMutex(g_lock);
+	any = g_rq_n > 0 || g_rs_n > 0;
+	for (int k = 0; k < NWORKERS; k++)
+		any = any || (g_cur_idx[k] >= 0 && g_cur_gen[k] == g_gen);
+	SDL_UnlockMutex(g_lock);
+	return any;
+}
+
+bool texload_on(void) { return g_thread[0] != NULL; }

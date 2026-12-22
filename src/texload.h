@@ -71,4 +71,11 @@ bool texload_take(int *sys, int *idx, SDL_Surface **surf);
  * press. This lets the loop notice there is something to install. */
 bool texload_ready(void);
 
+/* Whether anything is asked for, being decoded or waiting to be taken. False
+ * without a worker. */
+bool texload_busy(void);
+
+/* Whether there is a worker: without one an ask draws with the renderer. */
+bool texload_on(void);
+
 #endif

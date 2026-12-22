@@ -19,8 +19,11 @@
 #include <fcntl.h>
 #include <signal.h>
 #ifdef __linux__
+#include <linux/fb.h>
 #include <linux/input.h>
 #include <linux/rtc.h>
+#include <sys/eventfd.h>
+#include <sys/mman.h>
 #include <sys/ioctl.h>
 #endif
 #include <stdio.h>
@@ -791,6 +794,104 @@ static gesture swivel_in_game(bool *tap)
 }
 #endif
 
+#ifdef __linux__
+/* The child's end ends plat_run's wait: only keys did, so the way back to the
+ * list began with whatever was left of a 100 ms nap (plorpos-b94k.13). */
+static int chld_fd = -1;
+
+static void on_chld(int sig)
+{
+	int was = errno;
+	uint64_t one = 1;
+
+	(void)sig;
+	if (write(chld_fd, &one, sizeof one) < 0) { }
+	errno = was;
+}
+
+static void chld_watch(bool on)
+{
+	static struct sigaction before;
+	struct sigaction sa = { .sa_handler = on_chld, .sa_flags = SA_RESTART | SA_NOCLDSTOP };
+
+	if (chld_fd < 0 && (chld_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) < 0) return;
+	if (on) sigaction(SIGCHLD, &sa, &before);
+	else    sigaction(SIGCHLD, &before, NULL);
+}
+#endif
+
+#if defined(PLAT_STILL)
+static SDL_Surface *still;
+
+void plat_still_keep(SDL_Renderer *r)
+{
+	int w, h;
+
+	plat_still_drop();
+	if (SDL_GetRendererOutputSize(r, &w, &h) != 0) return;
+	still = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (still && SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_ARGB8888, still->pixels, still->pitch) != 0)
+		plat_still_drop();
+}
+
+/* As plat_present over a frozen child: ARGB8888 is fb0's own order, and the
+ * RG28XX's panel stands on its side. A new window clears its pages as it is
+ * made, two or three of them, so the picture goes on the fourth where fb0 has
+ * one (21 on the Brick), and on all of them where not. */
+bool plat_still_show(void)
+{
+#ifdef __linux__
+	struct fb_fix_screeninfo fix;
+	struct fb_var_screeninfo v;
+	uint8_t *fb = MAP_FAILED;
+	uint32_t page = 0, pages;
+	bool turned;
+	int fd = still ? open("/dev/fb0", O_RDWR | O_CLOEXEC) : -1;
+
+	if (fd < 0) return false;
+	if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0 || ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0) goto no;
+	turned = v.xres != v.yres && (int)v.yres == still->w && (int)v.xres == still->h;
+	if (v.bits_per_pixel != 32 || v.red.offset != 16 || v.green.offset != 8 || v.blue.offset != 0 ||
+	    v.xoffset != 0 || v.yres == 0 ||
+	    (!turned && ((int)v.xres != still->w || (int)v.yres != still->h))) goto no;
+	pages = fix.smem_len / (v.yres * fix.line_length);
+	if (pages > v.yres_virtual / v.yres) pages = v.yres_virtual / v.yres;
+	if (pages > 4) pages = 4;
+	if (pages == 4) page = 3;
+	fb = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (fb == MAP_FAILED) goto no;
+	for (; page < pages; page++) {
+		uint8_t *to = fb + (size_t)page * v.yres * fix.line_length;
+
+		for (int y = 0; y < still->h; y++) {
+			const uint32_t *s = (const uint32_t *)((uint8_t *)still->pixels + (size_t)y * (size_t)still->pitch);
+
+			if (!turned) { memcpy(to + (size_t)y * fix.line_length, s, (size_t)still->w * 4); continue; }
+			for (int x = 0; x < still->w; x++)
+				*(uint32_t *)(to + (size_t)(still->w - 1 - x) * fix.line_length + (size_t)y * 4) = s[x];
+		}
+	}
+	munmap(fb, fix.smem_len);
+	if (pages == 4) v.yoffset = 3 * v.yres;
+#if !defined(PLATFORM_ZERO28)                /* its panel shows a copy made on a pan */
+	if (pages == 4)
+#endif
+		ioctl(fd, FBIOPAN_DISPLAY, &v);
+	close(fd);
+	return true;
+no:
+	close(fd);
+#endif
+	return false;
+}
+
+void plat_still_drop(void)
+{
+	SDL_FreeSurface(still);
+	still = NULL;
+}
+#endif
+
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
              run_menu_fn on_menu, run_tick_fn on_tick, void *ctx)
 {
@@ -803,8 +904,11 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	if (!env) return -1;
 	run_power_pressed = false;
 	run_asleep_ms = 0;
+#ifdef __linux__
+	chld_watch(true);
+#endif
 	pid = run_fork(argv, env, workdir);
-	if (pid < 0) { free(env); return -1; }
+	if (pid < 0) goto out;
 	g_run_pid = pid;
 #ifdef __linux__
 	/* Power as in a resident game: a tap sleeps with the child frozen and
@@ -823,8 +927,8 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	int fd_menu = on_menu ? menu_key(&menu_code) : -1;
 	int fd_lv = levels_fd();
 	int fd_ges = on_menu ? gesture_fd() : -1;
-	struct pollfd pfd[4] = { { fd_power, POLLIN, 0 }, { fd_menu, POLLIN, 0 },
-	                         { fd_lv, POLLIN, 0 }, { fd_ges, POLLIN, 0 } };
+	struct pollfd pfd[5] = { { fd_power, POLLIN, 0 }, { fd_menu, POLLIN, 0 },
+	                         { fd_lv, POLLIN, 0 }, { fd_ges, POLLIN, 0 }, { chld_fd, POLLIN, 0 } };
 	if (fd_ges >= 0) gesture_read();          /* touches from before the run */
 	while (fd_power >= 0 && read(fd_power, &ev, sizeof ev) == (ssize_t)sizeof ev)
 		; /* drain stale events */
@@ -855,8 +959,12 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	for (;;) {
 		pid_t r = waitpid(pid, &status, WNOHANG);
 		if (r == pid) break;
-		if (r < 0) { free(env); return -1; }
-		poll(pfd, 4, lv_hold_wait(&hold));
+		if (r < 0) { pid = -1; goto out; }
+		if (poll(pfd, 5, lv_hold_wait(&hold)) > 0 && pfd[4].revents) {
+			uint64_t n;
+
+			if (read(chld_fd, &n, sizeof n) == (ssize_t)sizeof n) continue;
+		}
 		bool quit = false, menu = false;
 		gesture swipe = fd_ges >= 0 ? gesture_read() : GESTURE_NONE;
 #if defined(PLATFORM_ROTATE)
@@ -1097,7 +1205,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			}
 			else if (c == RUN_RESET) {
 				run_end(pid);
-				if ((pid = run_fork(argv, env, workdir)) < 0) { free(env); return -1; }
+				if ((pid = run_fork(argv, env, workdir)) < 0) goto out;
 			} else quit = true;
 		}
 		/* The launcher itself told to quit: the child goes the same way, or
@@ -1129,11 +1237,15 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	kill(-pid, SIGKILL);   /* anything of it the script left behind */
 #else
 	(void)on_menu; (void)on_tick; (void)ctx;
-	if (waitpid(pid, &status, 0) < 0) { free(env); return -1; }
+	if (waitpid(pid, &status, 0) < 0) pid = -1;
+#endif
+out:
+#ifdef __linux__
+	chld_watch(false);
 #endif
 	g_run_pid = -1;
 	free(env);
-	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	return pid > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
 /* Start a child that outlives this process. Double-forked, so the middle
@@ -1280,7 +1392,11 @@ static char *dline(int timeout_ms)
 		{
 			struct pollfd pp[2] = { p, { d_wake_fd, POLLIN, 0 } };
 
-			if (poll(pp, 2, left > 0 ? left : 0) <= 0) return NULL;
+			int r = poll(pp, 2, left > 0 ? left : 0);
+
+			/* A child's end during plat_run (on_chld) is no silence. */
+			if (r < 0 && errno == EINTR && !g_terminating) continue;
+			if (r <= 0) return NULL;
 			if (!(pp[0].revents & (POLLIN | POLLHUP | POLLERR))) return NULL;
 		}
 		n = read(dsock, dbuf + dused, sizeof dbuf - dused);

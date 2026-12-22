@@ -25344,6 +25344,32 @@ static bool alone_tick(void *ctx) { (void)ctx; plat_rgds_alone_tick(); return fa
 #define ALONE_TICK NULL
 #endif
 
+#if defined(PLAT_STILL)
+/* The list as it was left is on the glass (plat_still_show): nothing black goes
+ * over it before the list is drawn again. */
+static bool g_still_up;
+
+/* Not when the list is not what comes next. */
+static bool still_wanted(const app *a)
+{
+	return a->running && !want_quit && !plat_run_power_pressed() && !a->to_splore &&
+	       !g_switch_tag[0] && !g_sw_shelf && !g_go_switcher && access(TORTOS_POWEROFF_FLAG, F_OK) != 0;
+}
+
+/* The art the still shows, in before the first real frame, or the list would
+ * blink empty under it. Asked for before the window was made, so mostly done. */
+static void still_settle(app *a)
+{
+	unsigned t0 = plat_now_ms();
+
+	draw_shelf(a);                       /* asks for the rest */
+	while (texload_busy() && plat_now_ms() - t0 < 200) {
+		if (texload_ready()) texload_drain(a);
+		else SDL_Delay(2);
+	}
+}
+#endif
+
 static int run_alone(app *a, char *const argv[], run_menu_fn on_menu,
                      run_tick_fn on_tick)
 {
@@ -25365,18 +25391,38 @@ static int run_alone(app *a, char *const argv[], run_menu_fn on_menu,
 	plat_window_show(true);
 	if (!plat_input_init()) { a->running = false; return rc; }
 #else
+#if defined(PLAT_STILL)
+	draw_shelf(a);
+	draw_chrome(a->r);
+	plat_still_keep(a->r);
+#endif
 	free_all_textures(a);
 	ui_quit();
 	plat_input_quit();
 	plat_video_quit();
 
 	rc = plat_run(argv, child_env, P_ROOT, on_menu, on_tick, a);
+#if defined(PLAT_STILL)
+	g_still_up = still_wanted(a) && plat_still_show();
+	if (!g_still_up) plat_still_drop();
+	/* Decoded while the window is made. Video asks for its poster itself. */
+	if (g_still_up && !g_shelf_under && texload_on()) {
+		prime_sys_window(a);
+		prime_window(a, a->sys_cursor);
+	}
+#endif
 	sleep_timer_game(false);
 
 	if (!plat_video_init() || !plat_input_init()) { a->running = false; return rc; }
+#if defined(PLAT_STILL)
+	plat_still_drop();
+#endif
 	a->r = plat_renderer();
 	ui_init(a->r, P_FONT);
 	a->menu_w = 0;   /* fonts reopened: remeasure the panel */
+#endif
+#if defined(PLAT_STILL)
+	if (g_still_up) still_settle(a);
 #endif
 	prime_sys_window(a);
 	prime_window(a, a->sys_cursor);
@@ -26152,6 +26198,9 @@ static void launch_one(app *a)
 
 	if (v->list.count == 0) return;
 	g_sess.fill = g_sess.shader = g_sess.pal = -1;   /* a new session (plorpos-bn9.4) */
+#if defined(PLAT_STILL)
+	g_still_up = false;                  /* a video's, long drawn over */
+#endif
 
 	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, shelf_core(a, o, v->list.items[v->cursor].file));
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
@@ -26705,7 +26754,10 @@ static void launch_one(app *a)
 	 * was a frame of flash before the shelf (plorpos-3yv.115). After a port
 	 * or a fallback game the window is new and its first frame is the shelf
 	 * anyway. */
-#if !defined(PLATFORM_ROTATE)
+#if defined(PLAT_STILL)
+	if (!g_still_up) present_black(a);
+	g_still_up = false;
+#elif !defined(PLATFORM_ROTATE)
 	present_black(a);
 #endif
 
