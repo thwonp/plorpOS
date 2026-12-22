@@ -11,6 +11,7 @@ typedef struct {
 	const char *title, *subtitle;      /* any may be NULL */
 	bool has_next;
 	const char *sink, *ca, *alang, *slang, *status;
+	int turn;                          /* vp_turn: 0 upright, 1 left, 2 right */
 } vr_session;
 
 /* 0600, and new: a file or link already there is removed, never written
@@ -22,6 +23,8 @@ typedef struct {
 	vr_state state;
 	long at_ms, len_ms;
 	bool next, gone;
+	int turn;
+	long idle_ms;                      /* paused, and no button for this long */
 	char why[160], alang[32], slang[32];
 } vr_status;
 

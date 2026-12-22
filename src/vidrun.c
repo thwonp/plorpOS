@@ -37,6 +37,7 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 	put(f, "ca", s->ca);
 	put(f, "alang", s->alang);
 	put(f, "slang", s->slang);
+	fprintf(f, "turn=%d\n", s->turn);
 	put(f, "status", s->status);
 	ok = !ferror(f);
 	if (fclose(f) != 0) ok = false;
@@ -67,6 +68,8 @@ bool vr_read(const char *path, vr_status *out)
 		else if (!strcmp(l, "len_ms"))   st.len_ms = atol(v);
 		else if (!strcmp(l, "next"))     st.next = atoi(v) != 0;
 		else if (!strcmp(l, "gone"))     st.gone = atoi(v) != 0;
+		else if (!strcmp(l, "turn"))     st.turn = atoi(v);
+		else if (!strcmp(l, "idle_ms"))  st.idle_ms = atol(v);
 		else if (!strcmp(l, "why"))      snprintf(st.why, sizeof st.why, "%.159s", v);
 		else if (!strcmp(l, "alang"))    snprintf(st.alang, sizeof st.alang, "%.31s", v);
 		else if (!strcmp(l, "slang"))    snprintf(st.slang, sizeof st.slang, "%.31s", v);
@@ -75,6 +78,7 @@ bool vr_read(const char *path, vr_status *out)
 	if (st.state == VPL_NONE) return false;
 	if (st.at_ms < 0) st.at_ms = 0;
 	if (st.len_ms < 0) st.len_ms = 0;
+	if (st.turn < 0 || st.turn > 2) st.turn = 0;
 	*out = st;
 	return true;
 }

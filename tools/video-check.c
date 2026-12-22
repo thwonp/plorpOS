@@ -31,7 +31,7 @@ static void session(void)
 	static vid_play p = { .proxy = "http://127.0.0.1:1055", .sub = "/mnt/x/Film = 1.srt", .sub_on = true,
 	                      .start_ms = 61500, .dur_ms = 7200000, .converted = true };
 	vr_session v = { .title = "A=B\nurl=http://evil", .subtitle = NULL, .has_next = true, .sink = "",
-	                 .ca = "/c.pem", .alang = "en", .slang = "off", .status = "/tmp/st" };
+	                 .ca = "/c.pem", .alang = "en", .slang = "off", .status = "/tmp/st", .turn = 2 };
 	static vp_session s;
 	static char big[6000];
 
@@ -44,10 +44,12 @@ static void session(void)
 	OK(!strcmp(s.sub, p.sub) && s.sub_on, "sub [%s] %d", s.sub, s.sub_on);
 	OK(s.start_ms == 61500 && s.dur_ms == 7200000 && s.converted && s.has_next, "numbers");
 	OK(!s.subtitle[0] && !s.sink[0] && !strcmp(s.ca, "/c.pem") && !strcmp(s.alang, "en") &&
-	   !strcmp(s.slang, "off") && !strcmp(s.status, "/tmp/st"), "the rest");
+	   !strcmp(s.slang, "off") && !strcmp(s.status, "/tmp/st") && s.turn == VP_RIGHT, "the rest");
 
 	put("title=x\nstart_ms=-5\n");
 	OK(!vp_session_read(path, &s) && s.start_ms == 0, "no url, but taken");
+	put("url=/a.mkv\nturn=7\n");
+	OK(vp_session_read(path, &s) && s.turn == VP_UPRIGHT, "turned %d", s.turn);
 	put("junk\nurl=/a.mkv\r\nnew_key=1\n");
 	OK(vp_session_read(path, &s) && !strcmp(s.url, "/a.mkv") && !s.sub_on, "old session [%s]", s.url);
 	snprintf(big, sizeof big, "url=%05000d\n", 1);
@@ -64,15 +66,30 @@ static void status(void)
 	struct stat sb;
 
 	for (size_t i = 0; i < sizeof st / sizeof *st; i++) {
-		vp_status w = { st[i].a, 1234, 99999, vp_err_text(VP_E_CERT), true, "jpn", "off", i % 2 };
+		vp_status w = { st[i].a, 1234, 99999, vp_err_text(VP_E_CERT), true, "jpn", "off", i % 2, VP_LEFT, 61000 };
 		vr_status r = { 0 };
 
 		OK(vp_status_write(path, &w) && vr_read(path, &r), "status %zu", i);
 		OK(r.state == st[i].b && r.at_ms == 1234 && r.len_ms == 99999 && r.next && r.gone == w.gone &&
-		   !strcmp(r.why, w.why) && !strcmp(r.alang, "jpn") && !strcmp(r.slang, "off"), "status %zu read back", i);
+		   !strcmp(r.why, w.why) && !strcmp(r.alang, "jpn") && !strcmp(r.slang, "off") && r.turn == VP_LEFT && r.idle_ms == 61000, "status %zu read back", i);
 	}
 	OK(stat(path, &sb) == 0 && (sb.st_mode & 0777) == 0600, "status mode");
 	OK(!vp_status_write("", &(vp_status){ 0 }), "no status path");
+}
+
+/* The picture on its side, and subtitles under an upright one. */
+static void turned(void)
+{
+	static const in_button dev[] = { IN_UP, IN_RIGHT, IN_DOWN, IN_LEFT };
+	static const in_button l[] = { IN_RIGHT, IN_DOWN, IN_LEFT, IN_UP }, r[] = { IN_LEFT, IN_UP, IN_RIGHT, IN_DOWN };
+
+	for (int i = 0; i < 4; i++) {
+		OK(vp_turned(dev[i], VP_LEFT) == l[i] && vp_turned(dev[i], VP_RIGHT) == r[i], "d-pad %d", i);
+		OK(vp_turned(dev[i], VP_UPRIGHT) == dev[i], "d-pad upright %d", i);
+	}
+	OK(vp_turned(IN_ACCEPT, VP_LEFT) == IN_ACCEPT && vp_turned(IN_L1, VP_RIGHT) == IN_L1, "other buttons");
+	OK(vp_sub_pos(800, 265) == 82 && vp_sub_pos(800, 0) == 100 && vp_sub_pos(800, 60) == 100 && vp_sub_pos(0, 5) == 100,
+	   "subtitles at %d", vp_sub_pos(800, 265));
 }
 
 static void words(void)
@@ -155,7 +172,7 @@ int main(void)
 {
 	if (!mkdtemp(dir)) { perror(dir); return 1; }
 	snprintf(path, sizeof path, "%s/f", dir);
-	session(); status(); words(); places(); sound(); display();
+	session(); status(); turned(); words(); places(); sound(); display();
 	fails += play_check(&runs);
 	unlink(path);
 	rmdir(dir);

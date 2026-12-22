@@ -190,6 +190,8 @@ SDL_GLContext SDL_GL_CreateContext(SDL_Window *w) { (void)w; return (SDL_GLConte
 void SDL_GL_DeleteContext(SDL_GLContext g) { (void)g; }
 int SDL_GL_SetSwapInterval(int i) { (void)i; return 0; }
 void SDL_GL_GetDrawableSize(SDL_Window *w, int *x, int *y) { (void)w; *x = 640; *y = 480; }
+unsigned vp_turn_begin(int w, int h) { (void)w; (void)h; return 1; }
+void vp_turn_end(int w, int h, vp_turn t) { (void)w; (void)h; (void)t; }
 void SDL_GL_SwapWindow(SDL_Window *w) { (void)w; }
 void *SDL_GL_GetProcAddress(const char *n) { (void)n; return NULL; }
 SDL_bool SDL_GL_ExtensionSupported(const char *n) { (void)n; return SDL_TRUE; }

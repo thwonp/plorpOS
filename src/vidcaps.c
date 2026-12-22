@@ -108,6 +108,7 @@ static const struct { int w, h, kbps; } SIZES[VCQ_COUNT] = {
 	[VCQ_480]  = { 854, 480, 2000 },    [VCQ_LOW] = { 640, 360, 800 },
 };
 static volatile int g_convert, g_quality;
+static volatile bool g_turned;
 
 bool vid_quality_ok(int q) { return q >= 0 && q < VCQ_COUNT && SIZES[q].h <= H264; }
 
@@ -117,6 +118,8 @@ void vid_caps_choose(vid_convert cv, vid_quality q)
 	g_quality = vid_quality_ok(q) ? q : VCQ_SCREEN;
 }
 
+void vid_caps_turned(bool on) { g_turned = on; }
+
 /* A copy a thread: the servers' workers ask too. */
 const vid_caps_t *vid_caps_device(void)
 {
@@ -124,7 +127,9 @@ const vid_caps_t *vid_caps_device(void)
 	int w = plat_panel_w, h = plat_panel_h, q = g_quality;
 
 	/* A film lies on its side: the Zero 40's upright panel plays it across
-	 * its width, so that is the box a conversion is made for. */
+	 * its width, so that is the box a conversion is made for - or its length,
+	 * turned. */
+	if (h > w && g_turned) { int t = w; w = h; h = t; }
 	if (h > w) h = w * 9 / 16;
 	c.w = w & ~1;
 	c.h = h & ~1;

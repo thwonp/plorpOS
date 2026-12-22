@@ -18,6 +18,7 @@
  *   sink=               ALSA device, "" the default
  *   ca=                 certificate bundle
  *   alang=  slang=      preferred languages, "" none; slang "off": no subtitles
+ *   turn=0|1|2          an upright panel: the picture turned left, right (vp_turn)
  *   status=             where the player writes its own file
  *
  * The player's status file, replaced whole by rename once a second and at
@@ -27,7 +28,8 @@
  *   at_ms=  len_ms=
  *   why=                failed: one short sentence, no address in it
  *   next=0|1            left through Next Episode
- *   alang=  slang=      as last chosen, to be kept
+ *   alang=  slang=  turn=   as last chosen, to be kept
+ *   idle_ms=            paused, and no button for this long
  *   gone=0|1            failed: `url` is of no more use, as a conversion's after
  *                       a sleep. The launcher asks for a new one, from at_ms
  *

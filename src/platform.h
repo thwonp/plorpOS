@@ -651,6 +651,9 @@ bool plat_usb_host(void);
  * itself already makes. */
 typedef enum { PWR_NONE, PWR_SLEEP, PWR_POWEROFF } pwr_action;
 pwr_action plat_power_tap_or_hold(bool down);
+/* From plat_run's on_tick: the child sleeps, or ends and powers off, as at a POWER tap or
+ * hold. For an idle clock of the caller's. */
+void plat_run_idle(pwr_action what);
 
 /* True once, when the RES_PAUSED plat_resident_wait just returned answers a
  * mid-game tap's PAUSE: launch() sleeps and RESUMEs rather than opening the

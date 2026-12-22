@@ -41,7 +41,8 @@ static struct {
 	vid_state st;
 	int convert, quality;
 	char slang[32], alang[32];
-	bool autonext;
+	bool autonext, sleep;
+	int turn;                        /* vr_session's */
 } V;
 
 static const vid_src *vid_src_of(vm_src s)
@@ -90,6 +91,9 @@ static void vid_settings_load(void)
 	if (!vid_quality_ok(V.quality)) V.quality = VCQ_SCREEN;
 	vid_caps_choose(V.convert, V.quality);
 	V.autonext = db_get_int(db_dev(), "vid.autonext", 1) != 0;
+	V.sleep = db_get_int(db_dev(), "vid.pausesleep", 0) != 0;
+	V.turn = db_get_int(db_dev(), "vid.turn", 0);
+	vid_caps_turned(V.turn != 0);
 	db_get_str(db_dev(), "vid.slang", V.slang, sizeof V.slang, "");
 	db_get_str(db_dev(), "vid.alang", V.alang, sizeof V.alang, "");
 }
@@ -497,6 +501,7 @@ static int vid_set_build(void *ctx, menu_row *rows, int max, const char **headin
 	c->u.slang = V.slang;
 	c->u.alang = V.alang;
 	c->u.autonext = V.autonext;
+	c->u.sleep = V.sleep;
 	if (!s->dl_status || !s->dl_status(c->u.dl, sizeof c->u.dl)) c->u.dl[0] = '\0';
 	return vm_set_build(&c->u, rows, c->ids, cap, heading);
 }
@@ -521,6 +526,10 @@ static menu_result vid_set_key(app *a, void *ctx, in_button key, int sel)
 	case VMS_AUTONEXT:
 		V.autonext = !V.autonext;
 		db_set_int(db_dev(), "vid.autonext", V.autonext);
+		return MENU_STAY;
+	case VMS_SLEEP:
+		V.sleep = !V.sleep;
+		db_set_int(db_dev(), "vid.pausesleep", V.sleep);
 		return MENU_STAY;
 	default: break;
 	}
@@ -574,6 +583,7 @@ static struct {
 	bool any, quit;                  /* a status was read; the menu over it ended it */
 	vr_state told;
 	unsigned told_at;
+	unsigned slept, idle_from;       /* plat_run_asleep_ms, and since when it stands */
 } VR;
 
 static void vid_report(void)
@@ -593,6 +603,24 @@ static void vid_report(void)
 	if (VR.also) VR.also->report(&VR.also_it, &VR.p, paused, VR.st.at_ms, len);
 }
 
+/* Paused and left alone for as long as a menu would be (plorpos-b94k.10): the
+ * same clock, held by the same charger. The player counts from the last button;
+ * what it said before a sleep or a menu over it does not count again. */
+static void vid_idle(const app *a)
+{
+	unsigned now = plat_now_ms(), ms = (unsigned)(a->auto_off ? a->auto_off : a->auto_poweroff) * 1000u;
+
+	if (plat_run_asleep_ms() != VR.slept || keep_awake()) {
+		VR.slept = plat_run_asleep_ms();
+		VR.idle_from = now;
+	}
+	if (!V.sleep || !ms || musec_playing() || VR.st.state != VPL_PAUSED) return;
+	if (VR.st.idle_ms < (long)ms || now - VR.idle_from < ms) return;
+	fprintf(stderr, "power: paused video idle\n");
+	VR.idle_from = now;
+	plat_run_idle(a->auto_off ? PWR_SLEEP : PWR_POWEROFF);
+}
+
 /* native_tick's work for a video. Muse is paused by the launch, so the volume
  * keys' holds are the player's volume and nothing of Muse's, unless it was
  * started again over the video. */
@@ -605,7 +633,6 @@ static bool vid_tick(void *ctx)
 	aout_state s = aout_now();
 	const char *out = aout_device(&s);
 
-	(void)ctx;
 	muse_poll();
 	cpu_gov_follow(true);                /* a menu over it sets the shelf's, Muse's powersave */
 #if defined(PLATFORM_RGDS)
@@ -623,6 +650,7 @@ static bool vid_tick(void *ctx)
 	bt_volume_follow(aout_named(&s) ? out : "", false);
 #endif
 	vid_report();
+	if (ctx) vid_idle(ctx);
 	vid_tick_all();
 	return musec_playing();
 }
@@ -635,6 +663,7 @@ static run_choice vid_on_menu(void *ctx)
 	vid_report();
 	c = native_menu(ctx);
 	if (c == RUN_QUIT) VR.quit = true;
+	VR.idle_from = plat_now_ms();
 	return c == RUN_RESET ? RUN_CONTINUE : c;
 }
 
@@ -712,6 +741,7 @@ static int vid_run(app *a, bool has_next)
 	ses.ca = ca;
 	ses.alang = V.alang;
 	ses.slang = V.slang;
+	ses.turn = V.turn;
 	ses.status = VID_STATUS;
 	unlink(VID_STATUS);
 	vid_quiet_muse();
@@ -733,6 +763,8 @@ static int vid_run(app *a, bool has_next)
 	a->pico8_splore = false;
 	gesture_tight(false);                /* a DS game before it leaves the edges narrow */
 	plat_run_own_menu();
+	VR.slept = 0;
+	VR.idle_from = plat_now_ms();
 	rc = run_alone(a, argv, vid_on_menu, vid_tick);
 	a->in_video = false;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
@@ -740,6 +772,11 @@ static int vid_run(app *a, bool has_next)
 #endif
 	cpu_gov_follow(false);
 	if (vr_read(VID_STATUS, &VR.st)) VR.any = true;
+	if (VR.any && VR.st.turn != V.turn) {
+		V.turn = VR.st.turn;
+		vid_caps_turned(V.turn != 0);
+		db_set_int(db_dev(), "vid.turn", V.turn);
+	}
 	unlink(VID_STATUS);
 	unlink(VID_SESSION);                 /* a player that never started left it */
 	return rc;

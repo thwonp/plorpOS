@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "../platform.h"
+
 /* The video player's own parts (plorpos-b94k.2). session.h has what it shares
  * with the launcher. session.c and osd.c touch neither mpv nor SDL, so
  * tools/video-check.c can test them. */
@@ -16,12 +18,21 @@ typedef struct {
 	char proxy[160], title[256], subtitle[256];
 	char sink[160], ca[512], alang[64], slang[64], status[256];
 	long start_ms, dur_ms;
+	int turn;                    /* vp_turn */
 	char sub[300];               /* a subtitle file to go with it */
 	bool converted, has_next, sub_on;
 } vp_session;
 
 /* Reads the file and unlinks it, whether or not it was any good. */
 bool vp_session_read(const char *path, vp_session *s);
+
+/* On an upright panel: which way the picture's top points. */
+typedef enum { VP_UPRIGHT, VP_LEFT, VP_RIGHT, VP_TURNS } vp_turn;
+/* The d-pad of a device held that way. */
+in_button vp_turned(in_button b, vp_turn t);
+/* mpv's sub-pos on an upright panel `h` high whose picture ends `below` over
+ * its foot: two lines right under the picture, where there is room. */
+int vp_sub_pos(int h, int below);
 
 typedef enum { VP_LOADING, VP_PLAYING, VP_PAUSED, VP_ENDED, VP_FAILED } vp_state;
 
@@ -32,6 +43,8 @@ typedef struct {
 	bool next;
 	char alang[64], slang[64];
 	bool gone;                   /* failed: the server no longer has what `url` names */
+	int turn;
+	long idle_ms;                /* paused, and no button for this long */
 } vp_status;
 
 bool vp_status_write(const char *path, const vp_status *s);
@@ -55,6 +68,13 @@ bool vp_cut_short(long at, long len);
 void vp_time(char *out, size_t n, long ms);     /* 4:07, 1:02:03 */
 const char *vp_lang_name(const char *code);     /* "eng" -> "English"; NULL unknown */
 bool vp_same_lang(const char *a, const char *b);   /* "en" and "eng" are */
+
+/* ---- turn.c: the picture on its side ---- */
+
+/* The framebuffer to draw a w x h picture into. */
+unsigned vp_turn_begin(int w, int h);
+/* That picture onto the window, w x h, turned. */
+void vp_turn_end(int w, int h, vp_turn t);
 
 /* ---- osd.c ---- */
 

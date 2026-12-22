@@ -917,7 +917,7 @@ capture's. The GKD and the RG Rotate show all 60.
 | **B** | up a level, then out |
 | **L2 / R2** | tabs: Continue Watching, Movies, TV Shows, Downloads (servers only) |
 | **L1 / R1** | a screen up or down |
-| **MENU** | Source, Subtitles, Audio, Autoplay Next, Sign In; on a server, the two rows below too |
+| **MENU** | Source, Subtitles, Audio, Autoplay Next, Sleep When Paused, Sign In; on a server, the two rows below too |
 
 While a video plays:
 
@@ -929,8 +929,15 @@ While a video plays:
 | **Up / Down** | next / previous chapter; without chapters, 1 minute on or back |
 | **X** | next subtitles, or off (a converted video has the ones it was started with) |
 | **Y** | next audio track |
-| **MENU** | Audio, Subtitles, Subtitle Delay, Aspect, Next Episode, Start Over, Quit |
+| **MENU** | Audio, Subtitles, Subtitle Delay, Aspect, Rotate (Zero 40), Next Episode, Start Over, Quit |
 | **B** | hides the bar; again, back to the list. The place is kept |
+
+**Rotate** turns the picture on the Zero 40, to fill its tall screen: `Left` or
+`Right` is where the top of the picture goes. The D-pad turns with it, and the
+choice is kept.
+
+**Sleep When Paused** (off by default) lets a paused video sleep, or power off,
+after the time set for the rest of plorpOS. On the charger it stays on.
 
 ### Conversion
 

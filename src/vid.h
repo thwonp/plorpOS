@@ -66,6 +66,7 @@ typedef enum { VCV_NEEDED, VCV_ALWAYS, VCV_NEVER, VCV_COUNT } vid_convert;
 typedef enum { VCQ_SCREEN, VCQ_1080, VCQ_720, VCQ_480, VCQ_LOW, VCQ_COUNT } vid_quality;
 bool vid_quality_ok(int q);                /* one this device can play */
 void vid_caps_choose(vid_convert cv, vid_quality q);   /* from the main thread */
+void vid_caps_turned(bool on);     /* an upright panel plays films along its length */
 
 /* One play, ready for the player. Holds a secret (url): never logged. */
 typedef struct {

@@ -884,6 +884,9 @@ void plat_still_drop(void)
 }
 #endif
 
+static pwr_action run_idle;
+void plat_run_idle(pwr_action what) { run_idle = what; }
+
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
              run_menu_fn on_menu, run_tick_fn on_tick, void *ctx)
 {
@@ -894,6 +897,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	run_own_menu = own_menu_next;
 	own_menu_next = false;
 	if (!env) return -1;
+	run_idle = PWR_NONE;
 	run_power_pressed = false;
 	run_asleep_ms = 0;
 #ifdef __linux__
@@ -1042,6 +1046,9 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 #endif
 		if (!term_at) {
 			pwr_action pa = plat_power_tap_or_hold(pwr_down);
+
+			if (pa == PWR_NONE) pa = run_idle;
+			run_idle = PWR_NONE;
 
 #if defined(PLATFORM_ROTATE)
 			if (dark && sw_wake && pa == PWR_NONE) pa = PWR_SLEEP;   /* the wake below */

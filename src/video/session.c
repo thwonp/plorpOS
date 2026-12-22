@@ -47,6 +47,7 @@ bool vp_session_read(const char *path, vp_session *s)
 		else if (!strcmp(line, "status")) copy(s->status, sizeof s->status, v);
 		else if (!strcmp(line, "start_ms")) s->start_ms = atol(v);
 		else if (!strcmp(line, "dur_ms")) s->dur_ms = atol(v);
+		else if (!strcmp(line, "turn")) s->turn = atoi(v);
 		else if (!strcmp(line, "converted")) s->converted = atoi(v) != 0;
 		else if (!strcmp(line, "sub")) copy(s->sub, sizeof s->sub, v);
 		else if (!strcmp(line, "sub_on")) s->sub_on = atoi(v) != 0;
@@ -57,6 +58,7 @@ bool vp_session_read(const char *path, vp_session *s)
 	fclose(f);
 	if (s->start_ms < 0) s->start_ms = 0;
 	if (s->dur_ms < 0) s->dur_ms = 0;
+	if (s->turn < 0 || s->turn >= VP_TURNS) s->turn = VP_UPRIGHT;
 	return s->url[0] && !long_url;
 }
 
@@ -71,11 +73,29 @@ bool vp_status_write(const char *path, const vp_status *s)
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)) < 0) return false;
 	if (!(f = fdopen(fd, "w"))) { close(fd); return false; }
-	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\n",
+	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\n",
 	        names[s->state], s->at_ms, s->len_ms, s->why ? s->why : "", s->next,
-	        s->alang, s->slang, s->gone);
+	        s->alang, s->slang, s->gone, s->turn, s->idle_ms);
 	if (fclose(f) != 0) return false;
 	return rename(tmp, path) == 0;
+}
+
+in_button vp_turned(in_button b, vp_turn t)
+{
+	static const in_button at[] = { IN_UP, IN_RIGHT, IN_DOWN, IN_LEFT };   /* clockwise */
+
+	for (int i = 0; t != VP_UPRIGHT && i < 4; i++)
+		if (at[i] == b) return at[(i + (t == VP_LEFT ? 1 : 3)) % 4];
+	return b;
+}
+
+int vp_sub_pos(int h, int below)
+{
+	/* Two lines and mpv's margin under them, in hundredths of the height, at
+	 * sub-font-size 46 of 720 and the sub-scale of an upright panel. */
+	int pos = h > 0 && below > 0 ? 100 - below * 100 / h + 15 : 100;
+
+	return pos > 100 ? 100 : pos;
 }
 
 bool vp_remote(const char *url)

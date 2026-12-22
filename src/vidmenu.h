@@ -34,7 +34,7 @@ typedef struct {
 int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, const char **heading);
 
 /* Video's own menu (MENU). */
-typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_CONVERT, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
+typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_CONVERT, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_SLEEP, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
 typedef struct {
 	vm_src src;
 	bool narrow;                       /* an upright panel: short labels */
@@ -43,6 +43,7 @@ typedef struct {
 	int convert, quality;              /* vid_convert, vid_quality */
 	const char *slang, *alang;         /* "" the file's own, "off" none */
 	bool autonext;
+	bool sleep;                        /* paused, it sleeps as a menu does */
 	char dl[96];                       /* downloads under way, "" none */
 } vm_set_ui;
 int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading);

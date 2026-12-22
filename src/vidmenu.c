@@ -189,6 +189,7 @@ int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const c
 	ROW(VMS_SUBS, "Subtitles", !strcmp(u->slang, "off") ? "Off" : !u->slang[0] ? "Automatic" : vm_lang_name(u->slang));
 	ROW(VMS_AUDIO, "Audio", !u->alang[0] ? "Automatic" : vm_lang_name(u->alang));
 	ROW(VMS_AUTONEXT, "Autoplay Next", u->autonext ? "on" : "off");
+	ROW(VMS_SLEEP, u->narrow ? "Paused Sleep" : "Sleep When Paused", u->sleep ? "on" : "off");
 	if (server) ROW(VMS_ACCOUNT, u->signed_in ? "Sign Out" : "Sign In", NULL);
 	if (u->dl[0] && n + 2 <= max) {
 		ids[n] = VMS_COUNT; rows[n++] = MENU_RULE;

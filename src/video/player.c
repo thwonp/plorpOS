@@ -53,6 +53,8 @@ static mpv_render_context *rctx;
 static int wake_fd = -1;
 static atomic_bool leaving;            /* control -> window: close */
 static atomic_int exit_code;
+static atomic_int turn;            /* vp_turn; without meaning unless the panel is upright */
+static atomic_bool panel_up;
 static atomic_int win_w, win_h;
 static atomic_int redraws;             /* frames to draw again though mpv has none */
 static volatile sig_atomic_t got_term;
@@ -123,6 +125,7 @@ static struct {
 	int menu_sel;
 	bool fill;
 	double sub_delay;
+	long long t_touch;             /* the last button, or what else ended being left alone */
 
 	char alang[64], slang[64];     /* as last chosen */
 	bool sub_file;                 /* the session's own subtitle file is the one shown */
@@ -170,7 +173,7 @@ static bool bar_shown(void) { return c.bar_until > ms_now() || (c.paused && c.ba
 
 static void finish(vp_state s, vp_err why)
 {
-	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "", false };
+	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "", false, atomic_load(&turn), 0 };
 
 	if (c.over) return;
 	c.over = true;
@@ -426,7 +429,7 @@ static void track_step(bool sub, int d, bool say)
 
 /* ---- control: the menu ---- */
 
-typedef enum { M_RESUME, M_AUDIO, M_SUBS, M_DELAY, M_ASPECT, M_NEXT, M_RESTART, M_QUIT } row_id;
+typedef enum { M_RESUME, M_AUDIO, M_SUBS, M_DELAY, M_ASPECT, M_TURN, M_NEXT, M_RESTART, M_QUIT } row_id;
 
 static int menu_rows(row_id *r)
 {
@@ -441,6 +444,7 @@ static int menu_rows(row_id *r)
 		if (pi("sid", 0) > 0) r[n++] = M_DELAY;
 	}
 	r[n++] = M_ASPECT;
+	if (atomic_load(&panel_up)) r[n++] = M_TURN;
 	if (ses.has_next) r[n++] = M_NEXT;
 	r[n++] = M_RESTART;
 	r[n++] = M_QUIT;
@@ -492,6 +496,7 @@ static void menu_press(in_button b, int n)
 	case M_AUDIO:  track_step(false, d, false); return;
 	case M_SUBS:   track_step(true, d, false); return;
 	case M_DELAY:  delay_by(d); return;
+	case M_TURN:   atomic_store(&turn, (atomic_load(&turn) + d + VP_TURNS) % VP_TURNS); poke(); return;
 	case M_ASPECT: c.fill = !c.fill; set("panscan", c.fill ? "1.0" : "0.0"); return;
 	default: break;
 	}
@@ -662,6 +667,7 @@ static void on_thaw(long asleep)
 	slept(&c.t_seek, asleep);
 	slept(&c.t_stall, asleep);
 	slept(&c.t_lost, asleep);
+	c.t_touch = ms_now();
 	if (c.menu) c.menu_paused = false;
 	if (!c.paused) set_pause(true);
 	show_bar();
@@ -716,11 +722,20 @@ static const char *busy_text(void)
 	return NULL;
 }
 
+static bool sub_is_text(void)
+{
+	char *k = mpv_get_property_string(mpv, "current-tracks/sub/codec");
+	bool text = k && (!strcmp(k, "subrip") || !strcmp(k, "webvtt") || !strcmp(k, "mov_text") || !strcmp(k, "text"));
+
+	mpv_free(k);
+	return text;
+}
+
 static void draw(void)
 {
 	static char last[24000], text[24000];
 	static int last_w, last_h;
-	static bool up;
+	static int sub_pos = 100;
 	vp_osd o = { 0 };
 	row_id r[VP_MENU_MAX];
 	int ux, uy;
@@ -738,7 +753,8 @@ static void draw(void)
 	if (c.toast_until > ms_now()) o.toast = c.toast;
 	if (c.menu) {
 		static const char *const names[] = { "Resume", "Audio", "Subtitles", "Subtitle Delay",
-		                                     "Aspect", "Next Episode", "Start Over", "Quit" };
+		                                     "Aspect", "Rotate", "Next Episode", "Start Over", "Quit" };
+		static const char *const turns[VP_TURNS] = { "Off", "Left", "Right" };
 
 		o.menu_n = menu_rows(r);
 		if (c.menu_sel >= o.menu_n) c.menu_sel = o.menu_n - 1;
@@ -751,10 +767,25 @@ static void draw(void)
 			                              c.sub_delay == 0 ? 0.0 : c.sub_delay);
 			if (r[i] == M_ASPECT) snprintf(o.menu[i].value, sizeof o.menu[i].value, "%s",
 			                               c.fill ? "Fill" : "Fit");
+			if (r[i] == M_TURN) snprintf(o.menu[i].value, sizeof o.menu[i].value, "%s",
+			                             turns[atomic_load(&turn)]);
 		}
 	}
-	/* Subtitles stand clear of the bar while it is up. */
-	if (up != (o.bar && !o.menu_n)) { up = !up; set("sub-pos", up ? "74" : "100"); }
+	/* Subtitles stand clear of the bar while it is up, and on an upright panel
+	 * right under the picture: those that are text, as the others have their
+	 * place in it. */
+	{
+		int pos = o.h > o.w && sub_is_text() ? vp_sub_pos(o.h, (int)pi("osd-dimensions/mb", 0)) : 100;
+		int most = !o.bar || o.menu_n ? 100 : o.h > o.w ? 83 : 74;
+		char v[16];
+
+		if (pos > most) pos = most;
+		if (pos != sub_pos) {
+			sub_pos = pos;
+			snprintf(v, sizeof v, "%d", pos);
+			set("sub-pos", v);
+		}
+	}
 	vp_osd_draw(&o, text, sizeof text);
 	if (o.w != last_w || o.h != last_h)
 		/* mpv sizes subtitles by the height, which a portrait panel has more of. */
@@ -786,8 +817,10 @@ static void say(void)
 	static vp_status last = { .state = -1 };
 	static long long next;
 	vp_status s = { c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
-	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "", false };
+	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "", false, atomic_load(&turn), 0 };
 
+	if (!c.paused || !c.t_touch) c.t_touch = ms_now();
+	s.idle_ms = (long)(ms_now() - c.t_touch);
 	snprintf(s.alang, sizeof s.alang, "%s", c.alang);
 	snprintf(s.slang, sizeof s.slang, "%s", c.slang);
 	if (ms_now() < next && s.state == last.state && !strcmp(s.alang, last.alang) &&
@@ -843,7 +876,10 @@ static void *control(void *arg)
 		awake = now - atomic_load(&last_beat) < 500;
 		while (!c.over && q_take(&ev)) {
 			if (ev.kind == E_THAW) on_thaw(ev.ms);
-			else press(ev.b, ev.n);
+			else {
+				c.t_touch = ms_now();
+				press(atomic_load(&panel_up) ? vp_turned(ev.b, atomic_load(&turn)) : ev.b, ev.n);
+			}
 		}
 		if (c.over) break;
 		if (awake && now >= next) { next = now + 100; watch(now); }
@@ -868,7 +904,7 @@ static void *gl_proc(void *ctx, const char *name) { (void)ctx; return SDL_GL_Get
 static void die(const char *what, const char *why)
 {
 	vp_status s = { .state = VP_FAILED, .at_ms = ses.start_ms, .len_ms = ses.dur_ms,
-	                .why = "The video player couldn't start." };
+	                .why = "The video player couldn't start.", .turn = ses.turn };
 
 	fprintf(stderr, "video: %s: %s\n", what, why);
 	snprintf(s.alang, sizeof s.alang, "%s", ses.alang);
@@ -1155,6 +1191,7 @@ int main(int argc, char **argv)
 	SDL_GLContext gc;
 	SDL_Window *w;
 	pthread_t th;
+	vp_turn shown;
 	int rc;
 
 	if (argc != 2) { fprintf(stderr, "usage: plorpos-video SESSION\n"); return 1; }
@@ -1174,6 +1211,7 @@ int main(int argc, char **argv)
 	}
 	setenv("MALI_WAYLAND_AFBC", "0", 0);       /* as the launcher's own window */
 	if (!vp_session_read(argv[1], &ses)) die("session", "unreadable");
+	atomic_store(&turn, ses.turn);
 
 	wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	sigaction(SIGTERM, &sa, NULL);
@@ -1206,8 +1244,10 @@ int main(int argc, char **argv)
 		int ww, wh;
 
 		SDL_GL_GetDrawableSize(w, &ww, &wh);
-		atomic_store(&win_w, ww);
-		atomic_store(&win_h, wh);
+		shown = wh > ww ? ses.turn : VP_UPRIGHT;
+		atomic_store(&panel_up, wh > ww);
+		atomic_store(&win_w, shown ? wh : ww);
+		atomic_store(&win_h, shown ? ww : wh);
 	}
 	atomic_store(&last_beat, ms_now());
 	if (pthread_create(&th, NULL, control, NULL) != 0) die("thread", strerror(errno));
@@ -1217,6 +1257,7 @@ int main(int argc, char **argv)
 		SDL_Event e;
 		uint64_t v;
 		int ww, wh, flip = 1, block = 0;
+		vp_turn way;
 		long long now;
 		bool frame;
 
@@ -1234,9 +1275,12 @@ int main(int argc, char **argv)
 		pad(&st);
 		/* Asked every time: under sway the window gets its size later. */
 		SDL_GL_GetDrawableSize(w, &ww, &wh);
-		if (ww != atomic_load(&win_w) || wh != atomic_load(&win_h)) {
-			atomic_store(&win_w, ww);
-			atomic_store(&win_h, wh);
+		atomic_store(&panel_up, wh > ww);
+		way = wh > ww ? atomic_load(&turn) : VP_UPRIGHT;
+		if (way != shown || (way ? wh : ww) != atomic_load(&win_w) || (way ? ww : wh) != atomic_load(&win_h)) {
+			shown = way;
+			atomic_store(&win_w, way ? wh : ww);
+			atomic_store(&win_h, way ? ww : wh);
 			atomic_store(&redraws, 2);
 		}
 		frame = mpv_render_context_update(rctx) & MPV_RENDER_UPDATE_FRAME;
@@ -1250,7 +1294,9 @@ int main(int argc, char **argv)
 		mpv_opengl_fbo fbo = { .fbo = 0, .w = ww, .h = wh };
 		mpv_render_param dp[] = { { MPV_RENDER_PARAM_OPENGL_FBO, &fbo }, { MPV_RENDER_PARAM_FLIP_Y, &flip },
 		                          { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block }, { 0 } };
+		if (way) fbo = (mpv_opengl_fbo){ .fbo = (int)vp_turn_begin(wh, ww), .w = wh, .h = ww };
 		mpv_render_context_render(rctx, dp);
+		if (way) vp_turn_end(ww, wh, way);
 #ifdef VIDEO_HOST
 		host_frame(ww, wh);
 #endif

@@ -84,17 +84,18 @@ static void settings(void)
 	const char *h;
 	int n = vm_set_build(&u, r, id, 16, &h);
 
-	OK(!strcmp(labels(r, n), "Rescan Folder|Subtitles|Audio|Autoplay Next"), "no servers: %s", labels(r, n));
+	OK(!strcmp(labels(r, n), "Rescan Folder|Subtitles|Audio|Autoplay Next|Sleep When Paused"), "no servers: %s", labels(r, n));
 	u.servers = true; u.src = VSRC_PLEX; u.slang = "off"; u.alang = "ja";
 	strcpy(u.dl, "1 of 2, 40%");
 	n = vm_set_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Source|Refresh|Convert Videos|Converted Quality|Subtitles|Audio|Autoplay Next|Sign In|-|1 of 2, 40%"),
+	OK(!strcmp(labels(r, n), "Source|Refresh|Convert Videos|Converted Quality|Subtitles|Audio|Autoplay Next|Sleep When Paused|Sign In|-|1 of 2, 40%"),
 	   "Plex: %s", labels(r, n));
 	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "When Needed") && !strcmp(r[3].value, "Match Screen") &&
 	   !strcmp(r[4].value, "Off") && !strcmp(r[5].value, "Japanese"), "%s %s", r[4].value, r[5].value);
 	u.narrow = true;
 	n = vm_set_build(&u, r, id, 16, &h);
 	OK(!strncmp(labels(r, n), "Source|Refresh|Convert|Quality|", 31), "upright: %s", labels(r, n));
+	OK(strstr(labels(r, n), "|Paused Sleep|") && !strcmp(r[7].value, "off"), "upright: %s", labels(r, n));
 	u.narrow = false;
 	u.src = VSRC_LOCAL;
 	n = vm_set_build(&u, r, id, 16, &h);
@@ -163,7 +164,7 @@ static void files(void)
 	b[n] = 0;
 	if (f) fclose(f);
 	OK(strstr(b, "url=http://h/x?token=SECRET\n") == b && strstr(b, "\ntitle=A url=evil\n") && strstr(b, "\nconverted=1\nhas_next=1\n") &&
-	   strstr(b, "\nstart_ms=5\ndur_ms=7\n") && strstr(b, "\nslang=off\nstatus=/tmp/st\n"), "%s", b);
+	   strstr(b, "\nstart_ms=5\ndur_ms=7\n") && strstr(b, "\nslang=off\nturn=0\nstatus=/tmp/st\n"), "%s", b);
 
 	OK(!vr_read("/nonexistent", &st) && st.at_ms == 42, "none: as it was");
 	if ((f = fopen(p, "w"))) { fputs("state=pl", f); fclose(f); }
