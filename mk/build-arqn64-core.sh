@@ -15,6 +15,8 @@
 #                                                  sync-mounted card (a cold first exit took 18-26 s): the compile
 #                                                  thread is paused at the first gglDestroyProgram and resumed by the
 #                                                  next gglCreateProgram (plorpos-0spp.33)
+#   mk/patches/arqn64-fill-below-scissor.patch     ours: a two-colour fill wholly below the scissor's bottom draws
+#                                                  nothing (it ran past a buffer: an upstream crash; plorpos-6co8)
 # The first two are meant to go upstream once they are stable (not offered yet); drop them if a release has them. Release build as upstream's package/cores/build.sh
 # (GPU renderer on GLES, aarch64 JIT), zlib built in, stripped, in the tortos-toolchain image plus a host compiler
 # (mk/toolchain-arqn64.Dockerfile). GPL-2.0-or-later (THIRD-PARTY-LICENSES.md). Installed to vendor/cores-brick.
@@ -25,7 +27,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
 PIN=88239f407d94553fd067ec7e863e2712631d5125 # v1.9.3 (2026-12-20); its arqulators submodule is 759487a
-SHA=${ARQN64_SHA:-ff3747b9756a6bd514c3198e67c4de433f811a878693f113da82eeb4aad618e0} # ARQN64_SHA=- builds unpinned
+SHA=${ARQN64_SHA:-2e7d326878de48b0b842d2b604152fe97c98a53884a9ee093033606390f1976f} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -41,6 +43,7 @@ git -C "$SRC" apply "$ROOT/mk/patches/arqn64-powervr-draw-frag.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-compile-thread.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-cache-userdata.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqn64-cache-write-early.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-below-scissor.patch"
 
 docker run --rm -e GLIBC_MAX=$GLIBC_MAX -v "$SRC:/w:z" -w /w $IMAGE sh -c '
 set -e
