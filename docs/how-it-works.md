@@ -126,7 +126,10 @@ boot: card assets      1181 ms    641 ms
   or removing those files starts the game from the beginning, with a notice.
   The next save moves the old state to `<state>.kept` (its picture to
   `.bmp.kept`); change the files back and it loads again, and the two change
-  places. One kept file per state.
+  places. The same for a whole state of another core version whose size this
+  one does not take. One kept file per state: a newer one replaces it, unless
+  only the kept one has a size this core takes. Damaged files, and states
+  another core wrote, are not kept.
 - States are keyed on the system's `Roms/` folder; battery `.srm` files are
   named after the ROM, in `Saves/<Roms folder>/`, beside the core's own files
   (memory cards, `fbneo/`). Same title on two shelves = two saves. The
