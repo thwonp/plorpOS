@@ -223,6 +223,19 @@ int main(int argc, char **argv)
 	for (int i = 0; i < 1000 && there("Movies/The Matrix (1999).jpg"); i++) usleep(1000);
 	OK(!there("Movies/The Matrix (1999).mkv") && !there("Movies/The Matrix (1999).jpg") && there("Movies/Heat (1995)/Folder.JPG"),
 	   "what is left");
+	/* another video of the name keeps what is named after both */
+	put("Movies/Twice.mkv", "x"); put("Movies/twice.MP4", "y"); put("Movies/Twice.srt", "s"); put("Movies/Twice.jpg", "j");
+	get(VL_MOVIES, "", true);
+	snprintf(x.id, sizeof x.id, "Movies/Twice.mkv");
+	OK(vid_local()->del(&x), "del");
+	for (int i = 0; i < 1000 && there("Movies/Twice.mkv"); i++) usleep(1000);
+	usleep(100000);
+	OK(!there("Movies/Twice.mkv") && there("Movies/twice.MP4") && there("Movies/Twice.srt") && there("Movies/Twice.jpg"), "shared files stay");
+	snprintf(x.id, sizeof x.id, "Movies/twice.MP4");
+	OK(vid_local()->del(&x), "del");
+	for (int i = 0; i < 1000 && there("Movies/twice.MP4"); i++) usleep(1000);
+	put("Movies/Twice.srt", "s");
+
 	snprintf(x.id, sizeof x.id, "Movies/../../dev.db");
 	OK(!vid_local()->del(&x), "a path out of Videos is refused");
 	vid_local()->play_ask(&y, 0, NULL);

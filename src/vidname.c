@@ -2,6 +2,8 @@
 #include "vidname.h"
 
 #include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -48,6 +50,30 @@ static const char *ext_of(const char *name)
 bool vn_is_video(const char *name)
 {
 	return name[0] != '.' && ext_of(name) != NULL;
+}
+
+bool vn_stem_used(const char *stem, bool videos)
+{
+	const char *b = strrchr(stem, '/');
+	size_t n = b ? strlen(++b) : 0;
+	char p[1200];
+	struct dirent *e;
+	bool used = false;
+	DIR *d;
+
+	if (!n || snprintf(p, sizeof p, "%.*s", (int)(b - stem), stem) >= (int)sizeof p) return true;
+	if (!(d = opendir(p))) return errno != ENOENT;       /* not known: say it is */
+	while (!used && (e = readdir(d))) {
+		const char *r = e->d_name + n;
+
+		if (strncasecmp(e->d_name, b, n)) continue;
+		used = videos ? *r == '.' && ext_of(e->d_name) == r : *r == '.' || !*r;
+	}
+	closedir(d);
+	/* The card's own idea of one name in two cases goes past ASCII. */
+	for (size_t i = 0; !used && i < sizeof EXTS / sizeof *EXTS; i++)
+		used = snprintf(p, sizeof p, "%s.%s", stem, EXTS[i]) >= (int)sizeof p || access(p, F_OK) == 0;
+	return used;
 }
 
 static bool blank(char c) { return c == ' ' || c == '\t' || c == '-' || c == '_' || c == '.' || c == ','; }

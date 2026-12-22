@@ -22,6 +22,11 @@ typedef struct {
 
 bool vn_is_video(const char *name);
 
+/* Is there a file beside `stem` (a path without its extension) named after it:
+ * "Film.anything" for "Film", in any case, as FAT and exFAT compare names; or,
+ * with `videos`, a video "Film.<ext>". True when that cannot be told. */
+bool vn_stem_used(const char *stem, bool videos);
+
 /* "The Matrix (1999) - x265 1080p.mkv", or a movie's folder. */
 void vn_movie(const char *name, vn_name *out);
 /* "Show - S01E02 - Name.mkv", "1x02 Name", "02 - Name". */

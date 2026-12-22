@@ -986,7 +986,8 @@ static int l_next_poll(vid_item *out)
 }
 
 /* Gigabytes on exFAT take a while to free: a thread's work. The files named
- * after the video go with it, and a folder left empty. */
+ * after the video go with it, unless another video has the name (Film.mkv
+ * beside Film.mp4), and a folder left empty. */
 static void *del_main(void *arg)
 {
 	static const char *const SIDE[] = { ".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".nfo", ".jpg", ".jpeg", ".png" };
@@ -995,7 +996,8 @@ static void *del_main(void *arg)
 	bool gone = unlink(path) == 0;
 
 	if (gone) {
-		for (size_t i = 0; i < sizeof SIDE / sizeof *SIDE; i++) {
+		snprintf(p, sizeof p, "%.*s", (int)(dot - path), path);
+		for (size_t i = vn_stem_used(p, true) ? sizeof SIDE : 0; i < sizeof SIDE / sizeof *SIDE; i++) {
 			snprintf(p, sizeof p, "%.*s%s", (int)(dot - path), path, SIDE[i]);
 			(void)unlink(p);
 		}
