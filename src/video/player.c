@@ -42,7 +42,7 @@
 #define GIVE_UP_MS  30000      /* to load, or to come back after a drop */
 #define STALE_MS    20000      /* asleep this long: the server's connection is not trusted */
 #define QUIET_SEEK_MS 5000     /* a conversion that sends nothing: see quiet() */
-#define QUIET_LOAD_MS 10000
+#define QUIET_MS    10000
 #define NUDGE_MS    8000       /* more than the segments servers make */
 
 static vp_session ses;
@@ -101,6 +101,7 @@ static bool q_take(vp_event *e)
 
 static struct {
 	enum { LOADING, PLAYING, WAITING /* to load again */ } st;
+	bool opened;                   /* the file is, since the last load */
 	bool played;                   /* a frame has been shown since the start */
 	bool paused, stale;
 	long at, len;
@@ -111,7 +112,8 @@ static struct {
 	bool seeking;                  /* one is on its way */
 	long want, sent;               /* where to; -1 nowhere */
 	long long t_seek;
-	bool nudged;                   /* asked a little earlier already, see quiet() */
+	long quiet_at;                 /* where a conversion sent nothing, see quiet() */
+	int quiet_n;                   /* ways round it tried */
 
 	long long bar_until, toast_until;
 	char toast[120];
@@ -198,24 +200,28 @@ static void load(long at)
 	c.seeking = false;
 	c.want = -1;
 	c.stale = false;
+	c.opened = false;
 	c.err = VP_E_NONE;
 	c.t_stall = 0;
 	c.t_load = ms_now();
 	if (mpv_command_async(mpv, 0, cmd) < 0) finish(VP_FAILED, VP_E_FORMAT);
 }
 
-/* Plex never answers when a conversion's first-made segment is asked for a
- * second time (resume, go to the start, come back). The segment before it is
- * fine, so a conversion that sends nothing is asked once more, a little
- * earlier. By a new load: a seek would wait behind the read that hangs. */
+/* A server can leave one part of a conversion unanswered. Plex: the first part
+ * a run made, asked for again (resume, go to the start, come back); from the
+ * part before it all is well. Jellyfin: the last part of a run that a seek cut
+ * short, until the run of now gets there; only from past it all is well. So a
+ * conversion that sends nothing is asked from a little earlier, and if it stops
+ * there again, from a little later. By a new load: a seek would wait behind the
+ * read that hangs. */
 static bool quiet(long long since, long ms)
 {
 	long at = c.want >= 0 ? c.want : c.at;
 
-	if (!ses.converted || !c.played || c.nudged || ms_now() - since < ms) return false;
+	if (!ses.converted || !c.played || c.quiet_n > 1 || ms_now() - since < ms) return false;
 	if (!c.seeking || c.want == c.sent) {     /* else to where it was moved meanwhile */
-		at = at > NUDGE_MS ? at - NUDGE_MS : 0;
-		c.nudged = true;
+		if (!c.quiet_n) c.quiet_at = at;
+		at = vp_seek_clamp(c.quiet_at, c.quiet_n++ ? NUDGE_MS : -NUDGE_MS, c.len);
 	}
 	load(at);
 	return true;
@@ -611,7 +617,6 @@ static void on_restart(void)
 	}
 	if (!isnan(at)) c.at = (long)(at * 1000);
 	c.t_stall = 0;
-	c.nudged = false;
 	if (c.seeking && c.want != c.sent) { seek_send(); return; }
 	c.seeking = false;
 	c.want = -1;
@@ -623,6 +628,11 @@ static void on_thaw(long asleep)
 	 * the bar to say so. Drawn a few times, as that screen may have drawn
 	 * over every buffer. */
 	if (vp_remote(ses.url) && asleep > STALE_MS) c.stale = true;
+	/* Time asleep is not time waited. */
+	c.t_load += asleep;
+	c.t_seek += asleep;
+	if (c.t_stall) c.t_stall += asleep;
+	if (c.t_lost) c.t_lost += asleep;
 	if (c.menu) c.menu_paused = false;
 	if (!c.paused) set_pause(true);
 	show_bar();
@@ -643,7 +653,7 @@ static void watch(void)
 		return;
 	}
 	if (c.st == LOADING) {
-		if (quiet(c.t_load, QUIET_LOAD_MS)) return;
+		if (c.opened && quiet(c.t_load, QUIET_MS)) return;
 		if (now - (c.t_lost ? c.t_lost : c.t_load) > GIVE_UP_MS)
 			finish(VP_FAILED, c.played ? VP_E_LOST : vp_remote(ses.url) ? VP_E_OPEN : VP_E_FORMAT);
 		return;
@@ -654,10 +664,11 @@ static void watch(void)
 	/* Back for good only once past where it dropped: a server that cuts off
 	 * at one place must not be asked for it for ever. */
 	if (c.t_lost && c.at > c.lost_at + 10000) c.t_lost = 0;
+	if (c.quiet_n && labs(c.at - c.quiet_at) > NUDGE_MS + 4000) c.quiet_n = 0;
 	stalled = pf("paused-for-cache") || c.seeking;
 	if (!stalled) c.t_stall = 0;
 	else if (!c.t_stall) c.t_stall = now;
-	else if (c.seeking && quiet(c.t_seek, QUIET_SEEK_MS)) return;
+	else if (c.seeking ? quiet(c.t_seek, QUIET_SEEK_MS) : quiet(c.t_stall, c.quiet_n ? QUIET_SEEK_MS : QUIET_MS)) return;
 	else if (now - c.t_stall > GIVE_UP_MS) {
 		if (vp_remote(ses.url)) finish(VP_FAILED, VP_E_LOST);
 		else { c.seeking = false; c.want = -1; }
@@ -779,7 +790,7 @@ static void *control(void *arg)
 
 		switch (e->event_id) {
 		case MPV_EVENT_LOG_MESSAGE: on_log(e->data); break;
-		case MPV_EVENT_FILE_LOADED: sub_file(); break;
+		case MPV_EVENT_FILE_LOADED: c.opened = true; sub_file(); break;
 		case MPV_EVENT_PLAYBACK_RESTART: on_restart(); break;
 		case MPV_EVENT_END_FILE: on_end(e->data); break;
 		case MPV_EVENT_SHUTDOWN: got_term = 1; break;
