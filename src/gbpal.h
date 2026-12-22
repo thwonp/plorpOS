@@ -10,7 +10,11 @@
 /* Auto first, then mgba's four plain palettes and the twelve a Game Boy Color
  * offers at boot. Its 32 Super Game Boy palettes are left out: "SGB 2-F"
  * tells a player nothing. */
+#if defined(PLATFORM_ANDROID)
+#define GBPAL_COUNT 4    /* arqGB's own four screens: it has no palettes */
+#else
 #define GBPAL_COUNT 17
+#endif
 
 /* The menu's label, and what palette.GB.<file> stores. */
 const char *gbpal_label(int i);
