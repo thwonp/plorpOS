@@ -1131,6 +1131,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	(void)on_menu; (void)on_tick; (void)ctx;
 	if (waitpid(pid, &status, 0) < 0) { free(env); return -1; }
 #endif
+	g_run_pid = -1;
 	free(env);
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
