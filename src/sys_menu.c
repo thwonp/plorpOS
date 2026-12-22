@@ -273,6 +273,7 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 #if defined(PLATFORM_ANDROID)
 	out[ST_SELECT]   = (menu_row){ "Select, 3-Finger Tap", sys_menu_sc_label(u->sc_select), true };
 	out[ST_HOLD]     = (menu_row){ "Menu Hold, Pinch In", sys_menu_sc_label(u->sc_hold), true };
+	out[ST_FACESWAP] = (menu_row){ "Swap A/B and X/Y", u->face_swap ? "on" : "off", true };
 #elif defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
 	out[ST_SELECT]   = (menu_row){ "Select Shortcut (Top Swipe)", sys_menu_sc_label(u->sc_select), true };
 	out[ST_HOLD]     = (menu_row){ "Menu Hold (Bottom Swipe)", sys_menu_sc_label(u->sc_hold), true };

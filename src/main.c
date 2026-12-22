@@ -4226,6 +4226,9 @@ static int  g_sc_select = SC_MUSE;
 /* Menu Hold (plorpos-bn9.13): what MENU held - a swipe up on the Rotate -
  * opens, db "shortcut.hold". */
 static int  g_sc_hold = SC_SWITCHER;
+#if defined(PLATFORM_ANDROID)
+static bool g_face_swap;    /* Swap A/B and X/Y: pd_face_swap, done where the keys come in */
+#endif
 
 /* Volume Limiter (plorpos-bn9.9): db keys by aout_dest; the speaker has none. */
 static const char *const VLIM_KEY[AOUT_USB + 1] =
@@ -9037,6 +9040,9 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 #endif
 		u.sc_select = g_sc_select;
 		u.sc_hold = g_sc_hold;
+#if defined(PLATFORM_ANDROID)
+		u.face_swap = g_face_swap;
+#endif
 
 		/* The connected headset's name.
 		 *
@@ -15503,6 +15509,14 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 	}
 	/* Menu Hold (plorpos-bn9.13): the same, in the owner's order
 	 * Switcher, Muse+, off (its default first). */
+#if defined(PLATFORM_ANDROID)
+	if (sel == ST_FACESWAP && (d || key == IN_ACCEPT)) {
+		g_face_swap = !g_face_swap;
+		db_set_int(db_dev(), "pad.faceswap", g_face_swap);
+		pd_face_swap(g_face_swap);
+		return MENU_STAY;
+	}
+#endif
 	if (sel == ST_HOLD && (d || key == IN_ACCEPT)) {
 		static const sc_action ORDER[SC_COUNT] = { SC_SWITCHER, SC_MUSE, SC_OFF };
 		int i = 0;
@@ -30945,6 +30959,10 @@ int main(int argc, char *argv[])
 		vlim_load();
 		g_sc_select = db_get_int(db_dev(), "shortcut.select", SC_MUSE);
 		if (g_sc_select < 0 || g_sc_select >= SC_COUNT) g_sc_select = SC_MUSE;
+#if defined(PLATFORM_ANDROID)
+	g_face_swap = db_get_int(db_dev(), "pad.faceswap", pd_face_swap_default()) != 0;
+	pd_face_swap(g_face_swap);
+#endif
 		g_sc_hold = db_get_int(db_dev(), "shortcut.hold", SC_SWITCHER);
 		if (g_sc_hold < 0 || g_sc_hold >= SC_COUNT) g_sc_hold = SC_SWITCHER;
 		plat_menu_hold(g_sc_hold != SC_OFF);      /* plorpos-bn9.21 */
