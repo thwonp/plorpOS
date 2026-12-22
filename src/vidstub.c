@@ -259,6 +259,10 @@ static void f_next_ask(const vid_item *it)
 }
 static int f_next_poll(vid_item *o) { if (g_next_st == 1) *o = g_next; return g_next_st; }
 
+/* By the item's year: within the limits, over them, never. */
+static vid_orig g_orig;
+static void f_dl_ask(const vid_item *it) { g_orig = (vid_orig)(VO_YES + it->year % 3); }
+static vid_orig f_dl_poll(void) { return g_orig; }
 static void f_dl_add(const vid_item *it, bool orig) { (void)orig; g_dl_it = real(it); g_dl_it->dl = 2; g_dl_at = now_ms(); fill(); }
 static const char *f_dl_why(const vid_item *it) { (void)it; return "Too large for this card's format (FAT32)"; }
 static void f_dl_cancel(const vid_item *it) { real(it)->dl = 0; g_dl_it = NULL; fill(); }
@@ -273,7 +277,8 @@ static void f_tick(void) { }
 
 #define FAKE(NAME) { .name = NAME, .ready = f_ready, .why = f_why, .ask = f_ask, .poll = f_poll, .poster = f_poster, \
 	.play_ask = f_play_ask, .play_poll = f_play_poll, .play_cancel = f_play_cancel, .subs = f_subs, .report = f_report, \
-	.stopped = f_stopped, .set_watched = f_watched, .next_ask = f_next_ask, .next_poll = f_next_poll, .dl_add = f_dl_add, \
+	.stopped = f_stopped, .set_watched = f_watched, .next_ask = f_next_ask, .next_poll = f_next_poll, \
+	.dl_ask = f_dl_ask, .dl_poll = f_dl_poll, .dl_add = f_dl_add, \
 	.dl_cancel = f_dl_cancel, .dl_why = f_dl_why, .del = f_del, .dl_status = f_dl_status, .tick = f_tick }
 
 /* ---- keys from a script ----------------------------------------------------

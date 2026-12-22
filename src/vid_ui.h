@@ -783,9 +783,9 @@ static bool vid_leaving(const app *a)
 	return go;
 }
 
-static bool vid_heavy_ok(app *a)
+static bool vid_heavy_ok(app *a, const char *yes)
 {
-	return vid_confirm(a, "Video", NULL, "This file is more than this device plays smoothly. It may stutter.", "Play Anyway");
+	return vid_confirm(a, "Video", NULL, "This file is more than this device plays smoothly. It may stutter.", yes);
 }
 
 /* Plays `it` from start_ms, then the episodes after it for as long as they
@@ -799,7 +799,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
 	if (access(elf, X_OK) != 0) { vid_say(a, "The video player is missing from this card"); return; }
-	if (it.heavy && !vid_heavy_ok(a)) return;
+	if (it.heavy && !vid_heavy_ok(a, "Play Anyway")) return;
 	asked = it.heavy;
 	for (;;) {
 		vid_next nx = { 0 };
@@ -820,7 +820,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		}
 		/* A server's file is known only now. Once, not at each episode. */
 		if (VR.p.heavy && !asked) {
-			if (!vid_heavy_ok(a)) { s->play_cancel(); return; }
+			if (!vid_heavy_ok(a, "Play Anyway")) { s->play_cancel(); return; }
 			asked = true;
 		}
 		if (it.kind == VK_EPISODE) {
@@ -928,6 +928,23 @@ static menu_result vid_item_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_DONE;
 }
 
+static int vid_poll_orig(void *ctx) { (void)ctx; return vid_cur()->dl_poll(); }
+
+/* The original as it is, or nothing: what the file is only the server knows. */
+static bool vid_orig_ok(app *a, const vid_item *it)
+{
+	const vid_src *s = vid_cur();
+	int r;
+
+	s->dl_ask(it);
+	r = vid_wait(a, "Asking the server...", vid_poll_orig, NULL);
+	if (r == VO_NEVER)
+		vid_say(a, "The player cannot open this file. Only a converted copy will work here.");
+	else if (r == VO_FAILED)
+		vid_say(a, s->why()[0] ? s->why() : "The server did not answer");
+	return r == VO_YES || (r == VO_HEAVY && vid_heavy_ok(a, "Download Anyway"));
+}
+
 static void vid_item_menu(app *a, const vid_item *row)
 {
 	const vid_src *s = vid_cur();
@@ -949,6 +966,8 @@ static void vid_item_menu(app *a, const vid_item *row)
 	case VMI_SUBS:      vid_play_subs(a, &it); break;
 	case VMI_WATCHED:   s->set_watched(&it, !(it.watched && !it.at_ms)); break;
 	case VMI_DL_ORIG:
+		if (!vid_orig_ok(a, &it)) break;
+		/* fall through */
 	case VMI_DL_CONV:
 		s->dl_add(&it, c.chosen == VMI_DL_ORIG);
 		muse_toast("Downloading");

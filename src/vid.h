@@ -79,6 +79,10 @@ typedef struct {
 
 typedef struct { char id[48], label[96]; bool on; } vid_track;   /* a subtitle or audio choice */
 
+/* An original: VO_HEAVY is over the device's limits, VO_NEVER nothing the
+ * player can open, VO_FAILED: why() says it. */
+typedef enum { VO_FAILED = -1, VO_WAIT, VO_YES, VO_HEAVY, VO_NEVER } vid_orig;
+
 typedef struct vid_src {
 	const char *name;    /* "Local", "Plex", "Jellyfin" */
 	bool (*ready)(void);           /* signed in, or something on the card */
@@ -115,7 +119,10 @@ typedef struct vid_src {
 	void (*next_ask)(const vid_item *it);
 	int  (*next_poll)(vid_item *out);
 
-	/* Downloads; NULL on Local, except del, which removes a file. */
+	/* Downloads; NULL on Local, except del, which removes a file. dl_ask: can
+	 * the original be had, asked before dl_add(it, true) and then polled. */
+	void (*dl_ask)(const vid_item *it);
+	vid_orig (*dl_poll)(void);
 	void (*dl_add)(const vid_item *it, bool original);   /* else converted to the panel */
 	void (*dl_cancel)(const vid_item *it);
 	const char *(*dl_why)(const vid_item *it);   /* why one was given up, "" no longer known */

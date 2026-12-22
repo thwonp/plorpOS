@@ -345,21 +345,27 @@ const char *vp_ext(const char *c)
  * decoder or container for (mk/build-video-libs.sh). What no device was tried
  * with - VP9 and AV1, 10-bit H.264, HDR, interlaced - is converted too, unless
  * the user wants the original whatever it is (VN_NO_LIMIT). */
+static bool opens(const vp_media *m)
+{
+	static const char *const K[] = { "h264", "hevc", "h265", "vp9", "av1" };
+	const char *ext = vp_ext(m->container);
+	bool codec = !strncasecmp(m->vcodec, "mpeg", 4);
+
+	for (size_t i = 0; i < sizeof K / sizeof *K; i++) codec |= !strcasecmp(m->vcodec, K[i]);
+	return codec && m->parts == 1 && ext[0] && strcmp(ext, "wmv") && strcmp(ext, "flv");
+}
+
 bool vp_direct(const vp_media *m, const vid_caps_t *c)
 {
 	bool hevc = !strcasecmp(m->vcodec, "hevc") || !strcasecmp(m->vcodec, "h265");
 	bool h264 = !strcasecmp(m->vcodec, "h264");
-	bool old = !strncasecmp(m->vcodec, "mpeg", 4);
 	bool vp9 = !strcasecmp(m->vcodec, "vp9"), av1 = !strcasecmp(m->vcodec, "av1");
-	bool any = c->h264_h >= VN_NO_LIMIT;
-	const char *ext = vp_ext(m->container);
 	vn_probe_t p = { .w = m->w, .h = m->h, .codec = hevc ? VC_HEVC : h264 ? VC_H264 : vp9 ? VC_VP9 : av1 ? VC_AV1 : VC_OTHER,
 	                 .fps = (int)(m->fps + 0.5), .ten = m->depth > 8 };
 
-	if (!(hevc || h264 || old || vp9 || av1) || m->parts != 1 || !ext[0] || !strcmp(ext, "wmv") || !strcmp(ext, "flv") ||
-	    m->w <= 0 || m->h <= 0)
-		return false;
-	if (!any && (vp9 || av1 || m->hdr || m->interlaced || m->depth > 10 || (m->depth > 8 && !hevc))) return false;
+	if (!opens(m)) return false;
+	if (c->h264_h >= VN_NO_LIMIT) return true;
+	if (m->w <= 0 || m->h <= 0 || vp9 || av1 || m->hdr || m->interlaced || m->depth > 10 || (m->depth > 8 && !hevc)) return false;
 	return !vn_heavy(&p, m->kbps, c);
 }
 
@@ -371,6 +377,17 @@ int vp_pick(const vp_media *m, int n, const vid_caps_t *c, bool *direct)
 		if (vp_direct(&m[i], c) && (best < 0 || m[i].h > m[best].h)) best = i;
 	*direct = best >= 0;
 	return best >= 0 ? best : 0;
+}
+
+int vp_original(const vp_media *m, int n, const vid_caps_t *device, bool *heavy)
+{
+	vid_caps_t any = { .h264_h = VN_NO_LIMIT };
+	bool ok;
+	int i = vp_pick(m, n, device, &ok);
+
+	*heavy = !ok;
+	if (!ok) i = vp_pick(m, n, &any, &ok);
+	return ok ? i : -1;
 }
 
 int vp_level(int w, int h)

@@ -925,5 +925,9 @@ Plex and Jellyfin can convert a video while it plays.
 | **Convert Videos** | `When Needed` (default): only what is more than the device plays smoothly. `Always`: every video, for a slow connection. `Never`: the original; one that may stutter asks first. What the player cannot open is still converted |
 | **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download for This Device** uses it too |
 
+**Download Original** always takes the file as it is, whatever Convert Videos
+says. One that may stutter asks first; one the player cannot open can only be
+downloaded with **Download for This Device**.
+
 Plex and Jellyfin use the account Muse+ is signed in to. At the end of an
 episode the next one starts after 8 seconds; B stays in the list.

@@ -65,6 +65,9 @@ bool vp_direct(const vp_media *m, const vid_caps_t *c);
 /* The version to play: the tallest that plays as it is, else (*direct false)
  * the first, to be converted. */
 int  vp_pick(const vp_media *m, int n, const vid_caps_t *c, bool *direct);
+/* The version for one who wants the original: the tallest the device plays
+ * smoothly, else (*heavy) the tallest the player can open, else -1. */
+int  vp_original(const vp_media *m, int n, const vid_caps_t *device, bool *heavy);
 
 /* The H.264 level a conversion into this box needs, times ten: 3.1 holds no
  * more than 1280x720. */

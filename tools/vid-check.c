@@ -142,7 +142,7 @@ static void decision(void)
 		{ "vp8", { .container = "webm", .vcodec = "vp8", .w = 640, .h = 360, .depth = 8, .fps = 24, .parts = 1 }, false, false },
 		{ "a wmv", { .container = "asf", .vcodec = "mpeg4", .w = 640, .h = 360, .depth = 8, .fps = 24, .parts = 1 }, false, false },
 		{ "4K HDR", { .container = "mkv", .vcodec = "hevc", .w = 3840, .h = 2160, .depth = 10, .fps = 24, .kbps = 70000, .parts = 1, .hdr = true }, false, true },
-		{ "size unknown", { .container = "mkv", .vcodec = "h264", .depth = 8, .parts = 1 }, false, false },
+		{ "size unknown", { .container = "mkv", .vcodec = "h264", .depth = 8, .parts = 1 }, false, true },
 	};
 
 	vid_caps_t any = CAPS;
@@ -151,6 +151,22 @@ static void decision(void)
 	for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) CHECK(vp_direct(&T[i].m, &CAPS) == T[i].yes, "%s", T[i].what);
 	for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) CHECK(vp_direct(&T[i].m, &any) == T[i].never, "never: %s", T[i].what);
 	CHECK(vp_level(1280, 720) == 31 && vp_level(1024, 768) == 31 && vp_level(1920, 1080) == 40 && vp_level(1600, 1440) == 50, "levels");
+}
+
+/* Download Original, and a play with Convert Videos on Never. */
+static void original(void)
+{
+	const vp_media hd = { .container = "mkv", .vcodec = "h264", .w = 1280, .h = 720, .depth = 8, .fps = 24, .parts = 1 };
+	const vp_media uhd = { .container = "mkv", .vcodec = "hevc", .w = 3840, .h = 2160, .depth = 10, .fps = 24, .kbps = 70000, .parts = 1, .hdr = true };
+	const vp_media wmv = { .container = "asf", .vcodec = "wmv3", .w = 640, .h = 360, .depth = 8, .fps = 24, .parts = 1 };
+	const vp_media both[] = { uhd, wmv, hd }, over[] = { wmv, uhd };
+	bool heavy;
+
+	CHECK(vp_original(&hd, 1, &CAPS, &heavy) == 0 && !heavy, "within the limits");
+	CHECK(vp_original(&uhd, 1, &CAPS, &heavy) == 0 && heavy, "over them: asked about, and had");
+	CHECK(vp_original(&wmv, 1, &CAPS, &heavy) == -1, "nothing the player opens");
+	CHECK(vp_original(both, 3, &CAPS, &heavy) == 2 && !heavy, "the version that plays before the tallest");
+	CHECK(vp_original(over, 2, &CAPS, &heavy) == 1 && heavy, "the one it opens");
 }
 
 static void hls(void)
@@ -221,6 +237,7 @@ int main(void)
 	rows();
 	media();
 	decision();
+	original();
 	hls();
 	names();
 	journal();

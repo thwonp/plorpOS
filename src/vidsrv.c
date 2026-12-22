@@ -41,7 +41,7 @@
 #define FAT_MAX      0xFFFFFFFFLL       /* FAT32's largest file */
 #define FAT_MAGIC    0x4d44
 
-enum { VJ_PLAY, VJ_REPORT, VJ_STOP, VJ_CLOSE, VJ_WATCHED, VJ_NEXT, VJ_ERASE, VJ_ERRANDS };
+enum { VJ_PLAY, VJ_REPORT, VJ_STOP, VJ_CLOSE, VJ_WATCHED, VJ_NEXT, VJ_ORIG, VJ_ERASE, VJ_ERRANDS };
 
 typedef struct vjob {
 	int kind;
@@ -105,6 +105,9 @@ struct vsrv {
 
 	/* Up Next */
 	unsigned nseq; int nst; vid_item nout;
+
+	/* can an original be downloaded */
+	unsigned oseq; vid_orig ost;
 
 	/* conversions the server may still be running, under mu; stale: to be stopped */
 	struct { char sid[64]; bool stale; } live[LIVE_MAX];
@@ -1068,10 +1071,11 @@ static void do_play(vsrv *v, vjob *j)
 	LOCK(); wanted = j->seq == v->pseq; UNLOCK();
 	if (code != 200 || !wanted) goto out;
 	c = *vid_caps();
-	/* Convert Videos: Never takes any original, but one the device plays
-	 * smoothly before a taller one. */
-	mi = c.h264_h >= VN_NO_LIMIT ? vp_pick(m, nm, vid_caps_device(), &direct) : 0;
-	if (!direct) mi = vp_pick(m, nm, &c, &direct);
+	if (c.h264_h >= VN_NO_LIMIT) {               /* Convert Videos: Never */
+		mi = vp_original(m, nm, vid_caps_device(), &p.heavy);
+		direct = mi >= 0;
+		if (!direct) mi = 0;
+	} else mi = vp_pick(m, nm, &c, &direct);
 	if (v->o->slow()) direct = false;
 	u = sub_pick(v, &m[mi], j->has_sub ? j->sub : NULL, direct, &file);
 	nt = sub_tracks(v, &m[mi], u, direct, t);
@@ -1097,7 +1101,7 @@ static void do_play(vsrv *v, vjob *j)
 	snprintf(s.item, sizeof s.item, "%s", j->id);
 	snprintf(s.src, sizeof s.src, "%s", m[mi].id);
 	p.converted = !direct;
-	p.heavy = direct && !vp_direct(&m[mi], vid_caps_device());
+	p.heavy &= direct;
 	p.start_ms = j->at;
 	p.dur_ms = m[mi].dur_ms > 0 ? m[mi].dur_ms : it->dur_ms;
 	fprintf(stderr, "%s: video %dx%d %s %d-bit %d kbps %s\n", v->o->tag, m[mi].w, m[mi].h, m[mi].vcodec,
@@ -1372,6 +1376,48 @@ int vsrv_next_poll(vsrv *v, vid_item *out)
 
 static void erase(vsrv *v, const char *rel);
 
+static void do_orig(vsrv *v, vjob *j)
+{
+	vp_media *m = malloc(sizeof *m * VP_MEDIA);
+	vid_item *it = malloc(sizeof *it);
+	char show[320];
+	const char *why = NULL;
+	int code = -1, nm = 0;
+	vid_orig st = VO_FAILED;
+	bool heavy;
+
+	if (m && it) code = offline(v) ? 0 : v->o->item(j->id, it, show, sizeof show, m, VP_MEDIA, &nm);
+	if (code != 200) why = why_of(v, code);
+	else if (!nm) why = "The server has no file for this";
+	else if (!v->o->downloads()) why = "This server does not allow downloads";
+	else st = vp_original(m, nm, vid_caps_device(), &heavy) < 0 ? VO_NEVER : heavy ? VO_HEAVY : VO_YES;
+	LOCK();
+	if (j->seq == v->oseq) {
+		v->ost = st;
+		if (why) snprintf(v->why, sizeof v->why, "%s", why);
+	}
+	UNLOCK();
+	free(m); free(it);
+}
+
+void vsrv_dl_ask(vsrv *v, const vid_item *it)
+{
+	vjob *j = job(VJ_ORIG, it->id);
+
+	LOCK(); v->oseq++; v->ost = j ? VO_WAIT : VO_FAILED; v->why[0] = '\0'; UNLOCK();
+	if (!j) return;
+	j->seq = v->oseq;
+	push(v, j);
+}
+
+vid_orig vsrv_dl_poll(vsrv *v)
+{
+	vid_orig st;
+
+	LOCK(); st = v->ost; UNLOCK();
+	return st;
+}
+
 static void *worker(void *arg)
 {
 	vsrv *v = arg;
@@ -1391,6 +1437,7 @@ static void *worker(void *arg)
 		case VJ_STOP:    do_stop(v, j); break;
 		case VJ_CLOSE:   conv_close(v, j->sid); break;
 		case VJ_NEXT:    do_next(v, j); break;
+		case VJ_ORIG:    do_orig(v, j); break;
 		case VJ_ERASE:   erase(v, j->path); break;
 		case VJ_WATCHED:
 			code = offline(v) ? 0 : v->o->watched(j->id, j->on);
@@ -1811,8 +1858,13 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 		goto out;
 	}
 	if (!v->o->downloads()) { dl_err(v, "This server does not allow downloads"); res = DL_FAIL; goto out; }
-	mi = vp_pick(m, nm, vid_caps_device(), &direct);     /* Convert Videos is not for copies */
-	if (!d->orig) direct = false;                  /* else the original, if the device plays it */
+	direct = d->orig;                              /* whatever Convert Videos says: that is for plays */
+	if (!direct) mi = vp_pick(m, nm, vid_caps_device(), &file);
+	else if ((mi = vp_original(m, nm, vid_caps_device(), &file)) < 0) {
+		dl_err(v, "Only a converted copy will work here");
+		res = DL_FAIL;
+		goto out;
+	}
 	LOCK(); yield = v->playing_conv; UNLOCK();
 	if (!direct && yield) { res = DL_WAIT; goto out; }
 	u = sub_pick(v, &m[mi], NULL, direct, &file);
