@@ -234,6 +234,7 @@ static bool quiet(long long since, long ms)
 static void refresh(long at)
 {
 	c.at = at;
+	c.want = -1;
 	if (ses.converted) finish(VP_FAILED, VP_E_GONE);
 	else load(at);
 }
@@ -243,7 +244,7 @@ static void set_pause(bool on)
 	c.paused = on;
 	set("pause", on ? "yes" : "no");
 	show_bar();
-	if (!on && c.stale) refresh(c.at);
+	if (!on && c.stale) refresh(c.want >= 0 ? c.want : c.at);
 }
 
 /* The stream broke after it had played: from the same place, for a while. */
@@ -499,7 +500,8 @@ static void menu_press(in_button b, int n)
 	case M_RESTART:
 		c.stale = c.stale || c.st != PLAYING;
 		c.at = 0;
-		if (!c.stale) { c.want = 0; if (!c.seeking) seek_send(); }
+		c.want = c.stale ? -1 : 0;     /* not where a seek was going */
+		if (!c.stale && !c.seeking) seek_send();
 		menu_close(true);
 		break;
 	default:       finish(VP_PAUSED, VP_E_NONE); break;
