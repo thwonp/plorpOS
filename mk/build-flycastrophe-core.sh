@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build Flycastrophe, the Dreamcast shelf's core (plorpos-0spp.11): Helaas/Flycastrophe, Flycast's libretro core with
-# Deadcast's speed changes, GLES only. Upstream has no binary releases, so it is built here from the 0.4.0 commit in the
+# Deadcast's speed changes, GLES only. Upstream has no binary releases, so it is built here from its main branch in the
 # tortos-toolchain image (GCC 10, glibc 2.31) plus cmake 3.27 (mk/toolchain-gles.Dockerfile), tuned for the A53.
 # One build for every device with Diatom's GLES hardware render: the H700s, the Brick family (Brick, Zero 40/28) and the
 # Rotate. On the RG34XXSP it held full speed in Sonic Adventure 2's City Escape (99.4 %). GPL-2.0 (THIRD-PARTY-LICENSES.md).
@@ -12,8 +12,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-flycastrophe}
 REPO=${FLYCASTROPHE_REPO:-https://github.com/Helaas/Flycastrophe.git}
-PIN=61993940663b48b0367fa481515d39be49ca319d # 0.4.0 (recorded 2026-11-30, no tag)
-SHA=${FC_SHA:-544927b3eb9ce65f8a2b1aeb61c817754f1cc5cbd3004374c1ce620079ec7388} # FC_SHA=- builds unpinned
+PIN=9ad3d78639d608779a94e90aae7d337e375525c1 # main of 2026-12-20: 0.4.0 plus 51 commits, no tag
+SHA=${FC_SHA:-033bb2d7fd331c805357c3f6cfcd3a8d149cedf7b5547bb8f3ad752b1ed41b0f} # FC_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # pthread_cond_clockwait; the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -66,5 +66,5 @@ if [ "$SHA" != "-" ] && [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
-echo "  built  flycastrophe 0.4.0 ($GV) for H700/Brick/Rotate, A53"
+echo "  built  flycastrophe 0.4.0+ ($GV) for H700/Brick/Rotate, A53"
 echo "  sha256 $GOT"

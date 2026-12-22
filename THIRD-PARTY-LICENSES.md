@@ -98,12 +98,15 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 ## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
-release v1.7 (tag v1.7, commit e30f4bc96bd12dd351088b54990e3a45afa1edfd) with its Arqulators submodule
-(https://github.com/Arqulation/Arqulators, commit bba251512a00b651696b77c15f46d54abb38c24c), built by
-`mk/build-arqn64-core.sh` with four changes of ours, applied as the patches
+release v1.9.3 (tag v1.9.3, commit 88239f407d94553fd067ec7e863e2712631d5125) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit 759487aefd092e8451ccda057ad2dd98f5639a37), built by
+`mk/build-arqn64-core.sh` with seven changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (PowerVR fixes) and
-`mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`) and
-`mk/patches/arqn64-cache-write-early.patch` (exit no longer compiles the queued programs);
+`mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
+`mk/patches/arqn64-cache-write-early.patch` (exit no longer compiles the queued programs),
+`mk/patches/arqn64-fill-below-scissor.patch` (a crash on a fill below the scissor),
+`mk/patches/arqn64-drawn-rows-kept.patch` (drawing lost after a CPU write above it) and
+`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU);
 all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
 `LICENSE-arqn64.txt`. Bundled code keeps its own licence, as its README's Credits list: mupen64plus-rsp-hle
@@ -125,7 +128,7 @@ all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source
 > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those three patches.
+The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those four patches.
 
 ## PokeDaisy for Game Boy and Game Boy Color (`pokedaisy_gbc_libretro.so`, `vendor/cores-brick/`)
 
@@ -154,7 +157,7 @@ at the commits the fork pins, built by `mk/build-pokedaisy-ds-core.sh`. The DS s
 ## Yabanjin (`yabanjin_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip and RG Nano)
 
 A Sega Saturn libretro core, loaded by Diatom and never linked into the launcher: Yabanjin, https://github.com/PitiBatou/yabanjin,
-release v0.6.0 (tag v0.6.0, commit 6fde7e932199e813399218fe0170fd1828ae8389), a fork of Yabause / Yabadabadoo. Built from that
+release v0.7.0 (tag v0.7.0, commit 29de5c8ba1a323a6d8992e70cf6a2d7b9ee06ec2), a fork of Yabause / Yabadabadoo. Built from that
 tag by `mk/build-yabanjin-core.sh` with one build change: the Makefile's `arcs` target tuned `-mcpu=cortex-a53` instead of
 `-mcpu=cortex-a55`, and optimised with a GCC profile trained on our device (`mk/pgo/yabanjin.tgz`, data about
 how the code ran, not code). **GPL-2.0-or-later.** The repository has no top-level LICENSE file; its README (at that commit, section
@@ -172,7 +175,7 @@ JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later).
 ## Flycastrophe (`flycastrophe_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
-https://github.com/Helaas/Flycastrophe, 0.4.0 (commit 61993940663b48b0367fa481515d39be49ca319d, no tag), Flycast's libretro
+https://github.com/Helaas/Flycastrophe, main of 2026-12-20 (commit 9ad3d78639d608779a94e90aae7d337e375525c1, after 0.4.0, no tag), Flycast's libretro
 core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Built from that commit by
 `mk/build-flycastrophe-core.sh` with two patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
 frontend sets only the first controller port; `mk/patches/flycastrophe-cache-userdata.patch`: the code cache goes to the

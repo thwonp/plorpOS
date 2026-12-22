@@ -1,0 +1,25 @@
+From: plorpOS
+Subject: [PATCH] glr: a fill wholly below the scissor's bottom draws nothing
+
+A fill fillRows takes (an 8-bit image, or a 16-bit fill whose halves differ) with its top at or below the
+scissor's bottom has no rows: glrDraw passes to < from. When the image has rows loaded past from, fillRows
+then calls loadPixels with that negative count. For a 16-bit image, count wraps, the bounds test on
+start + count * 2 wraps with it and passes, and the loop writes past g->image: a crash.
+
+Found with random fills against v1.9.3 (88239f4), not seen in a game. To reproduce, in fill mode with a
+320-wide 16-bit color image: scissor 0,0-320,240 and fill color 00010001, fill 0,0-319,239; the CPU reads the
+image (its rows go back and stay loaded); then scissor 0,0-320,40 and fill color d801e001, fill 10,150-20,150.
+---
+--- a/src/glr.c
++++ b/src/glr.c
+@@ -2109,6 +2109,10 @@
+ // A fill the RDP draws in RDRAM over rows of one target only: those rows go back first and load again
+ // after, the rest staying on the GPU. False when another target holds any of them.
+ static bool fillRows(struct N64* n, struct Glr* g, struct RDP* r, const uint64_t* w, int op, int from, int to) {
++	// Wholly below the scissor's bottom: nothing to draw, and no rows to give back or load.
++	if (to <= from) {
++		return true;
++	}
+ 	uint32_t const bytes = r->colorSize == 3 ? 4 : r->colorSize == 1 ? 1 : 2, lo = r->colorAddr + (uint32_t) from * r->colorWidth * bytes,
+ 	               hi = r->colorAddr + (uint32_t) to * r->colorWidth * bytes;
+ 	struct Target* t = NULL;

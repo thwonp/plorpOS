@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build arqN64, the Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1), for the A133P devices (Brick, Brick Pro,
-# Zero 40, Zero 28): Arqulation/arqN64 v1.7 (e30f4bc) with its Arqulators at bba2515, plus our two PowerVR fixes,
+# Zero 40, Zero 28): Arqulation/arqN64 v1.9.3 (88239f4) with its Arqulators at 759487a, plus our two PowerVR fixes,
 # as patches from our fork's commits, and a cache-path patch:
 #   mk/patches/arqn64-powervr-draw-frag.patch      arqN64 4f712f2: draw.frag compiles on PowerVR Rogue (libusc
 #                                                  crashed on the program for any key)
@@ -15,6 +15,13 @@
 #                                                  sync-mounted card (a cold first exit took 18-26 s): the compile
 #                                                  thread is paused at the first gglDestroyProgram and resumed by the
 #                                                  next gglCreateProgram (plorpos-0spp.33)
+#   mk/patches/arqn64-fill-below-scissor.patch     ours: a two-colour fill wholly below the scissor's bottom draws
+#                                                  nothing (it ran past a buffer: an upstream crash; plorpos-6co8)
+#   mk/patches/arqn64-drawn-rows-kept.patch        ours: what the GPU drew goes back before the image's rows load
+#                                                  from RDRAM again (an upstream bug: that drawing was lost)
+#   mk/patches/arqn64-fill-halves.patch            ours: a 16-bit fill with two different halves is drawn on the GPU
+#                                                  instead of in RDRAM, which read the whole picture back in every
+#                                                  field of an F-Zero X race (50 ms a field on the H700; plorpos-6co8)
 # The first two are meant to go upstream once they are stable (not offered yet); drop them if a release has them. Release build as upstream's package/cores/build.sh
 # (GPU renderer on GLES, aarch64 JIT), zlib built in, stripped, in the tortos-toolchain image plus a host compiler
 # (mk/toolchain-arqn64.Dockerfile). GPL-2.0-or-later (THIRD-PARTY-LICENSES.md). Installed to vendor/cores-brick.
@@ -24,8 +31,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
-PIN=e30f4bc96bd12dd351088b54990e3a45afa1edfd # v1.7 (2026-12-12); its arqulators submodule is bba2515
-SHA=${ARQN64_SHA:-74ef33b5b171f63b7ab1a0673c00f4706389ddb85fb552fbbd49aa23a0dc06e8} # ARQN64_SHA=- builds unpinned
+PIN=88239f407d94553fd067ec7e863e2712631d5125 # v1.9.3 (2026-12-20); its arqulators submodule is 759487a
+SHA=${ARQN64_SHA:-e7b02a13b656df11523c4ba43a39a277c9073e649714ba715c13fae3cff2338d} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -41,6 +48,9 @@ git -C "$SRC" apply "$ROOT/mk/patches/arqn64-powervr-draw-frag.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-compile-thread.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-cache-userdata.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqn64-cache-write-early.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-below-scissor.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-drawn-rows-kept.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-halves.patch"
 
 docker run --rm -e GLIBC_MAX=$GLIBC_MAX -v "$SRC:/w:z" -w /w $IMAGE sh -c '
 set -e
@@ -69,5 +79,5 @@ if [ "$SHA" != "-" ] && [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
-echo "  built  arqN64 1.7 + PowerVR patches for the A133P"
+echo "  built  arqN64 1.9.3 + PowerVR patches for the A133P"
 echo "  sha256 $GOT"
