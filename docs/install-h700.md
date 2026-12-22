@@ -185,6 +185,7 @@ nothing.
 | `Bios/` | BIOS files, loose ([which ones](../README.md#supported-systems)) |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
 
 ### Copy them to the card
 
@@ -245,7 +246,7 @@ lacks (your PICO-8 files, say) and deletes the rest.
 ```
 System/       the frontend hook BaseOS looks for (launch_frontend.sh)
 plorpOS/      the launcher, its cores and settings
-Roms/  Saves/  Bios/  Music/  Audiobooks/
+Roms/  Saves/  Bios/  Music/  Audiobooks/  Videos/
 INSTALL.md    this guide
 ```
 

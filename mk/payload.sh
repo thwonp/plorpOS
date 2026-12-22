@@ -96,7 +96,8 @@ DIATOM_ELF=${DIATOM_ELF:-$ROOT/../diatom/build/$DPORT/diatom}
 
 rm -rf "$OUT"
 mkdir -p "$P/cards" "$P/cores" "$P/res/web" \
-         "$CARD/Roms" "$CARD/Music" "$CARD/Audiobooks" "$CARD/Bios" "$CARD/Saves"
+         "$CARD/Roms" "$CARD/Music" "$CARD/Audiobooks" "$CARD/Bios" "$CARD/Saves" \
+         "$CARD/Videos/Movies" "$CARD/Videos/TV Shows"
 
 cp "$B/tortos.elf" "$P/"
 cp "$ROOT/sd/tortos/folder-move.sh" "$P/"   # TortOS/ -> plorpOS/ on an updated card (plorpos-nzi)

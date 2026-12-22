@@ -147,6 +147,7 @@ PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 | `Saves/` | saves, one folder per system |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
 
 ### Copy them to the card
 

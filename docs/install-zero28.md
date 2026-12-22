@@ -105,6 +105,7 @@ not the PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
 
 ### Copy them to the card
 
@@ -169,7 +170,7 @@ wins and plorpOS on the first card won't start. The zip is for the Zero 28 only.
 ```
 .tmp_update/updater   oakMOSS starts plorpOS through this
 plorpOS/              the launcher, its cores and settings
-Roms/  Saves/  Bios/  Music/  Audiobooks/
+Roms/  Saves/  Bios/  Music/  Audiobooks/  Videos/
 ```
 
 Only on a card with no launcher yet. A card with plorpOS, spruceOS or anything
