@@ -948,6 +948,7 @@ static bool anb_down, anb_sent, anb_spent, anb_pulse;
 static bool swap_req;     /* Anbernic + Home: the screens' swap, at the next poll (rgds.33.2) */
 static int fd_hall = -1;  /* gpio-keys-hall: the lid (rgds.35) */
 static bool lid_up;       /* the lid's POWER tap: up at the next poll */
+static bool home_missed;  /* home_down changed without pad_read seeing the event */
 static bool bright_top;   /* the next brightness press is the top panel's (Anbernic) */
 #endif
 /* The d-pad and the stick each keep their own state, so letting go of one
@@ -1041,7 +1042,7 @@ void plat_input_flush(void)
 	drain(fd_power);
 #ifdef PLATFORM_RGDS
 	drain(fd_home);
-	home_down = false;
+	home_down = home_missed = false;
 	{
 		/* An Anbernic key still held is spent: its release must not arrive
 		 * as a fresh Menu and close what its press opened. */
@@ -1087,7 +1088,14 @@ int levels_key(int code, bool *bright) { (void)code; (void)bright; return 0; }
  * reads it, and only for Menu. */
 #ifdef PLATFORM_RGDS
 bool rgds_home_held(void);
-bool levels_alt(void) { return rgds_home_held(); }   /* Home is on a node of its own here */
+/* Home is on a node of its own here, and Home's is the bottom panel. */
+bool levels_alt(void)
+{
+	bool held = rgds_home_held();
+
+	if (held) bright_top = false;
+	return held;
+}
 #else
 bool levels_alt(void)
 {
@@ -1360,6 +1368,8 @@ static void pad_read(in_state *st)
 			set_btn(st, IN_HOME, home_down);
 			if (home_down && anb_down && !anb_sent) anb_spent = swap_req = true;
 		}
+	if (home_missed) set_btn(st, IN_HOME, home_down);
+	home_missed = false;
 #endif
 	for (int i = 0; i < 4; i++) {
 		set_btn(st, (in_button)(IN_LEFT + i), pad_dir[i] || stick_dir[i]);
@@ -1598,7 +1608,15 @@ static bool key_held(int fd, int code)
 }
 
 /* plat_run's Menu watch: Home held makes Anbernic a chord, not Menu. */
-bool rgds_home_held(void) { return key_held(fd_home, KEY_F1); }
+bool rgds_home_held(void)
+{
+	bool held = key_held(fd_home, KEY_F1);
+
+	/* The asking took the press or release out of the queue: pad_read's to
+	 * hand on. */
+	if (held != home_down) home_missed = true;
+	return home_down = held;
+}
 
 static void swap_tick(void)
 {

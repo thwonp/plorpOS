@@ -100,6 +100,7 @@ static void vid_settings_load(void)
  * A slot is known there by a number no other request ever has. */
 #define VP_KEEP 7
 #define VP_LATE_MS 2500u             /* no poster by then: the titled card stands in */
+#define VP_LOST_MS 3000u             /* a decode not back by then was dropped */
 typedef struct {
 	char id[sizeof ((vid_item *)0)->id], title[sizeof ((vid_item *)0)->title];
 	int serial;                      /* 0: a free slot */
@@ -174,6 +175,10 @@ static vid_poster *vid_poster_of(app *a, const vid_item *it)
 		if (!it->thumb[0]) { p->done = true; vid_poster_card(a, p); }
 	}
 	p->used = now;
+	/* A decode can be dropped unsaid: another tab or Muse+ clears the queue,
+	 * a full one loses its oldest. Asked for again then. */
+	if (p->decoding && now - p->asked >= VP_LOST_MS) p->decoding = false;
+	if (p->decoding) ui_redraw_at(p->asked + VP_LOST_MS);
 	if (p->done || p->decoding) return p;
 	/* Fetched by the source meanwhile: looked for again now and then, and
 	 * less often once the card stands in. */
@@ -181,6 +186,7 @@ static vid_poster *vid_poster_of(app *a, const vid_item *it)
 		p->asked = now;
 		if (s->poster(it, path, sizeof path))
 			p->decoding = texload_want(TEXLOAD_VIDEO, p->serial, path, NULL);
+		if (p->decoding) ui_redraw_at(now + VP_LOST_MS);
 	}
 	if (!p->decoding && now - p->since >= VP_LATE_MS) vid_poster_card(a, p);
 	if (!p->decoding) ui_redraw_at(now + (p->standin ? 2000u : 250u));
@@ -798,7 +804,9 @@ static bool vid_leaving(const app *a)
 	bool go = !a->running || want_quit || g_switch_tag[0] || g_sw_shelf || g_go_switcher;
 
 #if defined(PLATFORM_ROTATE)
-	go = go || g_sw_go;
+	/* Only a turn that asks for a screen. The ones made with something paused
+	 * (SW_GO_GAME on) are taken where it was paused, or are over. */
+	go = go || (g_sw_go && g_sw_go < SW_GO_GAME);
 #endif
 	return go;
 }
