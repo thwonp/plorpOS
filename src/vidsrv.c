@@ -199,9 +199,10 @@ static void tmpf(vsrv *v, const char *tag, char *out, size_t n)
 	         __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED));
 }
 
-/* A GET of the core's own to a server address, signed. */
-static int fetch(vsrv *v, const char *url, const char *dest, long long from, int *rc, int timeout_s,
-                 const volatile int *cancel)
+/* A GET of the core's own to a server address, signed; it ends early when
+ * `go_on` says no. */
+static int fetch_while(vsrv *v, const char *url, const char *dest, long long from, int *rc, int timeout_s,
+                       const volatile int *cancel, bool (*go_on)(void *), void *arg)
 {
 	char hdr[600];
 	const char *h[1] = { hdr };
@@ -209,10 +210,16 @@ static int fetch(vsrv *v, const char *url, const char *dest, long long from, int
 
 	if (rc) *rc = -1;
 	if (offline(v)) return 0;
-	code = net_fetch_from(url, h, nh, dest, from, rc, 5, timeout_s, cancel);
+	code = net_fetch_from(url, h, nh, dest, from, rc, 5, timeout_s, cancel, go_on, arg);
 	memset(hdr, 0, sizeof hdr);
 	if (code == 0) v->o->no_answer();
 	return code;
+}
+
+static int fetch(vsrv *v, const char *url, const char *dest, long long from, int *rc, int timeout_s,
+                 const volatile int *cancel)
+{
+	return fetch_while(v, url, dest, from, rc, timeout_s, cancel, NULL, NULL);
 }
 
 static int fetch_text(vsrv *v, const char *url, char **text, int timeout_s, const volatile int *cancel)
@@ -1560,13 +1567,22 @@ bool vsrv_poster(vsrv *v, const vid_item *it, char *path, size_t n)
 
 /* ---- downloads: the work ------------------------------------------------------------------------- */
 
+static const char NO_ROOM[] = "Not enough space on the card";
+
 typedef enum { DL_OK, DL_RETRY, DL_WAIT, DL_FAIL, DL_CANCEL } dl_res;
 
+#ifdef VIDSRV_CHECK
+long long vsrv_check_free(const char *card);
+#endif
 static long long card_free(vsrv *v)
 {
+#ifdef VIDSRV_CHECK                           /* tools/vidsrv-check.c has a card of its own */
+	return vsrv_check_free(v->card);
+#else
 	struct statvfs f;
 
 	return statvfs(v->card, &f) == 0 ? (long long)f.f_bavail * (long long)f.f_frsize : -1;
+#endif
 }
 
 static bool room_for(vsrv *v, long long need)
@@ -1708,6 +1724,20 @@ static dl_res dl_finish(vsrv *v, dl_t *d, const vid_item *it, const char *show, 
 	return DL_OK;
 }
 
+typedef struct { vsrv *v; const char *part; long long size; } dl_fit;
+
+/* Does what is still to come of an original fit? Asked all the while it comes:
+ * other things write to the card too. With no size known, or more sent than was
+ * said, a few MB stand for what is written between two looks. */
+static bool still_fits(void *arg)
+{
+	const dl_fit *f = arg;
+	long long have = card_free(f->v), left = f->size - size_of(f->part);
+
+	if (!f->size || left < 0) left = 8 << 20;
+	return have < 0 || have > left + ROOM;
+}
+
 /* The file as the server has it, the rest of it asked for by range. The
  * journal holds which file it is, so a part of another is not added to. */
 static dl_res dl_original(vsrv *v, dl_t *d, const vp_media *m, const char *part)
@@ -1717,6 +1747,7 @@ static dl_res dl_original(vsrv *v, dl_t *d, const vp_media *m, const char *part)
 	int code, rc;
 	size_t len;
 	FILE *f;
+	dl_fit fit = { v, part, m->size };
 
 	snprintf(idx, sizeof idx, "%s.idx", part);
 	snprintf(tag, sizeof tag, "o %s %lld\n", m->part[0] ? m->part : m->id, m->size);
@@ -1733,18 +1764,16 @@ static dl_res dl_original(vsrv *v, dl_t *d, const vp_media *m, const char *part)
 		dl_err(v, "Too large for this card's format (FAT32)");
 		return DL_FAIL;
 	}
-	if (!room_for(v, m->size - have)) { dl_err(v, "Not enough space on the card"); return DL_FAIL; }
+	if (!still_fits(&fit)) { dl_err(v, NO_ROOM); return DL_FAIL; }
 	LOCK(); v->dl_size = m->size; UNLOCK();
 	if (m->size && have == m->size) return DL_OK;
 	if (!v->o->file(d->it.id, m, url, sizeof url)) return DL_RETRY;
-	code = fetch(v, url, part, have, &rc, 0, &v->dl_stop);
+	code = fetch_while(v, url, part, have, &rc, 0, &v->dl_stop, still_fits, &fit);
 	if (v->dl_stop) return DL_CANCEL;
 	if ((code == 200 || code == 206) && rc == 0 && (!m->size || size_of(part) == m->size)) return DL_OK;
+	if (!still_fits(&fit)) { dl_err(v, NO_ROOM); return DL_FAIL; }
 	if (code == 416 || rc == 33) { unlink(part); return DL_RETRY; }       /* not a place in this file */
-	if (rc == 23) {
-		dl_err(v, room_for(v, 0) ? "The card could not be written" : "The card is full");
-		return DL_FAIL;
-	}
+	if (rc == 23) { dl_err(v, "The card could not be written"); return DL_FAIL; }
 	if (code == 401 || code == 403 || code == 404) {
 		dl_err(v, code == 403 ? "This server does not allow downloads" : why_of(v, code));
 		return DL_FAIL;
@@ -1794,7 +1823,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 	else sscanf(was, "h %*d %dx%d %d", &c.w, &c.h, &c.kbps);   /* the quality it was begun in */
 	free(was);
 	if (!room_for(v, (long long)c.kbps * 125 * ((m->dur_ms - start) / 1000 + 1))) {
-		dl_err(v, "Not enough space on the card");
+		dl_err(v, NO_ROOM);
 		res = DL_FAIL;
 		goto out;
 	}
@@ -1844,7 +1873,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 		}
 		if (v->dl_stop) { res = DL_CANCEL; break; }
 		if (code != 200 || rc != 0 || (!size_of(seg) && i < n - 1)) break;
-		if (!room_for(v, size_of(seg))) { dl_err(v, "The card is full"); res = DL_FAIL; break; }
+		if (!room_for(v, size_of(seg))) { dl_err(v, NO_ROOM); res = DL_FAIL; break; }
 		if (len + size_of(seg) > FAT_MAX && card_is_fat(v)) {
 			dl_err(v, "Too large for this card's format (FAT32)");
 			res = DL_FAIL;

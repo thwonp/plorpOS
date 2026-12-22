@@ -286,30 +286,31 @@ int net_fetch(const char *url, const char *method, const char *const *headers, i
 
 static int fetch(const char *url, const char *method, const char *const *headers, int nh,
                  const char *body, const char *out_path, const char *hdr_path, long long from, int *rc,
-                 int connect_s, int timeout_s, const volatile int *cancel);
+                 int connect_s, int timeout_s, const volatile int *cancel, bool (*go_on)(void *), void *arg);
 
 int net_fetch_body(const char *url, const char *method, const char *const *headers, int nh,
                    const char *body, const char *out_path, int connect_s, int timeout_s,
                    const volatile int *cancel)
 {
-	return fetch(url, method, headers, nh, body, out_path, NULL, 0, NULL, connect_s, timeout_s, cancel);
+	return fetch(url, method, headers, nh, body, out_path, NULL, 0, NULL, connect_s, timeout_s, cancel, NULL, NULL);
 }
 
 int net_fetch_hdr(const char *url, const char *out_path, const char *hdr_path,
                   int connect_s, const volatile int *cancel)
 {
-	return fetch(url, "GET", NULL, 0, NULL, out_path, hdr_path, 0, NULL, connect_s, 0, cancel);
+	return fetch(url, "GET", NULL, 0, NULL, out_path, hdr_path, 0, NULL, connect_s, 0, cancel, NULL, NULL);
 }
 
 int net_fetch_from(const char *url, const char *const *headers, int nh, const char *out_path,
-                   long long from, int *rc, int connect_s, int timeout_s, const volatile int *cancel)
+                   long long from, int *rc, int connect_s, int timeout_s, const volatile int *cancel,
+                   bool (*go_on)(void *), void *arg)
 {
-	return fetch(url, "GET", headers, nh, NULL, out_path, NULL, from, rc, connect_s, timeout_s, cancel);
+	return fetch(url, "GET", headers, nh, NULL, out_path, NULL, from, rc, connect_s, timeout_s, cancel, go_on, arg);
 }
 
 static int fetch(const char *url, const char *method, const char *const *headers, int nh,
                  const char *body, const char *out_path, const char *hdr_path, long long from, int *rc,
-                 int connect_s, int timeout_s, const volatile int *cancel)
+                 int connect_s, int timeout_s, const volatile int *cancel, bool (*go_on)(void *), void *arg)
 {
 	char cfg[128];
 	const char *bin = curl_bin();
@@ -371,7 +372,12 @@ static int fetch(const char *url, const char *method, const char *const *headers
 
 		if (w == pid) break;
 		if (w < 0 && errno != EINTR) { st = -1; break; }
-		if (cancel && *cancel) { kill(pid, SIGKILL); waitpid(pid, &st, 0); st = -1; break; }
+		if (cancel && (*cancel || (go_on && !go_on(arg)))) {
+			kill(pid, SIGKILL);
+			waitpid(pid, &st, 0);
+			st = -1;
+			break;
+		}
 		if (cancel) usleep(50 * 1000);
 	}
 	/* The config holds the token: gone once curl has read it, which it

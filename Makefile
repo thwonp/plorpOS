@@ -562,7 +562,7 @@ VID_LIVE_SRC := src/vidsrv.c src/vid_plex.c src/vid_jellyfin.c src/vidparse.c sr
 build-native/vidsrv-check: tools/vidsrv-check.c $(VID_LIVE_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_GNU_SOURCE -DTORTOS_VERSION='"check"' \
-	      -O1 -g -o $@ tools/vidsrv-check.c $(VID_LIVE_SRC) -lpthread -lm
+	      -DVIDSRV_CHECK -O1 -g -o $@ tools/vidsrv-check.c $(VID_LIVE_SRC) -lpthread -lm
 
 build-native/vid-live: tools/vid-live.c $(VID_LIVE_SRC) FORCE
 	@mkdir -p build-native

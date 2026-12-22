@@ -165,7 +165,7 @@ static int poster(const char *thumb, const char *dest)
 	snprintf(path, sizeof path, "/photo/:/transcode?width=240&height=360&minSize=1&upscale=0&format=jpeg&url=%s", enc);
 	if (!address(path, url, sizeof url)) return 0;
 	plex_auth(h, sizeof h);
-	code = net_fetch_from(url, hs, 1, dest, 0, &rc, 5, 30, NULL);
+	code = net_fetch_from(url, hs, 1, dest, 0, &rc, 5, 30, NULL, NULL, NULL);
 	return code == 200 && rc != 0 ? 0 : code;
 }
 
