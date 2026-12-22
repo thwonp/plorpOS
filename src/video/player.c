@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/eventfd.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1039,6 +1040,11 @@ int main(int argc, char **argv)
 	int rc;
 
 	if (argc != 2) { fprintf(stderr, "usage: plorpos-video SESSION\n"); return 1; }
+	/* A launcher that crashed is started again, and must not find this one
+	 * with the screen and the sound. The signal follows the thread that
+	 * forked: the launcher's main one (run_alone). */
+	prctl(PR_SET_PDEATHSIG, SIGTERM);
+	if (getppid() == 1) return 1;              /* gone before that */
 	/* The RG28XX's panel stands on its side: a program that draws with GL
 	 * itself is turned by glrot.so, as its ports are (pm-run.sh). */
 	if (turned && !strcmp(turned, "90") && !(pre && strstr(pre, "glrot"))) {
