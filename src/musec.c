@@ -1030,6 +1030,9 @@ static void gain_tick(void)
 #define QUEUE_BACK  20
 #define QUEUE_AHEAD 200
 
+static bool (*g_art_of)(const char *rel, char *out, size_t n);
+void musec_set_art(bool (*art)(const char *rel, char *out, size_t n)) { g_art_of = art; }
+
 static void put_field(FILE *f, const char *key, const char *v)
 {
 	fprintf(f, "\t%s=", key);
@@ -1064,7 +1067,10 @@ static void queue_say(void)
 	for (i = a; i < b; i++) {
 		static musec_remote r;
 		const char *q = g_q[g_order.order[i]];
+		char art[LIB_PATH * 2 + 8];
 
+		/* The covers of the next few: asking for one may fetch it. */
+		if (i < g_order.pos || i > g_order.pos + 5 || !g_art_of || !g_art_of(q, art, sizeof art)) art[0] = '\0';
 		if (g_resolve && g_resolve(q, &r)) {
 			bool no = r.wait || r.offline || r.unreachable;
 
@@ -1073,10 +1079,11 @@ static void queue_say(void)
 			put_field(f, "title", r.title);
 			put_field(f, "artist", r.artist[0] ? r.artist : g_artist);
 			put_field(f, "album", r.names ? "" : r.album[0] ? r.album : g_album);
-			fputc('\n', f);
 			memset(r.url, 0, sizeof r.url);
 		} else
-			fprintf(f, "T\tpath=%s/%s\n", g_root, q);      /* its tags name it */
+			fprintf(f, "T\tpath=%s/%s", g_root, q);      /* its tags name it */
+		put_field(f, "art", art);
+		fputc('\n', f);
 	}
 	if (fclose(f) == 0 && rename(QUEUE_FILE ".part", QUEUE_FILE) == 0)
 		sendf("QUEUE\tfile=%s", QUEUE_FILE);

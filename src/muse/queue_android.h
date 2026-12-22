@@ -8,7 +8,7 @@
  *
  *   in   QUEUE   file=               read it: a line of cur= loop=0|1|one
  *                                    book= gapless= stop=, then per track
- *                                    path= title= artist= album=
+ *                                    path= title= artist= album= art=
  *        SKIP    by=1|-1|0           from the notification (muse_ctl)
  *   out  MOVED                       Muse went to another track by itself: the
  *                                    META and STATE that follow say which
@@ -17,7 +17,7 @@
  * for it, and any command cancels. */
 #define AUTO_MS 1500
 
-typedef struct { char *path, *title, *artist, *album; } qent;
+typedef struct { char *path, *title, *artist, *album, *art; } qent;
 static struct {
 	qent *e;
 	int   n, cur;
@@ -32,7 +32,7 @@ static void list_free(qent *e, int n)
 {
 	int i;
 
-	for (i = 0; i < n; i++) { free(e[i].path); free(e[i].title); free(e[i].artist); free(e[i].album); }
+	for (i = 0; i < n; i++) { free(e[i].path); free(e[i].title); free(e[i].artist); free(e[i].album); free(e[i].art); }
 	free(e);
 }
 
@@ -70,6 +70,7 @@ static void list_read(const char *file)
 		e[n].title = arg_dup(line, "title");
 		e[n].artist = arg_dup(line, "artist");
 		e[n].album = arg_dup(line, "album");
+		e[n].art = arg_dup(line, "art");
 		n++;
 	}
 	fclose(f);
@@ -202,7 +203,7 @@ static long long g_told_ms;
 
 static void list_notify(void)
 {
-	static char path[PATH_MAX_], title[256], artist[256], album[256];
+	static char path[PATH_MAX_], title[256], artist[256], album[256], art[PATH_MAX_];
 	muse_info m;
 	const qent *e;
 
@@ -214,7 +215,8 @@ static void list_notify(void)
 	snprintf(title, sizeof title, "%s", e && e->title[0] ? e->title : S.title);
 	snprintf(artist, sizeof artist, "%s", e && e->artist[0] ? e->artist : S.artist);
 	snprintf(album, sizeof album, "%s", e && e->album[0] ? e->album : S.album);
-	m = (muse_info){ S.state, path, title, artist, album, S.heard, S.len, S.speed, L.book,
+	snprintf(art, sizeof art, "%s", e && e->art ? e->art : "");
+	m = (muse_info){ S.state, path, title, artist, album, art, S.heard, S.len, S.speed, L.book,
 	                 L.book || list_after(false) >= 0 };
 	pthread_mutex_unlock(&S.mu);
 	if (!title[0] && path[0]) {

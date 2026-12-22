@@ -9,7 +9,7 @@
 /* What is playing, for the media session. The strings last for the call. */
 typedef struct {
 	int         state;               /* 0 stopped, 1 playing, 2 paused */
-	const char *path, *title, *artist, *album;
+	const char *path, *title, *artist, *album, *art;   /* art: a picture file, or "" */
 	double      at, len, speed;
 	bool        book, next;          /* next: a track follows */
 } muse_info;
