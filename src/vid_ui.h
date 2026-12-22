@@ -749,7 +749,7 @@ static void vid_lang_keep(char *val, size_t n, const char *key, const char *now)
 /* The episode after, unless B: A at once, or by itself. */
 static bool vid_up_next(app *a, const vid_item *it)
 {
-	unsigned t0 = plat_now_ms();
+	unsigned t0 = plat_now_ms(), was;
 	char ep[300], line[160], sec[8];
 	ui_pace pace = {0};
 	int sel = 0;
@@ -770,8 +770,11 @@ static bool vid_up_next(app *a, const vid_item *it)
 		vid_tick_all();
 		vid_poll();                          /* the list behind it */
 		if (a->in.quit_requested) { a->running = false; return false; }
+		was = plat_now_ms();
 		if (power_check(a) == PWR_POWEROFF) { power_off(a); return false; }
 		if (menu_leaving(a)) { g_menu_closing = false; return false; }
+		/* It slept in power_check. Nothing plays by itself after a sleep: the list. */
+		if (plat_now_ms() - was > 1000) return false;
 		if (in_repeat(&a->in, IN_UP) || in_repeat(&a->in, IN_DOWN)) sel ^= 1;
 		if (a->in.pressed[IN_ACCEPT]) return sel == 0;
 		vol_keys(&a->in);
