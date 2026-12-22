@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #define REPLACE_TEST
 #include <signal.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 #include "replace.h"
 

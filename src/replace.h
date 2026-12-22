@@ -13,7 +13,7 @@
  *
  *   1. path -> <card>/.plorpos-aside/<path, / as %2F>   the old one, aside
  *   2. tmp  -> path                                     the new one, in
- *   3. sync, then unlink the aside
+ *   3. sync (replace_file_sync only), then unlink the aside
  *
  * A stop after 1 leaves no file at path, so replace_restore() runs at the start
  * of both programs, before anything looks for a save, and in the launcher after
@@ -27,10 +27,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -120,8 +118,8 @@ static inline void replace_drop(const char *aside)
 	close(fd);
 }
 
-/* Steps 1 and 2. 0 or -1 as rename; aside is "" when nothing was set aside. */
-static inline int replace_swap(const char *tmp, const char *path, char *aside, size_t n)
+/* Steps 1 and 2. 0 or -1 as rename; aside is "" when nothing was set aside. sure: the caller waits for the card. */
+static inline int replace_swap(const char *tmp, const char *path, char *aside, size_t n, bool sure)
 {
 	char root[1200];
 	int e, fd;
@@ -132,8 +130,8 @@ static inline int replace_swap(const char *tmp, const char *path, char *aside, s
 		aside[0] = '\0';
 		return rename(tmp, path);
 	}
-	if (access(aside, F_OK) == 0) {      /* the last replacement's, not dropped yet: path must be on the card first */
-		sync();
+	if (access(aside, F_OK) == 0) {      /* the last replacement's, not dropped yet */
+		if (sure) sync();            /* path on the card first; else as sure as a plain rename */
 		unlink(aside);
 	}
 	if (rename(path, aside) != 0) {
@@ -161,32 +159,20 @@ static inline int replace_file_sync(const char *tmp, const char *path)
 {
 	char aside[1600];
 
-	if (replace_swap(tmp, path, aside, sizeof aside) != 0) return -1;
+	if (replace_swap(tmp, path, aside, sizeof aside, true) != 0) return -1;
 	sync();
 	REPLACE_STEP(3);
 	if (aside[0]) replace_drop(aside);
 	return 0;
 }
 
-static inline void *replace_behind(void *aside)
-{
-	sync();
-	replace_drop(aside);
-	free(aside);
-	return NULL;
-}
-
-/* Replaced as rename does it: nobody waits for the card. */
+/* Replaced as rename does it: nobody waits for the card, and a power cut costs what it did there. */
 static inline int replace_file(const char *tmp, const char *path)
 {
-	char aside[1600], *a;
-	pthread_t t;
+	char aside[1600];
 
-	if (replace_swap(tmp, path, aside, sizeof aside) != 0) return -1;
-	if (aside[0] && (a = strdup(aside))) {
-		if (pthread_create(&t, NULL, replace_behind, a) == 0) pthread_detach(t);
-		else free(a);                /* the next start drops it */
-	}
+	if (replace_swap(tmp, path, aside, sizeof aside, false) != 0) return -1;
+	if (aside[0]) replace_drop(aside);
 	return 0;
 }
 
