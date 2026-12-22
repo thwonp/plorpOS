@@ -54,7 +54,7 @@ static atomic_bool leaving;            /* control -> window: close */
 static atomic_int exit_code;
 static atomic_int win_w, win_h;
 static atomic_int redraws;             /* frames to draw again though mpv has none */
-static volatile sig_atomic_t got_term, got_cont;
+static volatile sig_atomic_t got_term;
 static atomic_llong last_beat;         /* the window loop's clock before a freeze */
 
 static long long ms_now(void)
@@ -216,11 +216,11 @@ static void load(long at)
  * conversion that sends nothing is asked from a little earlier, and if it stops
  * there again, from a little later. By a new load: a seek would wait behind the
  * read that hangs. */
-static bool quiet(long long since, long ms)
+static bool quiet(long long now, long long since, long ms)
 {
 	long at = c.want >= 0 ? c.want : c.at;
 
-	if (!ses.converted || !c.played || c.quiet_n > 1 || ms_now() - since < ms) return false;
+	if (!ses.converted || !c.played || c.quiet_n > 1 || now - since < ms) return false;
 	if (!c.seeking || c.want == c.sent) {     /* else to where it was moved meanwhile */
 		if (!c.quiet_n) c.quiet_at = at;
 		at = vp_seek_clamp(c.quiet_at, c.quiet_n++ ? NUDGE_MS : -NUDGE_MS, c.len);
@@ -248,7 +248,8 @@ static void set_pause(bool on)
 	if (!on && c.stale) refresh(c.want >= 0 ? c.want : c.at);
 }
 
-/* The stream broke after it had played: from the same place, for a while. */
+/* The stream broke after it had played: from the same place, for a while
+ * (watch). */
 static void lost(void)
 {
 	long long now = ms_now();
@@ -256,7 +257,6 @@ static void lost(void)
 	/* Its list is not there any more: asking again gets the same answer. */
 	if (!c.opened && c.err == VP_E_GONE) { finish(VP_FAILED, VP_E_GONE); return; }
 	if (!c.t_lost) { c.t_lost = now; c.lost_at = c.at; }
-	if (now - c.t_lost > GIVE_UP_MS) { finish(VP_FAILED, VP_E_LOST); return; }
 	c.st = WAITING;
 	c.seeking = false;
 	if (c.want >= 0) { c.at = c.want; c.want = -1; }
@@ -641,6 +641,15 @@ static void on_restart(void)
 	c.want = -1;
 }
 
+/* A clock moved on by the time asleep - to now at most: it may have been
+ * started since, before the thaw was heard of. */
+static void slept(long long *t, long asleep)
+{
+	long long now = ms_now();
+
+	if (*t) *t = *t + asleep < now ? *t + asleep : now;
+}
+
 static void on_thaw(long asleep)
 {
 	/* Slept, or a screen of the launcher's was up: paused at the place, with
@@ -648,10 +657,10 @@ static void on_thaw(long asleep)
 	 * over every buffer. */
 	if (vp_remote(ses.url) && asleep > STALE_MS) c.stale = true;
 	/* Time asleep is not time waited. */
-	c.t_load += asleep;
-	c.t_seek += asleep;
-	if (c.t_stall) c.t_stall += asleep;
-	if (c.t_lost) c.t_lost += asleep;
+	slept(&c.t_load, asleep);
+	slept(&c.t_seek, asleep);
+	slept(&c.t_stall, asleep);
+	slept(&c.t_lost, asleep);
 	if (c.menu) c.menu_paused = false;
 	if (!c.paused) set_pause(true);
 	show_bar();
@@ -659,20 +668,21 @@ static void on_thaw(long asleep)
 	poke();
 }
 
-/* The clocks: position, loads and stalls that take too long. */
-static void watch(void)
+/* The clocks: position, loads and stalls that take too long. `now` is from
+ * before the thaw was looked for: a freeze since then does not count. */
+static void watch(long long now)
 {
-	long long now = ms_now();
 	double at = pd("time-pos"), len = pd("duration");
 	bool stalled;
 
 	if (!isnan(len) && len > 0) c.len = (long)(len * 1000);
 	if (c.st == WAITING) {
-		if (now >= c.t_retry) load(c.at);
+		if (now - c.t_lost > GIVE_UP_MS) finish(VP_FAILED, VP_E_LOST);
+		else if (now >= c.t_retry) load(c.at);
 		return;
 	}
 	if (c.st == LOADING) {
-		if (c.opened && quiet(c.t_load, QUIET_MS)) return;
+		if (c.opened && quiet(now, c.t_load, QUIET_MS)) return;
 		if (now - (c.t_lost ? c.t_lost : c.t_load) > GIVE_UP_MS)
 			finish(VP_FAILED, c.played ? VP_E_LOST : vp_remote(ses.url) ? VP_E_OPEN : VP_E_FORMAT);
 		return;
@@ -687,7 +697,7 @@ static void watch(void)
 	stalled = pf("paused-for-cache") || c.seeking;
 	if (!stalled) c.t_stall = 0;
 	else if (!c.t_stall) c.t_stall = now;
-	else if (c.seeking ? quiet(c.t_seek, QUIET_SEEK_MS) : quiet(c.t_stall, c.quiet_n ? QUIET_SEEK_MS : QUIET_MS)) return;
+	else if (c.seeking ? quiet(now, c.t_seek, QUIET_SEEK_MS) : quiet(now, c.t_stall, c.quiet_n ? QUIET_SEEK_MS : QUIET_MS)) return;
 	else if (now - c.t_stall > GIVE_UP_MS) {
 		if (vp_remote(ses.url)) finish(VP_FAILED, VP_E_LOST);
 		else { c.seeking = false; c.want = -1; }
@@ -775,7 +785,7 @@ static void say(void)
 	static vp_status last = { .state = -1 };
 	static long long next;
 	vp_status s = { c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
-	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "" };
+	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "", false };
 
 	snprintf(s.alang, sizeof s.alang, "%s", c.alang);
 	snprintf(s.slang, sizeof s.slang, "%s", c.slang);
@@ -806,6 +816,8 @@ static void *control(void *arg)
 	while (!c.over) {
 		mpv_event *e = mpv_wait_event(mpv, 0.05);
 		vp_event ev;
+		long long now;
+		bool awake;
 
 		switch (e->event_id) {
 		case MPV_EVENT_LOG_MESSAGE: on_log(e->data); break;
@@ -816,12 +828,17 @@ static void *control(void *arg)
 		default: break;
 		}
 		if (got_term) finish(c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE);
+		/* This thread can be the first to run after a freeze. The window's has
+		 * queued the thaw once its clock moves again; till then no wait is
+		 * judged, or the time asleep would count as waited. */
+		now = ms_now();
+		awake = now - atomic_load(&last_beat) < 500;
 		while (!c.over && q_take(&ev)) {
 			if (ev.kind == E_THAW) on_thaw(ev.ms);
 			else press(ev.b, ev.n);
 		}
 		if (c.over) break;
-		if (ms_now() >= next) { next = ms_now() + 100; watch(); }
+		if (awake && now >= next) { next = now + 100; watch(now); }
 		if (c.over) break;
 		sound_tick();
 		draw();
@@ -834,7 +851,6 @@ static void *control(void *arg)
 
 static void on_update(void *ctx) { (void)ctx; poke(); }
 static void on_term(int s) { (void)s; got_term = 1; }
-static void on_cont(int s) { (void)s; got_cont = 1; }
 /* The way out took too long (a server that does not answer): the status is
  * written and the picture gone, so nothing is lost by leaving now. */
 static void on_alarm(int s) { (void)s; _exit(atomic_load(&exit_code)); }
@@ -1029,6 +1045,7 @@ static void pad(in_state *st)
 int main(int argc, char **argv)
 {
 	struct sigaction sa = { .sa_handler = on_term };
+	sigset_t cont;
 	mpv_opengl_init_params gi = { .get_proc_address = gl_proc };
 	mpv_render_param rp[] = { { MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_OPENGL },
 	                          { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gi }, { 0 } };
@@ -1061,11 +1078,15 @@ int main(int argc, char **argv)
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
-	sa.sa_handler = on_cont;
-	sigaction(SIGCONT, &sa, NULL);
 	sa.sa_handler = on_alarm;
 	sigaction(SIGALRM, &sa, NULL);
 	signal(SIGPIPE, SIG_IGN);
+	/* Before there are other threads, which take this over: a handler would run
+	 * in any of them, and the window's could go on for a while not knowing that
+	 * it had been frozen. Blocked, it is there to be found at once. */
+	sigemptyset(&cont);
+	sigaddset(&cont, SIGCONT);
+	sigprocmask(SIG_BLOCK, &cont, NULL);
 
 	fonts();
 	mpv_setup();                       /* before SDL: it wants the C locale */
@@ -1095,17 +1116,19 @@ int main(int argc, char **argv)
 		SDL_Event e;
 		uint64_t v;
 		int ww, wh, flip = 1, block = 0;
+		long long now;
 		bool frame;
 
 		poll(&p, 1, 15);
 		if (read(wake_fd, &v, sizeof v) < 0) { }
-		if (got_cont) {
-			got_cont = 0;
+		now = ms_now();                    /* first: frozen after this, it stays an old one */
+		if (sigtimedwait(&cont, NULL, &(struct timespec){ 0 }) == SIGCONT) {
+			now = ms_now();
 			memset(&st, 0, sizeof st);
 			plat_input_flush();        /* what was pressed was not for this */
-			q_put((vp_event){ E_THAW, IN_NONE, 0, (long)(ms_now() - atomic_load(&last_beat)) });
+			q_put((vp_event){ E_THAW, IN_NONE, 0, (long)(now - atomic_load(&last_beat)) });
 		}
-		atomic_store(&last_beat, ms_now());
+		atomic_store(&last_beat, now);
 		while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) { got_term = 1; mpv_wakeup(mpv); }
 		pad(&st);
 		/* Asked every time: under sway the window gets its size later. */
