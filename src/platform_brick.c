@@ -844,6 +844,17 @@ static void set_dirs(in_state *st);
 static void stick_axis(bool *neg_pos, int v);
 
 #ifdef __linux__
+#ifndef PLATFORM_ZERO28
+/* An axis as SDL scales it: the node's own range spread over -32768..32767. */
+static int raw_axis(const struct input_event *ev)
+{
+	struct input_absinfo ai;
+
+	if (ioctl(fd_joy, EVIOCGABS(ev->code), &ai) != 0 || ai.maximum <= ai.minimum) return ev->value;
+	return (int)((ev->value - (long long)ai.minimum) * 65535 / ((long long)ai.maximum - ai.minimum) - 32768);
+}
+#endif
+
 /* The pad as SDL would have reported it, for while it is grabbed. SDL numbers
  * the buttons in ascending evdev-code order (see the JOY_ enum), so a code's
  * position in this list is its JOY_ index. */
@@ -886,6 +897,18 @@ static bool raw_pad_event(const struct input_event *ev, in_state *st)
 	 * - without it no trigger could be bound here). */
 	if (ev->type == EV_ABS && (ev->code == ABS_Z || ev->code == ABS_RZ)) {
 		set_btn(st, ev->code == ABS_Z ? IN_L2 : IN_R2, plat_abs_pressed(fd_joy, ev));
+		return true;
+	}
+	/* The left stick is a second d-pad here too: plat_input_poll's
+	 * SDL_JOYAXISMOTION, the Zero 40's turned one included. */
+	if (ev->type == EV_ABS && (ev->code == ABS_X || ev->code == ABS_Y)) {
+#ifdef PLATFORM_ZERO40
+		if (ev->code == ABS_X) stick_axis(&stick_dir[2], raw_axis(ev));
+		else stick_axis(&stick_dir[0], -raw_axis(ev));
+#else
+		stick_axis(&stick_dir[ev->code == ABS_X ? 0 : 2], raw_axis(ev));
+#endif
+		set_dirs(st);
 		return true;
 	}
 #endif
