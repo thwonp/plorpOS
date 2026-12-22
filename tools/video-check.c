@@ -149,11 +149,14 @@ static void display(void)
 	OK(!out[0], "something shown with nothing to show");
 }
 
+int play_check(int *runs);              /* video-play-check.c */
+
 int main(void)
 {
 	if (!mkdtemp(dir)) { perror(dir); return 1; }
 	snprintf(path, sizeof path, "%s/f", dir);
 	session(); status(); words(); places(); sound(); display();
+	fails += play_check(&runs);
 	unlink(path);
 	rmdir(dir);
 	printf("video player: %d checks, %d failed\n", runs, fails);

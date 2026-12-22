@@ -601,6 +601,7 @@ static bool vid_tick(void *ctx)
 
 	(void)ctx;
 	muse_poll();
+	cpu_gov_follow(true);                /* a menu over it sets the shelf's, Muse's powersave */
 #if defined(PLATFORM_RGDS)
 	plat_rgds_child_tick();
 	muse_panel_game_tick(vid_tick_sec);
@@ -851,8 +852,9 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 
 		len = VR.st.len_ms > 0 ? VR.st.len_ms : VR.p.dur_ms > 0 ? VR.p.dur_ms : it.dur_ms;
 		at = VR.st.at_ms;
-		/* Ended before a picture: the place it was opened at, not the start. */
-		if (!VR.any || VR.st.state == VPL_LOADING || (VR.st.state == VPL_FAILED && at <= 0 && !VR.st.gone)) at = VR.p.start_ms;
+		/* Failed before a picture: the place it was opened at, not the start.
+		 * One killed while it loaded has said its place, in mid-film too. */
+		if (!VR.any || (VR.st.state == VPL_FAILED && at <= 0 && !VR.st.gone)) at = VR.p.start_ms;
 		done = VR.any && vr_done(&VR.st, len);
 		s->stopped(&it, &VR.p, at, len, done);
 		if (VR.also) VR.also->stopped(&VR.also_it, &VR.p, at, len, done);

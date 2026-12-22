@@ -366,6 +366,8 @@ bool vp_direct(const vp_media *m, const vid_caps_t *c)
 	if (!opens(m)) return false;
 	if (c->h264_h >= VN_NO_LIMIT) return true;
 	if (m->w <= 0 || m->h <= 0 || vp9 || av1 || m->hdr || m->interlaced || m->depth > 10 || (m->depth > 8 && !hevc)) return false;
+	/* What a card gives, Wi-Fi may not. */
+	if (h264 && m->kbps > c->h264_kbps) return false;
 	return !vn_heavy(&p, m->kbps, c);
 }
 
