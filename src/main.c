@@ -2579,6 +2579,17 @@ static void muse_poll(void)
 
 	usbkeys_poll(!g_poll_in_game);     /* first: its track keys are musec_poll's */
 	musec_poll();
+#if defined(PLATFORM_ANDROID)
+	{
+		unsigned at;
+		bool end;
+
+		if (musec_sleep_take(&at, &end)) {   /* set before this process started */
+			if (at) { g_sleep_at = at; g_sleep_min = (sleep_timer_left() + 59) / 60; }
+			if (end) sleep_timer_end(true);
+		}
+	}
+#endif
 	sleep_timer_tick();
 #if defined(PLATFORM_ANDROID)
 	/* Muse pauses by itself when this process is gone by then. */
