@@ -16,7 +16,8 @@ typedef struct {
 	char proxy[160], title[256], subtitle[256];
 	char sink[160], ca[512], alang[64], slang[64], status[256];
 	long start_ms, dur_ms;
-	bool converted, has_next;
+	char sub[300];               /* a subtitle file to go with it */
+	bool converted, has_next, sub_on;
 } vp_session;
 
 /* Reads the file and unlinks it, whether or not it was any good. */

@@ -117,6 +117,7 @@ static struct {
 	double sub_delay;
 
 	char alang[64], slang[64];     /* as last chosen */
+	bool sub_file;                 /* the session's own subtitle file is the one shown */
 	bool next;
 	bool over;                     /* the last status is written */
 	char what[64];                 /* "h264 1280x720", and frames dropped, for the log */
@@ -284,7 +285,7 @@ static void chapter_by(int d)
 
 /* ---- control: tracks ---- */
 
-typedef struct { int64_t id; char lang[32], name[80]; bool on; } track;
+typedef struct { int64_t id; char lang[32], name[80]; bool on, given; } track;
 
 /* The tracks of one kind ("audio", "sub") as the menu names them. */
 static int tracks(const char *type, track *t, int max)
@@ -293,7 +294,7 @@ static int tracks(const char *type, track *t, int max)
 	char key[64];
 
 	for (int i = 0; i < all && n < max; i++) {
-		char *ty, *lang, *title;
+		char *ty, *lang, *title, *file;
 		const char *known;
 
 #define KEY(f) (snprintf(key, sizeof key, "track-list/%d/" f, i), key)
@@ -304,7 +305,10 @@ static int tracks(const char *type, track *t, int max)
 		t[n].on = pf(KEY("selected"));
 		lang = mpv_get_property_string(mpv, KEY("lang"));
 		title = mpv_get_property_string(mpv, KEY("title"));
+		file = ses.sub[0] ? mpv_get_property_string(mpv, KEY("external-filename")) : NULL;
 #undef KEY
+		t[n].given = file && !strcmp(file, ses.sub);
+		mpv_free(file);
 		snprintf(t[n].lang, sizeof t[n].lang, "%s", lang ? lang : "");
 		known = vp_lang_name(lang);
 		/* "English", "English (Commentary)", "Commentary", "Track 2" */
@@ -331,6 +335,18 @@ static const char *track_now(const char *type, char *out, size_t cap)
 	return out;
 }
 
+/* A converted stream has its one audio track, and its subtitles in the
+ * picture unless a file came with it. */
+static bool one_track(bool sub) { return ses.converted && !(sub && ses.sub[0]); }
+
+/* The session's subtitle file, which every load forgets. */
+static void sub_file(void)
+{
+	const char *cmd[] = { "sub-add", ses.sub, c.sub_file ? "select" : "auto", NULL };
+
+	if (ses.sub[0]) mpv_command_async(mpv, 0, cmd);
+}
+
 /* The next track (or, d < 0, the one before); subtitles have "off" too. */
 static void track_step(bool sub, int d, bool say)
 {
@@ -338,7 +354,7 @@ static void track_step(bool sub, int d, bool say)
 	int n = tracks(sub ? "sub" : "audio", t, 32), at = -1, stops = sub ? n + 1 : n;
 	char id[24];
 
-	if (ses.converted) { toast("%s", "The server sends one track"); return; }
+	if (one_track(sub)) { toast("%s", "The server sends one track"); return; }
 	if (c.st != PLAYING) return;
 	if (!n || (!sub && n < 2)) {
 		if (say) toast("%s", sub ? "No subtitles" : n ? "Only one audio track" : "No sound in this video");
@@ -349,6 +365,7 @@ static void track_step(bool sub, int d, bool say)
 	at = (at + d + stops) % stops;
 	if (at == n) {
 		set("sid", "no");
+		c.sub_file = false;
 		snprintf(c.slang, sizeof c.slang, "off");
 		if (say) toast("%s", "Subtitles: Off");
 		return;
@@ -358,6 +375,7 @@ static void track_step(bool sub, int d, bool say)
 		/* The one face here with kana in it; libass takes one per file. */
 		set("sub-font", vp_same_lang(t[at].lang, "ja") ? "Kosugi Maru" : "Lato");
 		snprintf(c.slang, sizeof c.slang, "%s", t[at].lang);
+		c.sub_file = t[at].given;
 	} else snprintf(c.alang, sizeof c.alang, "%s", t[at].lang);
 	set(sub ? "sid" : "aid", id);
 	if (say) toast(sub ? "Subtitles: %s" : "Audio: %s", t[at].name);
@@ -369,13 +387,13 @@ typedef enum { M_RESUME, M_AUDIO, M_SUBS, M_DELAY, M_ASPECT, M_NEXT, M_RESTART, 
 
 static int menu_rows(row_id *r)
 {
-	bool tr = c.st == PLAYING && !ses.converted;
+	bool tr = c.st == PLAYING;
 	track t[2];
 	int n = 0;
 
 	r[n++] = M_RESUME;
-	if (tr && tracks("audio", t, 2) > 1) r[n++] = M_AUDIO;
-	if (tr && tracks("sub", t, 2) > 0) {
+	if (tr && !one_track(false) && tracks("audio", t, 2) > 1) r[n++] = M_AUDIO;
+	if (tr && !one_track(true) && tracks("sub", t, 2) > 0) {
 		r[n++] = M_SUBS;
 		if (pi("sid", 0) > 0) r[n++] = M_DELAY;
 	}
@@ -475,6 +493,7 @@ static void press(in_button b, int n)
 
 static struct { char raw[200]; bool named, none, open; long long t_try; } snd;
 
+#ifndef PLAT_PIPEWIRE
 static void sound_to(const char *dev)
 {
 	char d[200];
@@ -482,6 +501,7 @@ static void sound_to(const char *dev)
 	snprintf(d, sizeof d, "alsa/%s", dev[0] ? dev : "default");
 	set("audio-device", d);
 }
+#endif
 
 static void sound_tick(void)
 {
@@ -721,6 +741,7 @@ static void *control(void *arg)
 	c.len = ses.dur_ms;
 	snprintf(c.alang, sizeof c.alang, "%s", ses.alang);
 	snprintf(c.slang, sizeof c.slang, "%s", ses.slang);
+	c.sub_file = ses.sub_on;
 	c.at = ses.start_ms;
 	if (c.len && c.at > c.len - 5000) c.at = 0;
 	if (!vp_remote(ses.url) && access(ses.url, R_OK) != 0) { finish(VP_FAILED, VP_E_FILE); return NULL; }
@@ -734,6 +755,7 @@ static void *control(void *arg)
 
 		switch (e->event_id) {
 		case MPV_EVENT_LOG_MESSAGE: on_log(e->data); break;
+		case MPV_EVENT_FILE_LOADED: sub_file(); break;
 		case MPV_EVENT_PLAYBACK_RESTART: on_restart(); break;
 		case MPV_EVENT_END_FILE: on_end(e->data); break;
 		case MPV_EVENT_SHUTDOWN: got_term = 1; break;
@@ -837,6 +859,10 @@ static void mpv_setup(void)
 	opt("sub-fonts-dir", FONT_DIR);
 	opt("sub-font", "Lato");
 	opt("sub-font-size", "46");
+	/* libass keeps up to 128 MB of drawn text, which is too much to spend on
+	 * the 1 GB devices. */
+	opt("sub-bitmap-max-size", "24");
+	opt("sub-glyph-limit", "2000");
 	opt("sub-auto", "exact");          /* Film.srt and Film.en.srt beside Film.mkv */
 	opt("osd-font-provider", "none");
 	opt("osd-fonts-dir", FONT_DIR);
@@ -869,6 +895,23 @@ static void mpv_setup(void)
 
 	mpv_request_log_messages(mpv, "warn");  /* for on_log alone */
 	if (mpv_initialize(mpv) < 0) die("mpv", "would not start");
+}
+
+/* 10-bit video is made 8-bit on the CPU where the GPU is the worse way:
+ *  - no 16-bit textures (GL_EXT_texture_norm16): mpv then hands the shader
+ *    integers, which the H700's Mali-G31 draws black, with page faults in the
+ *    kernel log and every counter looking fine;
+ *  - PowerVR (the A133P) has them and draws right, but drops one frame in
+ *    twenty at 720p where the converted picture drops one in two hundred.
+ * 8-bit video goes through the filter untouched. */
+static void ten_bit(void)
+{
+	const char *(*get)(unsigned) = (const char *(*)(unsigned))SDL_GL_GetProcAddress("glGetString");
+	const char *gpu = get ? get(0x1F01 /* GL_RENDERER */) : NULL;
+	bool norm16 = SDL_GL_ExtensionSupported("GL_EXT_texture_norm16");
+
+	if (norm16 && !(gpu && strstr(gpu, "PowerVR"))) return;
+	set("vf", "format=yuv420p");
 }
 
 static SDL_Window *window(SDL_GLContext *gc)
@@ -943,8 +986,6 @@ int main(int argc, char **argv)
 		setenv("LD_PRELOAD", v, 1);
 		execv("/proc/self/exe", argv);
 	}
-	/* Not for this program's children, of which there are none, but a core
-	 * file would hold the address. */
 	setenv("MALI_WAYLAND_AFBC", "0", 0);       /* as the launcher's own window */
 	if (!vp_session_read(argv[1], &ses)) die("session", "unreadable");
 
@@ -969,6 +1010,7 @@ int main(int argc, char **argv)
 	if (!plat_pad_init()) fprintf(stderr, "video: no pad\n");
 	plat_input_flush();                /* the press that started this */
 	if ((rc = mpv_render_context_create(&rctx, mpv, rp)) < 0) die("render", mpv_error_string(rc));
+	ten_bit();
 	mpv_render_context_set_update_callback(rctx, on_update, NULL);
 	{
 		int ww, wh;

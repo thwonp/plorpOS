@@ -682,7 +682,7 @@ static int vid_run(app *a, bool has_next)
 		if (!plat_resident_audio_wait("", 500)) fprintf(stderr, "video: Diatom is still on the headset\n");
 	}
 #endif
-	g_game_gov = GOV_PERFORMANCE;
+	g_game_gov = GOV_ONDEMAND;           /* as clean as performance, measured, at lower clocks */
 	cpu_gov_follow(true);
 	g_cur_tag[0] = '\0';                 /* no game: any the switcher names is another */
 	a->in_video = true;

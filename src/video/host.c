@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The desktop build's pad and screen, for tools/video-test.sh: a script of
+/* The desktop build's pad and screen, make -f mk/native.mk video: a script of
  * presses and screenshots in place of a device's buttons.
  *
  *   VIDEO_KEYS=FILE   lines of "MS down|up|tap|shot NAME", MS from the start
