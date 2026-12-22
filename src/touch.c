@@ -19,6 +19,8 @@
 #include "pd_bridge.h"
 #include "pd_touch.h"
 static pd_multi multi;
+static bool spread;
+bool touch_spread_take(void) { bool was = spread; spread = false; return was; }
 #endif
 
 #define TOUCH_SWIPE_PX  60     /* farther than this is a swipe: the first step */
@@ -215,7 +217,7 @@ void touch_event(const SDL_Event *e, float w, float h)
 	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION)
 		touch_note();
 #if defined(PLATFORM_ANDROID)
-	if (e->type == SDL_FINGERDOWN && touch.fingers == 0) (void)pd_touch_taken();
+	if (e->type == SDL_FINGERDOWN && touch.fingers == 0) { (void)pd_touch_taken(); spread = false; }
 	if (e->type == SDL_FINGERUP && pd_touch_taken()) {
 		/* A gesture of Android's own, a swipe from the side: none of it was for us. */
 		touch.fingers = touch.steps = touch.qn = 0;
@@ -229,7 +231,8 @@ void touch_event(const SDL_Event *e, float w, float h)
 		pd_touch g = pd_multi_step(&multi, f, e->tfinger.fingerId, e->tfinger.x * w, e->tfinger.y * h, w < h ? w : h, plat_now_ms());
 
 		if (g != PD_TOUCH_NONE) {
-			touch_queue(g == PD_TOUCH_TAP3 ? IN_SELECT : IN_SWITCHER, 1);
+			if (g == PD_TOUCH_SPREAD) spread = true;
+			else touch_queue(g == PD_TOUCH_TAP3 ? IN_SELECT : IN_SWITCHER, 1);
 			touch.held = true;             /* nothing more from these fingers */
 		}
 	}
@@ -393,6 +396,7 @@ void touch_reset(void)
 	touch.free = keep;
 #if defined(PLATFORM_ANDROID)
 	memset(&multi, 0, sizeof multi);
+	spread = false;
 #endif
 }
 #endif

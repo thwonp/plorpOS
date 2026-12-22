@@ -159,6 +159,7 @@ static int touch(menu_row *out)
 		out[n++] = (menu_row){ "Three-finger tap", ctl_select_does, false };
 	if (ctl_hold_does)
 		out[n++] = (menu_row){ "Pinch in",       ctl_hold_does,    false };
+	out[n++] = (menu_row){ "Pinch out",      "Close Recent",   false };
 	out[n++] = (menu_row){ "Side edge in",   "Back",           false };
 #else
 	out[n++] = (menu_row){ "Three fingers",  "Menu",           false };
