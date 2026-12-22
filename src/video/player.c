@@ -782,6 +782,8 @@ static void say(void)
 	next = ms_now() + 1000;
 }
 
+static void lighten(void);
+
 static void *control(void *arg)
 {
 	long long next = 0;
@@ -798,6 +800,7 @@ static void *control(void *arg)
 	/* Frames for "Loading" before there is a picture. Only now: it needs the
 	 * render context, which main has made since mpv started. */
 	set("force-window", "immediate");
+	mpv_hook_add(mpv, 0, "on_preloaded", 0);
 	load(c.at);
 	while (!c.over) {
 		mpv_event *e = mpv_wait_event(mpv, 0.05);
@@ -805,6 +808,10 @@ static void *control(void *arg)
 
 		switch (e->event_id) {
 		case MPV_EVENT_LOG_MESSAGE: on_log(e->data); break;
+		case MPV_EVENT_HOOK:                  /* on_preloaded, the only one */
+			lighten();
+			mpv_hook_continue(mpv, ((mpv_event_hook *)e->data)->id);
+			break;
 		case MPV_EVENT_FILE_LOADED: c.opened = true; sub_file(); break;
 		case MPV_EVENT_PLAYBACK_RESTART: on_restart(); break;
 		case MPV_EVENT_END_FILE: on_end(e->data); break;
@@ -954,6 +961,49 @@ static void mpv_setup(void)
 	mpv_request_log_messages(mpv, "warn");  /* for on_log alone */
 #endif
 	if (mpv_initialize(mpv) < 0) die("mpv", "would not start");
+}
+
+/* H.264 over 720 lines at 50 or 60 frames is more than four A53 cores decode
+ * (plorpos-b94k, 2026-12-21, Brick Pro: 11 fps of 60). So:
+ *  - with B-frames, those nothing else needs are left out, never two in a row:
+ *    30 to 40 pictures a second, each at its own time (mk/mpv-thin.patch);
+ *  - no deblocking but in key frames: next to nothing to see on a small panel
+ *    (SSIM 0.996 of the full picture), and what lets a file without B-frames
+ *    - a phone's, a game capture's - keep all its 60;
+ *  - eight pictures decoded ahead (25 MB), for the scenes that take longer;
+ *  - pictures handed to the PowerVR through a buffer: a third less work.
+ * The H700 has the same cores but was not measured. Asked before the decoder
+ * starts; anything lighter is left as it was. */
+#if (defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE)) || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS)
+#define FOUR_A53 1
+#else
+#define FOUR_A53 0
+#endif
+static void lighten(void)
+{
+	for (int i = 0, n = (int)pi("track-list/count", 0); FOUR_A53 && i < n; i++) {
+		char key[64], *type, *codec;
+		bool h264;
+
+#define KEY(f) (snprintf(key, sizeof key, "track-list/%d/" f, i), key)
+		type = mpv_get_property_string(mpv, KEY("type"));
+		codec = mpv_get_property_string(mpv, KEY("codec"));
+		h264 = type && codec && !strcmp(type, "video") && !strcmp(codec, "h264");
+		mpv_free(type);
+		mpv_free(codec);
+		if (!h264 || !(pd(KEY("demux-fps")) > 31)) continue;
+		if (pi(KEY("demux-h"), 0) <= 736 && pi(KEY("demux-w"), 0) <= 1296) continue;
+#undef KEY
+		set("vd-lavc-thin", "yes");
+		set("vd-lavc-skiploopfilter", "nonkey");
+		set("vd-queue-enable", "yes");
+		set("vd-queue-max-samples", "8");
+		set("vd-queue-max-bytes", "64MiB");
+#ifndef PLATFORM_H700
+		set("opengl-pbo", "yes");
+#endif
+		return;
+	}
 }
 
 /* 10-bit video is made 8-bit on the CPU where the GPU is the worse way:

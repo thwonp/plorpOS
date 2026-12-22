@@ -82,7 +82,7 @@ static void rows(void)
 	CHECK(vp_iso("") == 0, "no date");
 }
 
-static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000 };
+static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0 };
 
 static void media(void)
 {
@@ -150,6 +150,20 @@ static void decision(void)
 	any.h264_h = any.hevc_h = VN_NO_LIMIT;        /* Convert Videos: Never */
 	for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) CHECK(vp_direct(&T[i].m, &CAPS) == T[i].yes, "%s", T[i].what);
 	for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) CHECK(vp_direct(&T[i].m, &any) == T[i].never, "never: %s", T[i].what);
+	{
+		vid_caps_t sixty = CAPS;
+		vp_media m = T[2].m;
+
+		sixty.h264_60_h = 1080;               /* the A133P's */
+		CHECK(vp_direct(&m, &sixty), "1080p60 as it is, where the player holds it");
+		m.kbps = sixty.h264_kbps + 1;
+		CHECK(!vp_direct(&m, &sixty), "not over the bit rate");
+		m.kbps = 0; snprintf(m.vcodec, sizeof m.vcodec, "hevc"); m.h = 720; m.w = 1280;
+		CHECK(vp_direct(&m, &sixty), "720p60 hevc as before");
+		sixty.h264_h = sixty.hevc_h = 0;
+		m = T[2].m;
+		CHECK(!vp_direct(&m, &sixty), "Convert Videos: Always");
+	}
 	CHECK(vp_level(1280, 720) == 31 && vp_level(1024, 768) == 31 && vp_level(1920, 1080) == 40 && vp_level(1600, 1440) == 50, "levels");
 }
 

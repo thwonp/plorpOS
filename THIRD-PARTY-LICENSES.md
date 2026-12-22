@@ -260,7 +260,7 @@ release (URLs, SHA-256 pins and every option are in `mk/build-video-libs.sh`):
 | Library | Version | License |
 |---|---|---|
 | FFmpeg (libavformat, libavcodec, libavfilter, libswresample, libswscale, libavutil) | 8.1.4 | LGPL 3 or later |
-| mpv (libmpv, built with `-Dgpl=false`; one number in `player/loadfile.c` changed, see `mk/build-video-libs.sh`) | 0.42.0 | LGPL 2.1 or later |
+| mpv (libmpv, built with `-Dgpl=false`; one number in `player/loadfile.c` changed, see `mk/build-video-libs.sh`, and one option added to `video/decode/vd_lavc.c`, `mk/mpv-thin.patch`) | 0.42.0 | LGPL 2.1 or later |
 | libplacebo | 7.387.0 | LGPL 2.1 or later |
 | FriBidi | 1.0.16 | LGPL 2.1 or later |
 | libass | 0.17.5 | ISC |

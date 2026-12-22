@@ -189,6 +189,20 @@ int main(int argc, char **argv)
 	OK(heavy(&o, 0, 1080, 720) && !heavy(&o, 0, 1080, 1080), "10-bit 720 against 720, 1080");
 	o = (vn_probe_t){ .w = 1920, .h = 1080, .codec = VC_H264, .fps = 60 };
 	OK(heavy(&o, 0, 1080, 720), "1080 at 60");
+	{
+		vid_caps_t c = { .h264_h = 1080, .hevc_h = 1080, .h264_kbps = 12000, .hevc_kbps = 5000, .h264_60_h = 1080 };
+
+		OK(!vn_heavy(&o, 12000, &c) && vn_heavy(&o, 12001, &c), "1080 at 60 where the caps allow it, and its bits");
+		o.fps = 120;
+		OK(vn_heavy(&o, 0, &c), "1080 at 120");
+		o.fps = 60; o.ten = true;
+		OK(vn_heavy(&o, 0, &c), "10-bit 1080 at 60");
+		o.ten = false; o.codec = VC_HEVC;
+		OK(vn_heavy(&o, 0, &c), "hevc 1080 at 60");
+		o.codec = VC_H264; o.w = 2560; o.h = 1440;
+		OK(vn_heavy(&o, 0, &c), "1440 at 60");
+		o.w = 1920; o.h = 1080;
+	}
 	o.fps = 30;
 	OK(!heavy(&o, 0, 1080, 720), "1080 at 30");
 	o = (vn_probe_t){ .w = 1280, .h = 720, .codec = VC_H264, .fps = 60 };
