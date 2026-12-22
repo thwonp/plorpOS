@@ -7,9 +7,9 @@
  * (plorpos-b94k). One table, one row a build: every device of a build has the
  * same chip.
  *
- * Lines: the A133P's, the H700's and the GKD's are measured, at 24 fps on
- * 2026-12-21 (see their rows). The RG DS's and the RG Rotate's are CAUTIOUS
- * GUESSES from their chips' cores and clock. Too low costs a needless
+ * Lines: the A133P's, the H700's, the GKD's and the RG Rotate's are measured,
+ * at 24 fps on 2026-12-21 (see their rows). The RG DS's are CAUTIOUS GUESSES
+ * from its chip's cores and clock. Too low costs a needless
  * conversion or a warning; too high, a film in jerks. A card file over them is
  * only warned about, never refused (vn_heavy, which also has 10 bits and
  * 50/60 fps).
@@ -20,10 +20,18 @@
  * 40 Mbit/s, which is more decoding than was tried and more than a handheld's
  * Wi-Fi can be trusted with. */
 #if defined(PLATFORM_ROTATE)            /* T618, 2 A75 + 6 A55. Before H700: it defines both. */
+/* Measured, 0 to 1 frame lost a minute, bits with the sound's: H.264 1080 at
+ * 24 fps, 24.7 Mbit/s (16 % of the CPU), and at 60 fps, 20.1 (25 %); HEVC 1080
+ * at 24 fps, 5 (15 %), and at 60 fps, 8.4 (31 %, none lost in ten minutes, 72 C).
+ * 10-bit HEVC 720 clean (18 %); 1080 keeps both A75s full, passes 85 C within a
+ * minute, and the clocks then come down: 0.9 % lost over ten minutes, so it
+ * stays over the limit. Wi-Fi carries 60 Mbit/s and more. */
 #define H264 1080
-#define HEVC 720
-#define H264_KBPS 12000                 /* guess */
-#define HEVC_KBPS 5000                  /* guess */
+#define HEVC 1080
+#define H264_60 1080
+#define HEVC_60 1080
+#define H264_KBPS 20500
+#define HEVC_KBPS 8500
 #elif defined(PLATFORM_MIYOO)           /* 2 A7: no Video there */
 #define H264 480
 #define HEVC 0
@@ -72,11 +80,14 @@
 #define HEVC_KBPS 5000                  /* guess at 720: 2200 measured */
 #endif
 
-#ifndef H264_60                         /* not measured (RG DS, Rotate, GKD), or no */
+#ifndef H264_60                         /* not measured (RG DS, GKD), or no */
 #define H264_60 0
 #endif
 #ifndef H264_60_KBPS                    /* H264_KBPS */
 #define H264_60_KBPS 0
+#endif
+#ifndef HEVC_60                         /* not measured, or no */
+#define HEVC_60 0
 #endif
 
 /* Converted Quality: a 16:9 box, whatever the panel, and its bit rate - never
@@ -114,6 +125,7 @@ const vid_caps_t *vid_caps_device(void)
 	c.hevc_kbps = HEVC_KBPS;
 	c.h264_60_h = H264_60;
 	c.h264_60_kbps = H264_60_KBPS;
+	c.hevc_60_h = HEVC_60;
 	return &c;
 }
 

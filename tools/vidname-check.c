@@ -206,6 +206,14 @@ int main(int argc, char **argv)
 		OK(vn_heavy(&o, 0, &c), "10-bit 1080 at 60");
 		o.ten = false; o.codec = VC_HEVC;
 		OK(vn_heavy(&o, 0, &c), "hevc 1080 at 60");
+		c.hevc_60_h = 1080;
+		OK(!vn_heavy(&o, 5000, &c) && vn_heavy(&o, 5001, &c), "hevc 1080 at 60 where the caps allow it, and hevc's bits");
+		o.ten = true;
+		OK(vn_heavy(&o, 0, &c), "10-bit hevc 1080 at 60 even there");
+		o.ten = false; o.fps = 120;
+		OK(vn_heavy(&o, 0, &c), "hevc 1080 at 120");
+		o.fps = 60; o.codec = VC_AV1;
+		OK(vn_heavy(&o, 0, &c), "av1 1080 at 60: not measured");
 		o.codec = VC_H264; o.w = 2560; o.h = 1440;
 		OK(vn_heavy(&o, 0, &c), "1440 at 60");
 		o.w = 1920; o.h = 1080;
