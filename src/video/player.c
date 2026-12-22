@@ -1250,13 +1250,13 @@ int main(int argc, char **argv)
 
 	alarm(2);
 	pthread_join(th, NULL);
-	set("ao", "null");                 /* the sound's device is free for Muse */
-	vp_sink_forget();
 	picture_off();
 	mpv_render_context_free(rctx);
 	SDL_GL_DeleteContext(gc);
 	SDL_DestroyWindow(w);
 	off_screen();
+	set("ao", "null");                 /* the sound's device is free for Muse; 0.24 s on the H700 */
+	vp_sink_forget();
 	SDL_Quit();
 	mpv_terminate_destroy(mpv);
 	return atomic_load(&exit_code);
