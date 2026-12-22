@@ -105,6 +105,7 @@ static void settings(void)
 	OK(vm_lang_at("fre") == vm_lang_at("fr") && vm_lang_at("fra") >= 0 && vm_lang_at("") == -1 && !strcmp(vm_lang_name("tlh"), "tlh"),
 	   "languages");
 	OK(strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, ""), "sign in") &&
+	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, "No answer."), "sign in") &&
 	   strstr(vm_empty(VSRC_LOCAL, VL_MOVIES, false, false, ""), "Videos/Movies/") &&
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
 }

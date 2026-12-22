@@ -104,11 +104,11 @@ const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const 
 	static char b[256];
 
 	if (waiting) return "Looking for videos...";
-	if (why && *why) { snprintf(b, sizeof b, "%s\nX: try again", why); return b; }
 	if (s != VSRC_LOCAL && !ready) {
 		snprintf(b, sizeof b, "Not signed in to %s.\nPress A to sign in", vm_src_name(s));
 		return b;
 	}
+	if (why && *why) { snprintf(b, sizeof b, "%s\nX: try again", why); return b; }
 	switch (k) {
 	case VL_CONTINUE:  return "Nothing started yet.\nWhat you watch waits here";
 	case VL_DOWNLOADS: return "No downloads.\nPress X on a movie or episode\nto download it";

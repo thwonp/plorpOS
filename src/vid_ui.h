@@ -1007,8 +1007,9 @@ static void vid_item_menu(app *a, const vid_item *row)
 	case VMI_DL_CANCEL: s->dl_cancel(&it); muse_toast("Download cancelled"); break;
 	case VMI_DELETE:
 		if (it.dl < 0) { s->dl_cancel(&it); muse_toast("Deleted"); break; }   /* only a part, or nothing */
-		if (vid_confirm(a, "Delete", it.title, V.src == VSRC_LOCAL ? "The file is removed from the card."
-		                                       : "Only the copy on the card is removed.", "Delete"))
+		if (vid_confirm(a, "Delete", it.title, V.src != VSRC_LOCAL ? "Only the copy on the card is removed."
+		                : vid_local_sides(&it) ? "The video, its subtitles and pictures are removed from the card."
+		                                       : "The file is removed from the card.", "Delete"))
 			muse_toast(s->del(&it) ? "Deleted" : "Could not delete");
 		break;
 	default: break;

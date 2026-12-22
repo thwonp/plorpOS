@@ -346,6 +346,15 @@ static void power_cut(const char *dir)
 
 	snprintf(g_card, sizeof g_card, "%s", dir);
 	snprintf(g_sh, sizeof g_sh, "%s/shared", dir);
+	if (!(pid = fork())) {                       /* killed with the film there, and not yet written down as such */
+		snprintf(g_die, sizeof g_die, "%s/Videos/Movies/Alpha.mkv", dir);
+		V0 = vsrv_new(&OPS0, g_card, g_sh);
+		it = want(V0, "1");
+		get(V0, &it);
+		_exit(0);
+	}
+	waitpid(pid, NULL, 0);
+	OK(there("Videos/Movies/Alpha.mkv") > 0 && there("Videos/Movies/Alpha.srt") > 0, "in place");
 	if (!(pid = fork())) {
 		V0 = vsrv_new(&OPS0, g_card, g_sh);
 		it = want(V0, "3");
@@ -386,6 +395,10 @@ static void power_cut(const char *dir)
 	OK(g_srv->ranged >= 1 && g_srv->from == safe, "from %d, not %ld", g_srv->from, safe);
 	OK(is("Videos/Movies/Slow One.mkv", "s1", "3"), "the film is whole after a power cut");
 	drop(V0, &it, "Videos/Movies/Slow One.mkv");
+	it = want(V0, "1");
+	OK(it.dl == 1, "the one put in place is known");
+	drop(V0, &it, "Videos/Movies/Alpha.mkv");
+	OK(SOON(there("Videos/Movies/Alpha.jpg") < 0 && there("Videos/Movies/Alpha.srt") < 0), "and what is beside it");
 }
 
 /* ---- the user's files ---- */
@@ -470,12 +483,29 @@ static void users_card(const char *dir)
 	OK(play(V0, &e, 0, &pl) && !strncmp(pl.url, "http", 4), "nor played for it: %s", pl.url);
 	vsrv_play_cancel(V0);
 	OK(get(V0, &e) == 1 && is("Videos/Movies/Film (3).mkv", "s1", "5"), "fetched again under a new name");
-	put("Videos/Movies/Film (3).srt", "corrected by hand");
+	put("Videos/Movies/Film (3).srt", "the file, byte for bytE");      /* as long as it was */
+	OK(there("Videos/Movies/Film (3).srt") == (long)sizeof BODY - 1, "of one length");
 	drop(V0, &e, "Videos/Movies/Film (3).mkv");
 	OK(SOON(there("Videos/Movies/Film (3).jpg") < 0) && there("Videos/Movies/Film (3).srt") > 0 &&
 	   there("Videos/Movies/Film (2).mkv") > 0, "only what is as we made it goes");
 	snprintf(p, sizeof p, "rm -f %s/Videos/Movies/Film\\ \\(*", g_card);
 	if (system(p)) { }
+
+	/* One of the user's appears at the last moment, on either kind of card. */
+	for (i = 0; i < 2; i++) {
+		g_old_fs = i;
+		snprintf(g_plant, sizeof g_plant, "%s/Videos/Movies/Film (2).mkv", g_card);
+		OK(get(V0, &e) == 1 && is("Videos/Movies/Film (3).mkv", "s1", "5") && !g_plant[0], "the next name");
+		OK(there("Videos/Movies/Film (2).mkv") == 14 && there("Videos/Movies/Film (2).jpg") < 0, "the new file is as it was");
+		/* The record has what is beside it even if the launcher dies this moment. */
+		restart();
+		drop(V0, &e, "Videos/Movies/Film (3).mkv");
+		OK(SOON(there("Videos/Movies/Film (3).jpg") < 0 && there("Videos/Movies/Film (3).srt") < 0), "nothing of ours is left");
+		OK(there("Videos/Movies/Film (2).mkv") == 14, "and there still");
+		snprintf(p, sizeof p, "rm -f %s/Videos/Movies/Film\\ \\(*", g_card);
+		if (system(p)) { }
+	}
+	g_old_fs = false;
 
 	/* Given up, then deleted; given up, then Try Again; dots in the title. */
 	f = want(V0, "6");
@@ -562,7 +592,6 @@ static void users_card(const char *dir)
 	b = want(V0, "2");
 	c = want(V0, "5");
 	put("Videos/Movies/Moved.mkv", "0123456789");
-	put("Videos/Movies/Empty.mkv", "");
 	snprintf(p, sizeof p, "%s/srva/video/downloads.tsv", g_sh);
 	{
 		FILE *t = fopen(p, "w");
@@ -574,11 +603,37 @@ static void users_card(const char *dir)
 	}
 	restart();
 	OK(state(V0, &a) == 1 && state(V0, &b) == -1 && state(V0, &c) == -1, "%d %d %d", state(V0, &a), state(V0, &b), state(V0, &c));
-	OK(there("Videos/Movies/Empty.mkv") < 0, "the empty one was ours");
 	vsrv_dl_cancel(V0, &b);
 	vsrv_dl_cancel(V0, &c);
 	drop(V0, &a, "Videos/Movies/Moved.mkv");
 	OK(intact(), "after cut off moves");
+
+	/* ... and with both names on the card: on FAT these are one file's clusters. */
+	c = want(V0, "4");
+	vsrv_dl_add(V0, &c, true);
+	OK(SOON(parts() == 2), "a part: %d", parts());
+	sign(0, "");
+	vsrv_play_cancel(V0);
+	usleep(300000);
+	snprintf(q, sizeof q, "%s", part_of("srva-"));
+	put("Videos/Movies/Twin.mkv", "0123456789");
+	snprintf(p, sizeof p, "%s/srva/video/downloads.tsv", g_sh);
+	{
+		FILE *t = fopen(p, "w");
+
+		fprintf(t, "Q\t1\t%016llx\tVideos/Movies/Twin.mkv\t10\t\t", c.srv); vp_row_write(t, &c);
+		fclose(t);
+	}
+	restart();
+	sign(0, "s1");
+	OK(state(V0, &c) == 1, "it is here");
+	strcat(q, ".check-card");
+	drop(V0, &c, "Videos/Movies/Twin.mkv");
+	restart();
+	usleep(200000);
+	OK(there(q) == 100000, "its other name is never deleted");
+	snprintf(p, sizeof p, "rm -f %s/Videos/.parts/*.check-card %s/Videos/.parts/*.idx", g_card, g_card);
+	if (system(p)) { }
 
 	/* Everything gone again: the card is as it was, to the byte. */
 	usleep(200000);

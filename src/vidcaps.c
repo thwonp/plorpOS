@@ -66,7 +66,8 @@
  * once converted to 8. H.264 1080 at 60 fps plays by what the player leaves
  * out, lighten() in video/player.c: with B-frames 32 to 37 pictures a second
  * (10 to 16 Mbit/s, 55 to 66 %); without, all 60 at 12 Mbit/s (86 %) and 30 at
- * 20 (72 %). Inferred, not measured, for the Zero 40 and Zero 28: the same chip. */
+ * 20 (72 %). Measured on the Zero 40 too, one clip of each: as here. Inferred
+ * for the Zero 28: the same chip. */
 #define H264_60 1080
 #define H264_60_KBPS 20500
 #define H264 1080
