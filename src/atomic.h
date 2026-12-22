@@ -46,6 +46,12 @@ bool atomic_commit(FILE *f, const char *path);
  * cut. Not for anything the player would miss. */
 bool atomic_commit_lazy(FILE *f, const char *path);
 
+/* rename(tmp, path), unless path holds the same bytes already: then tmp goes, path
+ * is not touched (its time neither), and that is a success. For what a server
+ * refresh writes whole every time: on the H700 each rename over a file costs the
+ * card its size for good (replace.h). A path that cannot be read counts as different. */
+int rename_changed(const char *tmp, const char *path);
+
 /* Close and discard - for the case where the caller decides mid-write that
  * there is nothing worth keeping. */
 void atomic_abort(FILE *f, const char *path);
