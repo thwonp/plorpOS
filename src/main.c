@@ -26045,6 +26045,24 @@ static void disc_bios_for(const system_cfg *s, const char *rom, char *out, size_
 	         head[0x20B] == 0x64 ? 'E' : head[0x20B] == 0xA1 ? 'J' : 'U');
 }
 
+/* arqN64 has compiled nothing on this device yet: its first start takes seconds
+ * before the first frame (9 s on the H700), a later one half a second
+ * (plorpos-0spp.31). The folder is mk/patches/arqn64-cache-userdata.patch's. */
+#define N64_FIRST_MSG "First start: preparing graphics"
+static bool n64_cache_empty(void)
+{
+	char p[LIB_PATH];
+	struct dirent *e;
+	bool empty = true;
+	DIR *d;
+
+	snprintf(p, sizeof p, "%s/arqn64", P_USERDATA);
+	if (!(d = opendir(p))) return true;
+	while (empty && (e = readdir(d))) empty = strncmp(e->d_name, "gl-program-", 11) != 0;
+	closedir(d);
+	return empty;
+}
+
 static void launch_one(app *a);
 
 /* A game, and then each game the switcher picked from inside it, in turn
@@ -26360,6 +26378,16 @@ static void launch_one(app *a)
 			.fill   = is_nds_tag(a->sys.systems[o].tag)
 			          ? FILL_NAME[game_fill(a, o, &v->list.items[v->cursor])] : NULL,
 		};
+		/* The last frame drawn here stays up until the game's first. On every
+		 * page of the display: Diatom's GPU start shows another one of them. */
+		if (!strcmp(s->tag, "N64") && n64_cache_empty()) {
+			for (int page = 0; page < 3; page++) {
+				draw_shelf(a);
+				toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
+				draw_chrome(a->r);
+				plat_present(a->r);
+			}
+		}
 		if (plat_resident_send(&g)) {
 			int r;
 
@@ -28214,6 +28242,7 @@ static const char *shot_hare_addr = "192.168.1.42";
 static const char *shot_hare_who  = "1 connected";
 static const char *shot_hare_head = "receiving Contra (USA).zip";
 static const char *shot_wait, *shot_wait_msg = "Scanning...";
+static bool shot_n64;               /* --n64-first: the first N64 start's notice */
 static const char *shot_kb_text = "correct horse";
 static const char *shot_kb_hint;
 /* The title was hardcoded to "Wi-Fi password", so the one other thing that
@@ -28378,6 +28407,7 @@ static void take_shot(app *a)
 	 * in-game menu, so without this it can only be judged on a device with a
 	 * game running - and it took two rounds of that to notice its heading was
 	 * clipped at both ends. */
+	if (shot_n64) toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
 	/* The one-line panel behind "Scanning...", "Connecting...", "Signing
 	 * in..." and "Looking up this game...". Five flows use it and none of them
 	 * could be rendered. */
@@ -29422,6 +29452,7 @@ int main(int argc, char *argv[])
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_hare_who  = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_hare_head = argv[++i];
 		}
+		else if (!strcmp(argv[i], "--n64-first")) shot_n64 = true;
 		else if (!strcmp(argv[i], "--wait") && i + 1 < argc) {
 			shot_wait = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_wait_msg = argv[++i];
