@@ -26902,6 +26902,14 @@ static void launch_one(app *a)
 	 * it is time spent easing in a picture the player has already been looking
 	 * at all the way up to the moment they quit. render() is right here: it
 	 * draws and presents exactly once. */
+#if defined(PLATFORM_ANDROID)
+	/* The card has just lost its picture for the one this game left: until
+	 * the worker has it, for a tenth of a second at most, the game's last
+	 * frame or menu stays up rather than a shelf with a hole in it. */
+	for (int w, h; a->running && plat_now_ms() - t_back0 < 100 &&
+	               !game_get_tex(a, a->view[a->sys_cursor].cursor, &w, &h, NULL); texload_drain(a))
+		SDL_Delay(2);
+#endif
 	render(a);
 	fprintf(stderr, "exit: back in %u ms\n", plat_now_ms() - t_back0);
 	/* Seventy-nine open/write/close round trips through sysfs, measured at
