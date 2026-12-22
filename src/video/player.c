@@ -24,6 +24,7 @@
 #include <string.h>
 #include <sys/eventfd.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -996,6 +997,9 @@ static void mpv_setup(void)
  *    the H700's Mali: 79 % of the CPU for 65, and five times the drops.
  * The RG DS's four A55s need the same (2026-12-22): 20 uneven pictures a second
  * without it and 36 with, or 42 and all 60 without B-frames.
+ * The Brick is at its limit in the busy scenes once it is warm (63 C: 1.6 GHz
+ * of 2.0): 24 pictures ahead (75 MB) and the drawing thread, the process's
+ * first, before the decoders: none lost in five runs, not 101 (2026-12-22).
  * Asked before the decoder starts; anything lighter is left as it was. */
 #if (defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE)) || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS) || defined(PLATFORM_RGDS)
 #define FOUR_A53 1
@@ -1020,8 +1024,14 @@ static void lighten(void)
 		set("vd-lavc-thin", pd("file-size") * 8 / pd("duration") > 13e6 ? "half" : "yes");
 		set("vd-lavc-skiploopfilter", "nonkey");
 		set("vd-queue-enable", "yes");
+#ifdef PLATFORM_BRICK
+		set("vd-queue-max-samples", "24");
+		set("vd-queue-max-bytes", "160MiB");
+		setpriority(PRIO_PROCESS, (id_t)getpid(), -15);
+#else
 		set("vd-queue-max-samples", "8");
 		set("vd-queue-max-bytes", "64MiB");
+#endif
 #ifndef PLATFORM_H700
 		set("opengl-pbo", "yes");
 #endif
