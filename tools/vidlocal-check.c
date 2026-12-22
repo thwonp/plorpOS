@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 void vid_local_init(const char *card, const char *shared);
-const vid_caps_t *vid_caps_device(void) { static const vid_caps_t c = { 1024, 576, 3500, 720, 480, 15000, 8000, 0 }; return &c; }
+const vid_caps_t *vid_caps_device(void) { static const vid_caps_t c = { 1024, 576, 3500, 720, 480, 15000, 8000, 0, 0 }; return &c; }
 
 static int fails, runs;
 #define OK(c, ...) do { runs++; if (!(c)) { fails++; printf("  !! %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

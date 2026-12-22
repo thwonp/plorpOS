@@ -193,6 +193,13 @@ int main(int argc, char **argv)
 		vid_caps_t c = { .h264_h = 1080, .hevc_h = 1080, .h264_kbps = 12000, .hevc_kbps = 5000, .h264_60_h = 1080 };
 
 		OK(!vn_heavy(&o, 12000, &c) && vn_heavy(&o, 12001, &c), "1080 at 60 where the caps allow it, and its bits");
+		c.h264_60_kbps = 20000;
+		OK(!vn_heavy(&o, 20000, &c) && vn_heavy(&o, 20001, &c), "1080 at 60: bits of its own");
+		o.fps = 30;
+		OK(!vn_heavy(&o, 12000, &c) && vn_heavy(&o, 12001, &c), "but not at 30");
+		o.fps = 60; o.w = 1280; o.h = 720;
+		OK(vn_heavy(&o, 12001, &c), "nor 720 at 60");
+		o.w = 1920; o.h = 1080;
 		o.fps = 120;
 		OK(vn_heavy(&o, 0, &c), "1080 at 120");
 		o.fps = 60; o.ten = true;

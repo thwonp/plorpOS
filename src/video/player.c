@@ -969,7 +969,8 @@ static void mpv_setup(void)
  *    30 to 40 pictures a second, each at its own time (mk/mpv-thin.patch);
  *  - no deblocking but in key frames: next to nothing to see on a small panel
  *    (SSIM 0.996 of the full picture), and what lets a file without B-frames
- *    - a phone's, a game capture's - keep all its 60;
+ *    - a phone's, a game capture's - keep all its 60, up to 13 Mbit/s: over
+ *    that every second one is shown (20 Mbit/s: 47 a second, unevenly, or 30);
  *  - eight pictures decoded ahead (25 MB), for the scenes that take longer;
  *  - pictures handed to the PowerVR through a buffer: a third less work.
  * The H700 has the same cores but was not measured. Asked before the decoder
@@ -994,7 +995,7 @@ static void lighten(void)
 		if (!h264 || !(pd(KEY("demux-fps")) > 31)) continue;
 		if (pi(KEY("demux-h"), 0) <= 736 && pi(KEY("demux-w"), 0) <= 1296) continue;
 #undef KEY
-		set("vd-lavc-thin", "yes");
+		set("vd-lavc-thin", pd("file-size") * 8 / pd("duration") > 13e6 ? "half" : "yes");
 		set("vd-lavc-skiploopfilter", "nonkey");
 		set("vd-queue-enable", "yes");
 		set("vd-queue-max-samples", "8");

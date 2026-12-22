@@ -82,7 +82,7 @@ static void rows(void)
 	CHECK(vp_iso("") == 0, "no date");
 }
 
-static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0 };
+static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0, 0 };
 
 static void media(void)
 {
@@ -155,6 +155,7 @@ static void decision(void)
 		vp_media m = T[2].m;
 
 		sixty.h264_60_h = 1080;               /* the A133P's */
+		sixty.h264_60_kbps = 20000;           /* for a card: not over Wi-Fi */
 		CHECK(vp_direct(&m, &sixty), "1080p60 as it is, where the player holds it");
 		m.kbps = sixty.h264_kbps + 1;
 		CHECK(!vp_direct(&m, &sixty), "not over the bit rate");

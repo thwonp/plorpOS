@@ -1,7 +1,8 @@
 mpv 0.42.0, for the video player (plorpos-b94k): one option more, vd-lavc-thin, off unless it is set.
-H.264 only. A picture no other is made from is not decoded if the one before it in time is shown, so a
+H.264 only. yes: a picture no other is made from is not decoded if the one before it in time is shown, so a
 60 fps film with B-frames keeps 30 to 40 pictures a second at their own times, never two missing in a row.
 mpv's own vd-lavc-skipframe=nonref leaves out all such pictures, and with it gaps of three and more.
+half: that, and of a film without B-frames, which has none to leave out, every second picture is not shown.
 Licence: LGPL 2.1 or later, as the file it changes.
 
 --- a/video/decode/vd_lavc.c
@@ -18,19 +19,20 @@ Licence: LGPL 2.1 or later, as the file it changes.
      int skip_frame;
      int framedrop;
      int threads;
-+    bool thin;
++    int thin;
      bool bitexact;
      bool old_x264;
      bool apply_cropping;
-@@ -116,6 +118,7 @@
+@@ -116,6 +118,8 @@
          {"vd-lavc-skipframe", OPT_DISCARD(skip_frame)},
          {"vd-lavc-framedrop", OPT_DISCARD(framedrop)},
          {"vd-lavc-threads", OPT_INT(threads), M_RANGE(0, DBL_MAX)},
-+        {"vd-lavc-thin", OPT_BOOL(thin)},
++        {"vd-lavc-thin", OPT_CHOICE(thin,
++            {"no", 0}, {"yes", 1}, {"half", 2})},
          {"vd-lavc-bitexact", OPT_BOOL(bitexact)},
          {"vd-lavc-assume-old-x264", OPT_BOOL(old_x264)},
          {"vd-lavc-check-hw-profile", OPT_BOOL(check_hw_profile)},
-@@ -221,6 +224,8 @@
+@@ -221,6 +225,8 @@
  
      bool intra_only;
      int framedrop_flags;
@@ -39,7 +41,7 @@ Licence: LGPL 2.1 or later, as the file it changes.
      int extra_hw_frames_hint; // VDCTRL_SET_EXTRA_HW_FRAMES
  
      bool hw_probing;
-@@ -1218,6 +1223,52 @@
+@@ -1218,6 +1224,63 @@
      }
  }
  
@@ -89,10 +91,21 @@ Licence: LGPL 2.1 or later, as the file it changes.
 +    return false;
 +}
 +
++// vd-lavc-thin=half: a stream with nothing to spare (no B-frames) is decoded
++// whole, and every second picture shown.
++static bool half_out(struct mp_filter *vd, double pts)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++
++    return ctx->opts->thin == 2 && ctx->avctx->codec_id == AV_CODEC_ID_H264 &&
++           !ctx->avctx->has_b_frames && pts != MP_NOPTS_VALUE &&
++           ctx->codec->fps > 0 && (llrint(pts * ctx->codec->fps) & 1);
++}
++
  static int send_packet(struct mp_filter *vd, struct demux_packet *pkt)
  {
      vd_ffmpeg_ctx *ctx = vd->priv;
-@@ -1233,6 +1284,9 @@
+@@ -1233,6 +1296,9 @@
          return AVERROR_EOF;
  
      prepare_decoding(vd);
@@ -102,7 +115,7 @@ Licence: LGPL 2.1 or later, as the file it changes.
  
      if (ctx->wait_for_keyframe > 0 && pkt) {
          if (!pkt->keyframe && !ctx->intra_only) {
-@@ -1251,6 +1305,7 @@
+@@ -1251,6 +1317,7 @@
      int ret = avcodec_send_packet(avctx, pkt ? ctx->avpkt : NULL);
      if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
          return ret;
@@ -110,7 +123,7 @@ Licence: LGPL 2.1 or later, as the file it changes.
  
      if (ctx->hw_probing && ctx->num_sent_packets < 32 &&
          ctx->hwdec_opts->software_fallback <= 32)
-@@ -1286,6 +1341,9 @@
+@@ -1286,6 +1353,9 @@
          return AVERROR_EOF;
  
      prepare_decoding(vd);
@@ -120,3 +133,15 @@ Licence: LGPL 2.1 or later, as the file it changes.
  
      // Re-send old packets (typically after a hwdec fallback during init).
      if (ctx->num_requeue_packets)
+@@ -1335,6 +1405,11 @@
+ 
+     av_frame_unref(ctx->pic);
+ 
++    if (half_out(vd, mpi->pts)) {
++        talloc_free(mpi);
++        return ret;
++    }
++
+     MP_TARRAY_APPEND(ctx, ctx->delay_queue, ctx->num_delay_queue, mpi);
+     return ret;
+ }
