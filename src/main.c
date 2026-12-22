@@ -6859,6 +6859,18 @@ static void lv_take(list_view *v, const vs_touch *t)
 	if (moved || v->s.flinging) ui_redraw_now();
 }
 
+/* The screen's poll, for a list: v its view, NULL while there is none. */
+static void lv_poll(app *a, const list_view *v, int how, vs_touch *t)
+{
+	touch_scroll(how, v && v->s.flinging);
+	/* Under a finger, up at its next word: the idle loop's sleep missed one
+	 * refresh in ten, and drawing at every one put the picture a frame late. */
+	if (v && v->s.dragging) SDL_WaitEventTimeout(NULL, 16);
+	plat_input_poll(&a->in);
+	touch_scroll(0, false);
+	touch_scroll_get(t);
+}
+
 static int lv_how(const list_view *v) { return v->content > v->view_h ? TOUCH_LIST : TOUCH_STILL; }
 
 /* Whether h units at `at` of the content are wholly in view, or at all. */
@@ -6945,10 +6957,7 @@ typedef struct { vs_touch t; int row; list_view *v; in_state *in; } gl_scroll;
 /* The screen's poll, the finger read with it when `list` (a list is showing). */
 static void gl_poll(app *a, gl_scroll *s, bool list)
 {
-	touch_scroll(!list ? 0 : s->v ? lv_how(s->v) : TOUCH_LIST, s->v && s->v->s.flinging);
-	plat_input_poll(&a->in);
-	touch_scroll(0, false);
-	touch_scroll_get(&s->t);
+	lv_poll(a, s->v, !list ? 0 : s->v ? lv_how(s->v) : TOUCH_LIST, &s->t);
 	s->row = ui_hit_row_take();
 	s->in = &a->in;
 	if (!list) s->v = NULL;
@@ -6968,6 +6977,7 @@ static bool gl_scroll_apply(gl_scroll *s, int key, int *cur, int n)
 	if (s->row >= 0 && s->row < n) {
 		*cur = s->row;
 		if (v->content > v->view_h) v->free = true;   /* it stays under the finger */
+		ui_redraw_now();          /* a tap that only brings into focus presses nothing */
 	} else if (v->free) {
 		bool act = lv_act(s->in) && !lv_seen(v, *cur * v->row_h, v->row_h);
 
@@ -8290,10 +8300,7 @@ static void menu_poll(app *a, menu_view *mv, const menu_row *rows, int n, int *s
 	int row, i, b, at = 0, best = -1, dist = 0, sat = 0, sh = 0;
 	bool leave = false, stay = false;
 
-	touch_scroll(lv_how(v) | TOUCH_STEPS, v->s.flinging);
-	plat_input_poll(&a->in);
-	touch_scroll(0, false);
-	touch_scroll_get(&t);
+	lv_poll(a, v, lv_how(v) | TOUCH_STEPS, &t);
 	g_mv_run = mv;
 	row = ui_hit_row_take();
 	if (sel && row >= 0 && row < n) *sel = row;
@@ -30715,10 +30722,7 @@ static void text_screen(app *a, const char *title, const char *path)
 		char at[32];
 
 #ifdef UI_VSCROLL
-		touch_scroll(lv_how(&v), v.s.flinging);
-		plat_input_poll(&a->in);
-		touch_scroll(0, false);
-		touch_scroll_get(&t1);
+		lv_poll(a, &v, lv_how(&v), &t1);
 		if (v.free && lv_nav(&a->in)) {     /* the keys go on from the line at the top */
 			top = (int)ceilf((v.s.off - 1) / (lh * plat_scale()));
 			v.free = v.s.flinging = false;
