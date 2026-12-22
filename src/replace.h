@@ -169,11 +169,12 @@ static inline int replace_file_sync(const char *tmp, const char *path)
 /* Nobody waits for the card: no sync. So a power cut in the seconds after it can
  * leave the name on space already given back, as a rename does on any driver
  * that frees; this one's plain rename does not. Only for what is made again or
- * hardly matters: scan and server lists, covers, screenshots, downloads, the
- * music queue, the active achievements. A state or a save takes
- * replace_file_sync(). What a player made (playlists, favorites, bookmarks,
- * listening history, sign-ins, subscriptions), and boot.env, which the boot
- * script sources, stay with rename(): it leaks a cluster an edit, and is safe. */
+ * hardly matters: scan and server lists, fetched covers, screenshots,
+ * downloads, the music queue, the active achievements. A state, a save or a
+ * shrunk cover, which may be the player's own, takes replace_file_sync(). What
+ * a player made (playlists, favorites, bookmarks, listening history, sign-ins,
+ * subscriptions), and boot.env, which the boot script sources, stay with
+ * rename(): it leaks a cluster an edit, and is safe. */
 static inline int replace_file(const char *tmp, const char *path)
 {
 	char aside[1600];
