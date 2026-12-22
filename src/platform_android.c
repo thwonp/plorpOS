@@ -107,6 +107,7 @@ static bool lower_game;
 void plat_present(SDL_Renderer *r)
 {
 	SDL_RenderPresent(r);
+	ui_hit_frame();   /* a tap now means what this frame shows */
 	if (lower_game) {
 		lower_game = false;
 		pd_game_show(false);
