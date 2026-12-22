@@ -63,7 +63,7 @@ CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-id
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice
+         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice check-coredl
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -875,6 +875,16 @@ build-native/shaderlist-check: tools/shaderlist-check.c src/shaderlist.c src/sha
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/shaderlist-check.c src/shaderlist.c
+
+# The Android app's core downloads and app list. SHA-256, the manifest, and what
+# is left on disk when a download goes wrong; the network is a stand-in.
+check-coredl: build-native/coredl-check
+	@./build-native/coredl-check
+
+build-native/coredl-check: tools/coredl-check.c src/coredl.c src/coredl.h src/apps.c src/apps.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -DANDROID_HOST_CHECK -O1 -g \
+	      -o $@ tools/coredl-check.c src/coredl.c src/apps.c
 
 # plat_battery's reader (plorpos-b8b): the kernel's capacity, the cell's own
 # counters or voltage when that reads 0, the Battery node found by type. Links

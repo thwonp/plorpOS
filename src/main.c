@@ -29904,6 +29904,14 @@ static const char *cores_label(void)
 	return v;
 }
 
+/* The cover of a queued track, for Android's media notification. */
+static bool muse_art(const char *rel, char *out, size_t n)
+{
+	int al = muse_album_of(rel);
+
+	return al >= 0 && cover_file(al, out, n);
+}
+
 /* ---------- Android: the app's life ----------------------------------------- */
 
 /* Off the screen: what a kill would lose is written at once, and Muse is
@@ -30575,6 +30583,9 @@ int main(int argc, char *argv[])
 			musec_set_online(net_online);
 			musec_set_on_card(muse_on_card);
 			musec_set_gain(muse_gain);
+#if defined(PLATFORM_ANDROID)
+			musec_set_art(muse_art);
+#endif
 			musec_set_auto_rewind(db_get_int(db_dev(), "muse.autorewind", 0) != 0);
 			musec_set_replaygain(muse_rg());
 			musec_set_gapless(db_get_int(db_dev(), "muse.gapless", 1) != 0);
