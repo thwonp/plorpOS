@@ -705,6 +705,9 @@ bool plat_touch_drag_get(touch_drag_state *d);
 /* The touch now down stopped the screen's own coast: it is not a tap
  * (plorpos-3yv.110, a list's fling). */
 void plat_touch_catch(void);
+#if defined(PLATFORM_ANDROID)
+float plat_density(void);   /* 1 is 160 dpi, as Android counts */
+#endif
 
 /* Why plat_run's on_menu was called: Menu (GESTURE_NONE) or a swipe. */
 gesture plat_run_menu_why(void);

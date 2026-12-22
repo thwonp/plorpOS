@@ -107,10 +107,19 @@ static bool lower_game;
 void plat_present(SDL_Renderer *r)
 {
 	SDL_RenderPresent(r);
+	ui_hit_frame();   /* a tap now means what this frame shows */
 	if (lower_game) {
 		lower_game = false;
 		pd_game_show(false);
 	}
+}
+
+float plat_density(void)
+{
+	static float d;
+
+	if (d <= 0 && (SDL_GetDisplayDPI(0, &d, NULL, NULL) != 0 || d <= 0)) d = 240;
+	return d >= 40 ? d / 160 : 1.5f;
 }
 
 /* ---- the app in the background ---------------------------------------- */
