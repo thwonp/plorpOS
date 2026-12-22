@@ -89,14 +89,20 @@
 #include "pcm.h"
 #include "rg.h"
 #include "tags.h"
+#include "../plat_tmp.h"
 
-#define SOCK_PATH "/tmp/muse.sock"
+#if defined(PLATFORM_ANDROID)
+#include "muse_android.h"
+#define MUSE_HANDOVER                    /* the output only open while it plays */
+#endif
+
+#define SOCK_PATH PLAT_TMP "/muse.sock"
 #define PATH_MAX_ 1024
 #define CHUNK     1024                   /* frames per write: ~21 ms */
 
 typedef enum { ST_STOPPED, ST_PLAYING, ST_PAUSED } st;
 typedef enum { C_NONE, C_PLAY, C_PAUSE, C_RESUME, C_STOP, C_SEEK, C_SPEED,
-               C_SINK, C_RG, C_EQ, C_NEXT } cmd;
+               C_SINK, C_RG, C_EQ, C_NEXT, C_SKIP } cmd;
 
 /* Everything the two threads share, under one lock. The player thread owns
  * the decoder and the output; the main thread owns the socket. Neither
@@ -124,6 +130,7 @@ static struct {
 	int    end_next;                  /* ...and S.path already plays after it */
 	char   ev_err[160];
 	char   sink[128];                 /* g_dev, for the main thread to report */
+	int    ev_moved;                  /* Android: see queue_android.h */
 } S = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER,
         .sink = "default" };
 
@@ -329,10 +336,14 @@ static void eq_load(const char *path, const char *pre)
 	eq_live_set(&g_eq, e);
 }
 
+#if defined(PLATFORM_ANDROID)
+#include "queue_android.h"
+#endif
+
 static void handle(const qcmd *q)
 {
 	static const char *const names[] = { "none", "PLAY", "PAUSE", "RESUME", "STOP",
-	                                     "SEEK", "SPEED", "SINK", "RG", "EQ", "NEXT" };
+	                                     "SEEK", "SPEED", "SINK", "RG", "EQ", "NEXT", "SKIP" };
 
 	if (q->c != C_NONE && q->c != C_EQ && q->c != C_NEXT)
 		pcm_note("%s%s%s", names[q->c], q->c == C_SINK ? " " : "",
@@ -464,6 +475,11 @@ static void handle(const qcmd *q)
 		g_hold_until = 0;
 		if (g_dec) { S.ev_meta = 1; wake(); }
 		break;
+	case C_SKIP:
+#if defined(PLATFORM_ANDROID)
+		list_skip((int)q->at);
+#endif
+		break;
 	case C_STOP:
 		g_next[0] = '\0';
 		pcm_drop();
@@ -513,6 +529,11 @@ static void *player(void *arg)
 		int n;
 		bool lost = false;
 
+#if defined(PLATFORM_ANDROID)
+		int listed = -1;             /* the list's entry a gapless switch goes to */
+
+		if (q_len == 0 && list_auto()) continue;
+#endif
 #ifdef MUSE_HANDOVER
 		while (q_len == 0 && S.state != ST_PLAYING && !g_quit && pcm_is_open()) {
 			struct timespec t;
@@ -609,6 +630,9 @@ static void *player(void *arg)
 			S.heard = h > 0 ? h : 0;
 			continue;
 		}
+#if defined(PLATFORM_ANDROID)
+		if (n == 0 && !g_next[0] && !dec_cut(g_dec)) listed = list_gapless();
+#endif
 		if (n == 0 && g_next[0] && !dec_cut(g_dec)) {
 			/* Gapless (plorpos-lit6): NEXT's file opens now and its first
 			 * samples follow this one's last on the same open output - the
@@ -634,6 +658,14 @@ static void *player(void *arg)
 				snprintf(g_rgf, sizeof g_rgf, "%s", g_next_rgf);
 				rg_set(g_next_rg);
 				S.ev_end = S.ev_meta = S.ev_state = 1;
+#if defined(PLATFORM_ANDROID)
+				if (listed >= 0) {
+					L.cur = listed;
+					S.ev_end = 0;
+					S.ev_moved = 1;
+				} else if ((listed = list_after(true)) >= 0 && !strcmp(L.e[listed].path, S.path))
+					L.cur = listed;      /* until the launcher's QUEUE says it */
+#endif
 				wake();
 				continue;
 			}
@@ -650,6 +682,11 @@ static void *player(void *arg)
 			g_dec = NULL;
 			S.state = ST_STOPPED;
 			S.ev_end = S.ev_state = 1;
+#if defined(PLATFORM_ANDROID)
+			/* A book cut short keeps its place: not on to the next file. */
+			if (list_after(true) >= 0 && !(S.end_cut && L.book))
+				g_auto_at = mono_ms() + (g_client ? AUTO_MS : 0);
+#endif
 			wake();
 			continue;
 		}
@@ -710,7 +747,15 @@ static void send_line(int fd, const char *fmt, ...)
 	if (n < 0) return;
 	if (n > (int)sizeof line - 2) n = (int)sizeof line - 2;
 	line[n++] = '\n';
+#if defined(PLATFORM_ANDROID)
+	/* A frozen launcher reads nothing: its socket fills in a few minutes of
+	 * POS, and waiting here, with the lock held, would stop the music. It is
+	 * let go instead, and connects again when it wakes. */
+	if (send(fd, line, (size_t)n, MSG_NOSIGNAL | MSG_DONTWAIT) < 0 && errno == EAGAIN)
+		shutdown(fd, SHUT_RDWR);
+#else
 	if (send(fd, line, (size_t)n, MSG_NOSIGNAL) < 0) { /* the client went */ }
+#endif
 }
 
 static const char *st_name(st s)
@@ -732,6 +777,8 @@ static void announce(int fd, int all)
 		          S.end_cut ? "\tcut=1" : "", S.end_next ? "\tnext=" : "",
 		          S.end_next ? clean(S.path, np, sizeof np) : "");
 	}
+	if (S.ev_moved) send_line(fd, "MOVED");
+	S.ev_moved = 0;
 	if (S.ev_meta || (all && S.state != ST_STOPPED)) {
 		int i;
 
@@ -769,6 +816,14 @@ static void command(int fd, const char *line)
 	char v[64];
 
 	memset(&q, 0, sizeof q);
+#if defined(PLATFORM_ANDROID)
+	if (!strncmp(line, "QUEUE", 5)) {
+		arg(line, "file", q.path, sizeof q.path);
+		list_read(q.path);
+		wake();                              /* the names may have come with it */
+		return;
+	}
+#endif
 	if (!strncmp(line, "COVER", 5)) {
 		/* On this thread and not the player's. A picture is read from the
 		 * file's header in milliseconds and has nothing to do with what is
@@ -847,6 +902,10 @@ static void command(int fd, const char *line)
 		arg(line, "path", q.path, sizeof q.path);
 		arg(line, "pre", q.pre, sizeof q.pre);
 		q.c = C_EQ;
+	} else if (!strncmp(line, "SKIP", 4)) {
+		arg(line, "by", v, sizeof v);
+		q.at = atof(v);
+		q.c = C_SKIP;
 	} else if (!strncmp(line, "RG", 2)) {
 		arg(line, "mode", v, sizeof v);
 		q.rg = rg_mode(v);
@@ -856,6 +915,9 @@ static void command(int fd, const char *line)
 	if (q.c != C_NONE) {
 		pthread_mutex_lock(&S.mu);
 		q_push(&q);
+#if defined(PLATFORM_ANDROID)
+		g_auto_at = 0;
+#endif
 		pthread_cond_signal(&S.cv);
 		pthread_mutex_unlock(&S.mu);
 	}
@@ -863,7 +925,10 @@ static void command(int fd, const char *line)
 	if (!strncmp(line, "STATUS", 6)) announce(fd, 1);
 }
 
+#if !defined(PLATFORM_ANDROID)           /* the app's process and its signals are ART's */
 static void on_term(int sig) { (void)sig; g_quit = 1; }
+
+#endif
 
 /* Evidence for #42, and only that: nothing here changes what plays. */
 
@@ -873,6 +938,7 @@ static void on_term(int sig) { (void)sig; g_quit = 1; }
  * process is fine; SIGCHLD is ignored, so nothing has to reap it. */
 static void save_syslog(void)
 {
+#if !defined(PLATFORM_ANDROID)           /* logcat has it all in one place already */
 	const char *dir = getenv("LOGS_PATH");
 	char path[512], cmd[1024];
 	time_t now = time(NULL);
@@ -893,6 +959,7 @@ static void save_syslog(void)
 		_exit(127);
 	}
 	say("system log saved to %s", path);
+#endif
 }
 
 static void stalled(const char *why)
@@ -946,6 +1013,7 @@ static bool watch(void)
 	return true;
 }
 
+#if !defined(PLATFORM_ANDROID)           /* debuggerd writes a tombstone */
 /* A fatal signal leaves one line and the record, then dies the same way. Only
  * write(): Muse B's predecessor vanished mid-song on 2026-09-25 with nothing
  * in the log at all. */
@@ -1007,7 +1075,13 @@ static void on_fatal(int sig, siginfo_t *si, void *uc)
 	raise(sig);                         /* SA_RESETHAND: the default this time */
 }
 
+#endif
+
+#if defined(PLATFORM_ANDROID)
+int muse_main(void)
+#else
 int main(void)
+#endif
 {
 	struct sockaddr_un sa = { .sun_family = AF_UNIX };
 	pthread_t th;
@@ -1024,6 +1098,7 @@ int main(void)
 	time_t last_pos = 0;
 
 	signal(SIGPIPE, SIG_IGN);
+#if !defined(PLATFORM_ANDROID)
 	signal(SIGTERM, on_term);
 	signal(SIGINT, on_term);
 	signal(SIGCHLD, SIG_IGN);             /* save_syslog's child */
@@ -1039,6 +1114,7 @@ int main(void)
 		for (i = 0; i < sizeof fatal / sizeof fatal[0]; i++)
 			sigaction(fatal[i], &sa, NULL);
 	}
+#endif
 	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", SOCK_PATH);
 
 	/* One Muse. A second one started by a launcher that did not know the
@@ -1058,6 +1134,10 @@ int main(void)
 	if (pipe(g_wake) < 0) return 1;
 	fcntl(g_wake[0], F_SETFL, O_NONBLOCK);
 	fcntl(g_wake[1], F_SETFL, O_NONBLOCK);
+#if defined(PLATFORM_ANDROID)
+	if (pipe(g_ctl) < 0) return 1;
+	fcntl(g_ctl[0], F_SETFL, O_NONBLOCK);
+#endif
 
 	S.speed = 1.0;
 	pthread_create(&th, NULL, player, NULL);
@@ -1070,6 +1150,21 @@ int main(void)
 		int r = poll(p, cfd >= 0 ? 3 : 2, 250);
 
 		if (r < 0 && errno != EINTR) break;
+#if defined(PLATFORM_ANDROID)
+		pthread_mutex_lock(&S.mu);
+		g_client = cfd >= 0;
+		pthread_mutex_unlock(&S.mu);
+		{
+			static char l[4096];                 /* whole lines: writes this short are atomic */
+			ssize_t got = read(g_ctl[0], l, sizeof l - 1);
+			char *at = l, *nl;
+
+			for (l[got > 0 ? got : 0] = '\0'; (nl = strchr(at, '\n')); at = nl + 1) {
+				*nl = '\0';
+				command(-1, at);
+			}
+		}
+#endif
 
 		if (p[0].revents & POLLIN) {
 			/* The launcher, again: it restarted, and the newest connection is
@@ -1087,6 +1182,9 @@ int main(void)
 		if (p[1].revents & POLLIN) {
 			while (read(g_wake[0], buf, sizeof buf) > 0) { }
 			announce(cfd, 0);
+#if defined(PLATFORM_ANDROID)
+			list_notify();
+#endif
 		}
 		if (cfd >= 0 && (p[2].revents & (POLLIN | POLLHUP | POLLERR))) {
 			ssize_t got = recv(cfd, buf + have, sizeof buf - have - 1, 0);
@@ -1116,6 +1214,9 @@ int main(void)
 			r = S.state == ST_PLAYING;
 			pthread_mutex_unlock(&S.mu);
 			if (r) announce(cfd, 0);
+#if defined(PLATFORM_ANDROID)
+			if (r) list_drift();
+#endif
 		}
 	}
 

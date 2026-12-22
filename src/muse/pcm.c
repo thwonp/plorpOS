@@ -14,7 +14,11 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef MUSE_PCM_DIATOM
+#if defined(PLATFORM_ANDROID)
+#include <aaudio/AAudio.h>
+
+static AAudioStream *g_as;
+#elif !defined(MUSE_PCM_DIATOM)
 /* libasound's own values, which are ABI and have not moved in two decades. */
 #define SND_PCM_STREAM_PLAYBACK       0
 #define SND_PCM_FORMAT_S16_LE         2
@@ -101,7 +105,9 @@ long pcm_in_write_ms(void)
 	return since ? now_ms() - since : 0;
 }
 
-#ifndef MUSE_PCM_DIATOM
+#if defined(PLATFORM_ANDROID)
+#include "pcm_aaudio.h"
+#elif !defined(MUSE_PCM_DIATOM)
 static bool alsa_bind(void)
 {
 	static void *h;

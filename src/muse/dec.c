@@ -109,6 +109,21 @@ static int seekable(const dec *d)
 	return d->fmt && d->fmt->pb && (d->fmt->pb->seekable & AVIO_SEEKABLE_NORMAL);
 }
 
+/* Android: the server's certificate is checked, against the launcher's own CA
+ * file, as curl does. Elsewhere FFmpeg's default stands. */
+static void tls_opts(AVDictionary **o)
+{
+#if defined(PLATFORM_ANDROID)
+	const char *ca = getenv("PD_CACERT");
+
+	if (!ca || !*ca) return;
+	av_dict_set(o, "ca_file", ca, 0);
+	av_dict_set(o, "tls_verify", "1", 0);
+#else
+	(void)o;
+#endif
+}
+
 dec *dec_open(const char *path, const char *proxy, double at, double speed, char *err, size_t errn)
 {
 	dec *d = calloc(1, sizeof *d);
@@ -143,6 +158,7 @@ dec *dec_open(const char *path, const char *proxy, double at, double speed, char
 			uint8_t *loc = NULL;
 
 			av_dict_set(&o, "rw_timeout", "10000000", 0);
+			tls_opts(&o);
 			if (proxy && proxy[0]) av_dict_set(&o, "http_proxy", proxy, 0);
 			if (avio_open2(&pb, path, AVIO_FLAG_READ, NULL, &o) >= 0) {
 				if (av_opt_get(pb, "location", AV_OPT_SEARCH_CHILDREN, &loc) >= 0 && loc &&
@@ -155,6 +171,7 @@ dec *dec_open(const char *path, const char *proxy, double at, double speed, char
 		}
 		if (strstr(path, "://")) {
 			av_dict_set(&o, "rw_timeout", "10000000", 0);
+			tls_opts(&o);
 			if (proxy && proxy[0]) av_dict_set(&o, "http_proxy", proxy, 0);
 		}
 		e = avformat_open_input(&d->fmt, to ? to : path, NULL, &o);
@@ -163,6 +180,7 @@ dec *dec_open(const char *path, const char *proxy, double at, double speed, char
 			 * retry would leave the proxy out. */
 			av_dict_free(&o);
 			av_dict_set(&o, "rw_timeout", "10000000", 0);
+			tls_opts(&o);
 			if (proxy && proxy[0]) av_dict_set(&o, "http_proxy", proxy, 0);
 			e = avformat_open_input(&d->fmt, path, NULL, &o);
 		}

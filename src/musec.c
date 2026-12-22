@@ -18,6 +18,9 @@
 #include "musequeue.h"
 #include "platproc.h"
 #include "tailscale.h"
+#if defined(PLATFORM_ANDROID)
+#include "pd_bridge.h"
+#endif
 
 #define MUSE_SOCK PLAT_TMP "/muse.sock"
 
@@ -168,6 +171,10 @@ static void drop(const char *why, int err)
 	}
 	g_fd = -1;
 	g_have = 0;
+#if defined(PLATFORM_ANDROID)
+	/* The service ends after a while paused: play starts at this place. */
+	if (g_now.state == MU_PAUSED) g_start_at = g_now.at;
+#endif
 	if (g_now.state != MU_OFF) g_now.state = MU_OFF;
 	/* A new connection may be a new daemon, so its output is not known
 	 * until it says; its READY announcement does. */
@@ -235,9 +242,13 @@ static int connected(void)
 	if (g_fd >= 0 || connect_only()) return 1;
 	if (!g_bin[0]) return 0;
 	if (!g_spawned || plat_now_ms() - g_spawned_ms > 2000) {
+#if defined(PLATFORM_ANDROID)
+		pd_muse_service_start();     /* its socket follows */
+#else
 		char *argv[] = { g_bin, NULL };
 
 		plat_spawn_detached(argv, NULL, NULL);
+#endif
 		g_spawned = 1;
 		g_spawned_ms = plat_now_ms();
 		fprintf(stderr, "muse: started %s\n", g_bin);
@@ -573,12 +584,34 @@ static void adopt(const char *line, const char *state)
 	int i;
 
 	g_restored = false;
+#if defined(PLATFORM_ANDROID)
+	/* From the place it was at: Muse went on through this queue by itself,
+	 * and a track in it twice is the next of the two. Stopped counts too,
+	 * where the list ran out meanwhile. */
+	int k;
+
+	field(line, "path", path, sizeof path);
+	if (!path[0] || (!strcmp(state, "stopped") && g_qn == 0)) return;
+	for (k = 0, i = g_qn; k < g_qn; k++) {
+		int t = g_order.order ? g_order.order[(g_order.pos + k) % g_qn] : k;
+
+		if ((!strncmp(path, g_root, rl) && path[rl] == '/' && !strcmp(path + rl + 1, g_q[t])) ||
+		    (g_owns && g_owns(path, g_q[t]))) {
+			i = t;
+			if (g_order.order) g_order.pos = (g_order.pos + k) % g_qn;
+			g_play_remote = strstr(path, "://") || strncmp(path, g_root, rl) || strcmp(path + rl + 1, g_q[t]);
+			break;
+		}
+	}
+	if (i == g_qn && !strcmp(state, "stopped")) return;
+#else
 	if (!strcmp(state, "stopped")) return;
 	field(line, "path", path, sizeof path);
 	for (i = 0; i < g_qn; i++)
 		if ((!strncmp(path, g_root, rl) && path[rl] == '/' && !strcmp(path + rl + 1, g_q[i])) ||
 		    (g_owns && g_owns(path, g_q[i])))
 			break;
+#endif
 	if (i == g_qn) {
 		queue_set(NULL, 0, 0, 0, false, 1.0, "", "");
 		g_now.index = g_now.count = 0;
@@ -641,6 +674,14 @@ static void event(const char *line)
 
 	if (!strncmp(line, "READY", 5)) {
 		if (g_pending) play_current();
+#if defined(PLATFORM_ANDROID)
+	} else if (!strncmp(line, "MOVED", 5)) {
+		/* Muse went on by itself (queue_say): the STATE after this says to
+		 * which track, and the queue follows it as after a restart. */
+		g_restored = g_qn > 0;
+		g_asked = false;
+		g_next_said[0] = '\0';
+#endif
 	} else if (!strncmp(line, "STATE", 5)) {
 		field(line, "state", v, sizeof v);
 		/* A queue restored, or none at all (a book is never kept in the
@@ -924,7 +965,13 @@ static void poll_body(void)
 			if (g_probed) return;
 			g_probed = true;
 			if (!connect_only()) return;
+#if defined(PLATFORM_ANDROID)
+		/* Started for a play, not for a queue at rest: an idle service ends,
+		 * and Android lets no app start one from behind another. */
+		} else if (!(g_pending ? connected() : connect_only())) return;
+#else
 		} else if (!connected()) return;
+#endif
 	}
 	for (;;) {
 		got = recv(g_fd, g_in + g_have, sizeof g_in - g_have - 1, MSG_DONTWAIT);
@@ -974,10 +1021,98 @@ static void gain_tick(void)
 	g_gain_wait = -1;
 }
 
+#if defined(PLATFORM_ANDROID)
+/* The order this queue plays in, for Muse to go on through while this process
+ * is frozen or gone (src/muse/queue_android.h): a few tracks back, and enough
+ * ahead for a day. A stream's address carries a token: the file is in the
+ * app's private folder, readable by nobody else. */
+#define QUEUE_FILE  PLAT_TMP "/muse.queue"
+#define QUEUE_BACK  20
+#define QUEUE_AHEAD 200
+
+static void put_field(FILE *f, const char *key, const char *v)
+{
+	fprintf(f, "\t%s=", key);
+	for (; *v; v++) fputc(*v == '\t' || *v == '\n' || *v == '\r' ? ' ' : *v, f);
+}
+
+static void queue_say(void)
+{
+	static struct { unsigned gen; int fd, pos, n, mode; bool book, gapless, stop; } was = { .fd = -1 }, is;
+	static unsigned at_ms;
+	int a, b, i, fd;
+	bool whole;
+	FILE *f;
+
+	memset(&is, 0, sizeof is);
+	is.gen = g_queue_generation; is.fd = g_fd; is.pos = g_order.pos; is.n = g_qn; is.mode = (int)g_mode;
+	is.book = g_book; is.gapless = g_gapless; is.stop = g_stop_after;
+	/* Not for a queue only shown, and again now and then for a server's: its
+	 * tracks reach the card, or its address changes. */
+	if (g_fd < 0 || g_qn <= 0 || !g_order.order || g_restored || g_wait_remote) return;
+	if (!memcmp(&is, &was, sizeof is) && !(g_play_remote && plat_now_ms() - at_ms > 30000)) return;
+	was = is;
+	at_ms = plat_now_ms();
+	a = g_order.pos > QUEUE_BACK ? g_order.pos - QUEUE_BACK : 0;
+	b = g_order.pos + QUEUE_AHEAD < g_qn ? g_order.pos + QUEUE_AHEAD : g_qn;
+	whole = a == 0 && b == g_qn;
+	fd = open(QUEUE_FILE ".part", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0 || !(f = fdopen(fd, "w"))) { if (fd >= 0) close(fd); return; }
+	fprintf(f, "QUEUE\tcur=%d\tloop=%s\tbook=%d\tgapless=%d\tstop=%d\n", g_order.pos - a,
+	        g_book || g_mode == MUQ_IN_ORDER ? "0" : g_mode == MUQ_REPEAT_ONE ? "one" : whole ? "1" : "0",
+	        g_book, g_gapless, g_stop_after);
+	for (i = a; i < b; i++) {
+		static musec_remote r;
+		const char *q = g_q[g_order.order[i]];
+
+		if (g_resolve && g_resolve(q, &r)) {
+			bool no = r.wait || r.offline || r.unreachable;
+
+			fputs("T", f);
+			put_field(f, "path", no ? "" : r.url);
+			put_field(f, "title", r.title);
+			put_field(f, "artist", r.artist[0] ? r.artist : g_artist);
+			put_field(f, "album", r.names ? "" : r.album[0] ? r.album : g_album);
+			fputc('\n', f);
+			memset(r.url, 0, sizeof r.url);
+		} else
+			fprintf(f, "T\tpath=%s/%s\n", g_root, q);      /* its tags name it */
+	}
+	if (fclose(f) == 0 && rename(QUEUE_FILE ".part", QUEUE_FILE) == 0)
+		sendf("QUEUE\tfile=%s", QUEUE_FILE);
+}
+
+/* Back from being frozen, or behind another app: what Muse said meanwhile is
+ * old news, or was too much for the socket. A new connection starts with how
+ * things are, and the queue follows that (adopt). The state shown stays until
+ * then: a moment of "stopped" would start a Sleep Timer over. */
+static void woke(void)
+{
+	static unsigned last;
+	unsigned now = plat_now_ms(), away = last ? now - last : 0;
+
+	last = now;
+	if (away <= 2000 || g_fd < 0 || g_asked) return;
+	close(g_fd);
+	g_fd = -1;
+	g_have = 0;
+	if (!connect_only()) { drop("gone meanwhile", 0); g_now.state = MU_OFF; return; }
+	g_restored = g_qn > 0;
+	g_next_said[0] = '\0';
+	fprintf(stderr, "muse: connected again after %u ms away\n", away);
+}
+#endif
+
 void musec_poll(void)
 {
+#if defined(PLATFORM_ANDROID)
+	woke();
+#endif
 	poll_body();
 	gain_tick();
+#if defined(PLATFORM_ANDROID)
+	queue_say();
+#endif
 	if (g_now.state != g_state_told) {
 		g_state_told = g_now.state;
 		if (g_on_state) g_on_state(g_state_told);
