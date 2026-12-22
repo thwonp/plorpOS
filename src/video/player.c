@@ -676,9 +676,9 @@ static void watch(void)
 	if (!isnan(at) && !c.seeking) c.at = (long)(at * 1000);
 	c.drops[0] = pi("decoder-frame-drop-count", 0);
 	c.drops[1] = pi("frame-drop-count", 0);
-	/* Back for good only once past where it dropped: a server that cuts off
-	 * at one place must not be asked for it for ever. */
-	if (c.t_lost && c.at > c.lost_at + 10000) c.t_lost = 0;
+	/* Back for good only once away from where it dropped, either way: a server
+	 * that cuts off at one place must not be asked for it for ever. */
+	if (c.t_lost && labs(c.at - c.lost_at) > 10000) c.t_lost = 0;
 	if (c.quiet_n && labs(c.at - c.quiet_at) > NUDGE_MS + 4000) c.quiet_n = 0;
 	stalled = pf("paused-for-cache") || c.seeking;
 	if (!stalled) c.t_stall = 0;
