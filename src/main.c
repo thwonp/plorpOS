@@ -25821,6 +25821,7 @@ static void whats_new(app *a)
 	}
 }
 
+#define PORT_NO_LOOP 90   /* pm-run.sh (sd/oakmoss/portmaster): nothing to mount PortMaster's files with */
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
@@ -25848,6 +25849,18 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 		v = &a->view[a->sys_cursor];
 		v->cursor = 0;
 		cf_reset(&v->cf, 0);
+	}
+	if (r == PORT_NO_LOOP && a->running) {
+		/* no loop devices, and no modules of ours fit this kernel (plorpos-0spp.54) */
+		const menu_row rows[] = {
+			{ "Ports can't run on this", MENU_BODY_MARK, true },
+			{ "version of the system.", MENU_BODY_MARK, true },
+			{ "Update the system image.", MENU_BODY_MARK, true },
+			MENU_RULE, MENU_NOTE("A to continue"),
+		};
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		note_panel(a, "Ports", rows, 5);
 	}
 	return r;
 }
