@@ -1547,6 +1547,39 @@ static void save_slot(void)
 	ck(SLOT_AUTO > GM_SLOTS, "so the resume slot stays with the exit funnel");
 }
 
+/* Load opens on the newest state (plorpos-lxzb.34). Index 0 is Auto. */
+static void load_slot(void)
+{
+	bool have[GM_SLOTS + 1] = { false };
+	time_t when[GM_SLOTS + 1] = { 0 };
+
+	printf("which slot Load opens on:\n");
+	ck(gm_load_slot(have, when) == -1, "nothing saved: none");
+
+	have[2] = true; when[2] = 200;
+	have[5] = true; when[5] = 300;
+	ck(gm_load_slot(have, when) == 5, "numbered slots only: the newest");
+	when[2] = 400;
+	ck(gm_load_slot(have, when) == 2, "wherever the newest sits");
+
+	have[0] = true; when[0] = 500;
+	ck(gm_load_slot(have, when) == 0, "Auto newest: Auto");
+	when[0] = 100;
+	ck(gm_load_slot(have, when) == 2, "Auto oldest: the newer numbered slot");
+	when[0] = 400;
+	ck(gm_load_slot(have, when) == 0, "equal times: Auto first");
+	when[0] = 100; when[5] = 400;
+	ck(gm_load_slot(have, when) == 2, "equal numbered slots: the lower one");
+
+	when[5] = 0;
+	ck(gm_load_slot(have, when) == 0, "an unreadable time: Auto first, as before");
+	have[0] = false;
+	ck(gm_load_slot(have, when) == 2, "and with no Auto, the first filled slot");
+
+	have[2] = have[5] = false; have[0] = true;
+	ck(gm_load_slot(have, when) == 0, "only Auto");
+}
+
 /* Card sets. The rules are in cards.h so they can be checked without a
  * renderer, a device or a directory to read. */
 static void card_sets(void)
@@ -1631,6 +1664,7 @@ int main(void)
 	cursor_reaches();
 	slots();
 	save_slot();
+	load_slot();
 	card_sets();
 	step_terminates();
 	window_returns();
