@@ -26951,8 +26951,13 @@ static bool slow_start(bool first)
 	}
 	plat_input_poll(&a->in);
 	g_gave_up = a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU] || a->in.pressed[IN_SWITCHER];
-	if (!g_gave_up && screen_draw_due(a, &pace, 0))
+	if (!g_gave_up && screen_draw_due(a, &pace, 0)) {
 		panel_draw(a, v->list.items[v->cursor].title, rows, 3);
+		/* A tap beside a panel is B, and B ends the game here. No panel to
+		 * tap beside: a tap is then A, which does nothing. */
+		ui_hit_clear();
+		ui_hit_frame();
+	}
 	return g_gave_up;
 }
 #endif
