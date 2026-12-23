@@ -1390,6 +1390,13 @@ static void dclose(void)
 	dused = 0;
 }
 
+/* Diatom owes an answer, and since when: see HANG_MS. */
+static bool     d_owed;
+static unsigned d_owed_at;
+static bool     d_gave_up;      /* it never came, and the player ended the game */
+
+static void d_owe(void) { d_owed = true; d_owed_at = plat_now_ms(); }
+
 /* This game was told to end, by whatever asked: Quit, a power hold, a TERM. */
 static bool d_told_stop;
 
@@ -1802,6 +1809,7 @@ bool plat_resident_send(const plat_game *g)
 	run_power_pressed = false;
 	d_stopping = false;
 	d_told_stop = false;
+	d_gave_up = d_owed = false;
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
@@ -2020,6 +2028,8 @@ bool plat_resident_send(const plat_game *g)
 		 * which here means a game started with the switch already down comes
 		 * up loud. Diatom's ADR-0031. */
 		dsend("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
+		/* Answered from the first turn of the game's loop: see diatom_wait. */
+		if (dsend("SPEED")) d_owe();
 		return true;
 	}
 
@@ -2687,9 +2697,55 @@ bool plat_resident_cleared(void)
 	return false;
 }
 
+/* A core that hangs - loading, in its first frame, in the game or ending -
+ * leaves Diatom silent, and nothing may be drawn over it to say so. The way
+ * out is Menu, held HANG_HOLD_MS once Diatom has owed an answer for
+ * HANG_MS: the game is killed and the shelf comes back (plorpos-0spp.58).
+ * Never by the clock alone.
+ *
+ * SPEED is the question: Diatom answers it from its frame loop only, and
+ * nothing else asks it. RUN is followed by one, because RUNNING is said
+ * BEFORE the first frame, and an N64 game compiles its shaders in that. In
+ * the game a held Menu asks. The longest healthy starts seen on the Brick
+ * are 10.1 s (DS) and 13.9 s (N64, no shader cache); the longest exit save is
+ * 10.4 s, and one gets the 30 s a STOP allows it below. */
+#define HANG_MS       15000u
+#define HANG_STOP_MS  30000u
+#define HANG_HOLD_MS  2000u
+#define HANG_ASK_MS   500u      /* past a tap: its answer must not land in the menu */
+
+bool plat_resident_gave_up(void) { return d_gave_up; }
+
+/* Menu's level, asked of the kernel through a descriptor of its own: asking
+ * empties the asker's queue, and the pad's own descriptor has readers during
+ * a game (the RG DS's swap_tick). Kept open: closing one costs a game's
+ * exit an RCU wait. */
+static bool menu_down(void)
+{
+#ifdef __linux__
+	static int fd = -1;
+	unsigned char bits[KEY_MAX / 8 + 1] = { 0 };
+	int code = 0, pad = menu_key(&code);
+
+	if (pad < 0) return false;
+	if (fd < 0) {
+		char path[32];
+
+		snprintf(path, sizeof path, "/proc/self/fd/%d", pad);
+		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) return false;
+	}
+	if (ioctl(fd, EVIOCGKEY(sizeof bits), bits) >= 0) return bits[code / 8] >> (code % 8) & 1;
+	close(fd);
+	fd = -1;
+#endif
+	return false;
+}
+
 static int diatom_wait(void)
 {
 	int sent_stop = 0;
+	bool menu_was = false, asked = false;
+	unsigned menu_at = 0;
 	bool stopping = false;   /* Diatom said STOPPING: out of the frame loop, saving */
 	unsigned stop_at = 0, start = plat_now_ms();
 	int autostop_s = getenv("TORTOS_AUTOSTOP_S") ? atoi(getenv("TORTOS_AUTOSTOP_S")) : 0;
@@ -2697,6 +2753,7 @@ static int diatom_wait(void)
 
 	d_peer_pid = diatom_pid();
 	d_peer_keep = false;
+	if (d_stopping) d_owe();   /* back from the menu's Quit: EXIT is due */
 #ifdef __linux__
 	{
 		struct input_event ev;
@@ -2727,8 +2784,10 @@ static int diatom_wait(void)
 		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
 		while ((l = dline(100))) {
 			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
-			else if (strncmp(l, "STOPPING", 8) == 0) stopping = true;
+			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_owe(); }
+			else if (strncmp(l, "SPEED\t", 6) == 0) d_owed = stopping || d_stopping;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
+				d_owed = false;
 				/* A sleep's PAUSE overtaken by a hold's STOP: the game is
 				 * ending, and its EXIT is what to wait for. */
 				if (d_sleep_asked && sent_stop) { d_sleep_asked = false; continue; }
@@ -2885,6 +2944,29 @@ static int diatom_wait(void)
 			    !d_sleep_asked && d_gesture_asked == GESTURE_NONE) {
 				d_gesture_asked = g;
 				dsend("PAUSE");
+			}
+		}
+
+		/* Not once a hold or a TERM sent STOP: that ends on its own clock. */
+		if (!sent_stop) {
+			unsigned now = plat_now_ms();
+			bool down = menu_down();
+
+			if (down && !menu_was) { menu_at = now; asked = false; }
+			menu_was = down;
+			if (down && !d_owed && !asked && now - menu_at >= HANG_ASK_MS) {
+				asked = true;
+				if (dsend("SPEED")) d_owe();
+			}
+			if (down && d_owed && now - menu_at >= HANG_HOLD_MS &&
+			    now - d_owed_at >= (stopping || d_stopping ? HANG_STOP_MS : HANG_MS)) {
+				fprintf(stderr, "diatom: silent for %u ms and Menu held, ending it\n",
+				        now - d_owed_at);
+				/* As if told to stop, so it is not started again. */
+				d_gave_up = d_told_stop = true;
+				if (d_peer_pid > 0) kill(d_peer_pid, SIGKILL);
+				dclose();
+				return RES_DEAD;
 			}
 		}
 
