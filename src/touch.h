@@ -18,6 +18,9 @@ bool touch_long_take(void);
 /* Two fingers spread apart (Android), once: it closes the switcher. */
 bool touch_spread_take(void);
 #ifdef UI_VSCROLL
+/* One finger, where it came down and is, or last was, in layout units: 1 down,
+ * 0 lifted, -1 not to go by (a second one joined, or Android took it). */
+int touch_one(int *x0, int *y0, int *x);
 /* A list's drag (vscroll.h), asked for around its own poll: past the slop the
  * axis is locked, up and down move the list and are no steps. TOUCH_STEPS:
  * sideways steps as ever (a menu row's value). TOUCH_STILL: the list fits, a

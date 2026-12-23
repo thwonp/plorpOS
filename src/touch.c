@@ -19,7 +19,7 @@
  * there and a pinch the game switcher (pd_touch.h). */
 #include "pd_touch.h"
 static pd_multi multi;
-static bool spread;
+static bool spread, taken;      /* taken: the last touch, by Android */
 bool touch_spread_take(void) { bool was = spread; spread = false; return was; }
 #endif
 
@@ -183,6 +183,21 @@ static void touch_drag(void)
 		p = touch.axis == 0 ? dx : dy;
 		touch.anchor = p < 0 ? -TOUCH_SWIPE_PX : TOUCH_SWIPE_PX;
 		touch.hn = 0;
+#ifdef UI_VSCROLL
+		/* Sideways in a menu changes a value: of the row under the finger, not of
+		 * the one in focus. Beside the menu it changes nothing. */
+		if (touch.axis == 0 && (touch.how & TOUCH_STEPS)) {
+			float s = plat_scale() > 0 ? plat_scale() : 1;
+			int b, n;
+			bool act;
+
+			switch (ui_hit_find((int)(touch.x0 / s), (int)(touch.y0 / s), &b, &n, &act)) {
+			case UI_HIT_ROW:     ui_hit_row_give(n); break;
+			case UI_HIT_OUTSIDE: touch.held = true; return;
+			default:             break;
+			}
+		}
+#endif
 		touch_step(touch.axis, p);
 	}
 	p = touch.axis == 0 ? dx : dy;
@@ -265,13 +280,14 @@ void touch_event(const SDL_Event *e, float w, float h)
 	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION)
 		touch_note();
 #if defined(PLATFORM_ANDROID)
-	if (e->type == SDL_FINGERDOWN && touch.fingers == 0) spread = false;
+	if (e->type == SDL_FINGERDOWN && touch.fingers == 0) spread = taken = false;
 	if (e->type == SDL_FINGERUP && e->tfinger.pressure < 0) {   /* MainActivity.cancelled */
 		/* Android took the touch, for its bars or a gesture: none of it was for us. */
 		touch.fingers = touch.steps = touch.qn = 0;
 		touch.moved = touch.rel = touch.coasting = false;
 		touch.held = true;
 		touch.lock = -1;
+		taken = true;
 		memset(&multi, 0, sizeof multi);
 		return;
 	}
@@ -460,6 +476,18 @@ void touch_poll(in_state *st)
 	}
 }
 
+
+#ifdef UI_VSCROLL
+int touch_one(int *x0, int *y0, int *x)
+{
+	float s = plat_scale() > 0 ? plat_scale() : 1;
+
+	*x0 = (int)(touch.x0 / s);
+	*y0 = (int)(touch.y0 / s);
+	*x  = (int)(touch.x / s);
+	return taken || touch.most > 1 ? -1 : touch.fingers > 0;
+}
+#endif
 
 void touch_reset(void)
 {
