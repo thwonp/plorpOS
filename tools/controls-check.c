@@ -47,6 +47,10 @@ static const char *const BUTTONS[] = {
  * what settles it. */
 #define VALUE_MAX 22
 
+/* And for the two together, since they share the row: 34 ("Y (coverflow)",
+ * "Favorite (hold: view)") slid on the Flip's 752px panel (plorpos-lxzb.31). */
+#define ROW_MAX 32
+
 /* Rows of TEXT a page can have - its buttons, any note, and the footer - before
  * the panel runs out. The rule is not counted: it is a couple of pixels and the
  * air around them rather than a row's full height.
@@ -179,6 +183,11 @@ static void rows_fit(void)
 				         ctl_page_name((ctl_page)p), rows[i].label,
 				         (int)strlen(rows[i].value), VALUE_MAX);
 				ck((int)strlen(rows[i].value) <= VALUE_MAX, msg);
+				snprintf(msg, sizeof msg,
+				         "%s: \"%s\" and its value are %d characters, over %d and it scrolls",
+				         ctl_page_name((ctl_page)p), rows[i].label,
+				         (int)(strlen(rows[i].label) + strlen(rows[i].value)), ROW_MAX);
+				ck((int)(strlen(rows[i].label) + strlen(rows[i].value)) <= ROW_MAX, msg);
 				/* Nothing here is selectable: it is a page to read, and a
 				 * highlight on a row that does nothing when pressed is the
 				 * thing docs/how-it-works.md#rules-a-screen-must-follow forbids. */
