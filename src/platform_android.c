@@ -168,12 +168,13 @@ static void bg_wait(in_state *st)
 
 /* diatom_wait's: nothing else reads SDL's queue while a game runs, and SDL
  * gives up its surface on Android's word only when it is read. */
-void plat_android_pump(void)
+bool plat_android_pump(void)
 {
 	SDL_Event e;
 
 	while (SDL_PollEvent(&e)) event(&e, NULL);
 	if (in_bg && bg_fn) bg_fn(false);
+	return in_bg;
 }
 
 void screen_yield(bool to_game)

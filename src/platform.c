@@ -1413,21 +1413,25 @@ static void (*d_on_saving)(void);
 void plat_resident_on_saving(void (*fn)(void)) { d_on_saving = fn; }
 
 /* Before :game is ended: diatom holds this lock while it writes a save. 0: it
- * was not writing; 1: it was, and is done; -1: it still is after limit_ms. */
+ * was not writing; 1: it was, and is done; -1: it still is after limit_ms, or
+ * the app is closing, whose UI thread waits for this one. Passes count, not the
+ * clock, which runs on while Android has both processes frozen (pdroid-e3k.62). */
 static int d_save_wait(unsigned limit_ms)
 {
 	int fd = open(PLAT_TMP "/saving", O_RDWR | O_CLOEXEC), r = 0;
 	unsigned t0 = plat_now_ms(), ms = 0;
 
 	while (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0) {
-		if ((ms = plat_now_ms() - t0) >= limit_ms) { r = -1; break; }
+		bool away = plat_android_pump();
+
+		if (ms >= limit_ms || g_terminating) { r = -1; break; }
 		r = 1;
-		plat_android_pump();
-		if (ms >= 1000 && d_on_saving) d_on_saving();
+		if (ms >= 1000 && !away && d_on_saving) d_on_saving();
 		usleep(50 * 1000);
+		ms += 50;
 	}
 	if (fd >= 0) close(fd);
-	if (r && limit_ms) fprintf(stderr, "diatom: a save, %s after %u ms\n", r > 0 ? "done" : "NOT done", ms);
+	if (r && limit_ms) fprintf(stderr, "diatom: a save, %s after %u ms\n", r > 0 ? "done" : "NOT done", plat_now_ms() - t0);
 	return r;
 }
 #else
@@ -1575,6 +1579,7 @@ bool plat_resident_ready_wait(void)
 		}
 		if (d_silent <= 0) return false;
 		int saved = d_save_wait(60000);
+		if (saved < 0 && g_terminating) return false;   /* not ended: it is saving */
 		if (!asked && (saved > 0 || (!saved && ready < 8000))) { asked = true; ready = 8000; continue; }
 		fprintf(stderr, "diatom: pid %d never said READY, ending it\n", (int)d_silent);
 		if (!pw_kill_wait(d_silent, 1000) || ended) return false;
@@ -2910,7 +2915,8 @@ int plat_resident_wait(void)
 	 * while it lives is the display wedge. Anything slower is the caller's:
 	 * plat_resident_cleared, polled under a notice (plorpos-0spp.29). */
 	d_dead = r == RES_DEAD && !d_peer_keep && d_peer_pid > 0;
-	if (d_dead) { d_save_wait(60000); pw_kill_wait(d_peer_pid, 1000); }
+	if (d_dead && d_save_wait(60000) < 0 && g_terminating) d_dead = false;   /* closing: left to its save */
+	if (d_dead) pw_kill_wait(d_peer_pid, 1000);
 #if defined(PLATFORM_RGDS)
 	{
 		extern bool rgds_game_top;

@@ -153,8 +153,9 @@ unsigned plat_size_generation(void);
 /* The resident ends (saving first) and the app starts it again: it keeps every
  * core it has loaded, so one that was updated is the old one until then. */
 void plat_resident_restart(void);
-/* SDL's events while a game runs, from diatom_wait. */
-void plat_android_pump(void);
+/* SDL's events while a game runs, from diatom_wait. True: the app is in the
+ * background, where nothing may be drawn. */
+bool plat_android_pump(void);
 /* A game still not RUNNING SLOW_START_MS after its RUN: a big one, or a core
  * that hangs. fn is called from plat_resident_wait ten times a second from then
  * on, `first` on its first call, with the input and the screen its own; true
