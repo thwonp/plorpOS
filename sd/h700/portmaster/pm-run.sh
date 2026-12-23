@@ -60,8 +60,10 @@ for f in control.txt libgl_ROCKNIX.txt; do
 done
 
 # RetroArch ports call /usr/bin/retroarch (raloc is /usr/bin for ROCKNIX):
-# Diatom stands in, where nothing is already (plorpos-3yv.86.6).
-[ -e /usr/bin/retroarch ] || [ -L /usr/bin/retroarch ] || ln -s "$HERE/retroarch" /usr/bin/retroarch
+# Diatom stands in, where nothing that works is already (plorpos-3yv.86.6). A
+# dangling link is replaced: an upgraded card's still names TortOS/
+# (plorpos-7ny.44.10.1).
+[ -e /usr/bin/retroarch ] || ln -sfn "$HERE/retroarch" /usr/bin/retroarch
 
 # PortMaster's GUI is not a port: control.txt names the system to it
 # as it is, not as ROCKNIX.
@@ -78,6 +80,11 @@ if [ -n "${PLORPOS_PM_GUI:-}" ]; then
 	[ "${SDL_PANEL_CCW:-0}" = 90 ] && export LD_PRELOAD=libglrot.so${LD_PRELOAD:+:$LD_PRELOAD}
 	bash "$@" plorpos
 else
+	# A port that may want a runtime, and no list of them yet: PortMaster was
+	# never opened (pm-runtimes.py).
+	if ! grep -qs squashfs "$PM/config/runtimes.json" && grep -q harbourmaster "$1"; then
+		(cd "$PM" && python3 "$HERE/pm-runtimes.py")
+	fi
 	# What BaseOS lacks that a port takes for granted (tools/portcompat.c).
 	export LD_PRELOAD=$HERE/portcompat.so${LD_PRELOAD:+:$LD_PRELOAD}
 	# A portrait panel shown landscape (RG28XX): raw-GL ports drawn turned

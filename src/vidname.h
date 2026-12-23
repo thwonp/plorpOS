@@ -56,7 +56,7 @@ bool vn_probe(const char *path, vn_probe_t *out);
  * near enough. The limits are for 8 bits at 24 to 30 frames, as measured: ten
  * bits get two thirds of the lines (the player converts them first), and 50 or
  * 60 frames no more than 720, but for 8 bits where the caps say so
- * (h264_60_h, _kbps, hevc_60_h). kbps: the file's average, 0 unknown, held to the caps' own.
+ * (h264_60_h, _kbps, hevc_60_h), and 10-bit HEVC's (hevc_ten_h). kbps: the file's average, 0 unknown, held to the caps' own.
  * Unknown is never heavy: the user would be warned for nothing.
  * Card files and the servers' (vp_direct) are both judged here. */
 bool vn_heavy(const vn_probe_t *p, long kbps, const vid_caps_t *c);

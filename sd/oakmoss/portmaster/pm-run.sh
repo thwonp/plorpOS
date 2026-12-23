@@ -149,6 +149,11 @@ if [ "$(basename "$1")" = PortMaster.sh ]; then
     cd "$(dirname "$1")" || exit 1
     bash "$@" plorpos
 else
+    # A port that may want a runtime, and no list of them yet: PortMaster was
+    # never opened (pm-runtimes.py).
+    if ! grep -qs squashfs "$PM/config/runtimes.json" && grep -q harbourmaster "$1"; then
+        (cd "$PM" && python3 "$HERE/pm-runtimes.py")
+    fi
     cd "$(dirname "$1")" || exit 1
     # Older scripts source device_info.txt again after control.txt: keep the
     # name and the display control.txt gave (plorpos-3yv.86.18).

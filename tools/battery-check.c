@@ -2,7 +2,8 @@
 /* battery_read (src/battery.c, plorpos-b8b) against fake power_supply trees:
  * the kernel's capacity when it speaks, the cell's own counters or voltage when
  * it reads 0 or is absent, and the Battery node found by type when the named
- * one does not exist. Links src/battery.c only. */
+ * one does not exist. Then plat_battery_low (plorpos-lxzb.28): a low gauge is
+ * believed unless a plausible voltage contradicts it. Links src/battery.c only. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include <stdbool.h>
 
 bool battery_read(const char *dir, int *pct, bool *charging);
+bool plat_battery_low(int pct, bool charging, int max_pct, int max_mv);
 
 static int fails;
 static char root[] = "build-native/battery-XXXXXX";
@@ -37,6 +39,24 @@ static void ck(const char *what, const char *node, bool want_ok, int lo, int hi,
 	            (want_chg < 0 || chg == (bool)want_chg);
 	printf("  %s %s (ok=%d pct=%d chg=%d)\n", good ? "ok  " : "FAIL", what, ok, pct, chg);
 	if (!good) fails++;
+}
+
+/* The power-off's question (platform.c, 5% and 3600 mV) of one node: gauge,
+ * status, voltage_now as the driver writes it or NULL for no such file. */
+static void low(const char *what, const char *cap, const char *status, const char *volt, bool want)
+{
+	static int n;
+	char node[16], hint[400];
+	int pct = 100;
+	bool chg = false;
+
+	snprintf(node, sizeof node, "low%d", n++);
+	put(node, "capacity", cap); put(node, "status", status);
+	if (volt) put(node, "voltage_now", volt);
+	snprintf(hint, sizeof hint, "%s/%s", root, node);
+	bool got = battery_read(hint, &pct, &chg) && plat_battery_low(pct, chg, 5, 3600);
+	printf("  %s low: %s (%d)\n", got == want ? "ok  " : "FAIL", what, got);
+	if (got != want) fails++;
 }
 
 int main(void)
@@ -75,6 +95,21 @@ int main(void)
 		printf("  %s no node anywhere: false (ok=%d)\n", ok ? "FAIL" : "ok  ", ok);
 		if (ok) fails++;
 	}
+
+	low("2% at 4.02 V, the gauge is wrong", "2\n", "Discharging\n", "4020000\n", false);
+	low("2% at 3947 mV, the GKD's unit",    "2\n", "Discharging\n", "3947\n", false);
+	low("5% at 3.55 V",                     "5\n", "Discharging\n", "3550000\n", true);
+	low("5% at 3550 mV",                    "5\n", "Discharging\n", "3550\n", true);
+	low("5% at the limit, 3.60 V",          "5\n", "Discharging\n", "3600000\n", false);
+	low("0% at 3.30 V",                     "0\n", "Discharging\n", "3300000\n", true);
+	low("6% at 3.55 V",                     "6\n", "Discharging\n", "3550000\n", false);
+	low("2% at 3.55 V, charging",           "2\n", "Charging\n", "3550000\n", false);
+	low("2% at 4.02 V, charging",           "2\n", "Charging\n", "4020000\n", false);
+	low("2%, no voltage file",              "2\n", "Discharging\n", NULL, true);
+	low("2%, voltage 0",                    "2\n", "Discharging\n", "0\n", true);
+	low("2%, voltage negative",             "2\n", "Discharging\n", "-22\n", true);
+	low("2%, voltage 8.4 V",                "2\n", "Discharging\n", "8400000\n", true);
+	low("2%, voltage not a number",         "2\n", "Discharging\n", "error\n", true);
 
 	setenv("TORTOS_FAKE_BATT", "42c", 1);
 	ck("TORTOS_FAKE_BATT still overrides", "a", true, 42, 42, 1);

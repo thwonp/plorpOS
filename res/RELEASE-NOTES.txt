@@ -5,6 +5,7 @@
 A save newer than the resume point now wins. The resume point moves to an empty slot.
 @!flip Achievements for Dreamcast and PSP.
 New setting: Swap A and B in Menus.
+@rotate,rgds,zero40 Lists scroll by touch. Pinch in for the game switcher.
 @h700 Replaced files no longer use up card space.
 @zero40 PortMaster ports start again.
 See the GitHub release notes for all other tweaks, fixes and additions.

@@ -82,7 +82,7 @@ static void rows(void)
 	CHECK(vp_iso("") == 0, "no date");
 }
 
-static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0, 0, 0 };
+static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0, 0, 0, 0 };
 
 static void media(void)
 {

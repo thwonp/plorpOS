@@ -187,6 +187,17 @@ int main(int argc, char **argv)
 	OK(probe(len, &o) && o.codec == VC_AV1 && heavy(&o, 0, 1080, 480), "av1 is held to hevc's limit");
 	o = (vn_probe_t){ .w = 1280, .h = 720, .codec = VC_HEVC, .fps = 24, .ten = true };
 	OK(heavy(&o, 0, 1080, 720) && !heavy(&o, 0, 1080, 1080), "10-bit 720 against 720, 1080");
+	{
+		const vid_caps_t c = { .h264_h = 1080, .hevc_h = 720, .h264_kbps = 12000, .hevc_kbps = 5000, .hevc_ten_h = 720 };
+
+		OK(!vn_heavy(&o, 5000, &c) && vn_heavy(&o, 5001, &c), "10-bit hevc 720 where the caps allow it, and hevc's bits");
+		o.fps = 60;
+		OK(vn_heavy(&o, 0, &c), "10-bit hevc 720 at 60 even there");
+		o.fps = 24; o.w = 1920; o.h = 1080;
+		OK(vn_heavy(&o, 0, &c), "10-bit hevc 1080");
+		o.w = 1280; o.h = 720; o.codec = VC_AV1;
+		OK(vn_heavy(&o, 0, &c), "10-bit av1 720: not measured");
+	}
 	o = (vn_probe_t){ .w = 1920, .h = 1080, .codec = VC_H264, .fps = 60 };
 	OK(heavy(&o, 0, 1080, 720), "1080 at 60");
 	{

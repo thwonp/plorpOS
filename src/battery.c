@@ -21,6 +21,10 @@
 
 /* Declared in platform_dev.h, which needs SDL; repeated so the check links without. */
 bool battery_read(const char *hint, int *pct, bool *charging);
+int  plat_battery_mv(void);
+bool plat_battery_low(int pct, bool charging, int max_pct, int max_mv);
+
+static char node[512];   /* the scan's answer, "" before one */
 
 static bool rd_long(const char *dir, const char *name, long *v)
 {
@@ -115,7 +119,7 @@ bool battery_read(const char *hint, int *pct, bool *charging)
 		if (charging) *charging = strchr(fake, 'c') != NULL;
 		return true;
 	}
-	static char node[512], was[256];   /* the scan's answer for this hint */
+	static char was[256];   /* the hint node answers */
 	if (strcmp(was, hint) != 0 || !node[0]) {
 		node[0] = '\0';
 		if (!batt_node(hint, node, sizeof node)) return false;
@@ -136,4 +140,24 @@ bool battery_read(const char *hint, int *pct, bool *charging)
 		            (strncmp(st, "Charging", 8) == 0 || strncmp(st, "Full", 4) == 0);
 	}
 	return true;
+}
+
+/* The cell's voltage in millivolts, 0 when it is not known: no node (the Flip,
+ * TORTOS_FAKE_BATT), no file (the RG DS), or a value no single Li-ion cell has. Most
+ * drivers give microvolts as sysfs says; the GKD's gives millivolts. */
+int plat_battery_mv(void)
+{
+	long v;
+
+	if (!node[0] || !rd_long(node, "voltage_now", &v)) return 0;
+	if (v >= 100000) v /= 1000;
+	return v >= 2500 && v <= 4600 ? (int)v : 0;
+}
+
+/* Low by the gauge, and the cell's voltage does not contradict it
+ * (plorpos-lxzb.28): the Zero 40's gauge said 2% at 4.02 V. With no voltage to
+ * ask, the gauge is believed. */
+bool plat_battery_low(int pct, bool charging, int max_pct, int max_mv)
+{
+	return !charging && pct <= max_pct && plat_battery_mv() < max_mv;
 }
