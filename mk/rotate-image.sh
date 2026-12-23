@@ -8,7 +8,7 @@
 # powers off. Nothing on the device is written. Rootless: the rootfs is unpacked and packed again
 # (mke2fs -d) inside a podman container, so its owners survive.
 #
-#   mk/rotate-image.sh [OUT]   (default ~/projects/misc/rg-rotate/image/plorpos-rotate.img)
+#   mk/rotate-image.sh [OUT]   (default ~/projects/plorpos/context/rg-rotate/image/plorpos-rotate.img)
 #   Builds from the base in work/ (p1.img, p2.img, fstab, rootfs.tar.zst): no
 #   device. The plorpOS folder, kernel files and first-boot scripts all come
 #   from this repo, so a new release needs no device read (plorpos-gq0).
@@ -27,7 +27,7 @@
 # one from the Wi-Fi screen.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${1:-$HOME/projects/misc/rg-rotate/image/plorpos-rotate.img}
+OUT=${1:-$HOME/projects/plorpos/context/rg-rotate/image/plorpos-rotate.img}
 HOST=${ROTATE_HOST:-root@192.168.0.69}
 KEY=${ROTATE_KEY:-$HOME/.ssh/rgrotate}
 ROOT_MB=${ROOT_MB:-4608}
@@ -133,11 +133,11 @@ cp "$W/p2.img" "$W/p2-out.img"
 mdir -i "$W/p2-out.img" -/ -b ::/ | grep -E \
 	'^::/(Image-plorpos(\.uimg\..+)?|initrd-fw\.cpio\.gz\..+|plorpos-fw\..+|initrd\.img-.+|uInitrd|dtb/sprd/.+\.dtb\..+|extlinux/extlinux\.conf\..+)$' |
 	xargs -r mdel -i "$W/p2-out.img"
-KBUILD=${KBUILD:-$HOME/projects/git/build-ums512}
+KBUILD=${KBUILD:-$HOME/projects/plorpos/git/build-ums512}
 # gen_init_cpio is one C file in the kernel tree: built here when the kernel
 # build dir has none (plorpos-gq0).
 if [ ! -x "$KBUILD/usr/gen_init_cpio" ]; then
-	KSRC=${KSRC:-$HOME/projects/git/linux-plorpos-fixes}
+	KSRC=${KSRC:-$HOME/projects/plorpos/git/linux-plorpos-fixes}
 	mkdir -p "$W/kb/usr"
 	cc -O1 -o "$W/kb/usr/gen_init_cpio" "$KSRC/usr/gen_init_cpio.c"
 	KBUILD=$W/kb

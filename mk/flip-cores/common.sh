@@ -5,7 +5,7 @@
 set -e
 R=$(cd "$(dirname "$0")/../.." && pwd)
 W=$R/build/flip-cores
-DL=${DL:-$HOME/projects/misc/coding-team/plorpos-miyoo-mini-flip/dist-inputs/src}
+DL=${DL:-$HOME/projects/plorpos/context/work/plorpos-miyoo-mini-flip/dist-inputs/src}
 IMG=localhost/miyoo-toolchain
 ARCH="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
 OFAST="-Ofast -mtune=cortex-a7"

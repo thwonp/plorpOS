@@ -3,7 +3,7 @@
  *
  * The Nano has 56 MB, one Cortex-A7 and no GPU, so this is not tortos.elf: it
  * is SDL 1.2 on the device's own libraries, text on a 240x240 panel, and
- * PicoArch (a fork, ~/projects/git/picoarch) for the games. Music comes first:
+ * PicoArch (a fork, ~/projects/plorpos/git/picoarch) for the games. Music comes first:
  * Muse plays on the shelf and through games.
  *
  * WHO TALKS TO MUSE. Muse takes one client at a time (a new connection

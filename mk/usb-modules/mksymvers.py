@@ -3,7 +3,7 @@
 usage: mksymvers.py <p4.img> <vendor.ko>...   (run in the output directory)
 
 Uses BaseOS's tools/kernel_abi.py (checkout path in $BASEOS_TOOLS, default
-~/projects/git/BaseOS/tools). The vendor modules supply known CRCs, which is
+~/projects/plorpos/git/BaseOS/tools). The vendor modules supply known CRCs, which is
 how the recovered export table is validated.
 """
 import gzip
@@ -13,7 +13,7 @@ import sys
 import zlib
 from pathlib import Path
 
-sys.path.insert(0, os.environ.get('BASEOS_TOOLS', os.path.expanduser('~/projects/git/BaseOS/tools')))
+sys.path.insert(0, os.environ.get('BASEOS_TOOLS', os.path.expanduser('~/projects/plorpos/git/BaseOS/tools')))
 import kernel_abi as k  # noqa: E402
 
 img = Path(sys.argv[1]).read_bytes()
