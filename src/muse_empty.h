@@ -9,5 +9,7 @@
 #define MUSE_NO_BOOKS      "No audiobooks found.\nPut them in Audiobooks/\nor download from Audiobookshelf"
 #define MUSE_NO_MUSIC_SRV  "No music found.\nPut it in Music/\nor download from Plex or Jellyfin"
 #define MUSE_NO_MUSIC_CARD "No music found.\nPut it in Music/"   /* the Flip: no Plex, no Jellyfin */
+/* Android without All files access: the card reads as empty (pdroid-e3k.33). */
+#define MUSE_NO_ACCESS     "Files access is off.\nAllow Files Access\nin the main menu"
 
 #endif

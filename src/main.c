@@ -474,6 +474,7 @@ static void cores_screen(app *a);
 static bool core_ensure(app *a);
 static void apps_fill_view(sysview *v);
 static void android_home_tick(app *a);
+static bool g_droid_files;      /* files access, as last seen */
 #endif
 static void refresh_favorites_shelf(app *a);
 static void muse_walk_poll(app *a);
@@ -1924,6 +1925,11 @@ static const char *muse_local_none(void)
 {
 	muse_src s = muse_src_shown();
 
+#if defined(PLATFORM_ANDROID)
+	if (!g_droid_files && ((s == MSRC_BOOKS && !ml_count(&g_muse, true)) ||
+	                       (s == MSRC_MUSIC && !ml_count(&g_muse, false))))
+		return MUSE_NO_ACCESS;
+#endif
 	if (s == MSRC_BOOKS && !ml_count(&g_muse, true)) return MUSE_NO_BOOKS;
 #if defined(PLATFORM_MIYOO)
 	if (s == MSRC_MUSIC && !ml_count(&g_muse, false)) return MUSE_NO_MUSIC_CARD;
@@ -9497,6 +9503,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		for (int d = AOUT_SPK; d <= AOUT_USB; d++) u.vlim[d] = aout_limit_pct((aout_dest)d);
 #if defined(PLATFORM_ANDROID)
 		u.home_app = pd_is_home();
+		u.no_files = !g_droid_files;
 		u.hidden_apps = apps_hidden_count();
 #endif
 		u.sc_select = g_sc_select;
@@ -16772,6 +16779,14 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	}
 
 	if (key != IN_ACCEPT) return MENU_STAY;
+#if defined(PLATFORM_ANDROID)
+	/* sys_menu.c puts this row first while access is missing. Closed with it:
+	 * the shelf's tick reads the card once access is there. */
+	if (!g_droid_files && sel-- == 0) {
+		pd_open_settings(PD_SET_FILES_ACCESS);
+		return MENU_DONE;
+	}
+#endif
 	switch (sel) {
 #if defined(PLATFORM_ANDROID)
 	case PM_WIFI:         pd_open_settings(PD_SET_WIFI); break;
@@ -31065,8 +31080,6 @@ static void android_home_tick(app *a)
 }
 
 /* Once a pass of the shelf's loop, where nothing else is open. */
-static bool g_droid_files;      /* files access, as last seen */
-
 static void android_shelf_tick(app *a)
 {
 	static bool asked, first = true;
@@ -31075,7 +31088,6 @@ static void android_shelf_tick(app *a)
 	if (first) {
 		first = false;
 		size_seen = plat_size_generation();
-		g_droid_files = pd_has_files_access();
 	}
 	if (g_home_at) {
 		g_home_at = 0;
@@ -31741,10 +31753,13 @@ int main(int argc, char *argv[])
 	{
 		char cdir[CFG_STR];
 
+#if defined(PLATFORM_ANDROID)
+		g_droid_files = pd_has_files_access();
+#endif
 		snprintf(cdir, sizeof cdir, "%s/libcache", P_USERDATA);
 #if defined(PLATFORM_ANDROID)
 		/* Without access every folder reads as empty, and the cache would keep that. */
-		if (pd_has_files_access())
+		if (g_droid_files)
 #endif
 		{
 		lib_cache_dir(cdir);

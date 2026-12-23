@@ -4,6 +4,9 @@
  *
  * No SDL, no device reads, no forks. Everything this needs arrives in sys_ui. */
 #include <stdio.h>
+#if defined(PLATFORM_ANDROID)
+#include <string.h>
+#endif
 
 #include "sys_menu.h"
 #include "shaderlist.h"
@@ -204,6 +207,13 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * is which button opens Muse. See src/controls.h. */
 	out[PM_CONTROLS]     = (menu_row){ "Controls",    NULL,   true  };
 	out[PM_ABOUT]        = (menu_row){ "About",       NULL,   true  };
+#if defined(PLATFORM_ANDROID)
+	if (u->no_files) {
+		memmove(out + 1, out, PM_ROWS * sizeof *out);
+		out[0] = (menu_row){ "Allow Files Access", NULL, true };
+		return PM_ROWS + 1;
+	}
+#endif
 	return PM_ROWS;
 }
 

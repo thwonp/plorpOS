@@ -280,7 +280,7 @@ int sys_menu_muse_rows(bool books, muse_src src, bool dlq, sm_muse_row *out);
  * MENU_MAX_ROWS < PM_ROWS` is `13 < 0`, false forever, a guard that compiles
  * and protects nothing. Written that way first, and only caught by putting the
  * cap back to 12 and watching the build succeed. */
-_Static_assert(MENU_MAX_ROWS >= PM_ROWS, "MENU_MAX_ROWS < PM_ROWS");
+_Static_assert(MENU_MAX_ROWS > PM_ROWS, "MENU_MAX_ROWS <= PM_ROWS");   /* one over: Android's files row */
 _Static_assert(MENU_MAX_ROWS >= SM_ROWS, "MENU_MAX_ROWS < SM_ROWS");
 _Static_assert(MENU_MAX_ROWS >= SC_ROWS, "MENU_MAX_ROWS < SC_ROWS");
 _Static_assert(MENU_MAX_ROWS >= ST_ROWS, "MENU_MAX_ROWS < ST_ROWS");
@@ -304,6 +304,7 @@ typedef struct {
 	bool apps;               /* that shelf is Apps: Sort By and Hidden Apps */
 	int  hidden_apps;        /* how many are hidden */
 	bool home_app;           /* plorp is the home app */
+	bool no_files;           /* no files access: a row for it leads the plorp menu */
 #endif
 	bool muse;               /* or Muse's; see SM_MUSE_ROWS */
 	bool muse_books;         /* and it shows books rather than music */
