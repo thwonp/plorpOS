@@ -6920,7 +6920,7 @@ static void gl_poll(app *a, gl_scroll *s, bool list)
 	lv_poll(a, s->v, !list ? 0 : s->v ? lv_how(s->v) : TOUCH_LIST, &s->t);
 	s->row = ui_hit_row_take();
 	s->in = &a->in;
-	if (!list) s->v = NULL;
+	if (!list) { s->v = NULL; g_lv_busy = false; }   /* left while it ran, or with the finger still down */
 }
 
 /* After the screen's own keys: the finger, a row tapped, and the focus back in
@@ -26956,6 +26956,9 @@ static void launch_one(app *a)
 	/* A DS's bottom screen takes touches: the edge band narrows and a
 	 * swipe must be quick (plorpos-3yv.47, platform.h). */
 	gesture_tight(is_nds_tag(s->tag));
+#ifdef UI_VSCROLL
+	g_lv_busy = false;        /* A on a list that still ran */
+#endif
 	snprintf(g_cur_file, sizeof g_cur_file, "%s", romfile);
 
 	/* The autosave story, by path rather than by convention: the state and the
