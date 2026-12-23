@@ -104,6 +104,7 @@
 #include <unistd.h>
 
 #define BATT_LOW_PCT   10   /* show the low-battery dot at or below this */
+#define BATT_LOW_MV  3650   /* and under this, if the voltage is known: over BATT_OFF_MV, so the warning comes first */
 #define BATT_WARN_MS 5000   /* the low-battery warning shows this long (plorpos-gmsm) */
 #define TEX_KEEP_NEAR   8   /* card textures kept around the cursor, in view  */
 #define TEX_KEEP_FAR    4   /* ...and around the cursor of a system you left  */
@@ -5848,6 +5849,7 @@ static int book_state(int al);
  * read and closed, and it is asked every frame something is drawn. */
 static Uint32 g_batt_next;
 static bool   g_batt_ok, g_batt_charging;
+static bool   g_batt_low;    /* stays set until a charge or a higher gauge: a voltage near the limit must not blink the dot */
 static int    g_batt_pct;
 
 static void battery_poll(void)
@@ -5856,13 +5858,16 @@ static void battery_poll(void)
 	if (g_batt_next == 0 || now >= g_batt_next) {
 		g_batt_next = now + 5000;
 		g_batt_ok = plat_battery(&g_batt_pct, &g_batt_charging);
+		if (!g_batt_ok || g_batt_charging || g_batt_pct > BATT_LOW_PCT) g_batt_low = false;
+		else if (!g_batt_low)
+			g_batt_low = plat_battery_low(g_batt_pct, g_batt_charging, BATT_LOW_PCT, BATT_LOW_MV);
 	}
 }
 
 static bool battery_low(void)
 {
 	battery_poll();
-	return g_batt_ok && !g_batt_charging && g_batt_pct <= BATT_LOW_PCT;
+	return g_batt_low;
 }
 
 /* The low-battery warning (plorpos-gmsm): once, at 10% or under and not
@@ -5879,10 +5884,10 @@ static bool battery_warn_tick(void)
 	battery_poll();
 	if (!g_batt_ok) return false;
 	if (g_batt_charging) { g_batt_warned = false; return false; }
-	if (g_batt_warned || g_batt_pct > BATT_LOW_PCT) return false;
+	if (g_batt_warned || !g_batt_low) return false;
 	g_batt_warned = true;
 	g_batt_warn_until = SDL_GetTicks() + BATT_WARN_MS;
-	fprintf(stderr, "power: battery %d%%, warned\n", g_batt_pct);
+	fprintf(stderr, "power: battery %d%%, %d mV, warned\n", g_batt_pct, plat_battery_mv());
 	ui_redraw_now();
 	return true;
 }
@@ -6130,7 +6135,7 @@ static void draw_battery(SDL_Renderer *r)
 
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	/* The state is a ring; the fill is always the quiet gray. */
-	bool ring = g_batt_charging || g_batt_pct <= BATT_LOW_PCT;
+	bool ring = g_batt_charging || g_batt_low;
 	if (ring) {
 		if (g_batt_charging) SDL_SetRenderDrawColor(r, 64, 168, 96, 255);
 		else                 SDL_SetRenderDrawColor(r, 224, 72, 72, 255);
@@ -28867,7 +28872,7 @@ static void panel_key(char *key, size_t n, const mu_now *mn, SDL_Texture *tex, c
 	np_key(key, n, mn, tex, next);
 	battery_poll();                              /* a sysfs read at most every 5 s */
 	k = strlen(key);
-	snprintf(key + k, n - k, "|%d|%d|%d", g_batt_ok, g_batt_pct, g_batt_charging);
+	snprintf(key + k, n - k, "|%d|%d|%d|%d", g_batt_ok, g_batt_pct, g_batt_charging, g_batt_low);
 }
 
 static void muse_panel_tick(bool fresh, bool busy, bool slide)

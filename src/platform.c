@@ -3015,8 +3015,15 @@ void plat_screen(bool on)
  * end anything. Left alone, the device ran to the power chip's cutoff: no save
  * of the game, a write to the card cut short, and a cell sitting at empty.
  * NextUI and PakUI do the same as that, so this is plorpOS's own. Read every
- * 5 s: two sysfs files. Awake only; asleep, nothing runs to look. */
+ * 5 s: two sysfs files. Awake only; asleep, nothing runs to look.
+ *
+ * The voltage has to agree for the whole minute (plorpos-lxzb.28). At 5% the
+ * cell curves at hand rest at 3.49 to 3.68 V, less 50 mV or more with the
+ * device on, and fall fast from there to 3.4 V at 0. So a true 5% is under
+ * 3.60 V at once or soon after, and a gauge stuck low is overruled until the
+ * cell itself is low. */
 #define BATT_OFF_PCT     5
+#define BATT_OFF_MV      3600
 #define BATT_OFF_HOLD_MS 60000
 
 static bool batt_critical(void)
@@ -3030,13 +3037,14 @@ static bool batt_critical(void)
 	if (primed && now - last < 5000) return crit;
 	primed = true;
 	last = now;
-	if (!plat_battery(&pct, &charging) || charging || pct > BATT_OFF_PCT) {
+	if (!plat_battery(&pct, &charging) ||
+	    !plat_battery_low(pct, charging, BATT_OFF_PCT, BATT_OFF_MV)) {
 		low_since = 0;
 		return crit = false;
 	}
 	if (!low_since) low_since = now ? now : 1;
 	if (!crit && now - low_since >= BATT_OFF_HOLD_MS)
-		fprintf(stderr, "power: battery %d%% -> power off\n", pct);
+		fprintf(stderr, "power: battery %d%%, %d mV -> power off\n", pct, plat_battery_mv());
 	return crit = now - low_since >= BATT_OFF_HOLD_MS;
 }
 
