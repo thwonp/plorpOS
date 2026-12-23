@@ -53,13 +53,16 @@ unsigned plat_size_generation(void) { return size_gen; }
 /* Where a finger is, kept in dx and dy, which nothing here reads. SDL's renderer
  * maps every finger event by the viewport of that moment, on Android's thread,
  * while a list sets one per row on ours: some said the screen's very edge, and
- * the list jumped there for a frame. This watch runs before it. */
+ * the list jumped there for a frame. This watch runs before it. The time is
+ * the touch's own too: a fling's speed by when events were delivered, two of
+ * them now and then a millisecond apart, was anybody's guess. */
 static int SDLCALL finger_raw(void *unused, SDL_Event *e)
 {
 	(void)unused;
 	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION) {
 		e->tfinger.dx = e->tfinger.x;
 		e->tfinger.dy = e->tfinger.y;
+		if (pd_touch_time()) e->tfinger.timestamp = pd_touch_time();
 	}
 	return 0;
 }

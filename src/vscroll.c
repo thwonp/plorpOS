@@ -29,7 +29,7 @@ void vs_track_add(vs_track *k, unsigned t, float y)
 
 float vs_track_speed(const vs_track *k, unsigned now)
 {
-	double sx = 0, sx2 = 0, sx3 = 0, sx4 = 0, sy = 0, sxy = 0, sx2y = 0, d;
+	double sx = 0, sx2 = 0, sx3 = 0, sx4 = 0, sy = 0, sxy = 0, sx2y = 0, d, line;
 	int i, m = 0;
 
 	if (k->n < 2 || now - k->p[k->n - 1].t > STOPPED_MS) return 0;
@@ -41,15 +41,21 @@ float vs_track_speed(const vs_track *k, unsigned now)
 		sy += y; sxy += x * y; sx2y += x * x * y;
 	}
 	if (m < 2) return 0;
+	d = sx2 - sx * sx / m;
+	line = d > 0 ? (sxy - sx * sy / m) / d : 0;
 	if (m > 2) {
 		double sxx = sx2 - sx * sx / m, scxy = sxy - sx * sy / m, sxx2 = sx3 - sx * sx2 / m;
 		double sx2_y = sx2y - sx2 * sy / m, sx2x2 = sx4 - sx2 * sx2 / m;
 
 		d = sxx * sx2x2 - sxx2 * sxx2;
-		if (fabs(d) > 1e-6) return (float)((scxy * sx2x2 - sx2_y * sxx2) / d);
+		if (fabs(d) > 1e-6) {
+			double v = (scxy * sx2x2 - sx2_y * sxx2) / d;
+
+			/* The curve's end may point back where a finger only slowed down. */
+			return (float)(v * line < 0 ? line : v);
+		}
 	}
-	d = sx2 - sx * sx / m;
-	return d > 0 ? (float)((sxy - sx * sy / m) / d) : 0;
+	return (float)line;
 }
 
 static double coeff(float density) { return 9.80665 * 39.37 * density * 160.0 * 0.84; }

@@ -104,6 +104,14 @@ int main(void)
 	k.n = 0;
 	for (i = 0; i <= 40; i++) vs_track_add(&k, (unsigned)(i * 4), 0.01f * (i * 4) * (i * 4));
 	ok(near_(vs_track_speed(&k, 160), 3.2, 0.01), "and of one speeding up, its last");
+	/* 60 px, then nearly none: slower at the lift, never backwards. */
+	k.n = 0;
+	{
+		static const float Y[] = { 0, -60, -120, -170, -200, -212, -214 };
+
+		for (i = 0; i < 7; i++) vs_track_add(&k, (unsigned)(i * 16), Y[i]);
+		ok(vs_track_speed(&k, 96) <= 0, "one that slowed down does not turn round");
+	}
 	k.n = 0;
 	vs_track_add(&k, 10, 5);
 	ok(vs_track_speed(&k, 10) == 0, "one place is no speed");
