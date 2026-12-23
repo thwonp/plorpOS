@@ -214,6 +214,25 @@ int main(void)
 	CHECK(chv_pending_count() == 1,
 	      "reload lost track of what is owed: %d", chv_pending_count());
 
+	/* The account confirming a pending row is no news, and still has to be
+	 * written (plorpos-kvzz.2). With nothing changed, the save writes nothing. */
+	{	store_reset();
+		chv_earned_load();
+		chv_note_earned(1459, 24698, false);
+		chv_note_earned(1459, 24699, false);
+		CHECK(chv_earned_save(), "the store did not write");
+		CHECK(!chv_note_earned(1459, 24698, true), "a known row counted as news");
+		CHECK(chv_earned_save(), "the store did not write");
+		chv_earned_load();
+		CHECK(chv_pending_count() == 1,
+		      "only the confirmed row should have settled, %d pending",
+		      chv_pending_count());
+		store_reset();
+		chv_note_earned(1459, 24698, true);
+		CHECK(chv_earned_save(), "a clean save failed");
+		CHECK(store_rows() == 0, "a clean save wrote %d rows", store_rows());
+	}
+
 	/* A key that is not "chv.<game>.<id>" is not a row. There is one writer
 	 * and it always writes both halves, so anything else is damage rather than
 	 * an older format - and half a key read as a whole one would invent an

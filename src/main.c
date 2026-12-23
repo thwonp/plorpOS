@@ -3744,9 +3744,10 @@ static int ra_merge_unlocks(const int *ids, int n)
 		if (chv_note_earned(chv_game(), ids[i], true)) added++;
 	}
 
-	if (added) {
-		chv_earned_save();
-	}
+	/* Not on `added`: the account confirming a row this device still holds as
+	 * pending adds nothing, and that mark has to reach the disk too or it is
+	 * settled again at every start. Writes nothing when nothing changed. */
+	chv_earned_save();
 	return added;
 }
 
