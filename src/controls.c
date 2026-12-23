@@ -103,9 +103,9 @@ static int muse(menu_row *out)
 	 * held, shows only those; on Now Playing it is the play mode, or a book's
 	 * speed (2026-09-30).
 	 *
-	 * "albums", not "coverflow": with the longer name the row did not fit
+	 * "flow", not "coverflow": with the longer name the row did not fit
 	 * the Flip's panel and the value slid (plorpos-lxzb.31). */
-	out[n++] = (menu_row){ "Y (albums)",      "Favorite (hold: view)", false };
+	out[n++] = (menu_row){ "Y (flow)",        "Favorite (hold: view)", false };
 	out[n++] = (menu_row){ "Y (Now Playing)", "Mode/speed", false };
 	/* B is not here. It goes back in Muse exactly as it does everywhere else,
 	 * and the shelf's page already says so. */
