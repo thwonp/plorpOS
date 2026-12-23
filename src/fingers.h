@@ -82,9 +82,9 @@ static inline fingers_did fingers_read(fingers_raw *r, const struct input_event 
 	fingers_did did = FINGERS_NONE, d;
 
 	if (ev->type == EV_SYN && ev->code == SYN_DROPPED) {
-		/* Reports lost while nobody read: a finger long gone would stay down. */
+		/* Reports lost while nobody read: a finger long gone would stay down.
+		 * The slot is named only when it changes, and one finger is slot 0. */
 		memset(r, 0, sizeof *r);
-		r->slot = -1;
 	} else if (ev->type == EV_ABS && ev->code == ABS_MT_SLOT) r->slot = ev->value;
 	else if (ev->type == EV_ABS && r->slot >= 0 && r->slot < 5) {
 		if (ev->code == ABS_MT_TRACKING_ID) r->s[r->slot].on = ev->value >= 0;

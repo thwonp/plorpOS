@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The lists' touch scrolling (src/vscroll.c) against what Android does. */
 #include "../src/vscroll.h"
+#include "../src/fingers.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -35,6 +36,25 @@ static double table(double at)
 	i = (int)(at * 100);
 	return i >= 100 ? 1 : p[i] + (at * 100 - i) * (p[i + 1] - p[i]);
 }
+
+#ifdef __linux__
+/* A pinch as a panel reports it: the slot is named only when it changes. */
+static fingers_did pinch(fingers_raw *r)
+{
+	static int id;
+	fingers_did did = FINGERS_NONE, d;
+#define EV(t, c, v) do { d = fingers_read(r, &(struct input_event){ .type = t, .code = c, .value = v }, 480); if (d) did = d; } while (0)
+	EV(EV_ABS, ABS_MT_TRACKING_ID, ++id); EV(EV_ABS, ABS_MT_POSITION_X, 100); EV(EV_ABS, ABS_MT_POSITION_Y, 200); EV(EV_SYN, SYN_REPORT, 0);
+	EV(EV_ABS, ABS_MT_SLOT, 1);
+	EV(EV_ABS, ABS_MT_TRACKING_ID, ++id); EV(EV_ABS, ABS_MT_POSITION_X, 400); EV(EV_ABS, ABS_MT_POSITION_Y, 200); EV(EV_SYN, SYN_REPORT, 0);
+	for (int x = 380; x >= 180; x -= 20) { EV(EV_ABS, ABS_MT_POSITION_X, x); EV(EV_SYN, SYN_REPORT, 0); }
+	EV(EV_ABS, ABS_MT_TRACKING_ID, -1); EV(EV_SYN, SYN_REPORT, 0);
+	EV(EV_ABS, ABS_MT_SLOT, 0);
+	EV(EV_ABS, ABS_MT_TRACKING_ID, -1); EV(EV_SYN, SYN_REPORT, 0);
+#undef EV
+	return did;
+}
+#endif
 
 int main(void)
 {
@@ -115,6 +135,16 @@ int main(void)
 	k.n = 0;
 	vs_track_add(&k, 10, 5);
 	ok(vs_track_speed(&k, 10) == 0, "one place is no speed");
+
+#ifdef __linux__
+	{
+		fingers_raw r = { 0 };
+
+		ok(pinch(&r) == FINGERS_IN, "a pinch over a game");
+		fingers_read(&r, &(struct input_event){ .type = EV_SYN, .code = SYN_DROPPED }, 480);
+		ok(pinch(&r) == FINGERS_IN, "and the first one after reports were lost");
+	}
+#endif
 	printf(fails ? "%d FAILED\n" : "vscroll: all as Android's\n", fails);
 	return fails != 0;
 }
