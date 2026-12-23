@@ -11,7 +11,7 @@
 #define VID_SESSION "/tmp/plorpos-video.session"
 #define VID_STATUS  "/tmp/plorpos-video.status"
 #define VID_UPNEXT_MS 8000u
-#define GL_KEY_VIDEO (-7)
+#define GL_KEY_VIDEO (-8)
 
 enum { VT_CONTINUE, VT_MOVIES, VT_SHOWS, VT_DOWNLOADS, VT_COUNT };
 static const char *const VT_NAME[VT_COUNT] = { "Continue Watching", "Movies", "TV Shows", "Downloads" };
@@ -1128,7 +1128,7 @@ static void vid_screen(app *a)
 			if (in_repeat(in, IN_DOWN)) V.cur = (V.cur + 1) % n;
 			if (in_repeat(in, IN_L1) || in_repeat(in, IN_LEFT))  V.cur = gl_page_step(V.cur, n, page, -1);
 			if (in_repeat(in, IN_R1) || in_repeat(in, IN_RIGHT)) V.cur = gl_page_step(V.cur, n, page, +1);
-			gl_scroll_apply(&gs, &V.cur, n);
+			gl_scroll_apply(&gs, L.key, &V.cur, n);
 			if (V.cur != was) snprintf(V.want[V.depth], sizeof V.want[0], "%s", V.rows[V.cur].id);
 			if (in->pressed[IN_ACCEPT]) {
 				vid_item it = V.rows[V.cur];

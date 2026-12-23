@@ -92,6 +92,8 @@ Both screens are touchscreens. The one plorpOS is on does what the buttons do:
 | swipe in from the left or right edge | B |
 | swipe down from the top edge | Muse+ (or what Select Shortcut says) |
 | swipe up from the bottom edge | Recent games (or what Menu Hold says) |
+| pinch two fingers together | the same |
+| spread two fingers apart | closes Recent games |
 | long press | Y (favorite) |
 | two-finger tap | X (game info) |
 | three-finger tap | Menu |

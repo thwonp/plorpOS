@@ -60,9 +60,14 @@ Gamelist Layout.
 RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 
 - Tap selects; a tap on the selected row opens it (starts the game).
+- In a menu, swipe a row left or right to change its value, one step a swipe.
+- A quick tap with two fingers = X (game details), with three = MENU.
 - Swipe down from the top edge = SELECT (**Select Shortcut (Top Swipe)**).
 - Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)**).
-- Both work in a game too.
+- Pinch two fingers together = the same as the bottom edge. Spread them apart to
+  close the game switcher.
+- These work in a game too. Not the pinch in a DS game on the RG Rotate and the
+  Zero 40, where the fingers are the game's.
 
 ### Game switcher
 
@@ -708,6 +713,14 @@ and the Source.
 | **Y** | play mode (music): in order, repeat all, repeat one, shuffle |
 | **X** | **More** |
 | **B** | the album's tracks, or the list the book came from |
+
+On a touch screen:
+
+- Tap the middle of the cover: pause / play. Its left edge and the space left
+  of it: previous. Its right edge and the space right of it: next.
+- Tap or drag the time bar to seek. It jumps there when you let go.
+- Tap the pause, mode or **More** label at the bottom. Holding a finger still
+  changes the mode too, and a two-finger tap opens **More**.
 
 - The play mode shows beside the track count and is kept across restarts.
   Shuffle starts from your track and reshuffles when it runs out.

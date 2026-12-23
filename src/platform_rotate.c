@@ -43,6 +43,7 @@
 #include "platform_dev.h"
 #include "ui.h"
 #include "touch.h"
+#include "fingers.h"
 
 /* The card's exFAT data partition is mounted here (plorpos-3yv.7), so the
  * Brick's spelling holds. */
@@ -168,6 +169,7 @@ bool plat_video_init(void)
 		fprintf(stderr, "window: %s\n", SDL_GetError());
 		return false;
 	}
+	touch_time_init(win);
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	if (!ren) {
 		fprintf(stderr, "renderer: %s\n", SDL_GetError());
@@ -653,6 +655,7 @@ static bool lid_closed(void)
 }
 
 bool plat_touch_long(void) { return touch_long_take(); }
+float plat_density(void) { return 1.8f; }     /* 3.5 in, 720x720: 291 dpi */
 
 static int sw_last = -1;           /* the level last told: 1 closed, -1 not read yet */
 
@@ -678,6 +681,8 @@ static void gs_screen(float *x, float *y)
 	else           { *x = gs.rx; *y = gs.ry; }
 }
 
+static fingers_raw pinch;
+
 gesture gesture_read(void)
 {
 	struct input_event ev;
@@ -685,6 +690,8 @@ gesture gesture_read(void)
 
 	if (gesture_fd() < 0) return GESTURE_NONE;
 	while (read(fd_touch, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		/* Not in a DS game: its fingers are the game's too. */
+		if (fingers_read(&pinch, &ev, PANEL_MAX + 1) == FINGERS_IN && !g_tight) { gs.fired = true; out = GESTURE_SWITCHER; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) continue;

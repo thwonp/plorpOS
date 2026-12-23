@@ -39,6 +39,7 @@ void vidstub_present(SDL_Renderer *r);
 #include "platform_dev.h"
 #ifdef PLATFORM_ZERO40
 #include "touch.h"
+#include "fingers.h"
 #include "ui.h"       /* UI_TOUCH, ui_hit_frame */
 #endif
 
@@ -477,6 +478,8 @@ static void touch_open(void)
 	fprintf(stderr, "touch: axs_ts open, %dx%d\n", ts_max_x, ts_max_y);
 }
 
+static unsigned ts_at;             /* the report's own time, ms */
+
 static void touch_emit(int i, Uint32 type)
 {
 	SDL_Event e;
@@ -484,6 +487,7 @@ static void touch_emit(int i, Uint32 type)
 	memset(&e, 0, sizeof e);
 	e.type = type;
 	e.tfinger.fingerId = i;
+	e.tfinger.timestamp = ts_at;
 	e.tfinger.x = (float)ts[i].x / (float)ts_max_x;
 	e.tfinger.y = (float)ts[i].y / (float)ts_max_y;
 	touch_event(&e, plat_screen_w * plat_scale(), plat_screen_h * plat_scale());
@@ -522,6 +526,7 @@ static void touch_read(void)
 				q.code = ABS_MT_POSITION_Y;
 				if (ioctl(fd_touch, EVIOCGMTSLOTS(sizeof q), &q) == 0) ts[ts_slot].y = q.v[ts_slot];
 			}
+			ts_at = (unsigned)ev.time.tv_sec * 1000u + (unsigned)(ev.time.tv_usec / 1000);
 			for (i = 0; i < TS_SLOTS; i++) {
 				if (ts[i].down && !ts[i].was) touch_emit(i, SDL_FINGERDOWN);
 				else if (ts[i].down && ts[i].moved) touch_emit(i, SDL_FINGERMOTION);
@@ -531,6 +536,15 @@ static void touch_read(void)
 			}
 		}
 	}
+}
+
+float plat_density(void) { return 1.46f; }    /* 4 in, 480x800: 233 dpi */
+
+void plat_touch_wait(int ms)
+{
+	struct pollfd p = { fd_touch, POLLIN, 0 };
+
+	poll(&p, 1, ms);
 }
 
 /* Touches made while a game had the screen: thrown away with the rest of its
@@ -575,6 +589,8 @@ int gesture_fd(void)
 
 void gesture_tight(bool on) { g_tight = on; }
 
+static fingers_raw pinch;
+
 gesture gesture_read(void)
 {
 	struct input_event ev;
@@ -582,6 +598,8 @@ gesture gesture_read(void)
 
 	if (gesture_fd() < 0) return GESTURE_NONE;
 	while (read(fd_ges, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		/* Not in a DS game: its fingers are the game's too. */
+		if (fingers_read(&pinch, &ev, ts_max_x) == FINGERS_IN && !g_tight) { gs.fired = true; out = GESTURE_SWITCHER; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) continue;
