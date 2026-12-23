@@ -627,7 +627,7 @@ bool vn_heavy(const vn_probe_t *p, long kbps, const vid_caps_t *c)
 	max = light ? c->h264_h : c->hevc_h;
 	if (max >= VN_NO_LIMIT) return false;
 	most = light ? c->h264_kbps : c->hevc_kbps;
-	if (p->ten) max = max * 2 / 3;
+	if (p->ten) max = p->codec == VC_HEVC && p->fps <= 31 && c->hevc_ten_h ? c->hevc_ten_h : max * 2 / 3;
 	if (p->fps > 31 && max > 720) {
 		int sixty = p->codec == VC_H264 ? c->h264_60_h : p->codec == VC_HEVC ? c->hevc_60_h : 0;
 		bool held = !p->ten && p->fps <= 61 && sixty > 720;

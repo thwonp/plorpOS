@@ -53,7 +53,7 @@
 #define HEVC_KBPS 5000                  /* guess at 720: 2200 measured */
 #elif defined(PLATFORM_RGDS)            /* RK3566, 4 A55, at up to 2 GHz. Before GKD, which it defines too. */
 /* Measured: H.264 1080 clean at 61 % of the CPU; HEVC 720 clean at 42 %, 1080
- * loses 0.8 % and is uneven (82 %); 10-bit HEVC 720 clean, at 80 %. 1080 at
+ * loses 0.8 % and is uneven (82 %); 10-bit HEVC 720 clean at 24 fps (67 %). 1080 at
  * 60 fps plays by what the player leaves out, as on the A133P: with B-frames
  * 36 pictures a second (10 Mbit/s, 64 %); without, all 60 at 12 Mbit/s (82 %)
  * and 30 at 20 (74 %). */
@@ -63,6 +63,7 @@
 #define HEVC 720
 #define H264_KBPS 12000                 /* guess: 10000 measured */
 #define HEVC_KBPS 5000                  /* guess at 720: 2400 measured */
+#define HEVC_TEN 720
 #elif defined(PLATFORM_GKD)             /* RK3576S1, 4 A72 + 4 A53 */
 /* Measured: 1080 clean in H.264 (12 % of the CPU) and in HEVC (15 %), 10-bit
  * HEVC 720 too (13 %). At 60 fps, nothing left out: H.264 1080 all 60 at 10 to
@@ -99,6 +100,9 @@
 #endif
 #ifndef HEVC_60                         /* not measured, or no */
 #define HEVC_60 0
+#endif
+#ifndef HEVC_TEN                        /* not measured */
+#define HEVC_TEN 0
 #endif
 
 /* Converted Quality: a 16:9 box, whatever the panel, and its bit rate - never
@@ -142,6 +146,7 @@ const vid_caps_t *vid_caps_device(void)
 	c.h264_60_h = H264_60;
 	c.h264_60_kbps = H264_60_KBPS;
 	c.hevc_60_h = HEVC_60;
+	c.hevc_ten_h = HEVC_TEN;
 	return &c;
 }
 
@@ -151,6 +156,9 @@ const vid_caps_t *vid_caps(void)
 	int cv = g_convert;
 
 	c = *vid_caps_device();
-	if (cv != VCV_NEEDED) c.h264_h = c.hevc_h = cv == VCV_ALWAYS ? 0 : VN_NO_LIMIT;
+	if (cv != VCV_NEEDED) {
+		c.h264_h = c.hevc_h = cv == VCV_ALWAYS ? 0 : VN_NO_LIMIT;
+		c.hevc_ten_h = 0;
+	}
 	return &c;
 }
