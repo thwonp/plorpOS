@@ -1390,10 +1390,21 @@ static void dclose(void)
 	dused = 0;
 }
 
-/* Diatom owes an answer, and since when: see HANG_MS. */
+/* Diatom owes an answer, and since when: the limits are diatom_wait's. */
+#define HANG_MS       15000u
+#define HANG_STOP_MS  30000u
+#define HANG_HOLD_MS  2000u
+#define HANG_ASK_MS   500u      /* past a tap: its answer must not land in the menu */
+
 static bool     d_owed;
 static unsigned d_owed_at;
 static bool     d_gave_up;      /* it never came, and the player ended the game */
+/* A Quit's EXIT comes before its Auto state is on the card, and the next RUN
+ * waits for that write: until RUNNING, a start this soon after gets the time a
+ * Quit has, or ending it would lose the last game's state (plorpos-0spp.58). */
+static bool     d_exited;       /* the last game ended with an EXIT... */
+static unsigned d_exited_at;    /* ...then */
+static bool     d_save_due;     /* and this one was sent within HANG_STOP_MS of it */
 
 static void d_owe(void) { d_owed = true; d_owed_at = plat_now_ms(); }
 
@@ -2030,6 +2041,7 @@ bool plat_resident_send(const plat_game *g)
 		dsend("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
 		/* Answered from the first turn of the game's loop: see diatom_wait. */
 		if (dsend("SPEED")) d_owe();
+		d_save_due = d_exited && plat_now_ms() - d_exited_at < HANG_STOP_MS;
 		return true;
 	}
 
@@ -2709,11 +2721,6 @@ bool plat_resident_cleared(void)
  * the game a held Menu asks. The longest healthy starts seen on the Brick
  * are 10.1 s (DS) and 13.9 s (N64, no shader cache); the longest exit save is
  * 10.4 s, and one gets the 30 s a STOP allows it below. */
-#define HANG_MS       15000u
-#define HANG_STOP_MS  30000u
-#define HANG_HOLD_MS  2000u
-#define HANG_ASK_MS   500u      /* past a tap: its answer must not land in the menu */
-
 bool plat_resident_gave_up(void) { return d_gave_up; }
 
 /* Menu's level, asked of the kernel through a descriptor of its own: asking
@@ -2783,7 +2790,7 @@ static int diatom_wait(void)
 		plat_mute_poll(false);
 		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
 		while ((l = dline(100))) {
-			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
+			if      (strncmp(l, "RUNNING", 7) == 0) { d_got_running = 1; d_exited = d_save_due = false; }
 			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_owe(); }
 			else if (strncmp(l, "SPEED\t", 6) == 0) d_owed = stopping || d_stopping;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
@@ -2833,6 +2840,8 @@ static int diatom_wait(void)
 				if (strncmp(l, "EXIT\treason=user", 16) != 0)
 					fprintf(stderr, "diatom: %s\n", l);
 				d_apply_levels();
+				d_exited = true;
+				d_exited_at = plat_now_ms();
 				return RES_EXIT;
 			}
 			else if (strncmp(l, "ERROR", 5) == 0) {
@@ -2951,6 +2960,7 @@ static int diatom_wait(void)
 		if (!sent_stop) {
 			unsigned now = plat_now_ms();
 			bool down = menu_down();
+			bool saving = stopping || d_stopping || d_save_due;
 
 			if (down && !menu_was) { menu_at = now; asked = false; }
 			menu_was = down;
@@ -2959,7 +2969,7 @@ static int diatom_wait(void)
 				if (dsend("SPEED")) d_owe();
 			}
 			if (down && d_owed && now - menu_at >= HANG_HOLD_MS &&
-			    now - d_owed_at >= (stopping || d_stopping ? HANG_STOP_MS : HANG_MS)) {
+			    now - d_owed_at >= (saving ? HANG_STOP_MS : HANG_MS)) {
 				fprintf(stderr, "diatom: silent for %u ms and Menu held, ending it\n",
 				        now - d_owed_at);
 				/* As if told to stop, so it is not started again. */
