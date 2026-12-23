@@ -6865,6 +6865,11 @@ static bool lv_row(SDL_Renderer *r, const list_view *v, int top, int inset, int 
 	if (y1 > c1) y1 = c1;
 	if (y1 <= y0) return false;
 	SDL_RenderSetScale(r, 1, 1);
+#ifdef PLATFORM_ZERO40
+	/* Its SDL (2.26) moves the scissor only when the clip rect changes, not the
+	 * viewport: rows after the first would be cut away (plorpos-hh8a). */
+	SDL_RenderSetClipRect(r, NULL);
+#endif
 	SDL_RenderSetViewport(r, &(SDL_Rect){ 0, y, plat_panel_w, y1 - y });
 	SDL_RenderSetClipRect(r, &(SDL_Rect){ 0, y0 - y, plat_panel_w, y1 - y0 });
 	SDL_RenderSetScale(r, s, s);
