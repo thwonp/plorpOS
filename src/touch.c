@@ -193,6 +193,7 @@ static void touch_drag(void)
 
 			switch (ui_hit_find((int)(touch.x0 / s), (int)(touch.y0 / s), &b, &n, &act)) {
 			case UI_HIT_ROW:     ui_hit_row_give(n); break;
+			case UI_HIT_NONE:             /* its title */
 			case UI_HIT_OUTSIDE: touch.held = true; return;
 			default:             break;
 			}

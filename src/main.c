@@ -20019,6 +20019,8 @@ static bool np_touch(in_state *in, const mu_now *mn)
 	} else if (id == NP_HIT_PREV) musec_prev();
 	else if (id == NP_HIT_NEXT) musec_next();
 	else if (id >= 0 && id < IN_COUNT) in->pressed[id] = true;
+	for (id = 0; id < IN_COUNT; id++)
+		if (in->pressed[id]) g_npbar.until = SDL_GetTicks();   /* a button may seek on: its place counts now */
 	plat_touch_free(g_npbar.on);         /* no steps of the d-pad from it */
 	return was || g_npbar.on || tap;
 }
