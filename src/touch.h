@@ -18,10 +18,11 @@ bool touch_long_take(void);
 #ifdef UI_VSCROLL
 /* A list's drag (vscroll.h), asked for around its own poll: past the slop the
  * axis is locked, up and down move the list and are no steps. TOUCH_STEPS:
- * sideways steps as ever (a menu row's value). TOUCH_STILL: the list fits, a
+ * a swipe sideways is one step. TOUCH_VALUE: that step is the row's it began
+ * on (a menu row's value). TOUCH_STILL: the list fits, a
  * drag along it is nothing. `moving`: it is under way, so a touch stops it and
  * drags from there, no slop, no tap. */
-enum { TOUCH_LIST = 1, TOUCH_STEPS = 2, TOUCH_STILL = 4 };
+enum { TOUCH_LIST = 1, TOUCH_STEPS = 2, TOUCH_STILL = 4, TOUCH_VALUE = 8 };
 void touch_scroll(int how, bool moving);
 void touch_scroll_get(vs_touch *t);
 #endif

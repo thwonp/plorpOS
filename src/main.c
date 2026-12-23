@@ -8263,7 +8263,9 @@ static void menu_poll(app *a, menu_view *mv, const menu_row *rows, int n, int *s
 	int row, i, b, at = 0, best = -1, dist = 0, sat = 0, sh = 0;
 	bool leave = false, stay = false;
 
-	lv_poll(a, v, lv_how(v) | TOUCH_STEPS, &t);
+	/* Sideways is the row's value; a card's pages and Play Time's weeks (the
+	 * one with a head) are the whole screen's. */
+	lv_poll(a, v, lv_how(v) | (sel && !mv->head ? TOUCH_VALUE : TOUCH_STEPS), &t);
 	g_mv_run = mv;
 	row = ui_hit_row_take();
 	if (sel && row >= 0 && row < n) *sel = row;
@@ -8275,7 +8277,7 @@ static void menu_poll(app *a, menu_view *mv, const menu_row *rows, int n, int *s
 			if (sel && i == *sel) { sat = at; sh = menu_height(&rows[i]); }
 			at += menu_height(&rows[i]);
 		}
-		if (sel && sh > 0 && !(leave ? lv_whole(v, sat, sh) : lv_seen(v, sat, sh))) {
+		if (sel && sh > 0 && row < 0 && !(leave ? lv_whole(v, sat, sh) : lv_seen(v, sat, sh))) {
 			for (at = 0, i = mv->head; i < n && i < mv->split; i++) {
 				int h = menu_height(&rows[i]), d = at > sat ? at - sat : sat - at;
 

@@ -182,6 +182,22 @@ static void touch_drag(void)
 		p = touch.axis == 0 ? dx : dy;
 		touch.anchor = p < 0 ? -TOUCH_SWIPE_PX : TOUCH_SWIPE_PX;
 		touch.hn = 0;
+#ifdef UI_VSCROLL
+		if (touch.axis == 0 && (touch.how & (TOUCH_STEPS | TOUCH_VALUE))) {
+			float s = plat_scale() > 0 ? plat_scale() : 1;
+			int b, n;
+			bool act;
+
+			touch.held = true;            /* one step, whatever the finger does next */
+			if (touch.how & TOUCH_VALUE) {
+				/* On the title or outside the menu it changes nothing. */
+				if (ui_hit_find((int)(touch.x0 / s), (int)(touch.y0 / s), &b, &n, &act) != UI_HIT_ROW) return;
+				ui_hit_row_give(n);
+			}
+			touch_step(0, p);
+			return;
+		}
+#endif
 		touch_step(touch.axis, p);
 	}
 	p = touch.axis == 0 ? dx : dy;
@@ -253,7 +269,7 @@ static void touch_scroll_move(unsigned at)
 		touch.lock = fabsf(dy) >= fabsf(dx);
 		if (touch.lock) touch.slop = copysignf(slop, dy);
 	}
-	if (touch.lock == 0 && (touch.how & TOUCH_STEPS)) touch_drag();
+	if (touch.lock == 0 && (touch.how & (TOUCH_STEPS | TOUCH_VALUE))) touch_drag();
 }
 #endif
 

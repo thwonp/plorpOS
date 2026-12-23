@@ -60,6 +60,7 @@ Gamelist Layout.
 RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 
 - Tap selects; a tap on the selected row opens it (starts the game).
+- In a menu, swipe a row left or right to change its value, one step a swipe.
 - Swipe down from the top edge = SELECT (**Select Shortcut (Top Swipe)**).
 - Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)**).
 - Both work in a game too.
