@@ -8,12 +8,32 @@
 
 #include <SDL.h>
 #include "platform.h"
+#include "vscroll.h"
 
 void touch_event(const SDL_Event *e, float w, float h);
 void touch_poll(in_state *st);
 /* The Y now pressed is a long press's, not the button's: asked once per Y,
  * by a screen where the two differ (plorpos-5eq.19). */
 bool touch_long_take(void);
+#ifdef UI_VSCROLL
+/* A list's drag (vscroll.h), asked for around its own poll: past the slop the
+ * axis is locked, up and down move the list and are no steps. TOUCH_STEPS:
+ * sideways steps as ever (a menu row's value). TOUCH_STILL: the list fits, a
+ * drag along it is nothing. `moving`: it is under way, so a touch stops it and
+ * drags from there, no slop, no tap. */
+enum { TOUCH_LIST = 1, TOUCH_STEPS = 2, TOUCH_STILL = 4 };
+void touch_scroll(int how, bool moving);
+void touch_scroll_get(vs_touch *t);
+#endif
+#if defined(PLATFORM_RGDS)
+/* The ask taken away and given back, around a session run from inside a poll:
+ * its screens' polls are not that list's. */
+int  touch_scroll_hold(void);
+void touch_scroll_back(int ask);
+#endif
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS)
+void touch_time_init(SDL_Window *win);   /* wltouch.c */
+#endif
 void touch_reset(void);     /* a flush: all but the screen's free-drag ask */
 /* Any finger at all - a drag too - is somebody using it: the idle clock asks
  * whether this count moved (plorpos-rgds.42). touch_note counts one. */

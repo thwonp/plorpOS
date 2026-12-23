@@ -168,6 +168,7 @@ bool plat_video_init(void)
 		fprintf(stderr, "window: %s\n", SDL_GetError());
 		return false;
 	}
+	touch_time_init(win);
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	if (!ren) {
 		fprintf(stderr, "renderer: %s\n", SDL_GetError());
@@ -653,6 +654,7 @@ static bool lid_closed(void)
 }
 
 bool plat_touch_long(void) { return touch_long_take(); }
+float plat_density(void) { return 1.8f; }     /* 3.5 in, 720x720: 291 dpi */
 
 static int sw_last = -1;           /* the level last told: 1 closed, -1 not read yet */
 

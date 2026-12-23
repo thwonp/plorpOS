@@ -11,6 +11,7 @@
 #include "platform_dev.h"
 #include "touch.h"
 
+#include <math.h>
 #include <string.h>
 
 #define TOUCH_SWIPE_PX  60     /* farther than this is a swipe: the first step */
@@ -53,6 +54,13 @@ static struct {
 	bool   free, moved, rel;
 	float  lx, ly, vx, vy, rdx, rdy;
 	unsigned lt;
+#ifdef UI_VSCROLL
+	int    how;                /* touch_scroll's, 0 between a list's polls */
+	bool   moving, came, sup;  /* a finger came down; the list's drag ended */
+	int    lock;               /* -1 inside the slop, then 0 x / 1 y */
+	float  slop, sy, sv;       /* the slop's part of the way; at the end */
+	vs_track track;
+#endif
 } touch;
 
 void plat_touch_free(bool on)
@@ -84,6 +92,31 @@ void plat_touch_catch(void)
 {
 	if (touch.fingers > 0) touch.caught = true;
 }
+
+#ifdef UI_VSCROLL
+void touch_scroll(int how, bool moving) { touch.how = how; touch.moving = moving; }
+
+void touch_scroll_get(vs_touch *t)
+{
+	*t = (vs_touch){ .touched = touch.came, .down = touch.fingers > 0, .up = touch.sup };
+	touch.came = touch.sup = false;
+	if (t->up) { t->y = touch.sy; t->v = touch.sv; return; }
+	t->drag = touch.fingers == 1 && touch.most == 1 && !touch.held && !touch.edge && !touch.vedge && touch.lock == 1;
+	t->y = touch.y - touch.y0 - touch.slop;
+}
+#endif
+
+#if defined(PLATFORM_RGDS)
+int touch_scroll_hold(void)
+{
+	int ask = touch.how << 1 | touch.moving;
+
+	touch_scroll(0, false);
+	return ask;
+}
+
+void touch_scroll_back(int ask) { touch_scroll(ask >> 1, ask & 1); }
+#endif
 
 /* ---- touch: gestures as buttons (plorpos-3yv.10) ------------------------
  *
@@ -140,6 +173,9 @@ static void touch_drag(void)
 	float ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, p, d;
 	unsigned now = plat_now_ms();
 
+#ifdef UI_VSCROLL
+	if (touch.lock == 0) ay = 0;
+#endif
 	if (touch.axis < 0) {
 		if ((ax > ay ? ax : ay) <= TOUCH_SWIPE_PX) return;
 		touch.axis = ax > ay ? 0 : 1;
@@ -180,6 +216,12 @@ static void touch_at(in_button then)
 		if (n == 0 || act || then != IN_ACCEPT) touch_queue(then, 1);
 		break;
 	case UI_HIT_ID:       ui_hit_give(n); break;   /* any kind of tap */
+#ifdef UI_VSCROLL
+	case UI_HIT_ROW:      /* the list goes to it by itself; b: it was there */
+		ui_hit_row_give(n);
+		if (b || act || then != IN_ACCEPT) touch_queue(then, 1);
+		break;
+#endif
 	}
 }
 
@@ -199,6 +241,21 @@ static float touch_speed(void)
 	if (touch.ht[last] - touch.ht[k] < FLICK_SPAN_MS) return 0;
 	return (touch.hp[last] - touch.hp[k]) / (float)(touch.ht[last] - touch.ht[k]);
 }
+
+#ifdef UI_VSCROLL
+static void touch_scroll_move(unsigned at)
+{
+	float dx = touch.x - touch.x0, dy = touch.y - touch.y0, slop = VS_SLOP_DP * plat_density();
+
+	if (touch.most > 1 || touch.held || touch.edge || touch.vedge) return;
+	vs_track_add(&touch.track, at, touch.y);
+	if (touch.lock < 0 && (fabsf(dx) > slop || fabsf(dy) > slop)) {
+		touch.lock = fabsf(dy) >= fabsf(dx);
+		if (touch.lock) touch.slop = copysignf(slop, dy);
+	}
+	if (touch.lock == 0 && (touch.how & TOUCH_STEPS)) touch_drag();
+}
+#endif
 
 void touch_event(const SDL_Event *e, float w, float h)
 {
@@ -225,6 +282,16 @@ void touch_event(const SDL_Event *e, float w, float h)
 			touch.vx = touch.vy = 0;
 			touch.vedge = touch.edge ? 0 : touch.y0 < TOUCH_EDGE_PX ? 1
 			            : touch.y0 >= h - TOUCH_EDGE_PX ? -1 : 0;
+#ifdef UI_VSCROLL
+			touch.came = true;
+			touch.lock = -1;
+			touch.slop = 0;
+			touch.track.n = 0;
+			if (touch.how) {
+				vs_track_add(&touch.track, e->tfinger.timestamp, touch.y0);
+				if (touch.moving) { touch.caught = true; touch.lock = 1; }
+			}
+#endif
 		} else if (touch.fingers > touch.most)
 			touch.most = touch.fingers;
 	} else if (e->type == SDL_FINGERMOTION) {
@@ -234,6 +301,10 @@ void touch_event(const SDL_Event *e, float w, float h)
 			touch.x = e->tfinger.x * w; touch.y = e->tfinger.y * h;
 			fx = touch.x - touch.x0; fy = touch.y - touch.y0;
 			if (fx * fx + fy * fy > touch.far) touch.far = fx * fx + fy * fy;
+#ifdef UI_VSCROLL
+			if (touch.how) touch_scroll_move(e->tfinger.timestamp);
+			else
+#endif
 			if (touch.free) {
 				unsigned now = plat_now_ms();
 				float mx = touch.x - touch.x0, my = touch.y - touch.y0;
@@ -264,6 +335,14 @@ void touch_event(const SDL_Event *e, float w, float h)
 		float sv = 0, v;
 
 		if (--touch.fingers > 0 || touch.held) return;
+#ifdef UI_VSCROLL
+		if ((touch.how & TOUCH_LIST) && touch.lock == 1 && touch.most == 1 && !touch.edge && !touch.vedge) {
+			touch.sup = true;
+			touch.sy = touch.y - touch.y0 - touch.slop;
+			touch.sv = vs_track_speed(&touch.track, e->tfinger.timestamp);
+			return;                   /* a drag, not a tap */
+		}
+#endif
 		if (touch.free && touch.moved && touch.most == 1 && !touch.edge && !touch.vedge) {
 			if (now - touch.lt > FLICK_FRESH_MS) touch.vx = touch.vy = 0;
 			touch.rdx = touch.x - touch.x0;
@@ -332,7 +411,11 @@ void touch_poll(in_state *st)
 	 * shelf was a Favorite (plorpos-3yv.69), a switcher card's the same
 	 * (plorpos-3yv.57, whose touch.moved check stays for its 16 px). */
 	if (touch.fingers == 1 && touch.most == 1 && !touch.held && touch.steps == 0 &&
-	    !(touch.free && touch.moved) && touch.far <= TOUCH_SLOP_PX * TOUCH_SLOP_PX &&
+	    !(touch.free && touch.moved) &&
+#ifdef UI_VSCROLL
+	    touch.lock != 1 &&
+#endif
+	    touch.far <= TOUCH_SLOP_PX * TOUCH_SLOP_PX &&
 	    plat_now_ms() - touch.t0 >= TOUCH_HOLD_MS) {
 		touch.held = true;
 		long_at = plat_now_ms();

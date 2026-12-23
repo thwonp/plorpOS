@@ -14,7 +14,11 @@
  * Muse's Artists ~30 (twelve names, twelve counts, the header, the tab
  * footer) - and an LRU smaller than one frame misses every time: 30-48 ms
  * list frames on the Brick (plorpos-gwf, plorpos-era). */
+#ifdef UI_VSCROLL
+#define TEXT_CACHE 192   /* a list, whole, and the rows coming in */
+#else
 #define TEXT_CACHE 48
+#endif
 #ifndef UI_LIST_PT
 #define UI_LIST_PT 40
 #endif
@@ -709,6 +713,9 @@ void ui_text_marquee(SDL_Renderer *r, TTF_Font *f, const char *s,
 	if (had) SDL_RenderGetClipRect(r, &was);
 	clip.x = x; clip.y = y;
 	clip.w = w; clip.h = ui_font_box(f);
+#ifdef UI_VSCROLL
+	if (had) SDL_IntersectRect(&clip, &was, &clip);   /* a row half out of its list */
+#endif
 	SDL_RenderSetClipRect(r, &clip);
 
 	/* Faded at both edges, and faded in the TEXT rather than by laying a
@@ -1565,7 +1572,11 @@ void ui_glyph_draw(SDL_Renderer *r, ui_glyph g, int cx, int cy, int size,
 #ifdef UI_TOUCH
 #define HIT_MAX 64
 
-typedef struct { SDL_Rect r; int button, n; bool id, act; } ui_target;  /* id: n is an id */
+typedef struct { SDL_Rect r; int button, n; bool id, act;   /* id: n is an id */
+#ifdef UI_VSCROLL
+	bool row;                                       /* n is a list's row */
+#endif
+} ui_target;
 typedef struct {
 	ui_target t[HIT_MAX];
 	int       n;
@@ -1597,6 +1608,18 @@ void ui_hit_id(const SDL_Rect *r, int id)
 {
 	if (hit_draw.n < HIT_MAX) hit_draw.t[hit_draw.n++] = (ui_target){ *r, 0, id, true, false };
 }
+
+#ifdef UI_VSCROLL
+void ui_hit_row(const SDL_Rect *r, int i, bool selected, bool act)
+{
+	if (r->h > 0 && hit_draw.n < HIT_MAX)
+		hit_draw.t[hit_draw.n++] = (ui_target){ .r = *r, .button = selected, .n = i, .act = act, .row = true };
+}
+
+static int hit_row = -1;
+void ui_hit_row_give(int i) { hit_row = i; }
+int  ui_hit_row_take(void) { int i = hit_row; hit_row = -1; return i; }
+#endif
 
 void ui_hit_clear(void)
 {
@@ -1641,6 +1664,9 @@ ui_hit_kind ui_hit_find(int x, int y, int *button, int *n, bool *act)
 			*button = hit_shown.t[i].button;
 			*n = hit_shown.t[i].n;
 			*act = hit_shown.t[i].act;
+#ifdef UI_VSCROLL
+			if (hit_shown.t[i].row) return UI_HIT_ROW;
+#endif
 			return hit_shown.t[i].id ? UI_HIT_ID : UI_HIT_ITEM;
 		}
 	if (hit_shown.modal)

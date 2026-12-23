@@ -5,6 +5,7 @@
 #include <SDL.h>
 #include <SDL_ttf.h>
 #include <stdbool.h>
+#include "vscroll.h"
 
 /* The look: near-black, one accent per system, and nothing on screen that is
  * not either a card, the name of what is under the cursor, or a rail saying
@@ -331,6 +332,9 @@ typedef enum {
 	UI_HIT_ITEM,       /* an item: *button x *n (n 0 = the selected one) */
 	UI_HIT_OUTSIDE,    /* outside a menu panel */
 	UI_HIT_ID,         /* a screen's own key: *n is its id (ui_hit_id) */
+#ifdef UI_VSCROLL
+	UI_HIT_ROW,        /* a list's row: *n is its index, *button: the selected one */
+#endif
 } ui_hit_kind;
 /* ui_hit_act: the same, but a tap on it is also A once there - a menu's row,
  * which a touch means to choose; a shelf's tile only comes into focus
@@ -355,6 +359,13 @@ void ui_hit_set(int k);
 ui_hit_kind ui_hit_find(int x, int y, int *button, int *n, bool *act);
 void ui_hit_give(int id);
 int  ui_hit_take(void);
+#ifdef UI_VSCROLL
+/* A row of a list that scrolls by itself (vscroll.h): no walk of the d-pad's,
+ * the list is told the index on its next poll (-1: none). `act` as ui_hit_act. */
+void ui_hit_row(const SDL_Rect *r, int i, bool selected, bool act);
+void ui_hit_row_give(int i);
+int  ui_hit_row_take(void);
+#endif
 #else
 static inline void ui_hit(const SDL_Rect *r, int button, int n) { (void)r; (void)button; (void)n; }
 static inline void ui_hit_act(const SDL_Rect *r, int button, int n) { (void)r; (void)button; (void)n; }

@@ -6732,7 +6732,13 @@ typedef struct {
 
 /* Fit-cache keys for lists that are not a shelf. */
 enum { GL_KEY_ARTISTS = -1, GL_KEY_PLAYLISTS = -2, GL_KEY_TRACKS = -3,
-       GL_KEY_PICK = -4, GL_KEY_TABS = -5, GL_KEY_QUEUE = -6 };
+       GL_KEY_PICK = -4, GL_KEY_TABS = -5, GL_KEY_QUEUE = -6,
+#ifdef UI_VSCROLL
+       GL_KEY_BOOKS = -7       /* a view of its own under the pickers it opens */
+#else
+       GL_KEY_BOOKS = GL_KEY_PICK
+#endif
+};
 
 /* art_top/art_h: the art's band above the column on a portrait screen
  * (plorpos-auv.3); 0 where the art is beside it. */
@@ -6775,6 +6781,184 @@ static int gl_row_h(void)
 	return ui_font_line(UI_F_LIST) * 4 / 3;
 }
 
+#ifdef UI_VSCROLL
+/* ---- Lists under a finger (vscroll.h) ----
+ *
+ * A list's view, apart from its focus: while `free`, the offset says what is
+ * drawn and the focused row may be out of sight. The d-pad brings the focus
+ * back into view and ends that; then the list draws from its focus again, as
+ * it does where nobody touched it. */
+typedef struct {
+	vscroll  s;                /* its offset in panel pixels */
+	bool     free;
+	unsigned moved;            /* when it last did, for the bar */
+	int      content, view_h;  /* units, as last drawn */
+	Uint32   id;               /* game lists: what it is a list of */
+	int      row_h, n, cur;
+	bool     keep;             /* put back as it was: the next screen's first look leaves it */
+} list_view;
+
+static int lv_px(int units) { return (int)lroundf(units * plat_scale()); }
+
+static bool g_lv_busy;     /* a finger is on a list, or it still runs: nothing slow now */
+
+static void lv_take(list_view *v, const vs_touch *t)
+{
+	unsigned now = plat_now_ms();
+	bool moved = vs_step(&v->s, t, now, plat_density(), lv_px(v->content), lv_px(v->view_h));
+
+	if ((v->s.dragging || v->s.flinging) && v->content > v->view_h) v->free = true;
+	if (moved) v->moved = now;
+	g_lv_busy = t->down || v->s.flinging;
+	if (moved || v->s.flinging) ui_redraw_now();
+}
+
+/* The screen's poll, for a list: v its view, NULL while there is none. */
+static void lv_poll(app *a, const list_view *v, int how, vs_touch *t)
+{
+	touch_scroll(how, v && v->s.flinging);
+	/* Under a finger, up at its next word: the idle loop's sleep missed one
+	 * refresh in ten, and drawing at every one put the picture a frame late. */
+#if defined(PLATFORM_ZERO40)
+	if (v && v->s.dragging) plat_touch_wait(16);          /* its fingers are not SDL's */
+#else
+	if (v && v->s.dragging) SDL_WaitEventTimeout(NULL, 16);
+#endif
+	plat_input_poll(&a->in);
+	touch_scroll(0, false);
+	touch_scroll_get(t);
+}
+
+static int lv_how(const list_view *v) { return v->content > v->view_h ? TOUCH_LIST : TOUCH_STILL; }
+
+/* Whether h units at `at` of the content are wholly in view, or at all. */
+static bool lv_whole(const list_view *v, int at, int h)
+{
+	return lv_px(at) >= (int)v->s.off - 1 && lv_px(at + h) <= (int)v->s.off + lv_px(v->view_h) + 1;
+}
+static bool lv_seen(const list_view *v, int at, int h)
+{
+	return lv_px(at + h) > (int)v->s.off + 1 && lv_px(at) < (int)v->s.off + lv_px(v->view_h) - 1;
+}
+
+/* The renderer moved so that y 0 is the top of the row at `at`, and cut to the
+ * list, `inset` in from its ends. In panel pixels, or rows would creep against
+ * each other by one as they go. False: out of sight. hit: what is left of it. */
+static bool lv_row(SDL_Renderer *r, const list_view *v, int top, int inset, int at, int h, SDL_Rect *hit)
+{
+	float s = plat_scale();
+	int t = lv_px(top), y = t + lv_px(at) - (int)lroundf(v->s.off);
+	int c0 = t + lv_px(inset), c1 = t + lv_px(v->view_h - inset);
+	int y0 = y > c0 ? y : c0, y1 = y + lv_px(at + h) - lv_px(at);
+
+	if (y1 > c1) y1 = c1;
+	if (y1 <= y0) return false;
+	SDL_RenderSetScale(r, 1, 1);
+	SDL_RenderSetViewport(r, &(SDL_Rect){ 0, y, plat_panel_w, y1 - y });
+	SDL_RenderSetClipRect(r, &(SDL_Rect){ 0, y0 - y, plat_panel_w, y1 - y0 });
+	SDL_RenderSetScale(r, s, s);
+	hit->y = (int)(y0 / s);
+	hit->h = (int)((y1 - y0) / s);
+	return true;
+}
+
+static void lv_row_end(SDL_Renderer *r)
+{
+	SDL_RenderSetViewport(r, NULL);
+	SDL_RenderSetClipRect(r, NULL);
+}
+
+/* Where in the list the view is: while it moves, then gone, as Android's. */
+static void lv_bar(SDL_Renderer *r, const list_view *v, int x, int top)
+{
+	unsigned age = v->s.dragging || v->s.flinging ? 0 : plat_now_ms() - v->moved;
+	int h, y, room = v->content - v->view_h;
+
+	if (!v->free || room <= 0 || age >= 650) return;
+	if (age < 400) ui_redraw_at(v->moved + 400); else ui_redraw_now();
+	h = v->view_h * v->view_h / v->content;
+	if (h < 32) h = 32;
+	y = (int)((v->view_h - h) * (v->s.off / plat_scale()) / room);
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	ui_round_rect(r, &(SDL_Rect){ x, top + y, 6, h }, 3,
+	              (SDL_Color){ 255, 255, 255, (Uint8)(110 * (age < 400 ? 250 : 650 - age) / 250) });
+}
+
+/* The buttons that move a focus; and those that act on the focused row. */
+static bool lv_nav(const in_state *in)
+{
+	return in->pressed[IN_UP] || in->pressed[IN_DOWN] || in->pressed[IN_LEFT] || in->pressed[IN_RIGHT] ||
+	       in->pressed[IN_L1] || in->pressed[IN_R1];
+}
+static bool lv_act(const in_state *in)
+{
+	return in->pressed[IN_ACCEPT] || in->pressed[IN_X] || in->pressed[IN_Y];
+}
+
+/* A view per kind of list, so that one opened over another, or a tab left and
+ * come back to, is found where it was. */
+static list_view *gl_view(int key)
+{
+	static list_view v[10];    /* a shelf, GL_KEY_*, Muse's albums */
+
+	return &v[key < 0 ? -key : g_muse_list_up ? 9 : 0];
+}
+
+static list_view *g_gl_last;        /* the list last on screen */
+
+static void gl_views_reset(void)
+{
+	for (int k = -1; k >= GL_KEY_BOOKS; k--) gl_view(k)->free = false;
+	gl_view(1)->free = false;
+}
+
+typedef struct { vs_touch t; int row; list_view *v; in_state *in; } gl_scroll;
+
+/* The screen's poll, the finger read with it when `list` (a list is showing). */
+static void gl_poll(app *a, gl_scroll *s, bool list)
+{
+	lv_poll(a, s->v, !list ? 0 : s->v ? lv_how(s->v) : TOUCH_LIST, &s->t);
+	s->row = ui_hit_row_take();
+	s->in = &a->in;
+	if (!list) s->v = NULL;
+}
+
+/* After the screen's own keys: the finger, a row tapped, and the focus back in
+ * view when a key moved it. True when the finger moved the list. */
+static bool gl_scroll_apply(gl_scroll *s, int key, int *cur, int n)
+{
+	list_view *v = gl_view(key);
+	bool drop = false;
+
+	if (!s->v && !v->keep) { v->free = false; v->s = (vscroll){ 0 }; v->cur = *cur; }   /* just opened */
+	v->keep = false;
+	s->v = g_gl_last = v;
+	if (n <= 0) return false;
+	v->content = n * v->row_h;
+	if (s->row >= 0 && s->row < n) {
+		*cur = s->row;
+		if (v->content > v->view_h) v->free = true;   /* it stays under the finger */
+		ui_redraw_now();          /* a tap that only brings into focus presses nothing */
+	} else if (v->free) {
+		bool act = lv_act(s->in) && !lv_seen(v, *cur * v->row_h, v->row_h);
+
+		if (act) s->in->pressed[IN_ACCEPT] = s->in->pressed[IN_X] = s->in->pressed[IN_Y] = false;
+		drop = act || *cur != v->cur;
+		if (act || (drop && lv_nav(s->in) && v->cur < n && !lv_whole(v, v->cur * v->row_h, v->row_h))) {
+			float u = plat_scale() * v->row_h;
+			int lo = (int)ceilf((v->s.off - 1) / u);
+			int hi = (int)((v->s.off + 1) / u) + v->view_h / v->row_h - 1;
+
+			*cur = v->cur < lo ? lo : v->cur > hi ? hi : v->cur;
+			if (*cur > n - 1) *cur = n - 1;
+		}
+	}
+	if (drop) { v->free = false; v->s.flinging = false; ui_redraw_now(); }
+	v->cur = *cur;
+	lv_take(v, &s->t);
+	return s->t.drag || v->s.flinging;
+}
+#else
 /* Touch scrolling on a list (plorpos-3yv.110). While a list polls, the touch
  * layer stops turning drags into d-pad steps (plat_touch_free, around that
  * poll only, so a menu opened over the list still steps) and the rows follow
@@ -6807,8 +6991,9 @@ static void gl_poll(app *a, gl_scroll *s, bool list)
 
 /* The drag or coast on *cur, of n rows. True when it moved. */
 static bool gl_scroll_apply_h(gl_scroll *s, int *cur, int n, int row_h);
-static bool gl_scroll_apply(gl_scroll *s, int *cur, int n)
+static bool gl_scroll_apply(gl_scroll *s, int key, int *cur, int n)
 {
+	(void)key;
 	return gl_scroll_apply_h(s, cur, n, gl_row_h());
 }
 
@@ -6854,6 +7039,7 @@ static bool gl_scroll_apply_h(gl_scroll *s, int *cur, int n, int row_h)
 	ui_redraw_now();          /* a shelf's loop draws on buttons, not on this */
 	return true;
 }
+#endif
 
 static void gl_geometry(gl_geom *g, const gl_list *L)
 {
@@ -7071,6 +7257,10 @@ static void toast_draw_r(SDL_Renderer *r, const char *msg, unsigned accent)
 	ui_text(r, f, buf, TORTOS_SCREEN_W / 2, box.y + (h - line) / 2, 0, UI_TEXT);
 }
 
+#ifdef UI_VSCROLL
+static Uint32 fnv_str(Uint32 h, const char *s);
+#endif
+
 static void gl_draw(app *a, const gl_list *L)
 {
 	TTF_Font *fm = ui_font(UI_F_LIST), *fv = ui_font(UI_F_META);
@@ -7103,6 +7293,32 @@ static void gl_draw(app *a, const gl_list *L)
 	first = cur - g.rows / 2;
 	if (first > n - g.rows) first = n - g.rows;
 	if (first < 0) first = 0;
+#ifdef UI_VSCROLL
+	list_view *lv = gl_view(L->key);
+	/* A shelf by its name: its place changes when Favorites comes or goes. */
+	Uint32 id = fnv_str(2166136261u + (Uint32)(L->key < 0 ? L->key : 0), L->header ? L->header : "");
+	int shown = g.rows;
+
+	/* Another list, another size of text or screen, or one that fits now. */
+	if (lv->id != id || lv->row_h != g.row_h || lv->view_h != g.rows * g.row_h || n <= g.rows || gl_moving(L))
+		lv->free = lv->s.flinging = false;
+	lv->id = id;
+	lv->row_h = g.row_h;
+	lv->view_h = g.rows * g.row_h;
+	lv->content = n * g.row_h;
+	lv->n = n;
+	if (lv->free) {
+		int most = lv_px(lv->content) - lv_px(lv->view_h);
+
+		if (lv->s.off > most) lv->s.off = (float)most;
+		first = (int)(lv->s.off / plat_scale()) / g.row_h - 1;
+		if (first < 0) first = 0;
+		shown += 3;
+	} else lv->s.off = (float)lv_px(first * g.row_h);
+#define GL_SHOWN shown
+#else
+#define GL_SHOWN g.rows
+#endif
 	if (n == 0 && L->empty) {
 		/* Wrapped when one line does not fit - a narrow screen, the Zero 40's
 		 * 480 px (plorpos-5tm.16.5) - at the last space that fits, and at a
@@ -7118,10 +7334,19 @@ static void gl_draw(app *a, const gl_list *L)
 		for (l = 0; l < nl; l++)
 			ui_text(a->r, fm, lines[l], GL_PAD, y + l * g.row_h, -1, UI_TEXT_DIM);
 	}
-	for (i = first; i < n && i < first + g.rows; i++) {
+	for (i = first; i < n && i < first + GL_SHOWN; i++) {
+#ifdef UI_VSCROLL
+		SDL_Rect hit = { GL_PAD / 2, g.top + (i - first) * g.row_h, g.col_w + GL_PAD, g.row_h };
+
+		if (lv->free && !lv_row(a->r, lv, g.top, 0, i * g.row_h, g.row_h, &hit)) continue;
+#endif
 		const char *title = L->title(L->ctx, i);
 		const char *val = L->value ? L->value(L->ctx, i) : NULL;
+#ifdef UI_VSCROLL
+		int y = lv->free ? 0 : hit.y;
+#else
 		int y = g.top + (i - first) * g.row_h;
+#endif
 		int ty = y + (g.row_h - mline) / 2;
 		SDL_Rect row = { GL_PAD / 2, y, g.col_w + GL_PAD, g.row_h };
 		bool fav = L->fav && L->fav(L->ctx, i);
@@ -7187,12 +7412,22 @@ static void gl_draw(app *a, const gl_list *L)
 		 * and is Y (plorpos-3yv.110). The focused row must be recorded too:
 		 * left out, a tap on it was empty space and never opened the game
 		 * (plorpos-rgds.18.4). */
+#ifdef UI_VSCROLL
+		if (!gl_moving(L)) { ui_hit_row(&hit, i, i == cur, !L->tap_focuses); continue; }
+#endif
 		if (L->tap_focuses) {
 			ui_hit(&row, i < cur ? IN_UP : IN_DOWN, i < cur ? cur - i : i - cur);
 		} else {
 			ui_hit_act(&row, i < cur ? IN_UP : IN_DOWN, i < cur ? cur - i : i - cur);
 		}
 	}
+
+#ifdef UI_VSCROLL
+	if (lv->free) {
+		lv_row_end(a->r);
+		lv_bar(a->r, lv, GL_PAD + g.col_w + GL_PAD / 2 + 2, g.top);
+	}
+#endif
 
 	/* The art and the lines under it, the last one dim. */
 	if (L->art) {
@@ -7994,6 +8229,85 @@ static void menu_hit(const menu_row *rows, int n, int sel, int i, const SDL_Rect
  * glow, the list running edge to edge (the Muse artist list). */
 static bool g_menu_full;
 
+#ifdef UI_VSCROLL
+/* A menu's or a card's view under a finger (list_view), kept by the loop that
+ * runs it: menu_poll in place of its input poll, menu_view_next before its
+ * menu_draw. A loop that shows a window of a longer list itself (Play Time)
+ * says so in head, ext_*: while `free` it hands over every row instead. */
+typedef struct {
+	list_view v;
+	int  head, split;          /* the rows that scroll: [head, split) */
+	int  ext_n, ext_vis, ext_top;
+	int  panel_h, below;       /* as last drawn from the focus */
+	Uint32 gen;
+	bool leave;                /* the focus rules again: this draw is the first */
+	int  first;                /* ... and starts at this row */
+	float was;                 /* where the finger left it, units */
+} menu_view;
+static menu_view *g_mv;        /* the next menu_draw's */
+static menu_view *g_mv_run;    /* the last one polled */
+static void menu_view_next(menu_view *mv) { g_mv = mv; }
+
+static int menu_height(const menu_row *r)
+{
+	int pad = menu_pad();
+
+	return !r->label ? pad / 2 + 2 : ROW_IS_NOTE(*r) ? ui_font_box(ui_font(UI_F_MENU)) + pad / 3 : menu_row_h();
+}
+
+/* sel NULL: a card, nothing to choose. */
+static void menu_poll(app *a, menu_view *mv, const menu_row *rows, int n, int *sel, bool all)
+{
+	list_view *v = &mv->v;
+	vs_touch t;
+	int row, i, b, at = 0, best = -1, dist = 0, sat = 0, sh = 0;
+	bool leave = false, stay = false;
+
+	lv_poll(a, v, lv_how(v) | TOUCH_STEPS, &t);
+	g_mv_run = mv;
+	row = ui_hit_row_take();
+	if (sel && row >= 0 && row < n) *sel = row;
+	if (v->free && (lv_nav(&a->in) || (sel && lv_act(&a->in)))) {
+		leave = lv_nav(&a->in);
+		mv->first = mv->head;
+		for (i = mv->head; i < n && i < mv->split; i++) {
+			if (lv_px(at) < (int)v->s.off - 1) mv->first = i + 1;
+			if (sel && i == *sel) { sat = at; sh = menu_height(&rows[i]); }
+			at += menu_height(&rows[i]);
+		}
+		if (sel && sh > 0 && !(leave ? lv_whole(v, sat, sh) : lv_seen(v, sat, sh))) {
+			for (at = 0, i = mv->head; i < n && i < mv->split; i++) {
+				int h = menu_height(&rows[i]), d = at > sat ? at - sat : sat - at;
+
+				if (rows[i].label && (rows[i].live || all) && lv_whole(v, at, h) && (best < 0 || d < dist)) {
+					best = i;
+					dist = d;
+				}
+				at += h;
+			}
+			/* The press was to find the focus: it does nothing more. */
+			for (b = 0; b < IN_COUNT; b++)
+				if (b == IN_UP || b == IN_DOWN || b == IN_LEFT || b == IN_RIGHT || b == IN_L1 ||
+				    b == IN_R1 || b == IN_ACCEPT || b == IN_X || b == IN_Y) a->in.pressed[b] = false;
+			leave = true;
+			if (best >= 0) *sel = best; else stay = true;   /* only text in view */
+		}
+		if (leave && !stay) {
+			v->free = v->s.flinging = false;
+			mv->leave = true;
+			mv->was = v->s.off / plat_scale();
+			ui_redraw_now();
+		}
+	}
+	lv_take(v, &t);
+}
+#define MENU_VIEW(mv) menu_view mv = { 0 }
+#else
+#define MENU_VIEW(mv)
+#define menu_poll(a, mv, rows, n, sel, all) plat_input_poll(&(a)->in)
+#define menu_view_next(mv)
+#endif
+
 static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
                          int n, int sel, int fixed_w, unsigned accent,
                          const unsigned *vcolors, bool visits_all, int loop_at)
@@ -8071,6 +8385,13 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	 * fit. A menu that runs off the top is worse than one that scrolls. */
 	const int margin = g_menu_full ? 0 : MENU_MARGIN;
 	int vis = n, first = 0;
+#ifdef UI_VSCROLL
+	menu_view *mv = g_mv;
+	bool mfree, over;
+	int head_rows = 0, at = 0;    /* the kept rows' height; a row's place under them */
+
+	g_mv = NULL;
+#endif
 
 	for (i = 0; i < n; i++)
 		if (rows[i].value && !ROW_IS_NOTE(rows[i])) two_col = true;
@@ -8110,6 +8431,48 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		for (i = 0; i < n; i++) sum += ROW_H(rows[i]);
 		rows_h = sum;
 	}
+#ifdef UI_VSCROLL
+	over = content_off + rows_h + pad > TORTOS_SCREEN_H - margin * 2;
+	if (mv) {
+		Uint32 gen = 2166136261u;
+		int split = n, foot = 0, j;
+
+		/* The footer that stays, by the two rules below. */
+		if (sel >= 0) {
+			for (j = n - 1; j >= 0 && rows[j].label && !rows[j].live; j--) ;
+			if (j > sel && j < n - 1 && !rows[j].label && !ROW_IS_HR(rows[j])) split = j;
+		} else {
+			for (j = 0; j < n && (rows[j].label || ROW_IS_HR(rows[j])); j++) ;
+			split = j;
+		}
+		for (j = split; j < n; j++) foot += ROW_H(rows[j]);
+		for (j = 0; j < mv->head && j < n; j++) head_rows += ROW_H(rows[j]);
+		for (j = 0; j < 5; j++)
+			gen = (gen ^ (Uint32)(int[]){ TORTOS_SCREEN_W, TORTOS_SCREEN_H, row_h, content_off, foot }[j]) * 16777619u;
+		if (mv->ext_n > 0) over = mv->ext_n > mv->ext_vis;
+		if (mv->v.free && (gen != mv->gen || !over)) {   /* another size, or it fits now */
+			mv->v.free = false;
+		}
+		mv->gen = gen;
+		mv->split = split;
+	}
+	mfree = mv && mv->v.free;
+	if (mfree) {
+		list_view *v = &mv->v;
+		int most;
+
+		v->content = rows_h - head_rows;
+		for (i = mv->split; i < n; i++) v->content -= ROW_H(rows[i]);
+		most = lv_px(v->content) - lv_px(v->view_h);
+		if (v->s.off > most) v->s.off = most > 0 ? (float)most : 0;
+		if (sel < 0) {             /* a card: its ends fade, as when it scrolls itself */
+			scroll_h = v->view_h;
+			scroll_split = mv->split;
+			scroll = (int)(v->s.off / plat_scale());
+			scroll_span = v->content - v->view_h;
+		}
+	} else
+#endif
 	if (content_off + rows_h + pad > TORTOS_SCREEN_H - margin * 2) {
 		int avail = TORTOS_SCREEN_H - margin * 2 - content_off - pad;
 
@@ -8151,6 +8514,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			if (pinned) scroll_h = vis * row_h;
 
 			if (win_n != n) win_first = 0;
+#ifdef UI_VSCROLL
+			if (mv && mv->leave) win_first = mv->first;
+#endif
 			win_n = n;
 			win_first = menu_window_first(rows, body_n, sel, vis, win_first);
 			first = win_first;
@@ -8228,6 +8594,29 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		if ((!scroll_h || pinned) && last >= 0 && last < n && rows[last].label &&
 		    ROW_IS_NOTE(rows[last]) && !ROW_IS_BODY(rows[last]))
 			panel.h -= pad * 5 / 12;
+#ifdef UI_VSCROLL
+		if (mfree) panel.h = mv->panel_h;
+		else if (mv) {
+			list_view *v = &mv->v;
+
+			mv->panel_h = panel.h;
+			mv->below = vis * row_h;
+			v->s.off = 0;
+			if (!over) v->content = v->view_h = 0;
+			else if (mv->ext_n > 0) {
+				v->content = mv->ext_n * row_h;
+				v->view_h = mv->ext_vis * row_h;
+				v->s.off = (float)lv_px(mv->ext_top * row_h);
+			} else {
+				v->content = 0;
+				for (j = 0; j < mv->split; j++) v->content += ROW_H(rows[j]);
+				v->view_h = scroll_h ? scroll_h : sum;
+				for (at = j = 0; j < first; j++) at += ROW_H(rows[j]);
+				v->s.off = (float)lv_px(at + scroll);
+			}
+			at = 0;
+		}
+#endif
 	}
 	panel.x = (TORTOS_SCREEN_W - panel.w) / 2;
 	panel.y = (TORTOS_SCREEN_H - panel.h) / 2;
@@ -8388,6 +8777,14 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 				if (wmid < -CAP) wmid = -CAP;
 			}
 		}
+#ifdef UI_VSCROLL
+		/* From where the finger left it to a whole row at the top. */
+		if (mv && mv->leave) {
+			wcur = mv->v.s.off / plat_scale() - mv->was;
+			wcur = wmid = wcur > CAP ? CAP : wcur < -CAP ? -CAP : wcur;
+			dt = 0.0f;
+		}
+#endif
 		wn = n; wfirst = first;
 		if (dt > 0.0f) {
 			float kk = 1.0f - expf(-dt / TAU);
@@ -8434,6 +8831,12 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 
 		for (jj = first; jj < sel && jj < n; jj++) ty_sel += ROW_H(rows[jj]);
 		ty_sel += (int)win_off;
+#ifdef UI_VSCROLL
+		if (mfree) {               /* it goes with its row */
+			if (sel >= mv->head && sel < mv->split) ty_sel -= (int)(mv->v.s.off / plat_scale());
+			pl_n = -1;
+		}
+#endif
 
 		if (pl_n != n) {                       /* another menu: no journey */
 			pl_y = pl_my = (float)ty_sel; pl_h = pl_mh = tgt_h;
@@ -8487,6 +8890,18 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		plate.y = (int)(pl_y + 0.5f);
 		plate.w = panel.w - pad;
 		plate.h = (int)(pl_h + 0.5f);
+#ifdef UI_VSCROLL
+		if (mfree && sel >= mv->head && sel < mv->split) {
+			SDL_Rect hit;
+
+			for (jj = mv->head; jj < sel; jj++) at += ROW_H(rows[jj]);
+			plate.y = 0;
+			if (lv_row(a->r, &mv->v, content_y + head_rows, 0, at, plate.h, &hit))
+				ui_round_rect(a->r, &plate, row_h / 4, (SDL_Color){ 255, 255, 255, 34 });
+			lv_row_end(a->r);
+			at = 0;
+		} else
+#endif
 		ui_round_rect(a->r, &plate, row_h / 4, (SDL_Color){ 255, 255, 255, 34 });
 
 		plate_y = pl_y;
@@ -8522,6 +8937,28 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		int y, ty, j;
 		float sel_w;
 		SDL_Color lc, vc;
+#ifdef UI_VSCROLL
+		SDL_Rect hit = { panel.x, 0, panel.w, ROW_H(rows[i]) };
+
+		if (mfree) {
+			int h = ROW_H(rows[i]);
+
+			if (i == mv->head) at = 0;
+			if (i == mv->split) { lv_row_end(a->r); at = 0; }
+			if (i < mv->head || i >= mv->split) {
+				y = hit.y = content_y + at + (i < mv->head ? 0 : head_rows + mv->v.view_h);
+				at += h;
+			} else {
+				y = 0;
+				at += h;
+				if (!lv_row(a->r, &mv->v, content_y + head_rows, scroll_in, at - h, h, &hit)) {
+					if (ROW_IS_NOTE(rows[i])) notes_drawn++;
+					continue;
+				}
+			}
+			goto placed;
+		}
+#endif
 
 		/* Past the window's spare row: done, or on to the pinned footer. */
 		if (i > first + vis && !(pinned && i >= scroll_split)) {
@@ -8542,12 +8979,19 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			if (i >= first) for (j = first; j < i; j++) y += ROW_H(rows[j]);
 			else            for (j = i; j < first; j++) y -= ROW_H(rows[j]);
 		}
+#ifdef UI_VSCROLL
+		hit.y = y;
+placed:
+#endif
 		/* Centered in ITS OWN row, not in row_h: a note is shorter. */
 		ty = y + (ROW_H(rows[i]) - text_h) / 2 + ink_off;
 		/* What a tap can select: a live row in the window, or the pinned
 		 * footer - not the spare row drawn half-clipped past either end. */
 		if (sel >= 0 && rows[i].label && (rows[i].live || visits_all) &&
 		    ((i >= first && i < first + vis) || (pinned && i >= scroll_split)))
+#ifdef UI_VSCROLL
+			if (mv) ui_hit_row(&hit, i, i == sel, true); else
+#endif
 			menu_hit(rows, n, sel, i, &(SDL_Rect){ panel.x, y, panel.w, ROW_H(rows[i]) }, visits_all);
 
 		/* The same bar as the heading's, at the same alpha and width. If one
@@ -8579,6 +9023,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 
 			if (w < 0.0f) w = 0.0f;
 			if (w > 1.0f) w = 1.0f;
+#ifdef UI_VSCROLL
+			if (mfree) w = i == sel;
+#endif
 
 			lc = rows[i].live
 			     ? col_mix(UI_TEXT_SOFT, UI_TEXT, w)
@@ -8775,6 +9222,9 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 		}
 	}
 	if (vis < n) SDL_RenderSetClipRect(a->r, NULL);
+#ifdef UI_VSCROLL
+	if (mfree) lv_row_end(a->r);
+#endif
 
 	if (scroll_h) {
 		/* Faded where the text runs out of viewport, and faded by laying the
@@ -8813,7 +9263,20 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 	 * slot carousel's rail uses. Hung just off the rows rather than centered in
 	 * the padding: with a heading above, the padding is already spoken for by
 	 * the separator, and the indicator belongs to the list in any case. */
-	if (vis < n && (!scroll_h || pinned)) {
+	bool more = vis < n && (!scroll_h || pinned), up = first > 0;
+	bool down = first + vis < (pinned ? scroll_split : n);
+	int below = vis * row_h;
+#ifdef UI_VSCROLL
+	if (mfree) {
+		more = sel >= 0 && mv->ext_n <= 0;
+		up = mv->v.s.off >= 1;
+		down = mv->v.s.off < lv_px(mv->v.content) - lv_px(mv->v.view_h) - 1;
+		below = mv->below;
+		lv_bar(a->r, &mv->v, panel.x + panel.w - UI_PANEL_BORDER - 8, content_y + head_rows);
+	}
+	if (mv) mv->leave = false;
+#endif
+	if (more) {
 		/* A triangle pointing the way the list continues, rather than three
 		 * dots that said "there is more" without saying which way. Drawn as
 		 * rows because there is no filled-triangle primitive and this needs
@@ -8826,12 +9289,12 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 			int up_w   = tw * (k + 1) / th;      /* apex at the top */
 			int down_w = tw * (th - k) / th;     /* apex at the bottom */
 
-			if (first > 0)
+			if (up)
 				SDL_RenderFillRect(a->r, &(SDL_Rect){ cx - up_w / 2,
 				                   content_y - off - th + k, up_w, 1 });
-			if (first + vis < (pinned ? scroll_split : n))
+			if (down)
 				SDL_RenderFillRect(a->r, &(SDL_Rect){ cx - down_w / 2,
-				                   content_y + vis * row_h + off + k, down_w, 1 });
+				                   content_y + below + off + k, down_w, 1 });
 		}
 	}
 }
@@ -8865,7 +9328,13 @@ static wifi_state menu_wifi(char *ssid, int cap)
 	static char       name[WIFI_SSID_MAX];
 	unsigned now = plat_now_ms();
 
-	if (next == 0 || now >= next) {
+	bool due = next == 0 || now >= next;
+
+#ifdef UI_VSCROLL
+	/* The fork takes 110-150 ms on the RG DS: a list under a finger stood still. */
+	if (g_lv_busy && next) due = false;
+#endif
+	if (due) {
 		st = wifi_status(name, sizeof name, NULL, 0);
 		next = now + 2000;
 	}
@@ -9219,9 +9688,10 @@ static bool confirm_panel(app *a, const char *heading, const char *msg,
 static void note_panel(app *a, const char *heading, const menu_row *rows, int n)
 {
 	ui_pace pace = {0};
+	MENU_VIEW(mv);
 
 	for (;;) {
-		plat_input_poll(&a->in);
+		menu_poll(a, &mv, rows, n, NULL, false);
 		if (a->in.quit_requested) { a->running = false; return; }
 		{
 			pwr_action pa = power_check(a);
@@ -9235,6 +9705,7 @@ static void note_panel(app *a, const char *heading, const menu_row *rows, int n)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
+		menu_view_next(&mv);
 		menu_draw(a, heading, rows, n, -1, 0, MENU_ACCENT);
 		draw_chrome(a->r);
 		plat_present(a->r);
@@ -9498,6 +9969,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	const char *heading = NULL;
 	int sel = st->start, n = 0, b;
 	ui_pace pace = {0};
+	MENU_VIEW(mv);
 	/* A menu opened at the standard width keeps to it when a Fonts size
 	 * change remeasures it underneath (plorpos-bn9.6); cached, so free. */
 	const int std0 = st->fixed_w > 0 ? menu_std_width(a) : 0;
@@ -9514,7 +9986,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (sel < 0) sel = 0;
 		if (!rows[sel].live) sel = menu_step_sel(rows, n, sel, +1);
 
-		plat_input_poll(&a->in);
+		menu_poll(a, &mv, rows, n, &sel, false);
 		/* Where the sound goes, followed in the menus too: a headset connected
 		 * from the Bluetooth screen, or a cable plugged in, only took the sound
 		 * once the menus were left - seen 2026-09-26. It sends only on a change.
@@ -9603,6 +10075,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		} else {
 			shelf_dim_cached(a, 120);
 		}
+		menu_view_next(&mv);
 		menu_draw(a, heading, rows, n, sel,
 		          std0 && st->fixed_w == std0 ? menu_std_width(a) : st->fixed_w,
 		          st->follow_tint ? a->tint : st->accent);
@@ -11881,9 +12354,16 @@ static const char *shelf_title(const app *a, const char *tag, const char *file)
  * rather than redrawing over a screen that has moved on. */
 static bool stats_screen(app *a)
 {
+#ifdef UI_VSCROLL
+	/* Under a finger every row is there, those out of sight without words. */
+	char vals[STATS_VISIBLE + 11][32], labels[STATS_VISIBLE + 11][80];
+	static menu_row rows[STATS_MAX + 5];
+	menu_view mv = { .head = 1 };
+#else
 	char vals[STATS_VISIBLE + 1][32], labels[STATS_VISIBLE + 1][80];
 	/* +3: the total row above the list, then a rule and two notes below it. */
 	menu_row rows[STATS_VISIBLE + 4];
+#endif
 	/* The total row says more than a duration, so it gets its own buffer
 	 * rather than borrowing a game's - which the device compiler caught as a
 	 * truncation the host compiler let through. */
@@ -11908,6 +12388,10 @@ static bool stats_screen(app *a)
 
 	while (!done && !want_quit && a->running) {
 		int shown = 0, i;
+#ifdef UI_VSCROLL
+		bool full = mv.v.free;
+		int seen = (int)(mv.v.s.off / plat_scale()) / menu_row_h() - 4, slot = 0, rs;
+#endif
 
 		/* The total is a row rather than a heading, so it lines up with the
 		 * games under it and reads as one table. */
@@ -11924,12 +12408,24 @@ static bool stats_screen(app *a)
 		         stats_total_launches() == 1 ? "" : "es");
 		rows[shown++] = (menu_row){ labels[0], total_val, false };
 
+#ifdef UI_VSCROLL
+		for (i = full ? 0 : top; i < ngames && (full || shown <= vis); i++) {
+#else
 		for (i = top; i < ngames && shown <= vis; i++) {
+#endif
 			const char *tag, *file, *shelf;
 			long secs;
 			int launches;
 			const char *dot;
-			int len;
+			int len, at = shown;      /* whose words */
+
+#ifdef UI_VSCROLL
+			if (full && (i < seen || i >= seen + vis + 9)) {
+				rows[shown++] = (menu_row){ "", "", true };
+				continue;
+			}
+			at = ++slot;
+#endif
 
 			if (!stats_at(i, &tag, &file, &secs, &launches)) break;
 			if (by_sys) {
@@ -11941,16 +12437,16 @@ static bool stats_screen(app *a)
 
 				for (k = 0; k < a->sys.count; k++)
 					if (!strcmp(a->sys.systems[k].tag, tag)) {
-						snprintf(labels[shown], sizeof labels[0], "%s",
+						snprintf(labels[at], sizeof labels[0], "%s",
 						         a->sys.systems[k].name);
 						found = 1;
 						break;
 					}
 				if (!found)
-					snprintf(labels[shown], sizeof labels[0], "%s", tag);
+					snprintf(labels[at], sizeof labels[0], "%s", tag);
 			} else if ((shelf = shelf_title(a, tag, file))) {
 				/* Cut to the row, as lib_title cuts the fallback below. */
-				snprintf(labels[shown], sizeof labels[0], "%.*s",
+				snprintf(labels[at], sizeof labels[0], "%.*s",
 				         (int)sizeof labels[0] - 1, shelf);
 			} else {
 			/* The extension is noise in a list of names. Last dot only, so a
@@ -11966,14 +12462,14 @@ static bool stats_screen(app *a)
 				char bare[LIB_NAME];
 
 				snprintf(bare, sizeof bare, "%.*s", len, file);
-				lib_title(bare, labels[shown], sizeof labels[0]);
+				lib_title(bare, labels[at], sizeof labels[0]);
 			}
 			}
-			stats_format(secs, vals[shown], sizeof vals[0]);
+			stats_format(secs, vals[at], sizeof vals[0]);
 			/* live, not selected. The selection is menu_draw's `sel`
 			 * argument; passing it here instead drew every other row
 			 * quiet and highlighted none of them. */
-			rows[shown] = (menu_row){ labels[shown], vals[shown], true };
+			rows[shown] = (menu_row){ labels[at], vals[at], true };
 			shown++;
 		}
 
@@ -12013,7 +12509,14 @@ static bool stats_screen(app *a)
 		rows[shown++] = MENU_NOTE(ab_text(by_sys ? "A: go    Y: by game    L/R: window"
 		                                 : "A: go    Y: by system    L/R: window"));
 
+#ifdef UI_VSCROLL
+		rs = ngames ? cursor + 1 - (full ? 0 : top) : -1;
+		menu_poll(a, &mv, rows, shown, ngames ? &rs : NULL, false);
+		if (ngames) cursor = rs - 1 + (full ? 0 : top);
+		if (full && !mv.v.free) top = mv.first - 1;
+#else
 		plat_input_poll(&a->in);
+#endif
 		if (a->in.quit_requested) { a->running = false; return false; }
 		{
 			pwr_action pa = power_check(a);
@@ -12078,6 +12581,9 @@ static bool stats_screen(app *a)
 				ngames = stats_summarize(win, by_sys, now);
 				stats_format(stats_total_seconds(), total, sizeof total);
 				cursor = top = 0;
+#ifdef UI_VSCROLL
+				mv = (menu_view){ .head = 1 };
+#endif
 			}
 		}
 
@@ -12089,6 +12595,14 @@ static bool stats_screen(app *a)
 			if (cursor < top) top = cursor;
 			if (cursor >= top + vis) top = cursor - vis + 1;
 		}
+#ifdef UI_VSCROLL
+		if (top > ngames - vis) top = ngames > vis ? ngames - vis : 0;
+		if (full != mv.v.free) continue;         /* the other set of rows */
+		mv.ext_n = ngames;
+		mv.ext_vis = vis;
+		mv.ext_top = top;
+		menu_view_next(&mv);
+#endif
 
 		vol_keys(&a->in);
 		if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
@@ -12202,6 +12716,7 @@ static void controls_screen(app *a)
 	bool done = false;
 
 	ui_pace pace = {0};
+	MENU_VIEW(mv);
 
 	while (!done && !want_quit && a->running) {
 		menu_row rows[CTL_MAX_ROWS];
@@ -12210,7 +12725,7 @@ static void controls_screen(app *a)
 
 		snprintf(head, sizeof head, "Controls: %s", ctl_page_name(page));
 
-		plat_input_poll(&a->in);
+		menu_poll(a, &mv, rows, n, NULL, false);
 		if (a->in.quit_requested) { a->running = false; return; }
 		{
 			pwr_action pa = power_check(a);
@@ -12237,6 +12752,7 @@ static void controls_screen(app *a)
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
+		menu_view_next(&mv);
 		menu_draw(a, head, rows, n, -1, menu_std_width(a), MENU_ACCENT);
 		draw_chrome(a->r);
 		plat_present(a->r);
@@ -12708,6 +13224,7 @@ static void muse_hk_record(app *a, int act, int sel)
 		}
 		tick_tint(a);
 		shelf_dim_cached(a, 120);
+		menu_view_next(g_mv_run);   /* the menu under it, as it stood */
 		menu_draw(a, heading, rows, n, sel, menu_std_width(a), MENU_ACCENT);
 		draw_chrome(a->r);
 		plat_present(a->r);
@@ -17248,9 +17765,10 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 	memset(&a->in, 0, sizeof a->in);
 
 	ui_pace pace = {0};
+	MENU_VIEW(mv);
 
 	while (!done && !want_quit) {
-		plat_input_poll(&a->in);
+		menu_poll(a, &mv, rows, n, NULL, false);
 
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_ACCEPT]) done = 1;
 		if (a->in.pressed[IN_MENU]) { done = 1; close_all = true; g_menu_closing = true; }
@@ -17278,6 +17796,7 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 			continue;
 		}
 		chv_backdrop(a, bg, over_shelf);
+		menu_view_next(&mv);
 		menu_draw_ex(a, c->title, rows, n, -1, fixed, a->tint, vcols, false, 0);
 		draw_battery(a->r);
 		plat_present(a->r);
@@ -18361,7 +18880,7 @@ static int muse_long_pick(app *a, const char *header, lp_rows *rows, int n, int 
 			if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % n;
 			if (in_repeat(&a->in, IN_L1))   sel = gl_page_step(sel, n, g.rows, -1);
 			if (in_repeat(&a->in, IN_R1))   sel = gl_page_step(sel, n, g.rows, +1);
-			gl_scroll_apply(&gs, &sel, n);
+			gl_scroll_apply(&gs, L.key, &sel, n);
 			if (a->in.pressed[IN_ACCEPT]) { chosen = sel; break; }
 		}
 		vol_keys(&a->in);
@@ -18786,7 +19305,13 @@ static void np_lyrics(app *a)
 			last = now;
 			sel = now < 0 ? 0 : now;
 		}
-		gl_scroll_apply(&gs, &sel, L.n);
+#ifdef UI_VSCROLL
+		/* The finger looks around too; back on the song's line after. */
+		if (gl_scroll_apply(&gs, L.key, &sel, L.n)) { follow = 0; held = plat_now_ms(); }
+		else if (follow && have && g_lyr.synced) gl_view(L.key)->free = false;
+#else
+		gl_scroll_apply(&gs, L.key, &sel, L.n);
+#endif
 		/* Left/Right and L1/R1 as on Now Playing (Hotkeys); Up and Down are
 		 * the lines'. */
 		muse_hk_poll(&a->in, false);
@@ -20333,7 +20858,7 @@ static muse_exit muse_tset_run(app *a, muse_tset *ts, bool now)
 		if (items > 0) {
 			if (in_repeat(&a->in, IN_UP))   sel = (sel + items - 1) % items;
 			if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % items;
-			gl_scroll_apply(&gs, &sel, items);
+			gl_scroll_apply(&gs, GL_KEY_TRACKS, &sel, items);
 		}
 		/* Left/Right and L1/R1, as Now Playing has them (Hotkeys); Up and
 		 * Down are the list's, L2 and R2 a playlist's. */
@@ -21523,18 +22048,28 @@ static void muse_tabs_screen(app *a)
 {
 	int sel = muse_tab_pos(muse_tab()), i;
 	ui_pace pace = {0};
+#ifdef UI_VSCROLL
+	gl_scroll gs = {0};
+#endif
 	gl_list L;
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (!want_quit && a->running) {
 		muse_screen_poll();
+#ifdef UI_VSCROLL
+		gl_poll(a, &gs, true);
+#else
 		plat_input_poll(&a->in);
+#endif
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (power_check(a) == PWR_POWEROFF) { muse_power(a); break; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU] || a->in.pressed[IN_SELECT]) break;
 		if (in_repeat(&a->in, IN_UP))   sel = (sel + MT_N - 1) % MT_N;
 		if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % MT_N;
+#ifdef UI_VSCROLL
+		gl_scroll_apply(&gs, GL_KEY_TABS, &sel, MT_N);
+#endif
 		vol_keys(&a->in);
 		if (a->in.pressed[IN_ACCEPT] || in_repeat(&a->in, IN_LEFT) || in_repeat(&a->in, IN_RIGHT)) {
 			int t = g_mt_order[sel], left = 0;
@@ -21823,7 +22358,7 @@ static const char *const BL_HELP[] = { "A", "Play" };
 static void bl_describe(bl_ctx *c, int which, int sel, gl_list *L, gl_geom *g)
 {
 	memset(L, 0, sizeof *L);
-	L->key = GL_KEY_PICK;
+	L->key = GL_KEY_BOOKS;
 	L->header = BPL_NAME[which];
 	L->wide_header = true;
 	L->n = c->n;
@@ -21925,7 +22460,7 @@ static muse_exit muse_book_list(app *a, int which)
 			if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % c.n;
 			if (in_repeat(&a->in, IN_L1))   sel = gl_page_step(sel, c.n, g.rows, -1);
 			if (in_repeat(&a->in, IN_R1))   sel = gl_page_step(sel, c.n, g.rows, +1);
-			gl_scroll_apply(&gs, &sel, c.n);
+			gl_scroll_apply(&gs, L.key, &sel, c.n);
 			if (a->in.pressed[IN_X]) {
 				if (muse_book_menu(a, al[sel])) { how = MUSE_REBUILT; break; }
 				ui_redraw_now();
@@ -22493,6 +23028,8 @@ static void sec_place_list(const sysview *v)
 }
 
 /* Muse on the secondary opened again where it was left (plorpos-rgds.37). */
+static list_view *g_sp_at, g_sp_view;     /* the list's scroll, and whose it is */
+
 static muse_exit sec_place_enter(app *a, sysview *v)
 {
 	bool ok = g_sp.gen == g_muse_gen;
@@ -22500,6 +23037,8 @@ static muse_exit sec_place_enter(app *a, sysview *v)
 	g_sp.set = false;
 	plat_bottom_snap_drop();
 	if (!ok) return MUSE_BACK;
+	/* Scrolled as its resting frame shows it: the finger is on a row of that. */
+	if (g_sp_at) *g_sp_at = g_sp_view;
 	if (g_sp.books != muse_books_shown()) muse_show(v, g_sp.books);
 	muse_tab_set(g_sp.tab);
 	g_muse_favs = g_sp.tab == MT_FAVORITES;
@@ -22527,6 +23066,9 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 
 	g_mls_asel = g_mls_psel = 0;
 	g_muse_list_up = true;
+#ifdef UI_VSCROLL
+	gl_views_reset();
+#endif
 	muse_artists_build();
 #if defined(PLATFORM_RGDS)
 	if (g_muse_sec && g_sp.set) {
@@ -22753,7 +23295,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 			if (in_repeat(&a->in, IN_LEFT) && !lists)
 				*cur = albums && g_muse_pod ? gl_page_step(*cur, n, page, -1)
 				     : albums ? shelf_letter_jump(v, -1) : muse_artist_jump(*cur, -1);
-			gl_scroll_apply(&gs, cur, n);
+			gl_scroll_apply(&gs, L.key, cur, n);
 			if (albums) cf_reset(&v->cf, v->cursor);
 		}
 		vol_keys(&a->in);
@@ -23252,9 +23794,10 @@ static void synopsis_screen(app *a, const char *title, const char *text,
 	memset(&a->in, 0, sizeof a->in);
 
 	ui_pace pace = {0};
+	MENU_VIEW(mv);
 
 	while (!done && !want_quit && a->running) {
-		plat_input_poll(&a->in);
+		menu_poll(a, &mv, rows, n, NULL, false);
 		if (a->in.quit_requested) break;
 		if (menu_leaving(a) || a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_X]) done = 1;
 		shortcut_keys(a, NULL, NULL);
@@ -23273,6 +23816,7 @@ static void synopsis_screen(app *a, const char *title, const char *text,
 		SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
+		menu_view_next(&mv);
 		menu_draw_ex(a, title, rows, n, -1, fixed, accent, NULL, false, loop_at);
 		draw_battery(a->r);
 		plat_present(a->r);
@@ -23325,12 +23869,20 @@ static void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 	memset(&a->in, 0, sizeof a->in);
 
 	ui_pace pace = {0};
+#ifdef UI_VSCROLL
+	MENU_VIEW(mv);
+#else
 	gl_scroll gs = {0};
+#endif
 
 	while (!done && !want_quit) {
+#ifdef UI_VSCROLL
+		menu_poll(a, &mv, rows, n, &sel, true);
+#else
 		/* The rows follow a finger, as a game list's (plorpos-rgds.33.3). */
 		gl_poll(a, &gs, true);
 		gl_scroll_apply_h(&gs, &sel, n, menu_row_h());
+#endif
 
 		if (in_repeat(&a->in, IN_UP))   sel = (sel + n - 1) % n;
 		if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % n;
@@ -23373,6 +23925,7 @@ static void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 		chv_backdrop(a, bg, over_shelf);
 		/* visits_all: every achievement can be opened, earned or not, so
 		 * `live` here is about color and not about reach. */
+		menu_view_next(&mv);
 		menu_draw_ex(a, heading, rows, n, sel, menu_std_width(a), a->tint,
 		             vcols, true, 0);
 		draw_battery(a->r);
@@ -23508,13 +24061,15 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 	bool capturing = false, menu_tap = false, changed = false;
 	char spec[160];
 	ui_pace pace = {0};
+	MENU_VIEW(mv);
 
 	bm_parse(tag, e->bm, held);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 
 	while (!done && !want_quit) {
-		plat_input_poll(&a->in);
+		if (capturing) plat_input_poll(&a->in);      /* any press is the answer */
+		else menu_poll(a, &mv, rows, NROWS + 2, &sel, false);
 
 		if (capturing) {
 			size_t k;
@@ -23585,6 +24140,7 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 			continue;
 		}
 		chv_backdrop(a, bg, mode != HK_LIVE);
+		menu_view_next(&mv);
 		menu_draw(a, "Button Mapping", rows, NROWS + 2, sel, 0, e->accent);
 		draw_battery(a->r);
 		plat_present(a->r);
@@ -23678,9 +24234,11 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 	memset(&a->in, 0, sizeof a->in);
 
 	ui_pace pace = {0};
+	MENU_VIEW(mv);
 
 	while (!done && !want_quit) {
-		plat_input_poll(&a->in);
+		if (capturing) plat_input_poll(&a->in);      /* any press is the answer */
+		else menu_poll(a, &mv, rows, NROWS + 2, &sel, false);
 
 		if (capturing) {
 			int act = sel - FIRST_ACT, t = 0, held = -1, m;
@@ -23789,6 +24347,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 			continue;
 		}
 		chv_backdrop(a, bg, mode != HK_LIVE);
+		menu_view_next(&mv);
 		menu_draw(a, "Hotkeys", rows, NROWS + 2, sel, 0, e.accent);
 		draw_battery(a->r);
 		plat_present(a->r);
@@ -27141,7 +27700,7 @@ static void update_games(app *a)
 
 			if (in_repeat(&a->in, IN_L1)) v->cursor = gl_page_step(v->cursor, n, page, -1);
 			if (in_repeat(&a->in, IN_R1)) v->cursor = gl_page_step(v->cursor, n, page, +1);
-			gl_scroll_apply(&g_shelf_scroll, &v->cursor, n);
+			gl_scroll_apply(&g_shelf_scroll, a->sys_cursor + 1, &v->cursor, n);
 		} else {
 			if (in_repeat(&a->in, IN_L1)) v->cursor = ((v->cursor - CF_WINDOW) % n + n) % n;
 			if (in_repeat(&a->in, IN_R1)) v->cursor = (v->cursor + CF_WINDOW) % n;
@@ -29064,8 +29623,11 @@ static void muse_queue_tick(void)
 		float s = plat_scale() > 0 ? plat_scale() : 1;
 
 		ui_hit_set(1);
-		if (ui_hit_find((int)(x / s), (int)(y / s), &b, &k, &act) == UI_HIT_ITEM)
-			musec_jump(b == IN_UP ? cur - k : cur + k);
+		switch (ui_hit_find((int)(x / s), (int)(y / s), &b, &k, &act)) {
+		case UI_HIT_ITEM: musec_jump(b == IN_UP ? cur - k : cur + k); break;
+		case UI_HIT_ROW:  musec_jump(k); break;
+		default: break;
+		}
 		ui_hit_set(0);
 		dragged = false;                      /* and back to following it */
 	}
@@ -29173,6 +29735,11 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	if (g_dual_muse && !g_sp.now && plat_bottom_snapped()) {
 		g_sp.set = true;
 		g_sp.gen = g_muse_gen;
+		if ((g_sp_at = g_gl_last)) {
+			g_sp_view = *g_sp_at;
+			g_sp_view.s.dragging = g_sp_view.s.flinging = false;
+			g_sp_view.keep = true;
+		}
 		fprintf(stderr, "muse: place kept on the secondary (tab %d, open %d, row %d)\n",
 		        g_sp.tab, g_sp.open, g_sp.sel);
 	} else sec_place_drop();

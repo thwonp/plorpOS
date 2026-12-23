@@ -134,6 +134,9 @@ bool plat_video_init(void)
 		fprintf(stderr, "window: %s\n", SDL_GetError());
 		return false;
 	}
+#ifdef PLATFORM_RGDS
+	touch_time_init(win);
+#endif
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	if (!ren) {
 		fprintf(stderr, "renderer: %s\n", SDL_GetError());
@@ -1654,10 +1657,15 @@ void plat_pad_poll(in_state *st)
 	menu_filter(st);
 }
 
+#ifdef PLATFORM_RGDS
+float plat_density(void) { return 1.25f; }    /* 4 in, 640x480: 200 dpi */
+#endif
+
 void plat_input_poll(in_state *st)
 {
 #ifdef PLATFORM_RGDS
 	bool end;
+	int ask = touch_scroll_hold();
 
 	if (b_poll_fn) b_poll_fn();
 	if (swap_req) { swap_req = false; swap_primary(); }
@@ -1665,6 +1673,7 @@ void plat_input_poll(in_state *st)
 	 * menu, the in-game menu (plorpos-rgds.18.3.8): Muse opens there now,
 	 * and this poll goes on once it is back. */
 	if (b_want_fn && !b_session && !b_queue && plat_bottom_want()) b_want_fn();
+	touch_scroll_back(ask);
 #endif
 	memset(st->pressed, 0, sizeof st->pressed);
 	if (g_terminating) st->quit_requested = true;
