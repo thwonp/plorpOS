@@ -42,7 +42,10 @@ if [ "${1:-}" = --uninstall ]; then
     python3 harbourmaster --quiet --no-check uninstall "$2"
     exit $?
 fi
-[ -e /usr/bin/retroarch ] || [ -L /usr/bin/retroarch ] || ln -s "$HERE/retroarch" /usr/bin/retroarch
+# RetroArch ports call /usr/bin/retroarch: Diatom stands in, unless something
+# that works is there. A link into the old TortOS/ folder dangles and is
+# replaced (plorpos-7ny.44.10.1).
+[ -e /usr/bin/retroarch ] || ln -sfn "$HERE/retroarch" /usr/bin/retroarch
 if [ "$(basename "$1")" = PortMaster.sh ]; then
     export PLORPOS_PM_GUI=1
     mkdir -p "$PM/plorpos"

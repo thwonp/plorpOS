@@ -60,8 +60,10 @@ for f in control.txt libgl_ROCKNIX.txt; do
 done
 
 # RetroArch ports call /usr/bin/retroarch (raloc is /usr/bin for ROCKNIX):
-# Diatom stands in, where nothing is already (plorpos-3yv.86.6).
-[ -e /usr/bin/retroarch ] || [ -L /usr/bin/retroarch ] || ln -s "$HERE/retroarch" /usr/bin/retroarch
+# Diatom stands in, where nothing that works is already (plorpos-3yv.86.6). A
+# dangling link is replaced: an upgraded card's still names TortOS/
+# (plorpos-7ny.44.10.1).
+[ -e /usr/bin/retroarch ] || ln -sfn "$HERE/retroarch" /usr/bin/retroarch
 
 # PortMaster's GUI is not a port: control.txt names the system to it
 # as it is, not as ROCKNIX.
