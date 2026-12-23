@@ -10,6 +10,7 @@
 #include "platform.h"
 #include "platform_dev.h"
 #include "touch.h"
+#include "fingers.h"
 
 #include <math.h>
 #include <string.h>
@@ -62,6 +63,7 @@ static struct {
 	vs_track track;
 #endif
 } touch;
+static fingers multi;              /* the same touch, all its fingers */
 
 void plat_touch_free(bool on)
 {
@@ -277,8 +279,11 @@ void touch_event(const SDL_Event *e, float w, float h)
 {
 	/* Panel pixels, so the distances above are what a finger travels. */
 	if (w <= 0 || h <= 0) w = h = 720;
-	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION)
+	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION) {
 		touch_note();
+		fingers_step(&multi, e->type == SDL_FINGERDOWN ? FINGER_DOWN : e->type == SDL_FINGERUP ? FINGER_UP : FINGER_MOVE,
+		             e->tfinger.fingerId, e->tfinger.x * w, e->tfinger.y * h, w < h ? w : h);
+	}
 
 	if (e->type == SDL_FINGERDOWN) {
 		if (touch.fingers++ == 0) {
@@ -382,7 +387,10 @@ void touch_event(const SDL_Event *e, float w, float h)
 				touch.ct = plat_now_ms();
 			}
 		} else if (touch.most >= 3) touch_queue(IN_MENU, 1);
-		else if (touch.most == 2)   touch_at(IN_X);
+		else if (touch.most == 2) {
+			/* A quick one: a finger resting while another taps is none. */
+			if (!multi.strayed && now - touch.t0 <= FINGERS_TAP_MS) touch_at(IN_X);
+		}
 		/* Nor a tap after a slow drag that fell short of a step: it would be A
 		 * on the item under the finger - a launch (plorpos-3yv.69). */
 		else if (!touch.caught && touch.far <= TOUCH_SLOP_PX * TOUCH_SLOP_PX)
@@ -452,6 +460,7 @@ void touch_reset(void)
 	bool keep = touch.free;   /* the screen's ask outlives a flush */
 
 	memset(&touch, 0, sizeof touch);
+	memset(&multi, 0, sizeof multi);
 	touch.free = keep;
 }
 #endif
