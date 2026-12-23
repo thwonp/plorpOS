@@ -2949,8 +2949,9 @@ int plat_resident_wait(void)
 	if (d_dead) pw_kill_wait(d_peer_pid, 1000);
 #if defined(PLATFORM_RGDS)
 	{
-		extern bool rgds_game_top;
+		extern bool rgds_game_top, rgds_game_touch;
 
+		if (r != RES_PAUSED) rgds_game_touch = false;   /* a port's hold is Menu again */
 		if (r != RES_PAUSED && rgds_game_top) {
 			rgds_game_top = false;   /* over: the launcher's panels again */
 			/* And a secondary kept dark lit only for the DS game goes dark
