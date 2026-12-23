@@ -220,7 +220,7 @@ devices. Not on the Miyoo Mini Flip.
 
 | Row | Does |
 |---|---|
-| **Games Auto-Resume** | `on`: a launch loads the autosave. `off`: starts fresh (the autosave is still written) |
+| **Games Auto-Resume** | `on`: a launch loads the autosave, unless the game's save file has changed since (then it starts from the save, and the old autosave goes to an empty slot). `off`: starts fresh (the autosave is still written) |
 | **Rewind Speed** | `Off` (default), `1x` to `10x` |
 | **Fast-Forward Speed** | `2x`, `4x` or `8x`, for both Fast Forward hotkeys |
 | **Confirm Reset/Quit** | the in-game menu asks before Reset or Save and Quit |
