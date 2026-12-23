@@ -50,6 +50,20 @@ SDL_Renderer *plat_renderer(void) { return ren; }
 static unsigned size_gen;
 unsigned plat_size_generation(void) { return size_gen; }
 
+/* Where a finger is, kept in dx and dy, which nothing here reads. SDL's renderer
+ * maps every finger event by the viewport of that moment, on Android's thread,
+ * while a list sets one per row on ours: some said the screen's very edge, and
+ * the list jumped there for a frame. This watch runs before it. */
+static int SDLCALL finger_raw(void *unused, SDL_Event *e)
+{
+	(void)unused;
+	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION) {
+		e->tfinger.dx = e->tfinger.x;
+		e->tfinger.dy = e->tfinger.y;
+	}
+	return 0;
+}
+
 bool plat_video_init(void)
 {
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
@@ -78,6 +92,7 @@ bool plat_video_init(void)
 		fprintf(stderr, "window: %s\n", SDL_GetError());
 		return false;
 	}
+	SDL_AddEventWatch(finger_raw, NULL);   /* before the renderer, which adds its own */
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	if (!ren) {
 		fprintf(stderr, "renderer: %s\n", SDL_GetError());
@@ -285,7 +300,13 @@ static void event(const SDL_Event *e, in_state *st)
 	if (!st) return;
 	switch (e->type) {
 	case SDL_FINGERDOWN: case SDL_FINGERUP: case SDL_FINGERMOTION:
-		touch_event(e, (float)plat_panel_w, (float)plat_panel_h);
+	{
+		SDL_Event f = *e;
+
+		f.tfinger.x = e->tfinger.dx;           /* finger_raw */
+		f.tfinger.y = e->tfinger.dy;
+		touch_event(&f, (float)plat_panel_w, (float)plat_panel_h);
+	}
 		break;
 	case SDL_CONTROLLERBUTTONDOWN: case SDL_CONTROLLERBUTTONUP: {
 		bool down = e->type == SDL_CONTROLLERBUTTONDOWN;
