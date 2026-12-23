@@ -877,8 +877,22 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			int d = ev.code == KEY_VOLUMEUP ? 1 : ev.code == KEY_VOLUMEDOWN ? -1 : 0;
 
 			if (ev.type != EV_KEY || !d) continue;
-			if (ev.value == 1) lv_press(&hold, fd_lv, ev.code, levels_alt(), d);
-			else if (ev.value == 0) lv_release(&hold, fd_lv, ev.code);
+			if (ev.value == 1) {
+				bool bright = levels_alt();
+#if defined(PLATFORM_RGDS)
+				/* Anbernic is Menu, followed from its own events: asking
+				 * the kernel would empty them out (platform_gkd.c
+				 * swap_tick). It goes before Home, as in keys_read, and
+				 * its release then opens nothing (plorpos-b94k.21). */
+				if (menu_held) {
+					rgds_bright_top();
+					bright = menu_spent = true;
+				}
+#endif
+				lv_press(&hold, fd_lv, ev.code, bright, d);
+			} else if (ev.value == 0) {
+				lv_release(&hold, fd_lv, ev.code);
+			}
 		}
 #if defined(PLATFORM_H700) || defined(PLATFORM_RGDS)
 		bool lid_tap = false;

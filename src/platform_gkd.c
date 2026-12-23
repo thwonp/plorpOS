@@ -1088,6 +1088,9 @@ int levels_key(int code, bool *bright) { (void)code; (void)bright; return 0; }
  * reads it, and only for Menu. */
 #ifdef PLATFORM_RGDS
 bool rgds_home_held(void);
+/* plat_run's: Anbernic is held, so the next step is the top panel's. */
+void rgds_bright_top(void) { bright_top = true; }
+
 /* Home is on a node of its own here, and Home's is the bottom panel. */
 bool levels_alt(void)
 {
