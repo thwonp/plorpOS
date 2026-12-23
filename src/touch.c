@@ -171,7 +171,7 @@ static void touch_step(int axis, float d)
 static void touch_drag(void)
 {
 	float dx = touch.x - touch.x0, dy = touch.y - touch.y0;
-	float ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, p, d;
+	float ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, p, d, step = TOUCH_STEP_PX;
 	unsigned now = plat_now_ms();
 
 #ifdef UI_VSCROLL
@@ -205,8 +205,12 @@ static void touch_drag(void)
 	if (touch.hn == 0 || touch.ht[(touch.hn - 1) & 7] != now) touch.hn++;
 	touch.hp[(touch.hn - 1) & 7] = p;
 	touch.ht[(touch.hn - 1) & 7] = now;
-	while ((d = p - touch.anchor) >= TOUCH_STEP_PX || d <= -TOUCH_STEP_PX) {
-		touch.anchor += d < 0 ? -TOUCH_STEP_PX : TOUCH_STEP_PX;
+#ifdef UI_VSCROLL
+	/* A menu row's value: a fifth of the panel for one more, so a swipe is one. */
+	if (touch.how & TOUCH_STEPS) step = plat_panel_w / 5.0f;
+#endif
+	while ((d = p - touch.anchor) >= step || d <= -step) {
+		touch.anchor += d < 0 ? -step : step;
 		touch_step(touch.axis, d);
 	}
 }
@@ -402,6 +406,9 @@ void touch_event(const SDL_Event *e, float w, float h)
 			if (touch.hn > 0 && now - touch.ht[(touch.hn - 1) & 7] <= FLICK_FRESH_MS &&
 			    (d < 0 ? -d : d) >= FLICK_MIN_PX) sv = touch_speed();
 			v = sv < 0 ? -sv : sv;
+#ifdef UI_VSCROLL
+			if (touch.how & TOUCH_STEPS) v = 0;      /* nor does it coast past values */
+#endif
 			if (v >= FLICK_MIN_PXMS) {
 				touch.coasting = true;
 				touch.cv = sv;

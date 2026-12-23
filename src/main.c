@@ -20021,7 +20021,6 @@ static bool np_touch(in_state *in, const mu_now *mn)
 	else if (id >= 0 && id < IN_COUNT) in->pressed[id] = true;
 	for (id = 0; id < IN_COUNT; id++)
 		if (in->pressed[id]) g_npbar.until = SDL_GetTicks();   /* a button may seek on: its place counts now */
-	plat_touch_free(g_npbar.on);         /* no steps of the d-pad from it */
 	return was || g_npbar.on || tap;
 }
 #endif
@@ -20061,9 +20060,14 @@ static muse_exit muse_now_screen(app *a)
 		muse_screen_poll();
 		cover_answers();
 		mn = musec_now();
-		plat_input_poll(&a->in);
 #ifdef UI_VSCROLL
+		/* A drag is the bar's or nothing: as d-pad steps it sought, and backwards. */
+		plat_touch_free(true);
+		plat_input_poll(&a->in);
+		plat_touch_free(false);
 		touched = np_touch(&a->in, mn);
+#else
+		plat_input_poll(&a->in);
 #endif
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		{
@@ -20159,7 +20163,6 @@ static muse_exit muse_now_screen(app *a)
 
 #ifdef UI_VSCROLL
 	g_npbar.on = false;
-	plat_touch_free(false);
 #endif
 	g_shelf_under = was_under; g_shelf_under_ctx = was_under_ctx;
 	plat_input_flush();
