@@ -26997,6 +26997,7 @@ static bool slow_start(bool first)
 	}
 	return g_gave_up;
 }
+static void saving_panel(void) { wait_panel(g_droid, "Please wait", "Saving the last game…"); }
 #endif
 
 static void launch_one(app *a)
@@ -31688,6 +31689,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_tick(on_game_tick);
 #if defined(PLATFORM_ANDROID)
 		plat_resident_on_slow(slow_start);
+		plat_resident_on_saving(saving_panel);
 #endif
 
 		/* Without this every HTTPS request fails verification, because the

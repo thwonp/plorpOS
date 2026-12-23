@@ -160,6 +160,7 @@ void plat_android_pump(void);
  * on, `first` on its first call, with the input and the screen its own; true
  * ends the emulator (RES_DEAD). Nothing is ended by the clock. */
 void plat_resident_on_slow(bool (*fn)(bool first));
+void plat_resident_on_saving(void (*fn)(void));   /* fn draws while a save holds up the emulator's end */
 #endif
 #if defined(PLATFORM_MIYOO)
 /* Draw the next frame at half size and let the present upscale it: a quarter

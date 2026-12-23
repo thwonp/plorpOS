@@ -29,6 +29,7 @@
 #include <string.h>
 #include <poll.h>
 #include <stdarg.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -1408,6 +1409,29 @@ unsigned plat_resident_generation(void) { return d_generation; }
 /* The last connect's peer when it never said READY; 0: it closed the socket
  * instead; -1: there was none, or it is fine. */
 static pid_t d_silent;
+static void (*d_on_saving)(void);
+void plat_resident_on_saving(void (*fn)(void)) { d_on_saving = fn; }
+
+/* Before :game is ended: diatom holds this lock while it writes a save. 0: it
+ * was not writing; 1: it was, and is done; -1: it still is after limit_ms. */
+static int d_save_wait(unsigned limit_ms)
+{
+	int fd = open(PLAT_TMP "/saving", O_RDWR | O_CLOEXEC), r = 0;
+	unsigned t0 = plat_now_ms(), ms = 0;
+
+	while (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0) {
+		if ((ms = plat_now_ms() - t0) >= limit_ms) { r = -1; break; }
+		r = 1;
+		plat_android_pump();
+		if (ms >= 1000 && d_on_saving) d_on_saving();
+		usleep(50 * 1000);
+	}
+	if (fd >= 0) close(fd);
+	if (r && limit_ms) fprintf(stderr, "diatom: a save, %s after %u ms\n", r > 0 ? "done" : "NOT done", ms);
+	return r;
+}
+#else
+static inline int d_save_wait(unsigned limit_ms) { (void)limit_ms; return 0; }
 #endif
 
 /* Connect if not connected, and cope with what READY says. state=running
@@ -1536,11 +1560,13 @@ bool plat_resident_ready_wait(void)
 	 * is ended, and its successor tried once. Idle, running and paused games
 	 * all answer within a frame; only a load or a save is silent, and the
 	 * longest load measured is 5.2 s. One that REFUSES is left alone: it is
-	 * starting, or has closed its socket and is still writing its exit state. */
-	bool ended = false;
+	 * starting, or has closed its socket and is still writing its exit state.
+	 * One that is saving is waited for, then asked once more. */
+	bool ended = false, asked = false;
+	unsigned ready = d_save_wait(0) ? 1000 : 8000;
 
 	for (int dying = 0; ; ) {
-		if (dconnect_within(6000, 8000)) return true;
+		if (dconnect_within(6000, ready)) return true;
 		/* A process on its way out still takes a connection for a moment, then drops it. */
 		if (d_silent == 0 && dying++ < 20) {
 			fprintf(stderr, "diatom: closed before READY, trying again\n");
@@ -1548,9 +1574,11 @@ bool plat_resident_ready_wait(void)
 			continue;
 		}
 		if (d_silent <= 0) return false;
+		int saved = d_save_wait(60000);
+		if (!asked && (saved > 0 || (!saved && ready < 8000))) { asked = true; ready = 8000; continue; }
 		fprintf(stderr, "diatom: pid %d never said READY, ending it\n", (int)d_silent);
 		if (!pw_kill_wait(d_silent, 1000) || ended) return false;
-		ended = true;
+		ended = true, ready = 8000;
 	}
 #else
 	return dconnect_within(6000, 8000);
@@ -2855,7 +2883,7 @@ static int diatom_wait(void)
 			unsigned waited = plat_now_ms() - stop_at;
 			pid_t pid = diatom_pid();
 			if (waited > (stopping ? 30000u : 5000u)) {
-				if (pid > 0) kill(pid, SIGKILL);
+				if (pid > 0 && !d_save_wait(0)) kill(pid, SIGKILL);   /* else plat_resident_wait does */
 				dclose();
 				return RES_DEAD;
 			}
@@ -2882,7 +2910,7 @@ int plat_resident_wait(void)
 	 * while it lives is the display wedge. Anything slower is the caller's:
 	 * plat_resident_cleared, polled under a notice (plorpos-0spp.29). */
 	d_dead = r == RES_DEAD && !d_peer_keep && d_peer_pid > 0;
-	if (d_dead) pw_kill_wait(d_peer_pid, 1000);
+	if (d_dead) { d_save_wait(60000); pw_kill_wait(d_peer_pid, 1000); }
 #if defined(PLATFORM_RGDS)
 	{
 		extern bool rgds_game_top;
