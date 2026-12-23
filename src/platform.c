@@ -1794,9 +1794,12 @@ bool plat_resident_send(const plat_game *g)
 {
 	const char *tag = g->tag;
 #if defined(PLATFORM_RGDS)
-	extern bool rgds_game_top;
+	extern bool rgds_game_top, rgds_game_touch;
+	const char *core = g->core ? strrchr(g->core, '/') : NULL;
 
 	rgds_game_top = tag && !strcmp(tag, "NDS");   /* a DS game keeps the top panel */
+	core = core ? core + 1 : g->core;
+	rgds_game_touch = core && !strncmp(core, "pokedaisy", 9);
 #endif
 
 	run_power_pressed = false;

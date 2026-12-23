@@ -268,6 +268,9 @@ void plat_video_quit(void)
  * always has the top for its top screen (rgds_game_top, set at its launch). */
 static bool g_prim_bottom;
 bool rgds_game_top;
+/* PokeDaisy reads the finger on its own picture (diatom_port_touch_core): one
+ * held there is the game's, not Menu (plorpos-0spp.34). */
+bool rgds_game_touch;
 static bool sec_dark(void);
 static void primary_mark(void);
 static void osd2_tick(void);
@@ -1575,7 +1578,7 @@ gesture gesture_read(void)
 	}
 	/* Still where it came down, alone, long enough: checked on every call,
 	 * as a finger that stays put sends nothing. */
-	if (out == GESTURE_NONE && gs.on && !gs.fired && !gs.more &&
+	if (out == GESTURE_NONE && gs.on && !gs.fired && !gs.more && !rgds_game_touch &&
 	    plat_now_ms() - gs.t0 >= GS_HOLD_MS) {
 		float dx = gs.rx - gs.x0, dy = gs.ry - gs.y0;
 
