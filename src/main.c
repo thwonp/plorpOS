@@ -25770,7 +25770,12 @@ static void respawn_resident(app *a)
 	argv[7] = (char *)"--system"; argv[8] = bios;
 	argv[9] = NULL;
 	fprintf(stderr, "resident emulator is gone, starting diatom\n");
+	/* The display is this side's: a Diatom starting wipes and pans it unless
+	 * told it follows another, as when it restarts itself. The shelf went
+	 * black under it (plorpos-0spp.58). */
+	setenv("DIATOM_RECYCLED", "1", 1);
 	plat_spawn_detached(argv, child_env, P_ROOT);
+	unsetenv("DIATOM_RECYCLED");
 }
 
 /* Hand the display to a child and take it back when it ends: the one-shot
