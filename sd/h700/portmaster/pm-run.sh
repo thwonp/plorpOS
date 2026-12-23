@@ -80,6 +80,11 @@ if [ -n "${PLORPOS_PM_GUI:-}" ]; then
 	[ "${SDL_PANEL_CCW:-0}" = 90 ] && export LD_PRELOAD=libglrot.so${LD_PRELOAD:+:$LD_PRELOAD}
 	bash "$@" plorpos
 else
+	# A port that may want a runtime, and no list of them yet: PortMaster was
+	# never opened (pm-runtimes.py).
+	if ! grep -qs squashfs "$PM/config/runtimes.json" && grep -q harbourmaster "$1"; then
+		(cd "$PM" && python3 "$HERE/pm-runtimes.py")
+	fi
 	# What BaseOS lacks that a port takes for granted (tools/portcompat.c).
 	export LD_PRELOAD=$HERE/portcompat.so${LD_PRELOAD:+:$LD_PRELOAD}
 	# A portrait panel shown landscape (RG28XX): raw-GL ports drawn turned
