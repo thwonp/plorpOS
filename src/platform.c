@@ -1404,6 +1404,12 @@ static unsigned d_generation;
 
 unsigned plat_resident_generation(void) { return d_generation; }
 
+#if defined(PLATFORM_ANDROID)
+/* The last connect's peer when it never said READY; 0: it closed the socket
+ * instead; -1: there was none, or it is fine. */
+static pid_t d_silent;
+#endif
+
 /* Connect if not connected, and cope with what READY says. state=running
  * means a previous launcher died mid-game and this one just started: the
  * game on screen is real, but this launcher believes it owns the display, so
@@ -1429,6 +1435,9 @@ static bool dconnect_within(unsigned connect_ms, unsigned ready_ms)
 	unsigned t0;
 	int left;
 
+#if defined(PLATFORM_ANDROID)
+	d_silent = -1;
+#endif
 	if (dsock >= 0) {
 		/* A connection the resident has closed since: it re-execs itself
 		 * between games when a core left megabytes behind (plorpos-f1p.45),
@@ -1495,6 +1504,9 @@ static bool dconnect_within(unsigned connect_ms, unsigned ready_ms)
 		}
 	}
 	/* No READY inside the window: not our protocol on the other end. */
+#if defined(PLATFORM_ANDROID)
+	d_silent = dsock >= 0 ? diatom_pid() : 0;
+#endif
 	dclose();
 	return false;
 }
@@ -1518,7 +1530,31 @@ void plat_resident_restart(void)
 
 bool plat_resident_ready_wait(void)
 {
+#if defined(PLATFORM_ANDROID)
+	/* A :game that takes the connection and says nothing for 8 s is stuck, and
+	 * would fail every start until the app is force-stopped (pdroid-e3k.54): it
+	 * is ended, and its successor tried once. Idle, running and paused games
+	 * all answer within a frame; only a load or a save is silent, and the
+	 * longest load measured is 5.2 s. One that REFUSES is left alone: it is
+	 * starting, or has closed its socket and is still writing its exit state. */
+	bool ended = false;
+
+	for (int dying = 0; ; ) {
+		if (dconnect_within(6000, 8000)) return true;
+		/* A process on its way out still takes a connection for a moment, then drops it. */
+		if (d_silent == 0 && dying++ < 20) {
+			fprintf(stderr, "diatom: closed before READY, trying again\n");
+			usleep(50 * 1000);
+			continue;
+		}
+		if (d_silent <= 0) return false;
+		fprintf(stderr, "diatom: pid %d never said READY, ending it\n", (int)d_silent);
+		if (!pw_kill_wait(d_silent, 1000) || ended) return false;
+		ended = true;
+	}
+#else
 	return dconnect_within(6000, 8000);
+#endif
 }
 
 
