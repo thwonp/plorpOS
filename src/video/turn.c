@@ -4,6 +4,7 @@
  * subtitles and the display turn with it, which video-rotate would leave
  * upright. mpv wants the GL state left as it began. */
 #include <SDL.h>
+#define SDL_USE_BUILTIN_OPENGL_DEFINITIONS   /* the release toolchain has no GLES headers */
 #include <SDL_opengles2.h>
 
 #include "player.h"
