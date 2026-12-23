@@ -1881,9 +1881,13 @@ bool plat_resident_send(const plat_game *g)
 		 * chain means a GL window, plain, then None's window down, then the
 		 * chain's up: a black flash on every launch. Sent here, the first
 		 * frame is drawn with it. None first: a chain Diatom refuses then
-		 * leaves the plain picture, not the last game's (ADR-0041). */
+		 * leaves the plain picture, not the last game's (ADR-0041).
+		 *
+		 * mode= with it: Diatom answers each SETDISPLAY with a DISPLAY, and
+		 * without one here that answer names the last game's mode, which
+		 * Quick Settings then showed (plorpos-lxzb.22). */
 		if (g->shader) {
-			dsend("SETDISPLAY\tshader=none");
+			dsend("SETDISPLAY\tmode=%s\tshader=none", mode);
 			if (*g->shader) dsend("SETDISPLAY\t%s", g->shader);
 		}
 
