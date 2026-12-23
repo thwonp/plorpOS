@@ -15,8 +15,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${POKEDAISY_SRC:-$HOME/.cache/tortos-pokedaisy-gba-core}
 REPO=${POKEDAISY_PLORP:-https://gitlab.com/thwonp/pokedaisy-lr.git}
-PD=${PD_COMMIT:-feb103427229e4222493dac0abad3e34c8c91fa2} # GitLab feat/arqgba-2.5: upstream dev 2026-12-19 (1.7.2-beta.3), fixtures filtered out, the plorp commits, arqGBA 2.5, the look / EXPAND fixes (plorpos-lxzb.1.1, .7, .8, plorpos-ekwn)
-SHA=${PD_SHA:-b9a85109b9cfdcf7c502220667c8f8ed9527b814e9dae64f402095eb24f56d3c} # sha256 of the stripped core (identical from a fresh clone and a local checkout); PD_SHA=- builds an unpinned tree
+PD=${PD_COMMIT:-eb205a7fa14141db18a4771fcd8bd386e46c88a5} # GitLab feat/arqgba-2.5: upstream dev 2026-12-19 (1.7.2-beta.3), fixtures filtered out, the plorp commits, arqGBA 2.5, the look / EXPAND / EEPROM save fixes (plorpos-lxzb.1.1, .7, .8, .9, .16, plorpos-ekwn)
+SHA=${PD_SHA:-5382e0c673e521966c4578cd57c9cac3ac51ff7497602e63812bbb137c1a76ac} # sha256 of the stripped core (identical from a fresh clone and a local checkout); PD_SHA=- builds an unpinned tree
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }

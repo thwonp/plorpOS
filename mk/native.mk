@@ -57,7 +57,8 @@ $(BUILD)/tortos: $(SRC) $(CREDS) $(wildcard src/*.h) $(TP_OBJ)
 VIDEO := vendor/video/$(shell uname -m)
 .PHONY: video
 video: $(BUILD)/plorpos-video
-$(BUILD)/plorpos-video: $(wildcard src/video/*.c src/video/*.h) src/platform.h $(VIDEO)/link.txt
+$(BUILD)/plorpos-video: src/abswap.c $(wildcard src/video/*.c src/video/*.h) src/platform.h $(VIDEO)/link.txt
 	mkdir -p $(BUILD)/video
 	for f in src/video/*.c; do $(CC) $(CFLAGS) -DVIDEO_HOST -I$(VIDEO)/include -c $$f -o $(BUILD)/video/$$(basename $$f .c).o || exit 1; done
+	$(CC) $(CFLAGS) -c src/abswap.c -o $(BUILD)/video/abswap.o
 	$(CXX) -o $@ $(BUILD)/video/*.o $$(sed 's#@P@#$(VIDEO)#g' $(VIDEO)/link.txt) $(LDLIBS)

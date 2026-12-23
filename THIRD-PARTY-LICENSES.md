@@ -98,12 +98,16 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 ## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
-release v1.7 (tag v1.7, commit e30f4bc96bd12dd351088b54990e3a45afa1edfd) with its Arqulators submodule
-(https://github.com/Arqulation/Arqulators, commit bba251512a00b651696b77c15f46d54abb38c24c), built by
-`mk/build-arqn64-core.sh` with four changes of ours, applied as the patches
+release v1.9.3 (tag v1.9.3, commit 88239f407d94553fd067ec7e863e2712631d5125) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit 759487aefd092e8451ccda057ad2dd98f5639a37), built by
+`mk/build-arqn64-core.sh` with eight changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (PowerVR fixes) and
-`mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`) and
-`mk/patches/arqn64-cache-write-early.patch` (exit no longer compiles the queued programs);
+`mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
+`mk/patches/arqn64-cache-write-early.patch` (exit no longer compiles the queued programs),
+`mk/patches/arqn64-fill-below-scissor.patch` (a crash on a fill below the scissor),
+`mk/patches/arqn64-drawn-rows-kept.patch` (drawing lost after a CPU write above it),
+`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU) and
+`mk/patches/arqulators-gl-mali-g52-samplers.patch` (no lost picture blocks on Arm's Mali-G52 driver);
 all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
 `LICENSE-arqn64.txt`. Bundled code keeps its own licence, as its README's Credits list: mupen64plus-rsp-hle
@@ -125,7 +129,7 @@ all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source
 > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those three patches.
+The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those four patches.
 
 ## PokeDaisy for Game Boy and Game Boy Color (`pokedaisy_gbc_libretro.so`, `vendor/cores-brick/`)
 
@@ -135,16 +139,14 @@ https://gitlab.com/thwonp/pokedaisy-lr (its `libretro/` core, plus our commits,
 GPL-3.0 like the code they change) over mGBA's own libretro core (MPL-2.0) at the
 commit the fork pins, built by `mk/build-pokedaisy-gbc-core.sh`. The Game Boy and Color shelves' Core row offers it per game.
 
-## PokeDaisy for Game Boy Advance, over armGBA (`pokedaisy_gba_libretro.so`, `vendor/cores-brick/`)
+## PokeDaisy for Game Boy Advance, over arqGBA (`pokedaisy_gba_libretro.so`, `vendor/cores-brick/`)
 
 A libretro core, loaded by Diatom and never linked into the launcher: the same PokeDaisy fork
 (https://gitlab.com/thwonp/pokedaisy-lr, its `libretro/armgba/` core, **GPL-3.0**) with the Game Boy Advance run by
-armGBA as ratherDashing's fork https://github.com/ratherDashing/armGBA (3ds-v0.0.3-alpha, d528d09: MagnominusGit/armGBA's
-v1.6 Game Boy Advance work plus its own; **MPL-2.0** for its own code, carrying Jeffrey Pfau's and mGBA
-contributors' MPL-2.0 notices where it follows mGBA's, built with libretro.h (MIT), RetroArch's libretro-common and the LZMA
-SDK (MIT, public domain)) and zlib (zlib License), at the commits the fork pins, built by `mk/build-pokedaisy-gba-core.sh`.
-armGBA's Game Boy side (Gambatte, GPL-2.0 only) is NOT built into it. The Game Boy Advance shelf's Core row offers it per game
-as "PokeDaisy"; the Game Boy and Color shelves keep `pokedaisy_gbc` above.
+arqGBA v2.5 (https://github.com/Arqulation/arqGBA, 17e84e8; **GPL-2.0-or-later**, with MPL-2.0 files where it follows mGBA's
+code) and its Arqulators submodule (GPL-2.0-or-later, parts under their own licences), and zlib (zlib License), at the commits
+the fork pins, built by `mk/build-pokedaisy-gba-core.sh`. arqGBA's Game Boy side is NOT built into it. The Game Boy Advance
+shelf's Core row offers it per game as "PokeDaisy"; the Game Boy and Color shelves keep `pokedaisy_gbc` above.
 
 ## PokeDaisy DS (`pokedaisy_ds_libretro.so`, `vendor/cores-brick/`)
 
@@ -156,7 +158,7 @@ at the commits the fork pins, built by `mk/build-pokedaisy-ds-core.sh`. The DS s
 ## Yabanjin (`yabanjin_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip and RG Nano)
 
 A Sega Saturn libretro core, loaded by Diatom and never linked into the launcher: Yabanjin, https://github.com/PitiBatou/yabanjin,
-release v0.6.0 (tag v0.6.0, commit 6fde7e932199e813399218fe0170fd1828ae8389), a fork of Yabause / Yabadabadoo. Built from that
+release v0.7.0 (tag v0.7.0, commit 29de5c8ba1a323a6d8992e70cf6a2d7b9ee06ec2), a fork of Yabause / Yabadabadoo. Built from that
 tag by `mk/build-yabanjin-core.sh` with one build change: the Makefile's `arcs` target tuned `-mcpu=cortex-a53` instead of
 `-mcpu=cortex-a55`, and optimised with a GCC profile trained on our device (`mk/pgo/yabanjin.tgz`, data about
 how the code ran, not code). **GPL-2.0-or-later.** The repository has no top-level LICENSE file; its README (at that commit, section
@@ -174,7 +176,7 @@ JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later).
 ## Flycastrophe (`flycastrophe_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
-https://github.com/Helaas/Flycastrophe, 0.4.0 (commit 61993940663b48b0367fa481515d39be49ca319d, no tag), Flycast's libretro
+https://github.com/Helaas/Flycastrophe, main of 2026-12-20 (commit 9ad3d78639d608779a94e90aae7d337e375525c1, after 0.4.0, no tag), Flycast's libretro
 core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Built from that commit by
 `mk/build-flycastrophe-core.sh` with two patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
 frontend sets only the first controller port; `mk/patches/flycastrophe-cache-userdata.patch`: the code cache goes to the
@@ -188,9 +190,10 @@ The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at 
 
 A PSP libretro core, loaded by Diatom and never linked into the launcher: PPSSPP, https://github.com/hrydgard/ppsspp,
 release v2.0.1 (tag v2.0.1, commit 267700baf996270cbc17dc8df31d6f817f6a25b2), built from that tag by
-`mk/build-ppsspp-core.sh` with three patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
+`mk/build-ppsspp-core.sh` with four patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
 port's `context_destroy`; `mk/patches/ppsspp-paths.patch`: the firmware goes to `Bios/PPSSPP/NAND` and the shader cache to
-`.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
+`.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`;
+`mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
 "GPL 2.0 (and later)". Its `LICENSE.TXT` (the GPL-2.0 text, after the PSPSDK's BSD-style notice) ships on every card
 with the PSP shelf as `LICENSE-ppsspp.txt`. Bundled code built into the core keeps its own licence, as the repository's
 `ext/` folders state: FFmpeg's decoders (LGPL-2.1-or-later), glslang, SPIRV-Cross, libchdr, Zstandard, zlib, libpng,
@@ -362,17 +365,21 @@ Kernel modules for USB dongles, built by this project for the H700's BaseOS 4.9.
 `45a6ea8a2bf17b5e02fb13c5e0e4ba975e21f5da`, redistributable under the licences beside it
 (`plorpOS/firmware/licenses/`); `plorpOS/firmware/SOURCES.md` says which file is under which.
 
-### Kernel modules on the Zero 40 and Zero 28 (`plorpOS/usb-audio/`, `plorpOS/usb-bt/`, `plorpOS/uinput.ko`)
+### Kernel modules on the Zero 40 and Zero 28 (`plorpOS/usb-audio/`, `plorpOS/usb-bt/`, `plorpOS/uinput.ko`, `plorpOS/zero40/portmaster/*.ko`)
 
 **Linux kernel** drivers from the Allwinner A133 Tina SDK's linux-4.9.191 tree (the tree oakMOSS builds
-its kernel from), unmodified, built by this project as modules for oakMOSS's kernel, which lacks them.
+its kernel from), unmodified except where said, built by this project as modules for oakMOSS's kernel, which lacks them.
 **GPL-2.0**.
 
 - `snd-hwdep.ko`, `snd-rawmidi.ko`, `snd-usbmidi-lib.ko`, `snd-usb-audio.ko` - ALSA USB audio, for USB DACs.
 - `btusb.ko`, `btintel.ko`, `btbcm.ko`, `btrtl.ko` - USB Bluetooth adapters (Zero 28; `mk/build-zero28-btusb.sh`).
   The Realtek Bluetooth firmware beside them (`plorpOS/firmware/rtl_bt/`) is the H700's, from linux-firmware
   (see above).
-- `uinput.ko` - user-space input, for a Bluetooth headset's buttons (Zero 40).
+- `uinput.ko` - user-space input, for a Bluetooth headset's buttons and the ports' keyboard (Zero 40).
+- `loop.ko`, `squashfs_zlib.ko` - loop devices, and squashfs with zlib under a file system name of its own (the only
+  change; the script holds it), for PortMaster's runtimes (Zero 40; `mk/build-zero40-loop.sh`). Sources:
+  `drivers/block/loop.[ch]` and `fs/squashfs/` of `lichee/linux-4.9` in MagicX's SDK archive
+  `mplus_a133_tina_v1.0.tar.gz`; the script pins their sha256, the kernel config's and the modules'.
 
 ### Mesa on the RG Rotate (`plorpOS/rotate/mesa/`, `plorpOS/rotate/portsmesa.tar.xz` in the update zip)
 

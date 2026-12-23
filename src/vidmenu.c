@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include "vidmenu.h"
 
+#include "abswap.h"
+
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -105,7 +107,7 @@ const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const 
 
 	if (waiting) return "Looking for videos...";
 	if (s != VSRC_LOCAL && !ready) {
-		snprintf(b, sizeof b, "Not signed in to %s.\nPress A to sign in", vm_src_name(s));
+		snprintf(b, sizeof b, "Not signed in to %s.\n%s", vm_src_name(s), ab_text("Press A to sign in"));
 		return b;
 	}
 	if (why && *why) { snprintf(b, sizeof b, "%s\nX: try again", why); return b; }

@@ -1088,6 +1088,9 @@ int levels_key(int code, bool *bright) { (void)code; (void)bright; return 0; }
  * reads it, and only for Menu. */
 #ifdef PLATFORM_RGDS
 bool rgds_home_held(void);
+/* plat_run's: Anbernic is held, so the next step is the top panel's. */
+void rgds_bright_top(void) { bright_top = true; }
+
 /* Home is on a node of its own here, and Home's is the bottom panel. */
 bool levels_alt(void)
 {
@@ -1618,6 +1621,11 @@ bool rgds_home_held(void)
 	return home_down = held;
 }
 
+/* plat_run: the tick swapped the screens since the last call. The swap takes
+ * longer than a quick press, so Home may be up again by the time it asks. */
+static bool swapped;
+bool rgds_swap_take(void) { bool s = swapped; swapped = false; return s; }
+
 static void swap_tick(void)
 {
 	static bool held_was;
@@ -1627,7 +1635,7 @@ static void swap_tick(void)
 	 * PICO-8, bar a press that fell between the two (plorpos-b94k). */
 	bool held = rgds_home_held() && key_held(fd_pad, BTN_MODE);
 
-	if (held && !held_was) swap_primary();
+	if (held && !held_was) { swap_primary(); swapped = true; }
 	held_was = held;
 }
 #endif

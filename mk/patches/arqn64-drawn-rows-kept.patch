@@ -1,0 +1,29 @@
+From: plorpOS
+Subject: [PATCH] glr: rows the GPU drew go back before RDRAM is loaded over them
+
+A CPU write into a color image, above the rows the GPU has drawn since they last went back, only makes the
+image's rows load again from the one written (forgetRows). The next draw then loaded all of them from RDRAM,
+the drawn rows too, and that drawing was lost. target() now gives the drawn rows back first.
+
+Found with random fills against v1.9.3 (88239f4), checked against the software RDP: 18 of 85 random
+sequences left other pixels in RDRAM, none with this. To reproduce, in fill mode with a 320-wide 16-bit
+color image at 226000: scissor 0,0-320,240, fill color e895e895, fill 6,163-105,192; the CPU writes 64
+bytes at 234f5c (row 95); fill color e3b9e3b9, fill 217,20-224,220. The first fill is gone from RDRAM.
+---
+--- a/src/glr.c
++++ b/src/glr.c
+@@ -840,6 +840,14 @@
+ 		t->loadedRows = 0;
+ 	}
+ 	if (rows > t->loadedRows) {
++		// Rows the GPU drew can be past the last one loaded: the CPU wrote above them (forgetRows). They go
++		// back first, or the load would undo the drawing.
++		if (t->dirtyTo > t->dirtyFrom && t->dirtyTo > t->loadedRows) {
++			flushBatch(n, g);
++			g->own = t;
++			writePixels(n, t, t->dirtyFrom > t->loadedRows ? t->dirtyFrom : t->loadedRows, t->dirtyTo);
++			g->own = NULL;
++		}
+ 		loadPixels(n, g, t, t->loadedRows, rows);
+ 		t->loadedRows = rows;
+ 	}

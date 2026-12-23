@@ -254,6 +254,7 @@ extern const char plat_pico8_pad[];
 typedef struct {
 	const char *tag, *core, *rom;
 	const char *resume, *exit_state, *preview;
+	const char *older;          /* a free slot: `resume` goes there when the game's save is newer (plorpos-lxzb.17) */
 	const char *exit_preview;   /* exit_state's card picture: a save hotkey writes it (plorpos-rgds.43) */
 	const char *save;
 	int         console;
@@ -270,6 +271,9 @@ int  plat_resident_wait(void);
  * may run; poll it (it re-sends SIGKILL) and give up on a clock
  * (plorpos-0spp.29). */
 bool plat_resident_cleared(void);
+/* The game last sent was told to end, so a resident that died after that is no
+ * reason to start it again (plorpos-d4g6). */
+bool plat_resident_told_stop(void);
 bool plat_resident_running(void);
 /* Diatom has said EXIT or PAUSED, unread (or is gone): see platform.c. */
 bool plat_resident_ending(void);
@@ -295,7 +299,7 @@ void plat_resident_on_shot(void (*fn)(bool ok, const char *path));
  * plorpos-0spp.21): its name ("dpadstick", "stylusmode") and the new state. */
 void plat_resident_on_toggle(void (*fn)(const char *name, bool on));
 
-/* The same, for Diatom's NOTICE (state-compat): its code ("state_compat_failed"). Unknown codes are the callback's to ignore. */
+/* The same, for Diatom's NOTICE (state-compat): its code ("state_compat_failed", "state_kept"). Unknown codes are the callback's to ignore. */
 void plat_resident_on_notice(void (*fn)(const char *code));
 
 /* Called from inside plat_resident_wait roughly ten times a second, which is
@@ -548,6 +552,8 @@ void plat_set_primary_bottom(bool on);
  * new Primary Screen, to keep it. */
 void plat_on_swap(void (*fn)(bool bottom));
 bool rgds_home_held(void);
+bool rgds_swap_take(void);     /* plat_run: the tick swapped the screens just now */
+void rgds_bright_top(void);    /* plat_run: the next brightness step is the top panel's */
 /* The lid shut for LID_DWELL_MS (plorpos-rgds.35): true once per close. */
 bool rgds_lid_take(void);
 /* The crash fallback's Diatom, run alone: its window onto the primary

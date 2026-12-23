@@ -20,6 +20,7 @@
 
 #include "net.h"
 #include "tailscale.h"
+#include "replace.h"
 
 #define RA_URL "https://retroachievements.org/dorequest.php"
 
@@ -579,7 +580,7 @@ int net_async_poll(void)
 	 * the parent knows the request succeeded. curl -f exits non-zero on an
 	 * HTTP error but has usually already written the error body. */
 	if (g_async_dest[0]) {
-		if (ok && rename(g_async_part, g_async_dest) != 0) ok = false;
+		if (ok && replace_file(g_async_part, g_async_dest) != 0) ok = false;
 		if (!ok) unlink(g_async_part);
 		g_async_dest[0] = '\0';
 	}

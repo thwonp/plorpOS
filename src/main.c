@@ -11,6 +11,7 @@
  * Wi-Fi, Bluetooth audio and play time - each one row in one menu, and none of
  * it in the way of starting a game.
  */
+#include "abswap.h"
 #include "atomic.h"
 #include "cheevos.h"
 #include "config.h"
@@ -77,6 +78,7 @@
 #include "usbkeys.h"
 #include "vidmenu.h"
 #include "vidrun.h"
+#include "replace.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -2946,6 +2948,20 @@ static void state_path(app *a, int s, const game_entry *g, char *out, size_t n)
 	slot_state_path(a, s, g, SLOT_AUTO, out, n);
 }
 
+/* The first of the player's slots with nothing in it: where Diatom puts the
+ * resume point when the game's save is newer (plorpos-lxzb.17). "" when all
+ * are taken - a slot the player filled is never given away. */
+static int g_older_slot;               /* the one offered at this launch, for the notice */
+static void older_slot_path(app *a, int s, const game_entry *g, char *out, size_t n)
+{
+	for (g_older_slot = 1; g_older_slot <= GM_SLOTS; g_older_slot++) {
+		slot_state_path(a, s, g, g_older_slot, out, n);
+		if (access(out, F_OK) != 0) return;
+	}
+	g_older_slot = 0;
+	out[0] = '\0';
+}
+
 /* The launcher owns the paths, so the launcher makes the directories - the
  * emulator writes where it is told and fails where it cannot. A missing mkdir
  * here once cost every preview on the card, silently, because writing to a
@@ -5439,16 +5455,33 @@ static void on_cheevo_unlocked(int id)
 }
 
 /* Body kept to 20 characters: the overlay is 5/6 of the panel wide and ui_fit_text cuts with an ellipsis; the 47-character
- * sentence was cut at 34 on the Zero 28's 640 px, and the 480 px portraits fit fewer. Diatom's NOTICE: a word for the player that is not an error. Only state_compat_failed is known (a state from another
- * version of the core did not load and was rolled back; the game goes on from its start): the same overlay as the others.
- * Any other code is ignored. */
+ * sentence was cut at 34 on the Zero 28's 640 px, and the 480 px portraits fit fewer. Diatom's NOTICE: a word for the player that is not an error. state_compat_failed: a state from another
+ * version of the core did not load and was rolled back; the game goes on from its start. state_kept: the core refused the
+ * state (a DS game's, after its BIOS files were added or removed), and the next save keeps it beside the new one
+ * (plorpos-0spp.53). save_newer: the game's save changed after the resume point was made (another device, a power loss),
+ * so the game started from the save and the point is in the slot offered at the launch; save_newer_kept: every slot was
+ * taken, so the next save sets it aside as .kept (plorpos-lxzb.17). The same overlay as the others. Any other code is
+ * ignored. */
 static void on_notice(const char *code)
 {
 	char p[CFG_STR * 2];
 
-	if (strcmp(code, "state_compat_failed")) return;
+	bool kept = !strcmp(code, "state_kept");
+	bool slot = !strcmp(code, "save_newer");
+	char body[32];
+
+	if (slot || !strcmp(code, "save_newer_kept")) {
+		if (slot) snprintf(body, sizeof body, "Old point in Slot %d", g_older_slot);   /* 20 at most, as above */
+		else      snprintf(body, sizeof body, "Old point set aside");
+		snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
+		if (notice_render("Started from newer save", body, p))
+			plat_resident_line("OVERLAY\tpath=%s\tms=4000", p);
+		return;
+	}
+
+	if (!kept && strcmp(code, "state_compat_failed")) return;
 	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
-	if (notice_render("Save state", "Old state not loaded", p))
+	if (notice_render("Save state", kept ? "Not loaded, but kept" : "Old state not loaded", p))
 		plat_resident_line("OVERLAY\tpath=%s\tms=3500", p);
 }
 
@@ -7193,7 +7226,7 @@ static void gl_draw(app *a, const gl_list *L)
 		}
 	}
 	if (gl_moving(L))
-		ui_text(a->r, ui_font(UI_F_META), PL_MOVE_HELP, TORTOS_SCREEN_W / 2,
+		ui_text(a->r, ui_font(UI_F_META), ab_text(PL_MOVE_HELP), TORTOS_SCREEN_W / 2,
 		        TORTOS_SCREEN_H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
 	else if (L->ntabs > 0) gl_draw_footer(a, L);
 	else if (L->npbar) gl_draw_npbar(a, L);
@@ -8941,6 +8974,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		for (int d = AOUT_SPK; d <= AOUT_USB; d++) u.vlim[d] = aout_limit_pct((aout_dest)d);
 		u.sc_select = g_sc_select;
 		u.sc_hold = g_sc_hold;
+		u.ab_swap = ab_swapped();
 
 		/* The connected headset's name.
 		 *
@@ -9698,7 +9732,7 @@ static void ts_signin_screen(app *a)
 			ui_text(a->r, fm, st == TS_LOGIN ? "Approve this device in Tailscale"
 			                   : online ? "Connecting..." : "Waiting for Wi-Fi", W / 2, H / 2, 0, UI_TEXT);
 		}
-		ui_text(a->r, fs, "X: turn off   B: back", W / 2, H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
+		ui_text(a->r, fs, ab_text("X: turn off   B: back"), W / 2, H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
 		draw_chrome(a->r);
 		plat_present(a->r);
 		SDL_Delay(16);
@@ -9845,7 +9879,7 @@ static void ota_screen(app *a)
 			rows[n++] = MENU_NOTE(l1);
 		}
 		rows[n++] = MENU_RULE;
-		rows[n++] = MENU_NOTE(j.phase == OTA_STAGING ? "Please wait" : "B: cancel");
+		rows[n++] = MENU_NOTE(j.phase == OTA_STAGING ? "Please wait" : ab_text("B: cancel"));
 		if (!screen_draw_due(a, &pace, menu_fingerprint(head, rows, n, -1))) {
 			SDL_Delay(IDLE_POLL_MS);
 			continue;
@@ -10523,7 +10557,7 @@ static int art_rows(menu_row *out, const char *where, const char *counts,
 {
 	out[0] = (menu_row){ "Systems", where,  false };
 	out[1] = (menu_row){ "Art",     counts, false };
-	out[2] = (menu_row){ working ? "B to stop" : "B to close", NULL, false };
+	out[2] = (menu_row){ ab_text(working ? "B to stop" : "B to close"), NULL, false };
 	return 3;
 }
 
@@ -10710,7 +10744,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 					art_head(head, sizeof head, title, one);
 					row[0] = (menu_row){ "Box Art",
 					                     had ? "replaced" : "found", false };
-					row[1] = (menu_row){ "B to close", NULL, false };
+					row[1] = (menu_row){ ab_text("B to close"), NULL, false };
 					tick_tint(a);
 					draw_shelf(a);
 					SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
@@ -10730,7 +10764,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 
 				art_head(head, sizeof head, title, one);
 				rows[0] = (menu_row){ "Box Art", ss_run_where(), false };
-				rows[1] = (menu_row){ "B to stop", NULL, false };
+				rows[1] = (menu_row){ ab_text("B to stop"), NULL, false };
 				tick_tint(a);
 				draw_shelf(a);
 				SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
@@ -10784,7 +10818,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 			                      : p.found ? (had ? "replaced" : "found")
 			                      : had ? "not found, kept the old one"
 			                            : "not found", false };
-			rows[1] = (menu_row){ working ? "B to stop" : "B to close",
+			rows[1] = (menu_row){ ab_text(working ? "B to stop" : "B to close"),
 			                      NULL, false };
 			nrows = 2;
 		} else {
@@ -10990,11 +11024,11 @@ static void ra_sets_screen(app *a)
 		if (st == RS_DONE) {
 			snprintf(head, sizeof head, "Achievement Sets\n%s",
 			         problem ? problem : "Done");
-			rows[nrows++] = (menu_row){ "B to close", NULL, false };
+			rows[nrows++] = (menu_row){ ab_text("B to close"), NULL, false };
 		} else {
 			snprintf(head, sizeof head, "Achievement Sets\n%s",
 			         st == RS_NEXT ? "starting" : fit);
-			rows[nrows++] = (menu_row){ "B to stop", NULL, false };
+			rows[nrows++] = (menu_row){ ab_text("B to stop"), NULL, false };
 		}
 
 		plat_input_poll(&a->in);
@@ -11976,8 +12010,8 @@ static bool stats_screen(app *a)
 			rows[shown++] = MENU_RULE;
 			rows[shown++] = MENU_NOTE(detail);
 		}
-		rows[shown++] = MENU_NOTE(by_sys ? "A: go    Y: by game    L/R: window"
-		                                 : "A: go    Y: by system    L/R: window");
+		rows[shown++] = MENU_NOTE(ab_text(by_sys ? "A: go    Y: by game    L/R: window"
+		                                 : "A: go    Y: by system    L/R: window"));
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { a->running = false; return false; }
@@ -12623,7 +12657,7 @@ static int muse_hk_build(void *ctx, menu_row *rows, int max, const char **headin
 	}
 	g_mhk_row[n] = -2; rows[n++] = (menu_row){ "Reset to Default", "", true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE(g_mhk_rec != MA_NONE ? "B: cancel" : "A: set    X: clear");
+	rows[n++] = MENU_NOTE(ab_text(g_mhk_rec != MA_NONE ? "B: cancel" : "A: set    X: clear"));
 	return n;
 }
 
@@ -15057,7 +15091,7 @@ static void gamelist_import_screen(app *a)
 			rows[n++] = (menu_row){ l2, NULL, false };
 		}
 	}
-	rows[n++] = (menu_row){ "B to close", NULL, false };
+	rows[n++] = (menu_row){ ab_text("B to close"), NULL, false };
 	note_panel(a, heading, rows, n);
 }
 
@@ -15189,7 +15223,7 @@ static int clock_build(void *ctx, menu_row *rows, int max, const char **heading)
 	if (n < max) rows[n++] = (menu_row){ "Time Zone", c->zone, true };
 	if (n + 3 <= max) {
 		rows[n++] = MENU_RULE;
-		rows[n++] = MENU_NOTE("Left/right: change   A: zone list");
+		rows[n++] = MENU_NOTE(ab_text("Left/right: change   A: zone list"));
 		/* Every device here has Wi-Fi, and each system sets its clock from
 		 * the network once it connects, so a time set here lasts until then. */
 		rows[n++] = MENU_NOTE("Wi-Fi sets the clock when connected");
@@ -15390,6 +15424,12 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		db_set_int(db_dev(), "shortcut.hold", g_sc_hold);
 		plat_menu_hold(g_sc_hold != SC_OFF);      /* the next RUN tells Diatom */
 		shortcut_told();
+		return MENU_STAY;
+	}
+	/* Swap A and B in Menus (plorpos-ip8t): from the next press (abswap.h). */
+	if (sel == ST_ABSWAP && (d || key == IN_ACCEPT)) {
+		ab_swap_set(!ab_swapped());
+		db_set_int(db_dev(), "menu.abswap", ab_swapped());
 		return MENU_STAY;
 	}
 #if defined(PLATFORM_MIYOO)
@@ -16701,7 +16741,7 @@ static void sw_draw(app *a, sw_entry *e, int n, int sel, float off, float lift)
 		}
 	}
 	ui_text(a->r, ui_font(UI_F_META),
-	        "A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite",
+	        ab_text("A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite"),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 40 - line_meta, 0, UI_TEXT_DIM);
 	/* Each hint is its button to a tap (plorpos-3yv.58): its own words plus
 	 * half the gap to the next, and a finger's height. */
@@ -16714,9 +16754,9 @@ static void sw_draw(app *a, sw_entry *e, int n, int sel, float off, float lift)
 		int y = TORTOS_SCREEN_H - 40 - line_meta;
 
 		x = TORTOS_SCREEN_W / 2 - ui_text_width(f,
-		    "A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite") / 2;
+		    ab_text("A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite")) / 2;
 		for (k = 0; k < 3; k++) {
-			int w = ui_text_width(f, hint[k].s);
+			int w = ui_text_width(f, ab_text(hint[k].s));
 
 			ui_hit_id(&(SDL_Rect){ x - gap / 2, y - 30, w + gap, line_meta + 60 }, hint[k].b);
 			x += w + gap;
@@ -18198,7 +18238,7 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 			if (!to) continue;
 			snprintf(to + strlen(to), sizeof trk - strlen(to), "%s%s", to[0] ? ", " : "", PAIR[k].name);
 		}
-		snprintf(help, sizeof help, "A: %s%s%s%s%s%s%s%s%s%s    %s", state ? "play" : "pause",
+		snprintf(help, sizeof help, "%s: %s%s%s%s%s%s%s%s%s%s    %s", ab_text("A"), state ? "play" : "pause",
 		         trk[0] ? "    " : "", trk, trk[0] ? ": track" : "",
 		         sk[0] ? "    " : "", sk, sk[0] ? ": skip" : "",
 		         sc[0] ? "    " : "", sc, sc[0] ? ": seek" : "",
@@ -23148,7 +23188,7 @@ static void album_art_screen(app *a)
 			         st.found, st.missing);
 		rows[0] = (menu_row){ "Albums", where,  false };
 		rows[1] = (menu_row){ "Covers", counts, false };
-		rows[2] = (menu_row){ working ? "B to stop" : "B to close", NULL, false };
+		rows[2] = (menu_row){ ab_text(working ? "B to stop" : "B to close"), NULL, false };
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { museart_cancel(); a->running = false; return; }
@@ -23394,6 +23434,14 @@ static const struct { in_button b; int hk; } HK_CAPTURE[] = {
 	{ IN_START, HK_IN_START },   /* with a modifier only (plorpos-f9jd) */
 };
 
+/* What the button printed on the device arrives as: a binding is that button's,
+ * whatever Swap A and B in Menus makes of it here (plorpos-ip8t). */
+static in_button printed(in_button b)
+{
+	if (!ab_swapped()) return b;
+	return b == IN_ACCEPT ? IN_BACK : b == IN_BACK ? IN_ACCEPT : b;
+}
+
 /* The launcher key behind a modifier's wire name (plat_hotkey_modifiers). */
 static in_button hk_modifier_button(const char *wire)
 {
@@ -23473,7 +23521,7 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 			int src = -1;
 
 			for (k = 0; k < sizeof BM_CAPTURE / sizeof BM_CAPTURE[0] && src < 0; k++)
-				if (a->in.pressed[BM_CAPTURE[k].b]) src = bm_src_index(BM_CAPTURE[k].src);
+				if (a->in.pressed[printed(BM_CAPTURE[k].b)]) src = bm_src_index(BM_CAPTURE[k].src);
 			if (src >= 0) {
 				for (i = 0; i < nr; i++)       /* one button, one row */
 					if (held[i] == src) held[i] = -1;
@@ -23530,7 +23578,7 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 		rows[R_RESET] = (menu_row){ "Reset to Default", "", true };
 		rows[NROWS] = MENU_RULE;
 		rows[NROWS + 1] = MENU_NOTE(capturing ? "Press a button    Menu: cancel"
-		                                     : "A: set    X: clear");
+		                                     : ab_text("A: set    X: clear"));
 
 		if (!screen_draw_due(a, &pace, menu_fingerprint("Button Mapping", rows, NROWS + 2, sel))) {
 			SDL_Delay(IDLE_POLL_MS);
@@ -23643,7 +23691,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 				if (a->in.down[hk_modifier_button(mod_wire[m])])
 					held = hk_mod_from_wire(mod_wire[m]);
 			for (k = 0; k < sizeof HK_CAPTURE / sizeof HK_CAPTURE[0] && !t; k++)
-				if (a->in.pressed[HK_CAPTURE[k].b])
+				if (a->in.pressed[printed(HK_CAPTURE[k].b)])
 					t = hk_trig_from(HK_CAPTURE[k].hk, held >= 0);
 			/* No stick direction is a DS hotkey: the stylus has one stick
 			 * and the d-pad folds the other (plorpos-6ei.6). Wait on. */
@@ -23734,7 +23782,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 		if (R_DEFAULT >= 0) rows[R_DEFAULT] = (menu_row){ "Use Shelf Default", NULL, e.own };
 		rows[NROWS] = MENU_RULE;
 		rows[NROWS + 1] = MENU_NOTE(capturing ? "Press button(s)    Menu: cancel"
-		                                     : "A: set    X: clear");
+		                                     : ab_text("A: set    X: clear"));
 
 		if (!screen_draw_due(a, &pace, menu_fingerprint("Hotkeys", rows, NROWS + 2, sel))) {
 			SDL_Delay(IDLE_POLL_MS);
@@ -23821,7 +23869,7 @@ static void cheevos_warning(app *a)
 	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
 	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("A to continue");
+	rows[n++] = MENU_NOTE(ab_text("A to continue"));
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	note_panel(a, "RetroAchievements", rows, n);
@@ -24085,8 +24133,10 @@ static void checkpoint_game(app *a)
 	plat_resident_line("SAVE\tpath=%s", sp);
 	slot_preview_path(a, o, &sv->list.items[sv->cursor], SLOT_AUTO,
 	                  pp, sizeof pp);
-	copy_file(plat_resident_last_preview(), pp);
+	/* The picture after the state: Diatom may move the old one away with its
+	 * own state first (plorpos-0spp.53). */
 	plat_resident_saved(sp, 3000);
+	copy_file(plat_resident_last_preview(), pp);
 }
 
 /* END PolyForm-Noncommercial-1.0.0 */
@@ -24708,7 +24758,9 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 				plat_resident_line("SAVE\tpath=%s", sp);
 				/* The paused frame is what the save holds, and Diatom already
 				 * wrote it as the pause preview: copy it beside the state so
-				 * the strip can show what is inside the slot. */
+				 * the strip can show what is inside the slot. After SAVED, as
+				 * in checkpoint_game; the game waits for the save anyway. */
+				plat_resident_saved(sp, 3000);
 				slot_preview_path(a, o, &sv->list.items[sv->cursor],
 				                  slot, pp, sizeof pp);
 				copy_file(plat_resident_last_preview(), pp);
@@ -25764,7 +25816,7 @@ static void port_scrape_one(void *ctx, const char *file, const game_meta *m)
 	snprintf(tmp, sizeof tmp, "%s.tmp", dest);
 	snprintf(media, sizeof media, "%s/.media", c->dir);
 	mkdir(media, 0777);
-	if (IMG_SavePNG(img, tmp) == 0 && rename(tmp, dest) == 0) {
+	if (IMG_SavePNG(img, tmp) == 0 && replace_file(tmp, dest) == 0) {
 		art_shrink(dest);
 		c->done[i] = true;
 		c->found++;
@@ -25860,7 +25912,7 @@ static void portmaster_notice(app *a)
 	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
 	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("A to continue");
+	rows[n++] = MENU_NOTE(ab_text("A to continue"));
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	note_panel(a, PORTMASTER, rows, n);
@@ -25931,8 +25983,8 @@ static void whats_new(app *a)
 
 		for (i = 0; i < cnt; i++) rows[r++] = (menu_row){ lines[from + i], MENU_BODY_MARK, true };
 		rows[r++] = MENU_RULE;
-		if (page + 1 < pages) snprintf(more, sizeof more, "A for more (%d/%d)", page + 1, pages);
-		else snprintf(more, sizeof more, "A to continue");
+		if (page + 1 < pages) snprintf(more, sizeof more, "%s for more (%d/%d)", ab_text("A"), page + 1, pages);
+		else snprintf(more, sizeof more, "%s", ab_text("A to continue"));
 		rows[r++] = MENU_NOTE(more);
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
@@ -25941,6 +25993,7 @@ static void whats_new(app *a)
 	}
 }
 
+#define PORT_NO_LOOP 90   /* pm-run.sh (sd/oakmoss/portmaster): nothing to mount PortMaster's files with */
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
@@ -25968,6 +26021,18 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 		v = &a->view[a->sys_cursor];
 		v->cursor = 0;
 		cf_reset(&v->cf, 0);
+	}
+	if (r == PORT_NO_LOOP && a->running) {
+		/* no loop devices, and no modules of ours fit this kernel (plorpos-0spp.54) */
+		const menu_row rows[] = {
+			{ "Ports can't run on this", MENU_BODY_MARK, true },
+			{ "version of the system.", MENU_BODY_MARK, true },
+			{ "Update the system image.", MENU_BODY_MARK, true },
+			MENU_RULE, MENU_NOTE(ab_text("A to continue")),
+		};
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		note_panel(a, "Ports", rows, 5);
 	}
 	return r;
 }
@@ -26128,6 +26193,24 @@ static void disc_bios_for(const system_cfg *s, const char *rom, char *out, size_
 	         head[0x20B] == 0x64 ? 'E' : head[0x20B] == 0xA1 ? 'J' : 'U');
 }
 
+/* arqN64 has compiled nothing on this device yet: its first start takes seconds
+ * before the first frame (9 s on the H700), a later one half a second
+ * (plorpos-0spp.31). The folder is mk/patches/arqn64-cache-userdata.patch's. */
+#define N64_FIRST_MSG "First start: preparing graphics"
+static bool n64_cache_empty(void)
+{
+	char p[LIB_PATH];
+	struct dirent *e;
+	bool empty = true;
+	DIR *d;
+
+	snprintf(p, sizeof p, "%s/arqn64", P_USERDATA);
+	if (!(d = opendir(p))) return true;
+	while (empty && (e = readdir(d))) empty = strncmp(e->d_name, "gl-program-", 11) != 0;
+	closedir(d);
+	return empty;
+}
+
 static void launch_one(app *a);
 
 /* A game, and then each game the switcher picked from inside it, in turn
@@ -26173,7 +26256,7 @@ static void launch_one(app *a)
 	int o = shelf_owner(a, a->sys_cursor, v->cursor);
 	const system_cfg *s = &a->sys.systems[o];
 	char core[CFG_STR * 2], elf[CFG_STR * 2], rom[LIB_PATH * 2];
-	char st[LIB_PATH * 2], pv[LIB_PATH * 2], apv[LIB_PATH * 2];
+	char st[LIB_PATH * 2], pv[LIB_PATH * 2], apv[LIB_PATH * 2], older[LIB_PATH * 2];
 	/* Every launch, native ones too (PICO-8, Ports), which never reach
 	 * aout_before_launch: the game loads at its own governor. */
 	g_game_gov = game_gov(a, o, &v->list.items[v->cursor]);
@@ -26188,12 +26271,12 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[20 + 2 * PLAT_COREOPT_MAX + 10];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	char *argv[22 + 2 * PLAT_COREOPT_MAX + 10];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
 	                                * and --disc (plorpos-gkd.47) */
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
-	bool resident = false, want_menu, native;
+	bool resident = false, ended = false, want_menu, native;
 	char pico8[CFG_STR * 2];
 	int n = 0;
 
@@ -26281,6 +26364,14 @@ static void launch_one(app *a)
 		}
 	}
 
+	/* A DS game cut short in the copy: said, and started all the same. */
+	if (is_nds_tag(s->tag) && lib_nds_cut(rom)) {
+		wait_panel(a, v->list.items[v->cursor].title, "The file is incomplete");
+		SDL_Delay(2200);
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+	}
+
 	/* Native PICO-8 with no pico8_64 is said, the same way, rather than
 	 * quietly run on fake08: the player asked for the real one. */
 	/* The owner's choice, not the shelf's: a favorite runs the way it
@@ -26310,6 +26401,7 @@ static void launch_one(app *a)
 	 * always comes up where it was left. */
 	t_a = plat_now_ms();
 	state_path(a, o, &v->list.items[v->cursor], st, sizeof st);
+	older_slot_path(a, o, &v->list.items[v->cursor], older, sizeof older);
 	/* The scratch, not the Auto card - see pause_preview_path. The card is
 	 * written from this only when the game actually ends, below. */
 	pause_preview_path(pv, sizeof pv);
@@ -26425,7 +26517,7 @@ static void launch_one(app *a)
 			.tag = s->tag, .core = core, .rom = rom,
 			/* Games Auto-Resume Off (plorpos-pyz.1): the Auto state is not
 			 * loaded, but still written on the way out, as always. */
-			.resume = gs_auto_resume() ? st : NULL, .exit_state = st,
+			.resume = gs_auto_resume() ? st : NULL, .older = older, .exit_state = st,
 			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
 			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL },
@@ -26438,6 +26530,16 @@ static void launch_one(app *a)
 			.fill   = is_nds_tag(a->sys.systems[o].tag)
 			          ? FILL_NAME[game_fill(a, o, &v->list.items[v->cursor])] : NULL,
 		};
+		/* The last frame drawn here stays up until the game's first. On every
+		 * page of the display: Diatom's GPU start shows another one of them. */
+		if (!strcmp(s->tag, "N64") && n64_cache_empty()) {
+			for (int page = 0; page < 3; page++) {
+				draw_shelf(a);
+				toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
+				draw_chrome(a->r);
+				plat_present(a->r);
+			}
+		}
 		if (plat_resident_send(&g)) {
 			int r;
 
@@ -26610,7 +26712,9 @@ static void launch_one(app *a)
 			 * runs it the slow way, rather than fading the shelf back up
 			 * as though it had run. */
 			if (!resident) {
-				fprintf(stderr, "resident emulator stopped answering, falling back\n");
+				ended = plat_resident_told_stop();
+				fprintf(stderr, "resident emulator stopped answering, %s\n",
+				        ended ? "the game was ending anyway" : "falling back");
 				/* The old emulator is SIGKILLed but may not be gone yet (a
 				 * save stuck on the card): a second copy beside it would
 				 * fight it for the card, the display and the audio. Wait
@@ -26649,6 +26753,7 @@ static void launch_one(app *a)
 						}
 					}
 				}
+				replace_restore(P_USERDATA);   /* what it was saving when it was killed */
 			}
 		} else {
 			fprintf(stderr, "resident emulator did not answer, falling back\n");
@@ -26701,6 +26806,10 @@ static void launch_one(app *a)
 	} else if (!resident && !want_quit && !plat_resident_cleared()) {
 		/* Gave up above: the old emulator is still there. Start nothing;
 		 * the shelf is already back (plorpos-0spp.29). */
+	} else if (ended) {
+		/* It was ending anyway, only too slowly: a core stuck in one long
+		 * frame when Quit or a power hold came. Not started again
+		 * (plorpos-d4g6). */
 	} else if (!resident && !want_quit) {
 		/* One game per process, the old way: the fallback for a resident that
 		 * is missing or has died. Diatom standalone IS the one-shot mode -
@@ -26718,7 +26827,10 @@ static void launch_one(app *a)
 		argv[n++] = (char *)"--system";          argv[n++] = bios;
 		argv[n++] = (char *)"--display";
 		argv[n++] = (char *)DMODES[game_dmode(a, o, &v->list.items[v->cursor])].name;
-		if (gs_auto_resume()) { argv[n++] = (char *)"--load-state"; argv[n++] = st; }
+		if (gs_auto_resume()) {
+			argv[n++] = (char *)"--load-state";  argv[n++] = st;
+			argv[n++] = (char *)"--older-state"; argv[n++] = older;
+		}
 		argv[n++] = (char *)"--state-on-exit";   argv[n++] = st;
 		if (disc >= 0) {
 			snprintf(discs, sizeof discs, "%d", disc);
@@ -28320,6 +28432,7 @@ static const char *shot_hare_addr = "192.168.1.42";
 static const char *shot_hare_who  = "1 connected";
 static const char *shot_hare_head = "receiving Contra (USA).zip";
 static const char *shot_wait, *shot_wait_msg = "Scanning...";
+static bool shot_n64;               /* --n64-first: the first N64 start's notice */
 static const char *shot_kb_text = "correct horse";
 static const char *shot_kb_hint;
 /* The title was hardcoded to "Wi-Fi password", so the one other thing that
@@ -28484,6 +28597,7 @@ static void take_shot(app *a)
 	 * in-game menu, so without this it can only be judged on a device with a
 	 * game running - and it took two rounds of that to notice its heading was
 	 * clipped at both ends. */
+	if (shot_n64) toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
 	/* The one-line panel behind "Scanning...", "Connecting...", "Signing
 	 * in..." and "Looking up this game...". Five flows use it and none of them
 	 * could be rendered. */
@@ -29237,7 +29351,6 @@ static menu_result qs_key(app *a, void *ctx, in_button key, int sel)
 		if (row == GM_LOAD && armed != row) { q->armed = row; return MENU_STAY; }
 		qs_auto_paths(a, st, sizeof st, pv, sizeof pv);
 		if (row == GM_SAVE) {
-			unlink(pv);   /* before the line: never after Diatom's new one */
 			plat_resident_line("SAVE\tpath=%s\tpreview=%s", st, pv);
 		} else {
 			plat_resident_line("LOAD\tpath=%s", st);
@@ -29530,6 +29643,7 @@ int main(int argc, char *argv[])
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_hare_who  = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_hare_head = argv[++i];
 		}
+		else if (!strcmp(argv[i], "--n64-first")) shot_n64 = true;
 		else if (!strcmp(argv[i], "--wait") && i + 1 < argc) {
 			shot_wait = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_wait_msg = argv[++i];
@@ -29854,6 +29968,7 @@ int main(int argc, char *argv[])
 	 * volume, brightness and account quietly reset with nothing said. */
 	{
 		char dev[CFG_STR * 2], lib[CFG_STR * 2], env[CFG_STR * 2];
+		replace_restore(P_USERDATA);   /* before anything reads a file on the card */
 		db_paths_ready(dev, sizeof dev, lib, sizeof lib, env, sizeof env);
 		/* NOT fatal, and the reason is what "fatal" costs here. launch.sh
 		 * restarts the launcher when it exits, and five exits inside five
@@ -29956,6 +30071,7 @@ int main(int argc, char *argv[])
 		g_sc_hold = db_get_int(db_dev(), "shortcut.hold", SC_SWITCHER);
 		if (g_sc_hold < 0 || g_sc_hold >= SC_COUNT) g_sc_hold = SC_SWITCHER;
 		plat_menu_hold(g_sc_hold != SC_OFF);      /* plorpos-bn9.21 */
+		ab_swap_set(db_get_int(db_dev(), "menu.abswap", 0) != 0);
 		shortcut_told();
 
 		snprintf(cp, sizeof cp, "%s/cacert.pem", P_ROOT);
@@ -30228,7 +30344,8 @@ int main(int argc, char *argv[])
 
 	/* Dev instrumentation, same standing as --shot: launch one game with no
 	 * buttons pressed, so the resident path can be exercised over adb with
-	 * nobody holding the device. TORTOS_AUTOLAUNCH="TAG<tab>rom-filename";
+	 * nobody holding the device. TORTOS_AUTOLAUNCH="TAG<tab>rom-filename"
+	 * (or its path under the shelf's folder: "PS<tab>FF7/FF7.m3u");
 	 * pair with TORTOS_AUTOSTOP_S to end the game on a clock. */
 	{
 		const char *auto_spec = getenv("TORTOS_AUTOLAUNCH");
@@ -30243,7 +30360,7 @@ int main(int argc, char *argv[])
 				for (gi = 0; gi < a.view[si].list.count; gi++) {
 					const char *b = strrchr(a.view[si].list.items[gi].file, '/');
 					b = b ? b + 1 : a.view[si].list.items[gi].file;
-					if (strcmp(b, file) == 0) {
+					if (strcmp(b, file) == 0 || strcmp(a.view[si].list.items[gi].file, file) == 0) {
 						a.sys_cursor = si;
 						a.view[si].cursor = gi;
 						found = 1;

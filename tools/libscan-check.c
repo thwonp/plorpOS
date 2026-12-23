@@ -98,6 +98,49 @@ int main(void)
 	CHECK(l.count == 9, "PS1: 9 games");
 	lib_free(&l);
 
+	{	/* A DS file cut short (plorpos-0spp.47): header 0x80 = 0x300 bytes used. */
+		unsigned char rom[0x400] = { 0 };
+		char p[600];
+		static const struct { size_t len; unsigned char hi; bool cut; const char *what; } N[] = {
+			{ 0x400, 0x03, false, "DS: a full file" },
+			{ 0x300, 0x03, false, "DS: trimmed to the used size" },
+			{ 0x2ff, 0x03, true,  "DS: one byte short of it: cut" },
+			{ 0x40,  0x03, false, "DS: no whole header: not judged" },
+			{ 0x400, 0xff, false, "DS: a size no card has: not judged" },
+		};
+
+		snprintf(p, sizeof p, "%s/cut.nds", root);
+		for (unsigned k = 0; k < sizeof N / sizeof N[0]; k++) {
+			FILE *f = fopen(p, "wb");
+
+			rom[0x81] = N[k].hi;
+			rom[0x83] = N[k].hi == 0xff ? 0xff : 0;
+			fwrite(rom, 1, N[k].len, f);
+			fclose(f);
+			CHECK(lib_nds_cut(p) == N[k].cut, N[k].what);
+		}
+		CHECK(!lib_nds_cut("/nonexistent"), "DS: no file: not judged");
+	}
+
+	/* A disc set and its .m3u in a folder of its own, discs named without
+	 * parentheses; the .m3u beside a hidden .multi/; and both at once
+	 * (plorpos-0spp.45). */
+	touch("Roms/PSX/Xenogears/Xenogears.m3u");
+	touch("Roms/PSX/Xenogears/Xenogears - Disc 1.chd");
+	touch("Roms/PSX/Xenogears/Xenogears - Disc 2.chd");
+	touch("Roms/PSX/Dracula.m3u");
+	touch("Roms/PSX/.multi/Dracula/Dracula - Disc 1.chd");
+	touch("Roms/PSX/.multi/Dracula/Dracula - Disc 2.chd");
+	touch("Roms/PSX/FF8.m3u");
+	touch("Roms/PSX/FF8/FF8.m3u");
+	touch("Roms/PSX/FF8/FF8 - Disc 1.chd");
+	lib_scan(roms, "PSX", "chd,cue,m3u,pbp,iso,img", &l);
+	CHECK(has(&l, "Xenogears", "Xenogears/Xenogears.m3u"), "an .m3u and its discs in their own folder: one game, the .m3u");
+	CHECK(has(&l, "Dracula", "Dracula.m3u"), "an .m3u beside .multi/: one game");
+	CHECK(has(&l, "FF8", "FF8.m3u"), "an .m3u beside its folder and one inside: the one beside it");
+	CHECK(l.count == 3, "PSX: 3 games, no disc on its own");
+	lib_free(&l);
+
 	/* The cache: written, trusted, then a game copied into RPG/ is found. */
 	lib_cache_dir(cache);
 	lib_cache_use(true);

@@ -164,7 +164,7 @@ static void files(void)
 	b[n] = 0;
 	if (f) fclose(f);
 	OK(strstr(b, "url=http://h/x?token=SECRET\n") == b && strstr(b, "\ntitle=A url=evil\n") && strstr(b, "\nconverted=1\nhas_next=1\n") &&
-	   strstr(b, "\nstart_ms=5\ndur_ms=7\n") && strstr(b, "\nslang=off\nturn=0\nstatus=/tmp/st\n"), "%s", b);
+	   strstr(b, "\nstart_ms=5\ndur_ms=7\n") && strstr(b, "\nslang=off\nturn=0\nabswap=0\nstatus=/tmp/st\n"), "%s", b);
 
 	OK(!vr_read("/nonexistent", &st) && st.at_ms == 42, "none: as it was");
 	if ((f = fopen(p, "w"))) { fputs("state=pl", f); fclose(f); }

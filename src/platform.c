@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT AND PolyForm-Noncommercial-1.0.0 */
+#include "abswap.h"
 #include "atomic.h"
 #include "btnmap.h"
 #include "clock.h"   /* CLOCK_ZONES[].posix: plat_clock_zone without a zone file */
@@ -314,6 +315,13 @@ volatile sig_atomic_t g_terminating;
 void plat_terminate(void) { g_terminating = 1; }
 
 void set_btn(in_state *st, in_button b, bool down)
+{
+	if (b == IN_ACCEPT || b == IN_BACK)      /* Swap A and B in Menus */
+		b = ab_press(b == IN_BACK, down) ? IN_BACK : IN_ACCEPT;
+	set_btn_as(st, b, down);
+}
+
+void set_btn_as(in_state *st, in_button b, bool down)
 {
 	if (b == IN_NONE) return;
 	if (down && !st->down[b]) {
@@ -993,6 +1001,10 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 		if (on_tick && !term_at) {
 			lv_muse = on_tick(ctx);
 			child_quiet(pid, lv_muse);
+#if defined(PLATFORM_RGDS)
+			/* Before Anbernic's release is read: it opens nothing (plorpos-j9cm). */
+			if (rgds_swap_take()) menu_spent = true;
+#endif
 		}
 		/* The volume keys: volume, or brightness with Home held, a step per
 		 * press and, held, the shelf's repeat (lv_hold). */
@@ -1000,8 +1012,22 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			int d = ev.code == KEY_VOLUMEUP ? 1 : ev.code == KEY_VOLUMEDOWN ? -1 : 0;
 
 			if (ev.type != EV_KEY || !d) continue;
-			if (ev.value == 1) lv_press(&hold, fd_lv, ev.code, levels_alt(), d);
-			else if (ev.value == 0) lv_release(&hold, fd_lv, ev.code);
+			if (ev.value == 1) {
+				bool bright = levels_alt();
+#if defined(PLATFORM_RGDS)
+				/* Anbernic is Menu, followed from its own events: asking
+				 * the kernel would empty them out (platform_gkd.c
+				 * swap_tick). It goes before Home, as in keys_read, and
+				 * its release then opens nothing (plorpos-b94k.21). */
+				if (menu_held) {
+					rgds_bright_top();
+					bright = menu_spent = true;
+				}
+#endif
+				lv_press(&hold, fd_lv, ev.code, bright, d);
+			} else if (ev.value == 0) {
+				lv_release(&hold, fd_lv, ev.code);
+			}
 		}
 #if defined(PLATFORM_H700) || defined(PLATFORM_RGDS)
 		bool lid_tap = false;
@@ -1364,9 +1390,14 @@ static void dclose(void)
 	dused = 0;
 }
 
+/* This game was told to end, by whatever asked: Quit, a power hold, a TERM. */
+static bool d_told_stop;
+
+bool plat_resident_told_stop(void) { return d_told_stop; }
+
 bool dsend(const char *fmt, ...)
 {
-	char line[2048];
+	char line[4096];   /* what Diatom takes; RUN carries seven paths */
 	va_list ap;
 	int n;
 
@@ -1377,6 +1408,7 @@ bool dsend(const char *fmt, ...)
 	if (n < 0) return false;
 	if (n >= (int)sizeof line - 1) n = (int)sizeof line - 2;
 	if (n == 0 || line[n - 1] != '\n') line[n++] = '\n';
+	if (n >= 5 && !strncmp(line, "STOP", 4) && (line[4] == '\n' || line[4] == '\t')) d_told_stop = true;
 	/* send and MSG_NOSIGNAL, not write. Nothing in this process ignores
 	 * SIGPIPE, so a write into a connection Diatom had closed - it restarted,
 	 * or a newer client displaced this one (its ADR-0033) - killed the
@@ -1769,6 +1801,7 @@ bool plat_resident_send(const plat_game *g)
 
 	run_power_pressed = false;
 	d_stopping = false;
+	d_told_stop = false;
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
@@ -1874,10 +1907,10 @@ bool plat_resident_send(const plat_game *g)
 		 * a DS layout showed full-screen first (2026-10-25, the shader's
 		 * flash above over again). */
 		if (!dsend("RUN\tcore=%s\trom=%s\ttag=%s\tmode=%s"
-		           "\tresume=%s\texit_state=%s\tpreview=%s\tsave=%s"
+		           "\tresume=%s\tolder=%s\texit_state=%s\tpreview=%s\tsave=%s"
 		           "\tconsole=%d\tcheevos=%s%s%s\tshots=%s/Screenshots\texit_preview=%s",
 		           g->core, g->rom, tag, mode,
-		           g->resume ? g->resume : "",
+		           g->resume ? g->resume : "", g->older ? g->older : "",
 		           g->exit_state ? g->exit_state : "",
 		           g->preview ? g->preview : "", g->save ? g->save : "",
 		           g->console, g->cheevos ? g->cheevos : "", disc, fill, P_CARD,

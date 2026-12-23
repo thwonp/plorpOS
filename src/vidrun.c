@@ -37,7 +37,7 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 	put(f, "ca", s->ca);
 	put(f, "alang", s->alang);
 	put(f, "slang", s->slang);
-	fprintf(f, "turn=%d\n", s->turn);
+	fprintf(f, "turn=%d\nabswap=%d\n", s->turn, s->abswap);
 	put(f, "status", s->status);
 	ok = !ferror(f);
 	if (fclose(f) != 0) ok = false;

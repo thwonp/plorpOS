@@ -121,6 +121,22 @@ boot: card assets      1181 ms    641 ms
   a big state well inside the stop timeout on a slow card. States written
   before (format 1, raw) still load. An older Diatom cannot read format 2, so
   going back to an older release loses the resume points.
+- **A state the core refuses is kept.** A DS state only resumes with the BIOS
+  setup it was made with (`bios7.bin`, `bios9.bin` present or not), so adding
+  or removing those files starts the game from the beginning, with a notice.
+  The next save moves the old state to `<state>.kept` (its picture to
+  `.bmp.kept`); change the files back and it loads again, and the two change
+  places. The same for a whole state of another core version whose size this
+  one does not take. One kept file per state: a newer one replaces it, unless
+  only the kept one has a size this core takes. Damaged files, and states
+  another core wrote, are not kept.
+- **A save newer than the resume point wins.** Each state carries a hash of the
+  game's `.srm`. If the `.srm` is a different one at launch (synced from another
+  device, copied in, or saved in the game before a power loss), the game starts
+  from the save, with a notice. The old resume point moves to the first empty
+  slot, or to `<state>.kept` when all six are full. Not checked: states made
+  before 2.0.3, and games whose core writes its own save files (PSP, Dreamcast,
+  the Saturn's internal memory).
 - States are keyed on the system's `Roms/` folder; battery `.srm` files are
   named after the ROM, in `Saves/<Roms folder>/`, beside the core's own files
   (memory cards, `fbneo/`). Same title on two shelves = two saves. The
@@ -154,6 +170,12 @@ every frame (diatom
   - Five real failures in a row stop the run as offline.
 - DS games hash like RA does (header, ARM9, ARM7, icon) via rcheevos'
   `hash_rom.c`, not the whole 128 MB cart.
+- Discs hash by what boots them, also with rcheevos' code; `src/chdread.c` gives
+  it a CHD's tracks. A GD-ROM track is numbered from its place on the disc
+  (track 3 at sector 45000: its file table is absolute), a DVD (PSP) is one
+  track (plorpos-kvzz). `make check-chdread`.
+- The PSP has no memory until PPSSPP has booted, some frames after the load, so
+  diatom asks the core again every frame until it does (plorpos-kvzz.1).
 - HTTPS: the Brick's `curl 7.54.1`/`OpenSSL 1.1.0i` has no trust store, the
   Mini Flip and GKD ship their own curl; `res/ssl/cacert.pem` ships on every
   card ([README](../res/ssl/README.md)).
@@ -444,7 +466,7 @@ Every port goes through `pm-run.sh SCRIPT [ARGS]`; Delete Game is
 | GKD (BasedOS) | has bash and SDL2, no python3; read-only root. Each run in its own mount namespace (diatom's `retroarch` stand-in over `/usr/bin`; mounts vanish with the last process). `portscale.so` scales small fixed-size SDL games |
 | RG DS (ROCKNIX) | sway: windows moved to the main screen fullscreen; Ren'Py keeps its shape (bars). Tested: native 64/32-bit, LOVE, Mono, .NET, GameMaker (GMLoader 64/32), Java, Godot 3/4, Westonpack (Wayland, X11), box86, Python, Pyxel, Ren'Py, Qt6. Braid needs Panfrost (RG DS is Mali); Dust Racing 2D wants a Qt6 runtime name PortMaster doesn't install |
 | Rotate | sway + Xwayland on the first X11 port; plorpOS's own Mesa (no LLVM, GLES 1) |
-| Zero 28 / 40 (oakMOSS) | the Brick's runner on oakMOSS SDL. First port adds a pad udev rule, `/run` (-> `/tmp/run`) and 32-bit lib links (`/usr/lib32` and neighbours). 32-bit = software GL (no 32-bit GPU driver); GameMaker slow (MEGA MAN Sunrise ~13 fps) |
+| Zero 28 / 40 (oakMOSS) | the Brick's runner on oakMOSS SDL. First port adds a pad udev rule, `/run` (-> `/tmp/run`) and 32-bit lib links (`/usr/lib32` and neighbours). 32-bit = software GL (no 32-bit GPU driver); GameMaker slow (MEGA MAN Sunrise ~13 fps). The Zero 40's kernel lacks loop devices, zlib squashfs and uinput: the runner loads them as modules |
 
 # Device notes
 

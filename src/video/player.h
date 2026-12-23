@@ -19,6 +19,7 @@ typedef struct {
 	char sink[160], ca[512], alang[64], slang[64], status[256];
 	long start_ms, dur_ms;
 	int turn;                    /* vp_turn */
+	bool abswap;                 /* Swap A and B in Menus */
 	char sub[300];               /* a subtitle file to go with it */
 	bool converted, has_next, sub_on;
 } vp_session;

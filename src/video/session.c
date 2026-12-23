@@ -48,6 +48,7 @@ bool vp_session_read(const char *path, vp_session *s)
 		else if (!strcmp(line, "start_ms")) s->start_ms = atol(v);
 		else if (!strcmp(line, "dur_ms")) s->dur_ms = atol(v);
 		else if (!strcmp(line, "turn")) s->turn = atoi(v);
+		else if (!strcmp(line, "abswap")) s->abswap = atoi(v) != 0;
 		else if (!strcmp(line, "converted")) s->converted = atoi(v) != 0;
 		else if (!strcmp(line, "sub")) copy(s->sub, sizeof s->sub, v);
 		else if (!strcmp(line, "sub_on")) s->sub_on = atoi(v) != 0;

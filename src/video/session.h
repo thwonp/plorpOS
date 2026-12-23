@@ -19,6 +19,7 @@
  *   ca=                 certificate bundle
  *   alang=  slang=      preferred languages, "" none; slang "off": no subtitles
  *   turn=0|1|2          an upright panel: the picture turned left, right (vp_turn)
+ *   abswap=0|1          Swap A and B in Menus (../abswap.h)
  *   status=             where the player writes its own file
  *
  * The player's status file, replaced whole by rename once a second and at

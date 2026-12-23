@@ -33,6 +33,7 @@
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
 
+#include "../abswap.h"
 #include "../platform.h"
 #include "player.h"
 #ifdef VIDEO_HOST
@@ -1211,6 +1212,7 @@ int main(int argc, char **argv)
 	}
 	setenv("MALI_WAYLAND_AFBC", "0", 0);       /* as the launcher's own window */
 	if (!vp_session_read(argv[1], &ses)) die("session", "unreadable");
+	ab_swap_set(ses.abswap);
 	atomic_store(&turn, ses.turn);
 
 	wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);

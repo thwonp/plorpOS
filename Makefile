@@ -29,7 +29,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
-        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig hooks storeprobe deploy restart logs
+        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-chdread hooks storeprobe deploy restart logs
 
 ifeq ($(PLATFORM),gkd)
 all: build/gkd/tortos.elf build/gkd/muse build/gkd/musectl build/gkd/portfullscreen.so
@@ -71,7 +71,7 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice \
+         check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-cardslice check-chdread \
          check-video
 
 check:
@@ -610,7 +610,7 @@ check-emptywrap: build-native/emptywrap-check
 	@./build-native/emptywrap-check
 build-native/emptywrap-check: tools/emptywrap-check.c src/vidmenu.c src/vidmenu.h src/textwrap.c src/textwrap.h src/muse_empty.h FORCE
 	@mkdir -p build-native
-	@cc -std=gnu11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c src/vidmenu.c \
+	@cc -std=gnu11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c src/vidmenu.c src/abswap.c \
 		$$(pkg-config --cflags --libs SDL2_ttf) -lm
 
 # Muse's parametric EQ (plorpos-3rzo): a squig.link/AutoEQ profile parses to
@@ -686,7 +686,17 @@ build-native/controls-check: tools/controls-check.c src/controls.c \
                             src/controls.h src/menu.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/controls-check.c src/controls.c
+	      -o $@ tools/controls-check.c src/controls.c src/abswap.c
+
+# Swap A and B in Menus (plorpos-ip8t): what a press counts as, and every
+# text that names A or B naming the button that does it.
+check-abswap: build-native/abswap-check
+	@./build-native/abswap-check $(filter-out src/btnmap.c src/gbpal.c src/hkbind.c src/abswap.c,$(wildcard src/*.c))
+
+build-native/abswap-check: tools/abswap-check.c src/abswap.c src/abswap.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/abswap-check.c src/abswap.c
 
 build-native/menu-check: tools/menu-check.c src/wifi_menu.c src/wifi.c \
                         src/sys_menu.c src/menu.c src/game_menu.c \
@@ -767,6 +777,15 @@ build-native/rahash-check: tools/rahash-check.c src/rahash.c src/rahash.h src/ch
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(TP_CFLAGS) \
 	      -o $@ tools/rahash-check.c src/rahash.c src/chdread.c $(TP_OBJ) -ldl
+
+# Every kind of CHD, on discs it makes itself: no games needed.
+check-chdread: build-native/chdread-check
+	@./build-native/chdread-check
+
+build-native/chdread-check: tools/chdread-check.c src/rahash.c src/rahash.h src/chdread.c $(TP_OBJ) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(TP_CFLAGS) \
+	      -o $@ tools/chdread-check.c src/rahash.c src/chdread.c $(TP_OBJ) -ldl
 
 # The two set converters - one C on the device, one Python in the bulk tool -
 # over real RetroAchievements responses. Needs credentials and a network;
@@ -875,6 +894,22 @@ build-native/db-check: tools/db-check.c src/db.c src/db.h src/atomic.c FORCE
 	      -o $@ tools/db-check.c src/db.c src/atomic.c
 
 # The DS states folder fold (plorpos-0spp.42), over a scratch tree.
+# Replacing a file on the old vendor exFAT driver, stopped after each step (plorpos-7ny.48).
+check-replace: build-native/replace-check
+	@./build-native/replace-check
+
+build-native/replace-check: tools/replace-check.c src/replace.h
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/replace-check.c -lpthread
+
+# A file a server refresh rewrites unchanged is left alone (plorpos-7ny.48.1).
+check-samefile: build-native/samefile-check
+	@./build-native/samefile-check
+
+build-native/samefile-check: tools/samefile-check.c src/atomic.c src/atomic.h src/replace.h
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/samefile-check.c src/atomic.c -lpthread
+
 check-statemig: build-native/statemig-check
 	@./build-native/statemig-check
 
@@ -1067,10 +1102,10 @@ build-native/sort-check: tools/sort-check.c src/sort.h src/library.h src/stats.c
 check-bt: build-native/bt-check
 	@./build-native/bt-check
 
-build-native/bt-check: tools/bt-check.c src/bt.c src/bt.h src/bt_menu.c src/bt_menu.h FORCE
+build-native/bt-check: tools/bt-check.c src/bt.c src/bt.h src/bt_menu.c src/bt_menu.h src/abswap.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/bt-check.c src/bt.c src/bt_menu.c
+	      -o $@ tools/bt-check.c src/bt.c src/bt_menu.c src/abswap.c
 
 # Muse's view of the Music folder: the two shapes it reads, the litter a Mac
 # leaves beside every track, and where an album's cover is kept.
@@ -1114,7 +1149,7 @@ check-video: build-native/vidname-check build-native/vidlocal-check build-native
 build-native/video-check: tools/video-check.c tools/video-play-check.c src/video/player.c src/video/session.c src/video/osd.c src/video/audio.c src/video/player.h src/vidrun.c src/vidrun.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ -Itools/videofake $$(pkg-config --cflags sdl2) \
-	      tools/video-check.c tools/video-play-check.c src/video/session.c src/video/osd.c src/vidrun.c -lm -lpthread
+	      tools/video-check.c tools/video-play-check.c src/video/session.c src/video/osd.c src/vidrun.c src/abswap.c -lm -lpthread
 
 build-native/vidname-check: tools/vidname-check.c src/vidname.c src/vidname.h FORCE
 	@mkdir -p build-native
@@ -1128,7 +1163,7 @@ build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidname.c
 build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vidcaps.c src/vidname.c src/vid.h src/menu.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c \
-	      src/vidcaps.c src/vidname.c $$(pkg-config --cflags sdl2)
+	      src/vidcaps.c src/vidname.c src/abswap.c $$(pkg-config --cflags sdl2)
 
 check-podfeed: build-native/podfeed-check
 	@./build-native/podfeed-check

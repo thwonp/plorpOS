@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "library.h"
+#include "replace.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -58,6 +59,24 @@ bool lib_is_disc(const char *name)
 	for (i = 0; DISC_EXTS[i]; i++)
 		if (strcasecmp(ext, DISC_EXTS[i]) == 0) return true;
 	return false;
+}
+
+bool lib_nds_cut(const char *path)
+{
+	unsigned char h[0x84];
+	struct stat st;
+	uint32_t used;
+	FILE *f = fopen(path, "rb");
+	bool cut = false;
+
+	if (!f) return false;
+	if (fread(h, 1, sizeof h, f) == sizeof h && fstat(fileno(f), &st) == 0) {
+		used = h[0x80] | h[0x81] << 8 | h[0x82] << 16 | (uint32_t)h[0x83] << 24;
+		/* 512 MB is the largest card: more is no size at all. */
+		cut = used <= 512u << 20 && (uint64_t)st.st_size < used;
+	}
+	fclose(f);
+	return cut;
 }
 
 static int disc_rank(const char *name)
@@ -352,7 +371,7 @@ static void libc_save(const char *folder, const char *exts, time_t mtime, const 
 		fwrite(g->title, strlen(g->title) + 1, 1, f);
 		fwrite(&g->added, sizeof g->added, 1, f);
 	}
-	if (fclose(f) != 0 || rename(tmp, path) != 0) remove(tmp);
+	if (fclose(f) != 0 || replace_file(tmp, path) != 0) remove(tmp);
 }
 
 /* True and `out` filled when the file matches; false on any doubt (the caller

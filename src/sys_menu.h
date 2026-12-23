@@ -120,6 +120,7 @@ typedef enum {
 #endif
 	ST_SELECT,                  /* Select Shortcut (plorpos-bn9.12) */
 	ST_HOLD,                    /* Menu Hold (plorpos-bn9.13) */
+	ST_ABSWAP,                  /* Swap A and B in Menus (plorpos-ip8t) */
 #if defined(PLATFORM_ROTATE)
 	ST_SW_CLOSED, ST_SW_OPEN,   /* what a turn of the swivel does (plorpos-5eq.1) */
 	ST_SW_GAME,                 /* opening never leaves a running game (5eq.23) */
@@ -330,6 +331,7 @@ typedef struct {
 	int         vlim[AOUT_USB + 1]; /* Volume Limiter, percent, by aout_dest (bn9.9) */
 	int         sc_select;   /* Select Shortcut, an sc_action (bn9.12) */
 	int         sc_hold;     /* Menu Hold, an sc_action (bn9.13) */
+	bool        ab_swap;     /* Swap A and B in Menus (ip8t) */
 
 	/* Bluetooth: the name of the connected headset, or NULL. The row used to
 	 * read "not yet" and be dead, which was true of the pairing screen and

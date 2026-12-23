@@ -23,6 +23,7 @@
 #include "tailscale.h"
 #include "rajson.h"
 #include "plexparse.h"
+#include "replace.h"
 
 #define PLEX_TV        "https://plex.tv/api/v2"
 #define PRODUCT        "plorpOS"
@@ -893,7 +894,7 @@ static int fetch_track(msrv *m, const char *base, const msrv_track *t, int kbps,
 	}
 	plex_stream_url(base, t, kbps, true, url, sizeof url, "start");
 	code = msrv_offline(m) ? 0 : net_fetch(url, "GET", NULL, 0, part, 5, 0, cancel);
-	if (code != 200 || !exists(part) || rename(part, dest) != 0) {
+	if (code != 200 || !exists(part) || replace_file(part, dest) != 0) {
 		unlink(part);
 		if (code == 200) code = -1;
 	}

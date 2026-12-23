@@ -185,6 +185,7 @@ devices. Not on the Miyoo Mini Flip.
 | **Auto Sleep** | idle time before it sleeps, as a POWER tap. Counts only on the shelf and in menus, never during play |
 | **Select Shortcut** | what SELECT opens where it opened Muse+: `Muse+` (default), `Switcher` or `off`. Inside Muse+ SELECT still closes it |
 | **Menu Hold** | what holding MENU opens: `Switcher` (default), `Muse+` or `off` |
+| **Swap A and B in Menus** | `on`: B confirms and A goes back (Xbox layout) on every plorpOS screen, Muse+ and the in-game menu included. Games keep their buttons (see Button Mapping). Off by default |
 
 - **Menu Hold** on `Muse+` works from any screen. In a game, the game pauses
   under Muse+ and another hold goes back to it. Leave Muse+ any other way and
@@ -219,7 +220,7 @@ devices. Not on the Miyoo Mini Flip.
 
 | Row | Does |
 |---|---|
-| **Games Auto-Resume** | `on`: a launch loads the autosave. `off`: starts fresh (the autosave is still written) |
+| **Games Auto-Resume** | `on`: a launch loads the autosave, unless the game's save file has changed since (then it starts from the save, and the old autosave goes to an empty slot). `off`: starts fresh (the autosave is still written) |
 | **Rewind Speed** | `Off` (default), `1x` to `10x` |
 | **Fast-Forward Speed** | `2x`, `4x` or `8x`, for both Fast Forward hotkeys |
 | **Confirm Reset/Quit** | the in-game menu asks before Reset or Save and Quit |
@@ -235,6 +236,8 @@ devices. Not on the Miyoo Mini Flip.
   a network.
 - **Download Achievement Sets**: every game's set at once, for offline play.
   Skips cached games; counts games with nothing to earn.
+- Disc systems, Dreamcast and PSP included, are recognized from `.chd`. A
+  Dreamcast `.cdi` or a PSP `.cso` never finds its set.
 
 **Scraping:**
 
@@ -464,6 +467,12 @@ Hotkeys**).
   Stick** picks the left; always on, hides after 2 s still; **R Stick Click**
   taps), or the d-pad (bind **Stylus Mode** and **Stylus Tap**).
 - No rewind, except on the GKD and RG Rotate. Save states work.
+- Adding or removing the DS BIOS files makes a game start from the beginning:
+  its save states need the setup they were made with. They are kept, and load
+  again when the files are put back as they were. In-game saves are not
+  affected.
+- "The file is incomplete" before a game: the `.nds` was cut short. It starts,
+  but stops working later; copy it again.
 - Which layouts, Display options and stylus your device has: its install
   guide.
 

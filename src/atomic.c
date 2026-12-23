@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "atomic.h"
+#include "replace.h"
 
 /* Beside the target, not in /tmp: rename cannot cross filesystems, and on this
  * device /tmp is a RAM overlay while everything here is on the card. */
@@ -52,17 +53,16 @@ bool atomic_commit(FILE *f, const char *path)
 	if (ok) ok = fsync(fileno(f)) == 0;
 	if (fclose(f) != 0) ok = false;
 
-	if (!ok || rename(tmp, path) != 0) {
+	if (!ok || replace_file_sync(tmp, path) != 0) {
 		unlink(tmp);
 		return false;
 	}
-	/* Without this the rename reaches the card only with writeback, up to
+	/* Without the sync in it the rename reaches the card only with writeback, up to
 	 * 30 s later, and a hard power-off inside that window brings back the
 	 * previous file. It likely also narrows the window in which a reset
 	 * mid-writeback can leave exFAT's bitmap and directory disagreeing, the
 	 * suspected cause of cross-linked files (TortOS-pq0). About 25 ms on the
 	 * card. */
-	sync();
 	return true;
 }
 
@@ -91,12 +91,36 @@ bool atomic_commit_lazy(FILE *f, const char *path)
 	tmp_path(path, tmp, sizeof tmp);
 	ok = fflush(f) == 0;
 	if (fclose(f) != 0) ok = false;
-	if (!ok || rename(tmp, path) != 0) {
+	if (!ok || replace_file(tmp, path) != 0) {
 		unlink(tmp);
 		return false;
 	}
 	if (pthread_create(&t, NULL, sync_behind, NULL) == 0) pthread_detach(t);
 	return true;
+}
+
+static bool same_bytes(const char *a, const char *b)
+{
+	FILE *x = fopen(a, "rb"), *y = x ? fopen(b, "rb") : NULL;
+	char p[4096], q[4096];
+	bool same = y != NULL;
+	size_t n;
+
+	while (same) {
+		n = fread(p, 1, sizeof p, x);
+		same = fread(q, 1, sizeof q, y) == n && !memcmp(p, q, n) && !ferror(x) && !ferror(y);
+		if (n < sizeof p) break;
+	}
+	if (x) fclose(x);
+	if (y) fclose(y);
+	return same;
+}
+
+int rename_changed(const char *tmp, const char *path)
+{
+	if (!same_bytes(tmp, path)) return rename(tmp, path);
+	unlink(tmp);
+	return 0;
 }
 
 void atomic_abort(FILE *f, const char *path)

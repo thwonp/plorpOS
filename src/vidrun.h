@@ -12,6 +12,7 @@ typedef struct {
 	bool has_next;
 	const char *sink, *ca, *alang, *slang, *status;
 	int turn;                          /* vp_turn: 0 upright, 1 left, 2 right */
+	bool abswap;                       /* Swap A and B in Menus */
 } vr_session;
 
 /* 0600, and new: a file or link already there is removed, never written

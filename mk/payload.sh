@@ -187,6 +187,8 @@ elif [ "$PLATFORM" = zero40 ] || [ "$PLATFORM" = zero28 ]; then
 	mkdir -p "$P/$PLATFORM/portmaster"
 	cp "$ROOT/sd/oakmoss/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$OB/pmtools.squashfs" \
 		"$OB/lib32.squashfs" "$P/$PLATFORM/portmaster/"
+	# The Zero 40's kernel has no loop driver and no zlib squashfs (plorpos-0spp.54; pm-run.sh)
+	[ "$PLATFORM" = zero28 ] || cp "$ROOT/sd/oakmoss/loop/"*.ko "$P/zero40/portmaster/"
 	[ -f "$OB/portsdl/libSDL2-2.0.so.0" ] || { echo "no $OB/portsdl; run make PLATFORM=zero40" >&2; exit 1; }
 	mkdir -p "$P/$PLATFORM/portmaster/sdl"
 	cp "$OB/portsdl/libSDL2-2.0.so.0" "$P/$PLATFORM/portmaster/sdl/"   # tools/portsdl.c

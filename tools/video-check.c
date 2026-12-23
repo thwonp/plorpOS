@@ -31,7 +31,7 @@ static void session(void)
 	static vid_play p = { .proxy = "http://127.0.0.1:1055", .sub = "/mnt/x/Film = 1.srt", .sub_on = true,
 	                      .start_ms = 61500, .dur_ms = 7200000, .converted = true };
 	vr_session v = { .title = "A=B\nurl=http://evil", .subtitle = NULL, .has_next = true, .sink = "",
-	                 .ca = "/c.pem", .alang = "en", .slang = "off", .status = "/tmp/st", .turn = 2 };
+	                 .ca = "/c.pem", .alang = "en", .slang = "off", .status = "/tmp/st", .turn = 2, .abswap = true };
 	static vp_session s;
 	static char big[6000];
 
@@ -44,7 +44,7 @@ static void session(void)
 	OK(!strcmp(s.sub, p.sub) && s.sub_on, "sub [%s] %d", s.sub, s.sub_on);
 	OK(s.start_ms == 61500 && s.dur_ms == 7200000 && s.converted && s.has_next, "numbers");
 	OK(!s.subtitle[0] && !s.sink[0] && !strcmp(s.ca, "/c.pem") && !strcmp(s.alang, "en") &&
-	   !strcmp(s.slang, "off") && !strcmp(s.status, "/tmp/st") && s.turn == VP_RIGHT, "the rest");
+	   !strcmp(s.slang, "off") && !strcmp(s.status, "/tmp/st") && s.turn == VP_RIGHT && s.abswap, "the rest");
 
 	put("title=x\nstart_ms=-5\n");
 	OK(!vp_session_read(path, &s) && s.start_ms == 0, "no url, but taken");

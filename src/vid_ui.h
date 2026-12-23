@@ -742,6 +742,7 @@ static int vid_run(app *a, bool has_next)
 	ses.alang = V.alang;
 	ses.slang = V.slang;
 	ses.turn = V.turn;
+	ses.abswap = ab_swapped();
 	ses.status = VID_STATUS;
 	unlink(VID_STATUS);
 	vid_quiet_muse();
