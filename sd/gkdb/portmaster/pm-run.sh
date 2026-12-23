@@ -90,6 +90,11 @@ cd "$(dirname "$1")" || exit 1
 if [ -n "${PLORPOS_PM_GUI:-}" ]; then
 	exec bash "$@" plorpos
 fi
+# A port that may want a runtime, and no list of them yet: PortMaster was
+# never opened (pm-runtimes.py).
+if ! grep -qs squashfs "$PM/config/runtimes.json" && grep -q harbourmaster "$1"; then
+	(cd "$PM" && python3 "$HERE/pm-runtimes.py")
+fi
 # What BasedOS lacks that a port takes for granted (tools/portcompat.c), and
 # a fixed-size game scaled to the panel, which KMSDRM will not do (tools/portscale.c).
 export LD_PRELOAD=$HERE/portcompat.so:$HERE/portscale.so${LD_PRELOAD:+:$LD_PRELOAD}

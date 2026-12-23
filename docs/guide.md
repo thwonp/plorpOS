@@ -82,6 +82,7 @@ Auto Screen Off still goes dark on time.
 - At 10% a message says so, once per charge.
 - At 5% (for a minute, not charging) the device powers off cleanly: the game
   is saved and resumes at the next start, as with Auto Off.
+- If the battery's voltage shows it is not low, a wrong percentage does neither.
 - Only while awake. A device left asleep can still run flat.
 
 # The plorpOS menu
@@ -357,7 +358,7 @@ MENU in a game:
 | Row | Does |
 |---|---|
 | **Continue** | back to the game |
-| **Save**, **Load** | save state slots |
+| **Save**, **Load** | save state slots. Load opens on the newest one |
 | **Display Mode** | Stretch, Aspect, Integer... DS: **Layout** and **Display** |
 | **Shader** | the game's shader |
 | **Palette** | Game Boy |

@@ -810,5 +810,10 @@ void plat_draw_osd(SDL_Renderer *r);
 Uint32 plat_osd_until(void);
 
 bool plat_battery(int *pct, bool *charging);
+/* The cell in millivolts, 0 when unknown; and whether plat_battery's answer is
+ * at or under max_pct, not charging, with the voltage under max_mv or unknown
+ * (src/battery.c). */
+int  plat_battery_mv(void);
+bool plat_battery_low(int pct, bool charging, int max_pct, int max_mv);
 
 #endif

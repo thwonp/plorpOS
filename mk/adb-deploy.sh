@@ -89,7 +89,7 @@ case $WHAT in elf|all)
 	# The same Ports payload as the Brick release zip.
 	$A shell "mkdir -p $P/brick/portmaster /mnt/SDCARD/Roms/Ports" > /dev/null
 	$A push "$ROOT/sd/brick/portmaster/." "$P/brick/portmaster/" > /dev/null
-	$A push "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/pmtools.squashfs" "$P/brick/portmaster/" > /dev/null
+	$A push "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/pmtools.squashfs" "$P/brick/portmaster/" > /dev/null
 	# Through a file: a pipe into `adb shell cat` can wait for an EOF that never comes.
 	ROWS=$(mktemp)
 	grep -E '^sys\|(Nintendo DS|PSP|Ports)\|' "$ROOT/config/systems-rotate.cfg" > "$ROWS"
