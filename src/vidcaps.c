@@ -75,7 +75,7 @@
 #define H264 1080
 #define HEVC 1080
 #define H264_KBPS 20000                 /* guess: 10000 measured */
-#define HEVC_KBPS 15000                 /* guess: 5000 measured */
+#define HEVC_KBPS 15500                 /* 1080p60: clean at 15.1 Mbit/s, not at 18.3 */
 #else                                   /* A133P, 4 A53 at 1.8 GHz: Brick, Brick Pro, Zero 40, Zero 28 */
 /* Measured on the Brick Pro: H.264 1080 clean at 55 % of the CPU; HEVC 720
  * clean at 30 %, 1080 drops 0.8 to 1.5 %; 10-bit HEVC 720 borderline, and only
