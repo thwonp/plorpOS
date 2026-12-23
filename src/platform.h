@@ -533,6 +533,7 @@ void plat_set_primary_bottom(bool on);
  * new Primary Screen, to keep it. */
 void plat_on_swap(void (*fn)(bool bottom));
 bool rgds_home_held(void);
+bool rgds_swap_take(void);     /* plat_run: the tick swapped the screens just now */
 void rgds_bright_top(void);    /* plat_run: the next brightness step is the top panel's */
 /* The lid shut for LID_DWELL_MS (plorpos-rgds.35): true once per close. */
 bool rgds_lid_take(void);

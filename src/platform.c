@@ -870,6 +870,10 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 		if (on_tick && !term_at) {
 			lv_muse = on_tick(ctx);
 			child_quiet(pid, lv_muse);
+#if defined(PLATFORM_RGDS)
+			/* Before Anbernic's release is read: it opens nothing (plorpos-j9cm). */
+			if (rgds_swap_take()) menu_spent = true;
+#endif
 		}
 		/* The volume keys: volume, or brightness with Home held, a step per
 		 * press and, held, the shelf's repeat (lv_hold). */
