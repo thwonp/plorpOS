@@ -155,6 +155,11 @@ unsigned plat_size_generation(void);
 void plat_resident_restart(void);
 /* SDL's events while a game runs, from diatom_wait. */
 void plat_android_pump(void);
+/* A game still not RUNNING SLOW_START_MS after its RUN: a big one, or a core
+ * that hangs. fn is called from plat_resident_wait ten times a second from then
+ * on, `first` on its first call, with the input and the screen its own; true
+ * ends the emulator (RES_DEAD). Nothing is ended by the clock. */
+void plat_resident_on_slow(bool (*fn)(bool first));
 #endif
 #if defined(PLATFORM_MIYOO)
 /* Draw the next frame at half size and let the present upscale it: a quarter

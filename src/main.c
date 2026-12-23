@@ -9560,6 +9560,18 @@ static int menu_build(app *a, screen_id screen, int sys,
  * while it happens. Painting the reason first is the difference between a
  * device that is working and a device that has hung: the picture is identical
  * otherwise, and the second reading is the one that gets a power cycle. */
+/* Rows on a panel over the shelf, drawn once. */
+static void panel_draw(app *a, const char *heading, const menu_row *rows, int n)
+{
+	draw_shelf(a);
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+	SDL_RenderFillRect(a->r, NULL);
+	menu_draw(a, heading, rows, n, -1, 0, MENU_ACCENT);
+	draw_chrome(a->r);
+	plat_present(a->r);
+}
+
 /* One line on a panel over the shelf, for the moments something is happening
  * and there is nothing yet to show. The heading is a parameter because it was
  * not: this began as the Wi-Fi screen's own and said "Wi-Fi" over every
@@ -9569,13 +9581,7 @@ static void wait_panel(app *a, const char *heading, const char *msg)
 {
 	menu_row row = { msg, NULL, false };
 
-	draw_shelf(a);
-	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
-	SDL_RenderFillRect(a->r, NULL);
-	menu_draw(a, heading, &row, 1, -1, 0, MENU_ACCENT);
-	draw_chrome(a->r);
-	plat_present(a->r);
+	panel_draw(a, heading, &row, 1);
 }
 
 /* MENU CLOSES THE WHOLE MENU, from any depth in it. B is back one level.
@@ -26909,6 +26915,33 @@ static void launch(app *a)
 	gpuf_follow(false, 0);   /* the game is over, however it ended: no grace period */
 }
 
+#if defined(PLATFORM_ANDROID)
+static app *g_droid;             /* main's, for the hooks without one */
+static bool g_gave_up;           /* the player stopped a game that did not start */
+
+/* plat_resident_on_slow's. Its first call drops the presses from before the
+ * panel, so nobody stops a game with a key meant for the shelf. */
+static bool slow_start(bool first)
+{
+	static ui_pace pace;
+	app *a = g_droid;
+	sysview *v = &a->view[a->sys_cursor];
+	menu_row rows[] = { MENU_NOTE("Still starting…"), MENU_RULE,
+	                    MENU_NOTE("B or Menu: stop it") };
+
+	if (first) {
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		pace = (ui_pace){0};
+	}
+	plat_input_poll(&a->in);
+	g_gave_up = a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU] || a->in.pressed[IN_SWITCHER];
+	if (!g_gave_up && screen_draw_due(a, &pace, 0))
+		panel_draw(a, v->list.items[v->cursor].title, rows, 3);
+	return g_gave_up;
+}
+#endif
+
 static void launch_one(app *a)
 {
 	sysview *v = &a->view[a->sys_cursor];
@@ -26945,6 +26978,9 @@ static void launch_one(app *a)
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
 	if (v->list.count == 0) return;
+#if defined(PLATFORM_ANDROID)
+	g_gave_up = false;
+#endif
 	g_sess.fill = g_sess.shader = g_sess.pal = -1;   /* a new session (plorpos-bn9.4) */
 
 	snprintf(core, sizeof core, "%s/%s_libretro.so", P_CORES, shelf_core(a, o, v->list.items[v->cursor].file));
@@ -27451,7 +27487,10 @@ static void launch_one(app *a)
 		/* No emulator can run in this process: the service is asked for again
 		 * and the player told. */
 		pd_game_service_start();
-		if (!pd_game_service_up()) {
+		if (g_gave_up) {
+			wait_panel(a, v->list.items[v->cursor].title, "Stopped: the game did not start");
+			SDL_Delay(1800);
+		} else if (!pd_game_service_up()) {
 			/* Its process never came: seen on an Android 12 handheld, for
 			 * every game, until the app was installed again. */
 			menu_row why[4] = { MENU_NOTE("Android did not start the emulator."),
@@ -30197,7 +30236,6 @@ static void details_tick(app *a)
 
 #define APPS_ACCENT 0x3DDC84u
 
-static app *g_droid;             /* main's, for the background hook */
 static unsigned g_apps_gen;      /* the list the shelf was built from */
 
 static bool is_apps(const system_cfg *s) { return !strcmp(s->tag, "APPS"); }
@@ -31591,6 +31629,9 @@ int main(int argc, char *argv[])
 		plat_resident_on_toggle(on_toggle);
 		plat_resident_on_notice(on_notice);
 		plat_resident_on_tick(on_game_tick);
+#if defined(PLATFORM_ANDROID)
+		plat_resident_on_slow(slow_start);
+#endif
 
 		/* Without this every HTTPS request fails verification, because the
 		 * device has no trust store of its own - res/ssl/README.md. */

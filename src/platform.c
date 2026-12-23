@@ -1639,7 +1639,10 @@ void plat_resident_flush(unsigned timeout_ms)
  * screen back (screen_yield): Quit's last frame stays up instead. */
 static bool d_stopping;
 #if defined(PLATFORM_ANDROID)
-static unsigned d_run_at, d_stop_at;   /* for the log: RUN sent, STOP sent */
+static unsigned d_run_at, d_stop_at;   /* RUN sent, STOP sent */
+#define SLOW_START_MS 8000   /* the longest healthy start measured: 5.2 s, an N64 game building its shaders */
+static bool (*d_on_slow)(bool first);
+void plat_resident_on_slow(bool (*fn)(bool first)) { d_on_slow = fn; }
 #endif
 
 bool plat_resident_stopping(void) { return d_stopping; }
@@ -2557,6 +2560,9 @@ static int diatom_wait(void)
 	unsigned stop_at = 0, start = plat_now_ms();
 	int autostop_s = getenv("TORTOS_AUTOSTOP_S") ? atoi(getenv("TORTOS_AUTOSTOP_S")) : 0;
 	bool pwr_down = false;   /* the button's level, not just its edges - see below */
+#if defined(PLATFORM_ANDROID)
+	bool slow = false;       /* d_on_slow has been called */
+#endif
 
 	d_peer_pid = diatom_pid();
 	d_peer_keep = false;
@@ -2589,7 +2595,15 @@ static int diatom_wait(void)
 		plat_mute_poll(false);
 		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
 #if defined(PLATFORM_ANDROID)
-		plat_android_pump();
+		if (!d_got_running && !sent_stop && d_on_slow && plat_now_ms() - d_run_at >= SLOW_START_MS) {
+			/* It reads the input itself: the pump would drop the keys. */
+			if (d_on_slow(!slow)) {
+				fprintf(stderr, "game: given up %u ms after RUN\n", plat_now_ms() - d_run_at);
+				dclose();
+				return RES_DEAD;   /* plat_resident_wait kills it */
+			}
+			slow = true;
+		} else plat_android_pump();
 #endif
 		while ((l = dline(100))) {
 			if      (strncmp(l, "RUNNING", 7) == 0) {
