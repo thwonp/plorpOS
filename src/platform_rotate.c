@@ -43,6 +43,7 @@
 #include "platform_dev.h"
 #include "ui.h"
 #include "touch.h"
+#include "fingers.h"
 
 /* The card's exFAT data partition is mounted here (plorpos-3yv.7), so the
  * Brick's spelling holds. */
@@ -680,6 +681,8 @@ static void gs_screen(float *x, float *y)
 	else           { *x = gs.rx; *y = gs.ry; }
 }
 
+static fingers_raw pinch;
+
 gesture gesture_read(void)
 {
 	struct input_event ev;
@@ -687,6 +690,8 @@ gesture gesture_read(void)
 
 	if (gesture_fd() < 0) return GESTURE_NONE;
 	while (read(fd_touch, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		/* Not in a DS game: its fingers are the game's too. */
+		if (fingers_read(&pinch, &ev, PANEL_MAX + 1) == FINGERS_IN && !g_tight) { gs.fired = true; out = GESTURE_SWITCHER; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) continue;

@@ -64,7 +64,10 @@ RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 - A quick tap with two fingers = X (game details), with three = MENU.
 - Swipe down from the top edge = SELECT (**Select Shortcut (Top Swipe)**).
 - Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)**).
-- Both work in a game too.
+- Pinch two fingers together = the same as the bottom edge. Spread them apart to
+  close the game switcher.
+- These work in a game too. Not the pinch in a DS game on the RG Rotate and the
+  Zero 40, where the fingers are the game's.
 
 ### Game switcher
 

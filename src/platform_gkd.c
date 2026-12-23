@@ -13,6 +13,7 @@
 #include "platform_dev.h"
 #include "ui.h"
 #include "touch.h"
+#include "fingers.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -1527,6 +1528,8 @@ int gesture_fd(void)
 
 void gesture_tight(bool on) { (void)on; }
 
+static fingers_raw pinch;
+
 gesture gesture_read(void)
 {
 	struct input_event ev;
@@ -1536,6 +1539,8 @@ gesture gesture_read(void)
 
 	if (fd < 0) return GESTURE_NONE;
 	while (read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		/* A DS game too: this is not the panel it takes touches from. */
+		if (fingers_read(&pinch, &ev, my + 1) == FINGERS_IN) { gs.fired = true; out = GESTURE_SWITCHER; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) {

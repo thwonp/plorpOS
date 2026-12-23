@@ -17406,6 +17406,9 @@ static bool switcher_run(app *a, SDL_Texture *bg, bool in_game, sw_pick *pick,
 		/* A hold closes it on Switcher; on Muse+ it is Muse+ over it
 		 * (plorpos-bn9.13, shortcut_keys). */
 		if (menu_leaving(a) || (a->in.pressed[IN_SWITCHER] && g_sc_hold == SC_SWITCHER)) done = -1;
+#ifdef UI_TOUCH
+		if (touch_spread_take()) done = -1;   /* the pinch that opened it, undone */
+#endif
 		/* SELECT set to the switcher closes it again (plorpos-bn9.12). */
 		if (a->in.pressed[IN_SELECT] && g_sc_select == SC_SWITCHER) done = -1;
 		else shortcut_keys(a, NULL, NULL);

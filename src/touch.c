@@ -64,6 +64,9 @@ static struct {
 #endif
 } touch;
 static fingers multi;              /* the same touch, all its fingers */
+static bool spread;
+
+bool touch_spread_take(void) { bool was = spread; spread = false; return was; }
 
 void plat_touch_free(bool on)
 {
@@ -135,7 +138,8 @@ void touch_scroll_back(int ask) { touch_scroll(ask >> 1, ask & 1); }
  *   rescan; fired while held - plorpos-3yv.22), two-finger tap = X on what
  *   is under it (a game's info), three-finger tap = Menu, swipe down from
  *   the top edge = Select (Muse, from anywhere - plorpos-3yv.46), swipe up
- *   from the bottom edge = the game switcher (plorpos-gl5). Start has
+ *   from the bottom edge or two fingers pinched together = the game
+ *   switcher (plorpos-gl5), which two spread apart close. Start has
  *   nothing to do on the shelf.
  *
  * A touch that starts within TOUCH_EDGE_PX of a side is only ever back, and
@@ -283,9 +287,17 @@ void touch_event(const SDL_Event *e, float w, float h)
 	/* Panel pixels, so the distances above are what a finger travels. */
 	if (w <= 0 || h <= 0) w = h = 720;
 	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION) {
+		fingers_did did;
+
 		touch_note();
-		fingers_step(&multi, e->type == SDL_FINGERDOWN ? FINGER_DOWN : e->type == SDL_FINGERUP ? FINGER_UP : FINGER_MOVE,
+		if (e->type == SDL_FINGERDOWN && touch.fingers == 0) spread = false;
+		did = fingers_step(&multi, e->type == SDL_FINGERDOWN ? FINGER_DOWN : e->type == SDL_FINGERUP ? FINGER_UP : FINGER_MOVE,
 		             e->tfinger.fingerId, e->tfinger.x * w, e->tfinger.y * h, w < h ? w : h);
+		if (did != FINGERS_NONE) {
+			if (did == FINGERS_OUT) spread = true;
+			else touch_queue(IN_SWITCHER, 1);
+			touch.held = true;             /* nothing more from these fingers */
+		}
 	}
 
 	if (e->type == SDL_FINGERDOWN) {
@@ -476,6 +488,7 @@ void touch_reset(void)
 
 	memset(&touch, 0, sizeof touch);
 	memset(&multi, 0, sizeof multi);
+	spread = false;
 	touch.free = keep;
 }
 #endif

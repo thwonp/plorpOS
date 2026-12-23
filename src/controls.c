@@ -150,8 +150,10 @@ static int touch(menu_row *out)
 	if (ctl_select_does)
 		out[n++] = (menu_row){ "Top edge down",  ctl_select_does, false };
 	/* A swipe up counts as a Menu hold (plorpos-bn9.13). */
-	if (ctl_hold_does)
+	if (ctl_hold_does) {
 		out[n++] = (menu_row){ "Bottom edge up", ctl_hold_does, false };
+		out[n++] = (menu_row){ "Pinch in",       ctl_hold_does, false };
+	}
 	return n;
 }
 #endif

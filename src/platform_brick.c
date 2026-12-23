@@ -39,6 +39,7 @@ void vidstub_present(SDL_Renderer *r);
 #include "platform_dev.h"
 #ifdef PLATFORM_ZERO40
 #include "touch.h"
+#include "fingers.h"
 #include "ui.h"       /* UI_TOUCH, ui_hit_frame */
 #endif
 
@@ -588,6 +589,8 @@ int gesture_fd(void)
 
 void gesture_tight(bool on) { g_tight = on; }
 
+static fingers_raw pinch;
+
 gesture gesture_read(void)
 {
 	struct input_event ev;
@@ -595,6 +598,8 @@ gesture gesture_read(void)
 
 	if (gesture_fd() < 0) return GESTURE_NONE;
 	while (read(fd_ges, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		/* Not in a DS game: its fingers are the game's too. */
+		if (fingers_read(&pinch, &ev, ts_max_x) == FINGERS_IN && !g_tight) { gs.fired = true; out = GESTURE_SWITCHER; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) continue;
