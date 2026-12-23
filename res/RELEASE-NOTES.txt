@@ -1,7 +1,10 @@
 # Shown once, on the first boot of an update (src/relnotes.c). One note per line, short: it pages, and a note
 # is kept whole on its page. '@brick,h700 ' = those devices only, '@!flip ' = every device but the Flip
 # (names: see src/relnotes.h). Rewrite for every release; the text itself is what a device remembers.
-@!flip New: N64, Dreamcast, PSP, and Saturn. Heavy games may run slow: try lowering resolution.
-Muse+ - Shuffle all music added.
-@rotate Rotate: Mesa 26 graphics drivers update on first start.
+@!flip New: Video. Your own films and shows, Plex and Jellyfin.
+A save newer than the resume point now wins. The resume point moves to an empty slot.
+@!flip Achievements for Dreamcast and PSP.
+New setting: Swap A and B in Menus.
+@h700 Replaced files no longer use up card space.
+@zero40 PortMaster ports start again.
 See the GitHub release notes for all other tweaks, fixes and additions.
