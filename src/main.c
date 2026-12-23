@@ -12391,7 +12391,7 @@ static bool stats_screen(app *a)
 	while (!done && !want_quit && a->running) {
 		int shown = 0, i;
 #ifdef UI_VSCROLL
-		bool full = mv.v.free;
+		bool full = mv.v.free;    /* the rows run from the first game, not from top */
 		int seen = (int)(mv.v.s.off / plat_scale()) / menu_row_h() - 4, slot = 0, rs;
 #endif
 
@@ -12604,13 +12604,16 @@ static bool stats_screen(app *a)
 		mv.ext_vis = vis;
 		mv.ext_top = top;
 		menu_view_next(&mv);
+		rs = ngames ? cursor + 1 - (full ? 0 : top) : -1;
+#else
+		const int rs = ngames ? cursor - top + 1 : -1;
 #endif
 
 		vol_keys(&a->in);
 		if (in_repeat(&a->in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 		if (in_repeat(&a->in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 
-		if (!screen_draw_due(a, &pace, menu_fingerprint("Play Time", rows, shown, ngames ? cursor - top + 1 : -1))) {
+		if (!screen_draw_due(a, &pace, menu_fingerprint("Play Time", rows, shown, rs))) {
 			SDL_Delay(IDLE_POLL_MS);
 			continue;
 		}
@@ -12620,9 +12623,7 @@ static bool stats_screen(app *a)
 		SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 		SDL_RenderFillRect(a->r, NULL);
 		/* +1 because the total is row 0 and the games start under it. */
-		menu_draw(a, "Play Time", rows, shown,
-		          ngames ? cursor - top + 1 : -1, menu_std_width(a),
-		          MENU_ACCENT);
+		menu_draw(a, "Play Time", rows, shown, rs, menu_std_width(a), MENU_ACCENT);
 		draw_chrome(a->r);
 		plat_present(a->r);
 	}
