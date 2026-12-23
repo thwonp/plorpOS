@@ -184,7 +184,8 @@ The PIN is new every time.
 - **Sticks:** the left stick is the d-pad; the right stick and stick clicks are
   free for hotkeys.
 - **Touch screens** (RG DS, RG Rotate, Zero 40): tap to select, tap again to
-  open. Swipe down from the top for Muse+, up from the bottom for the switcher.
+  open, drag to scroll a list. Swipe
+  down from the top for Muse+, up from the bottom for the switcher.
 
 **MENU > Controls** shows all of this on the device. Every button:
 [the guide](docs/guide.md#controls).

@@ -60,14 +60,17 @@ Gamelist Layout.
 RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 
 - Tap selects; a tap on the selected row opens it (starts the game).
+- Drag to scroll a menu or list; a flick coasts.
 - In a menu, swipe a row left or right to change its value, one step a swipe.
 - A quick tap with two fingers = X (game details), with three = MENU.
 - Swipe down from the top edge = SELECT (**Select Shortcut (Top Swipe)**).
 - Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)**).
 - Pinch two fingers together = the same as the bottom edge. Spread them apart to
   close the game switcher.
-- These work in a game too. Not the pinch in a DS game on the RG Rotate and the
-  Zero 40, where the fingers are the game's.
+- In a game: the two edge swipes and the pinch. Not the pinch in a DS game on
+  the RG Rotate and the Zero 40, where the fingers are the game's.
+- In a game, a long press opens the in-game menu on the RG DS and the RG Rotate
+  (on the Rotate, not in a DS or PokeDaisy game).
 
 ### Game switcher
 
@@ -409,6 +412,7 @@ own; none are set for you.
 - START works only under a modifier (MENU+START, SELECT+START); alone it
   stays the game's.
 - Rewind is greyed ("off in settings") while **Rewind Speed** is Off.
+- Rewind stops where you last loaded a state; it never goes back past it.
 - Modifiers and triggers per device: the README's
   [FAQ](../README.md#faq).
 
@@ -925,6 +929,8 @@ Movies and TV shows from the card, Plex and Jellyfin. The card is beside Muse+
 - Shows: `Videos/TV Shows/<Show>/Season 1/`, `Show - S01E02 - Name.mkv`.
 - Posters: an image with the movie's name, or `poster.jpg` in its folder.
 - Subtitles: a file with the video's name, `Film.srt` or `Film.en.srt`.
+- Copy them to the card in a computer: Over The Hare doesn't take videos.
+- Only `Movies/` and `TV Shows/` are listed.
 
 A file that is more than the device plays smoothly says so, and asks first.
 1080p at 60 fps plays at about 36 pictures a second on the Brick family, the

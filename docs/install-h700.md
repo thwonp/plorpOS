@@ -144,8 +144,10 @@ speed).
 
 The **Ports** shelf (last) opens with **PortMaster**. Run it on Wi-Fi; ports
 install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/` folder, so you can
-also copy them on. Support is unofficial: report problems to plorpOS, not the
-PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
+also copy them on. A copied port that needs a runtime downloads it at its first
+start: do that on Wi-Fi (the screen stays black meanwhile). Support is
+unofficial: report problems to plorpOS, not the PortMaster team. How ports run:
+[how-it-works](how-it-works.md#ports).
 
 - Some ports need the game's own files (Downwell wants your GOG installer or
   Steam `data.win`). Put them where the port's page says.
@@ -185,7 +187,7 @@ nothing.
 | `Bios/` | BIOS files, loose ([which ones](../README.md#supported-systems)) |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
-| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 ### Copy them to the card
 
