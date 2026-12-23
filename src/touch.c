@@ -493,7 +493,8 @@ int touch_one(int *x0, int *y0, int *x)
 	*x0 = (int)(touch.x0 / s);
 	*y0 = (int)(touch.y0 / s);
 	*x  = (int)(touch.x / s);
-	return taken || touch.most > 1 ? -1 : touch.fingers > 0;
+	/* None since a flush (a menu opened over the drag) is no release at x 0. */
+	return taken || touch.most != 1 ? -1 : touch.fingers > 0;
 }
 #endif
 
