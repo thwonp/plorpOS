@@ -358,7 +358,7 @@ MENU in a game:
 | Row | Does |
 |---|---|
 | **Continue** | back to the game |
-| **Save**, **Load** | save state slots |
+| **Save**, **Load** | save state slots. Load opens on the newest one |
 | **Display Mode** | Stretch, Aspect, Integer... DS: **Layout** and **Display** |
 | **Shader** | the game's shader |
 | **Palette** | Game Boy |

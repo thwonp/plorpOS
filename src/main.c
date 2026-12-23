@@ -16418,6 +16418,7 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 	int o = shelf_owner(a, a->sys_cursor, v->cursor);
 	int i, sel = -1, chosen = 0, done = 0;
 	bool   have_b[GM_SLOTS + 1] = { false };
+	time_t taken[GM_SLOTS + 1] = { 0 };
 	char pth[LIB_PATH * 2];
 
 	for (i = 0; i <= GM_SLOTS; i++) {
@@ -16428,6 +16429,7 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 		sv.have[i] = (stat(pth, &st) == 0 && st.st_size > 0);
 		if (sv.have[i]) {
 			have_b[i] = true;
+			taken[i] = st.st_mtime;
 			/* The state's own mtime: when this moment was captured. The
 			 * device clock is only as good as the device clock, and showing
 			 * what the filesystem says beats pretending to know better. */
@@ -16455,16 +16457,12 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 				SDL_FreeSurface(sf);
 			}
 		}
-		/* Loading starts on the newest thing there is to load, which is
-		 * almost always Auto. Saving is decided after the loop, below,
-		 * because it needs to know about every slot before it can choose. */
-		if (sel < 0 && !saving && sv.have[i]) sel = i;
 	}
 
-	/* Save lands on the first empty slot, or the last one when there is none -
-	 * the rule and its reasoning are in game_menu.h, where a check can reach
-	 * them. */
-	if (saving) sel = gm_save_slot(have_b);
+	/* Load opens on the newest state, Save on the first empty slot or the last
+	 * one when there is none. Both rules are in game_menu.h, where a check can
+	 * reach them. */
+	sel = saving ? gm_save_slot(have_b) : gm_load_slot(have_b, taken);
 
 	for (i = 0; i <= GM_SLOTS; i++) {
 		int tw = 0, th = 0;
@@ -16472,7 +16470,6 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 		SDL_QueryTexture(sv.thumb[i], NULL, NULL, &tw, &th);
 		if (tw > 0 && th > 0) { sv.aspect = (float)tw / (float)th; break; }
 	}
-	if (sel < 0) sel = saving ? 1 : -1;
 	if (sel < 0) done = -1;                     /* nothing to load at all */
 
 	plat_input_flush();

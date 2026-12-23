@@ -11,6 +11,7 @@
 #define GAME_MENU_H
 
 #include <stdbool.h>
+#include <time.h>
 
 #include "menu.h"
 #include "library.h"
@@ -63,6 +64,26 @@ static inline int gm_save_slot(const bool *have)
 	for (i = 1; i <= GM_SLOTS; i++)
 		if (!have[i]) return i;
 	return GM_SLOTS;
+}
+
+/* Which carousel entry Load opens on: the filled slot whose state is newest
+ * (plorpos-lxzb.34), or -1 when none is filled. Equal times keep the earlier
+ * entry, Auto first; a filled slot with no readable time (0 or less) drops the
+ * comparison and gives the first filled one.
+ *
+ * `have` and `when` are indexed by carousel entry, 0 (Auto)..GM_SLOTS. A time
+ * written under a wrong clock only moves where the strip starts. */
+static inline int gm_load_slot(const bool *have, const time_t *when)
+{
+	int i, first = -1, newest = -1;
+
+	for (i = 0; i <= GM_SLOTS; i++) {
+		if (!have[i]) continue;
+		if (first < 0) first = newest = i;
+		if (when[i] <= 0) return first;
+		if (when[i] > when[newest]) newest = i;
+	}
+	return newest;
 }
 
 #define GI_MAX 8          /* four facts at most, four actions */
