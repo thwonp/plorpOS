@@ -212,6 +212,9 @@ static void touch_drag(void)
 	}
 }
 
+static in_button id_by;
+in_button touch_id_by(void) { return id_by; }
+
 /* A tap (then = IN_ACCEPT), long press (IN_Y) or two-finger tap (IN_X)
  * where the finger came down, against what the screen showed (ui_hit,
  * plorpos-3yv.23). On an item the tap selects it, and on the selected one it
@@ -233,7 +236,7 @@ static void touch_at(in_button then)
 		touch_queue((in_button)b, n);
 		if (n == 0 || act || then != IN_ACCEPT) touch_queue(then, 1);
 		break;
-	case UI_HIT_ID:       ui_hit_give(n); break;   /* any kind of tap */
+	case UI_HIT_ID:       ui_hit_give(n); id_by = then; break;   /* any kind of tap */
 #ifdef UI_VSCROLL
 	case UI_HIT_ROW:      /* the list goes to it by itself; b: it was there */
 		ui_hit_row_give(n);
@@ -454,6 +457,18 @@ void touch_poll(in_state *st)
 	}
 }
 
+
+#ifdef UI_VSCROLL
+int touch_one(int *x0, int *y0, int *x)
+{
+	float s = plat_scale() > 0 ? plat_scale() : 1;
+
+	*x0 = (int)(touch.x0 / s);
+	*y0 = (int)(touch.y0 / s);
+	*x  = (int)(touch.x / s);
+	return touch.most > 1 || touch.edge || touch.vedge ? -1 : touch.fingers > 0;
+}
+#endif
 
 void touch_reset(void)
 {

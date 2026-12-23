@@ -4920,9 +4920,20 @@ static double muse_scrub_target(const mu_now *mn, double lead)
 	return t;
 }
 
+#ifdef UI_VSCROLL
+/* A finger on Now Playing's bar: the place it points at is shown, and sought
+ * when it lifts; till the seek has landed it stays shown. `rec`: this np_draw
+ * is the screen a finger drives, not a page at rest or behind a menu. */
+static struct { SDL_Rect r; int x, w; bool rec, on; double at; Uint32 until; } g_npbar;
+enum { NP_HIT_BAR = 100, NP_HIT_PREV, NP_HIT_NEXT };   /* past the buttons' ids */
+#endif
+
 /* Where Now Playing says it is: what plays, or where a scrub has it. */
 static double muse_shown_at(const mu_now *mn)
 {
+#ifdef UI_VSCROLL
+	if (g_npbar.on || (musec_seek_pending() && (Sint32)(g_npbar.until - SDL_GetTicks()) > 0)) return g_npbar.at;
+#endif
 	return g_scrub.b == IN_NONE ? mn->at : muse_scrub_target(mn, 0);
 }
 
@@ -18421,6 +18432,27 @@ static void np_line(SDL_Renderer *r, TTF_Font *f, const char *s, int x, int tw, 
 	if (w < *wait) *wait = w;
 }
 
+/* The buttons' line, centered; by touch the words that name A, X or Y are those buttons. */
+static void np_help_line(SDL_Renderer *r, TTF_Font *fs, const char *help, int y)
+{
+	ui_text(r, fs, help, TORTOS_SCREEN_W / 2, y, 0, UI_TEXT_DIM);
+#ifdef UI_VSCROLL
+	int x = (TORTOS_SCREEN_W - ui_text_width(fs, help)) / 2, gap = ui_text_width(fs, "    ");
+
+	for (const char *p = help, *e; g_npbar.rec && p; p = e ? e + 4 : NULL) {
+		char w[64];
+		int b, tw;
+
+		e = strstr(p, "    ");
+		snprintf(w, sizeof w, "%.*s", e ? (int)(e - p) : (int)strlen(p), p);
+		tw = ui_text_width(fs, w);
+		b = w[1] != ':' ? -1 : w[0] == ab_text("A")[0] ? IN_ACCEPT : w[0] == 'X' ? IN_X : w[0] == 'Y' ? IN_Y : -1;
+		if (b >= 0) ui_hit_id(&(SDL_Rect){ x - gap / 2, y - 14, tw + gap, ui_font_line(UI_F_META) + 28 }, b);
+		x += tw + gap;
+	}
+#endif
+}
+
 /* Returns how long until the picture would change by itself, in ms - 0 while
  * a line is sliding - so the loop can leave the screen alone until then. */
 /* The buttons' line - two lines where it is wider than the screen (portrait),
@@ -18433,15 +18465,15 @@ static void np_help(SDL_Renderer *r, TTF_Font *fs, const char *help)
 
 	for (p = help; (p = strstr(p, "    ")) && ng < 8; p += 4) gaps[ng++] = p;
 	if (ui_text_width(fs, help) <= TORTOS_SCREEN_W - 48 || ng < 1) {
-		ui_text(r, fs, help, TORTOS_SCREEN_W / 2, NP_HELP_Y, 0, UI_TEXT_DIM);
+		np_help_line(r, fs, help, NP_HELP_Y);
 		return;
 	}
 	p = gaps[(ng - 1) / 2];
 	snprintf(a1, sizeof a1, "%.*s", (int)(p - help), help);
 	/* Two lines sit lower than one, into the margin under the buttons' line:
 	 * from the same place the first rode up into the cover's foot. */
-	ui_text(r, fs, a1, TORTOS_SCREEN_W / 2, NP_HELP_Y - ui_font_line(UI_F_META) - 4 + NP_HELP_DROP, 0, UI_TEXT_DIM);
-	ui_text(r, fs, p + 4, TORTOS_SCREEN_W / 2, NP_HELP_Y + NP_HELP_DROP, 0, UI_TEXT_DIM);
+	np_help_line(r, fs, a1, NP_HELP_Y - ui_font_line(UI_F_META) - 4 + NP_HELP_DROP);
+	np_help_line(r, fs, p + 4, NP_HELP_Y + NP_HELP_DROP);
 }
 
 static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
@@ -18741,6 +18773,22 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 		}
 	}
 
+#ifdef UI_VSCROLL
+	/* By touch: the cover is play or pause, its left edge and what is left of
+	 * it the track before, the right the next; the bar is where in the track.
+	 * The last one recorded lies on top. */
+	if (g_npbar.rec) {
+		int q = cov.w / 4;
+
+		ui_hit_id(&(SDL_Rect){ 0, cov.y, cov.x + q, cov.h }, NP_HIT_PREV);
+		ui_hit_id(&(SDL_Rect){ cov.x + cov.w - q, cov.y, TORTOS_SCREEN_W - cov.x - cov.w + q, cov.h }, NP_HIT_NEXT);
+		ui_hit_id(&(SDL_Rect){ cov.x + q, cov.y, cov.w - 2 * q, cov.h }, IN_ACCEPT);
+		g_npbar.r = (SDL_Rect){ cx - 16, bar - 32, cw + 32, UI_BAR_H + 48 + ui_font_line(UI_F_META) };
+		g_npbar.x = cx;
+		g_npbar.w = cw;
+		ui_hit_id(&g_npbar.r, NP_HIT_BAR);
+	}
+#endif
 	/* The buttons as Hotkeys has them: pairs that change track, pairs that
 	 * seek; a pair split between the two is not said. */
 	{
@@ -19853,6 +19901,35 @@ static void np_more(app *a)
 	g_menu_closing = false;
 }
 
+#ifdef UI_VSCROLL
+/* Now Playing's touches, after its poll. True while the bar follows a finger. */
+static bool np_touch(in_state *in, const mu_now *mn)
+{
+	int x0, y0, x, id = ui_hit_take(), st = touch_one(&x0, &y0, &x), b;
+	bool was = g_npbar.on, tap;
+
+	if (id >= 0 && !was && touch_id_by() != IN_ACCEPT) id = touch_id_by();   /* Y and X, as everywhere */
+	tap = id == NP_HIT_BAR && !was;
+	if (mn->len > 0 && !was && st == 1 && SDL_PointInRect(&(SDL_Point){ x0, y0 }, &g_npbar.r)) g_npbar.on = true;
+	if (mn->len <= 0) g_npbar.on = tap = false;
+	if (id >= 0 && id < IN_COUNT) in->pressed[id] = true;
+	for (b = 0; b < IN_COUNT && !in->pressed[b]; b++) { }
+	/* A button or a track change may move the place: it counts from now. */
+	if (b < IN_COUNT || id == NP_HIT_PREV || id == NP_HIT_NEXT) g_npbar.until = SDL_GetTicks();
+	if (g_npbar.on || tap) {
+		double k = g_npbar.w > 0 ? (double)(x - g_npbar.x) / g_npbar.w : 0;
+
+		if (st >= 0) g_npbar.at = (k < 0 ? 0 : k > 1 ? 1 : k) * mn->len;
+		if (st != 1) {
+			g_npbar.on = false;
+			if (st == 0) { musec_seek_by(g_npbar.at - mn->at); g_npbar.until = SDL_GetTicks() + 1500; }
+		}
+	} else if (id == NP_HIT_PREV) musec_prev();
+	else if (id == NP_HIT_NEXT) musec_next();
+	return was || g_npbar.on || tap;
+}
+#endif
+
 static muse_exit muse_now_screen(app *a)
 {
 	bool toasted = false;
@@ -19874,6 +19951,7 @@ static muse_exit muse_now_screen(app *a)
 	memset(&drawn, 0, sizeof drawn);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+	ui_hit_take();          /* a tap from before this screen is not ours */
 
 	while (!want_quit && a->running) {
 		const mu_now *mn;
@@ -19888,7 +19966,15 @@ static muse_exit muse_now_screen(app *a)
 		muse_screen_poll();
 		cover_answers();
 		mn = musec_now();
+#ifdef UI_VSCROLL
+		/* A drag is the bar's or nothing: as d-pad steps it sought, and backwards. */
+		plat_touch_free(true);
 		plat_input_poll(&a->in);
+		plat_touch_free(false);
+		touched = np_touch(&a->in, mn);
+#else
+		plat_input_poll(&a->in);
+#endif
 		if (a->in.quit_requested) { a->running = false; how = MUSE_CLOSE; break; }
 		{
 			pwr_action pa = power_check(a);
@@ -19957,8 +20043,16 @@ static muse_exit muse_now_screen(app *a)
 
 		if (touched || memcmp(&shown, &drawn, sizeof shown) || (int)(now - due) >= 0 ||
 		    (muse_toast_now() != NULL) != toasted) {
-			unsigned wait = np_draw(a, mn, next, shown.lock);
+			unsigned wait;
 			Uint32 osd;
+
+#ifdef UI_VSCROLL
+			g_npbar.rec = true;
+#endif
+			wait = np_draw(a, mn, next, shown.lock);
+#ifdef UI_VSCROLL
+			g_npbar.rec = false;
+#endif
 
 			/* Why a stream did not start, here too (plorpos-5eq.13). */
 			toasted = muse_toast_now() != NULL;
@@ -19981,6 +20075,9 @@ static muse_exit muse_now_screen(app *a)
 		}
 	}
 
+#ifdef UI_VSCROLL
+	g_npbar.on = false;
+#endif
 	g_shelf_under = was_under; g_shelf_under_ctx = was_under_ctx;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);

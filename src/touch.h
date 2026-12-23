@@ -16,6 +16,11 @@ void touch_poll(in_state *st);
  * by a screen where the two differ (plorpos-5eq.19). */
 bool touch_long_take(void);
 #ifdef UI_VSCROLL
+/* One finger, where it came down and is, or last was, in layout units: 1 down,
+ * 0 lifted, -1 not to go by (a second one joined, or an edge's swipe). */
+int touch_one(int *x0, int *y0, int *x);
+/* What gave the last ui_hit_take: IN_ACCEPT a tap, IN_Y a long press, IN_X two fingers. */
+in_button touch_id_by(void);
 /* A list's drag (vscroll.h), asked for around its own poll: past the slop the
  * axis is locked, up and down move the list and are no steps. TOUCH_STEPS:
  * a swipe sideways is one step. TOUCH_VALUE: that step is the row's it began

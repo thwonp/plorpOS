@@ -710,6 +710,14 @@ and the Source.
 | **X** | **More** |
 | **B** | the album's tracks, or the list the book came from |
 
+On a touch screen:
+
+- Tap the middle of the cover: pause / play. Its left edge and the space left
+  of it: previous. Its right edge and the space right of it: next.
+- Tap or drag the time bar to seek. It jumps there when you let go.
+- Tap the pause, mode or **More** label at the bottom. Holding a finger still
+  changes the mode too, and a two-finger tap opens **More**.
+
 - The play mode shows beside the track count and is kept across restarts.
   Shuffle starts from your track and reshuffles when it runs out.
 - **Now-Playing Layout**: `Longer Titles` (default; title on up to two lines
