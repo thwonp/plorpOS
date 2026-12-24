@@ -8129,6 +8129,7 @@ static void anim_poweroff(app *a)
 static void power_off(app *a)
 {
 	fprintf(stderr, "power: off\n");
+	vid2_stop();                     /* its place told while there is time */
 	/* Here rather than only on the return path: launch.sh runs its leds_off
 	 * before each restart of the launcher, and a power-off breaks that loop
 	 * instead of going round it, so this is the last chance to darken them. */
@@ -26913,7 +26914,7 @@ static void launch(app *a)
 		bool ds = v->list.count > 0 &&
 		          is_nds_tag(a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)].tag);
 
-		if (ds) plat_bottom_off();
+		if (ds) { vid2_stop(); plat_bottom_off(); }
 	}
 #endif
 	launch_one(a);
@@ -27071,6 +27072,10 @@ static void launch_one(app *a)
 		return;
 	}
 	native |= is_ports(s);   /* run by the launcher too, never the resident */
+
+	/* It needs both screens: a video on the other one ends, its place kept.
+	 * From the switcher in a game too, which does not pass launch(). */
+	if (is_nds_tag(s->tag)) vid2_stop();
 
 	/* Front of the switcher's list, in memory only - the tick writes it.
 	 * Splore is a place, not a game (plorpos-gl5.1). */
@@ -27548,6 +27553,7 @@ static void launch_one(app *a)
 		if (resp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = resp; }
 		if (edgp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = edgp; }   /* after the shelf's: the game's own wins */
 		argv[n] = NULL;
+		vid2_stop();                 /* nothing ticks it in there */
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));
 		if (!a->running) return;
 	}
