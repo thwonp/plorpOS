@@ -703,11 +703,11 @@ static void vid_idle(const app *a)
 /* native_tick's work for a video. Muse is paused by the launch, so the volume
  * keys' holds are the player's volume and nothing of Muse's, unless it was
  * started again over the video. */
-static bool vid_tick(void *ctx);
+static run_sound vid_tick(void *ctx);
 #if defined(PLATFORM_RGDS)
-static void vid_tick_sec(void) { plat_child_quiet(vid_tick(NULL)); }
+static void vid_tick_sec(void) { plat_child_quiet(vid_tick(NULL) != RUN_HEARD); }
 #endif
-static bool vid_tick(void *ctx)
+static run_sound vid_tick(void *ctx)
 {
 	aout_state s = aout_now();
 	const char *out = aout_device(&s);
@@ -731,7 +731,7 @@ static bool vid_tick(void *ctx)
 	vid_report();
 	if (ctx) vid_idle(ctx);
 	vid_tick_all();
-	return musec_playing();
+	return musec_playing() ? RUN_MUSIC : RUN_HEARD;
 }
 
 static run_choice vid_on_menu(void *ctx)

@@ -12,6 +12,34 @@
 
 static bool g_vid2_over;             /* one has ended, and Video's list has its old place */
 
+static const vid_on *vid2_on(void);
+
+/* Muse and the video are not heard together: the one that started last goes on.
+ * Muse is paused as ever; the player pauses when its sound is said to have
+ * nowhere to go (sound_tick, as in the full screen's vid_tick), and a finger on
+ * it then plays it again. */
+static bool g_vid2_yields;           /* to Muse */
+
+static void vid2_sound(void)
+{
+	static bool muse_was, vid_was;
+	bool muse = musec_playing(), vid = vid2_heard();
+	aout_state s;
+	const char *out;
+
+	if (muse && !muse_was) g_vid2_yields = true;
+	if (vid && !vid_was) {
+		g_vid2_yields = false;
+		if (muse) musec_pause();
+	}
+	muse_was = muse;
+	vid_was = vid;
+	if (!vid2_on()) return;
+	s = aout_now();
+	out = aout_device(&s);
+	plat_child_audio(muse && g_vid2_yields ? NULL : out, out);   /* the second: a headset that went */
+}
+
 static bool vid2_player(vid_on *o)
 {
 	char elf[CFG_STR * 2];
@@ -23,6 +51,8 @@ static bool vid2_player(vid_on *o)
 	ses.s.second = true;
 	unlink(VID2_STATUS);
 	if (musec_playing()) musec_pause();
+	g_vid2_yields = false;
+	plat_child_audio_reset();
 	return vr_write(VID2_SESSION, &o->p, &ses.s) && plat_beside_start(argv, child_env, P_ROOT);
 }
 
@@ -65,6 +95,7 @@ static void vid2_tick(void)
 	static int touches;
 	const vid_on *o;
 
+	vid2_sound();
 	if (!vid2_on()) return;
 	vpb_tick(plat_now_ms());
 	if (!(o = vid2_on())) { vid2_gone(); return; }
@@ -80,7 +111,7 @@ __attribute__((unused)) static void vid2_play(const vid_item *it, long start_ms,
 	vpb_play(&OPS, vid_cur(), V.src == VSRC_LOCAL, &VID_LANGS, it, start_ms, sub, plat_now_ms());
 }
 
-__attribute__((unused)) static bool vid2_heard(void)
+static bool vid2_heard(void)
 {
 	return vpb_is() == VPB_ON && vpb_on()->st.state == VPL_PLAYING;
 }

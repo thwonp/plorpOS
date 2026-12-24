@@ -1107,8 +1107,10 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 		}
 #endif
 		if (on_tick && !term_at) {
-			lv_muse = on_tick(ctx);
-			child_quiet(pid, lv_muse);
+			run_sound other = on_tick(ctx);
+
+			lv_muse = other == RUN_MUSIC;
+			child_quiet(pid, other != RUN_HEARD);
 #if defined(PLATFORM_RGDS)
 			/* Before Anbernic's release is read: it opens nothing (plorpos-j9cm). */
 			if (rgds_swap_take()) menu_spent = true;

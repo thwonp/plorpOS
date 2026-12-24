@@ -181,10 +181,12 @@ typedef enum { RUN_CONTINUE, RUN_RESET, RUN_QUIT } run_choice;
  * before returning. */
 typedef run_choice (*run_menu_fn)(void *ctx);
 /* Called about ten times a second while the child runs, for the launcher's
- * own work during the run (Muse's queue). Says whether the child should be
- * silent - Muse is playing - which plat_run applies to its sound stream.
+ * own work during the run (Muse's queue). Says what else is heard, for which
+ * plat_run silences the child: RUN_QUIET for no more than that, RUN_MUSIC while
+ * it is Muse, which plays on with the screen dark and has the volume keys' holds.
  * Must not block: the same loop watches the power button. */
-typedef bool (*run_tick_fn)(void *ctx);
+typedef enum { RUN_HEARD, RUN_QUIET, RUN_MUSIC } run_sound;
+typedef run_sound (*run_tick_fn)(void *ctx);
 
 /* Run a child to completion, watching the power button while it runs - and
  * Menu too when on_menu is given, for a child with no menu a pad can reach
