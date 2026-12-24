@@ -290,7 +290,7 @@ static void files(void)
 	if ((f = fopen(p, "w"))) { fputs("state=pl", f); fclose(f); }
 	OK(!vr_read(p, &st) && st.at_ms == 42, "cut short: as it was");
 	if ((f = fopen(p, "w"))) { fputs("state=paused\nat_ms=950\nlen_ms=1000\nnew=1\nnext=1\nslang=eng\n", f); fclose(f); }
-	OK(vr_read(p, &st) && st.state == VPL_PAUSED && st.at_ms == 950 && st.next && !strcmp(st.slang, "eng"), "read");
+	OK(vr_read(p, &st) && st.state == VPL_PAUSED && st.at_ms == 950 && st.next && !strcmp(st.slang, "eng") && !st.touches && !st.edges && !st.edge, "read");
 	OK(vr_done(&st, 0), "95 %% is done");
 	st.at_ms = 900;
 	OK(!vr_done(&st, 0), "90 %% is not past it");

@@ -91,5 +91,12 @@ void child_restore(pid_t pid, bool show);
  * a pid whatever it asks, because the sound server remembers a mute by
  * program name and a new run can start out muted. */
 void child_quiet(pid_t pid, bool on);
+#if defined(PLATFORM_RGDS)
+/* The window of plat_beside_start's player: sway's rules for it, before it is
+ * there; onto the secondary, over ours (false: not mapped yet); and after it. */
+void rgds_beside_rules(void);
+bool rgds_beside_place(void);
+void rgds_beside_gone(void);
+#endif
 
 #endif

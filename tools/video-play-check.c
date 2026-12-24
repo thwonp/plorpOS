@@ -33,6 +33,10 @@ typedef struct {
 	atomic_bool dry;                   /* nothing comes: buffering */
 	atomic_int pos;                    /* the place, s */
 	atomic_int key;                    /* pressed next, + 1 */
+	atomic_int touch;                  /* SDL's type of a finger's event, 0 none; where, in thousandths */
+	atomic_int tx, ty;
+	atomic_int pads;                   /* times the pad was opened or read */
+	atomic_bool named, full;           /* the window: "plorpOS Video"; asked to be fullscreen */
 	atomic_int ao;                     /* 0 no output yet, 1 "null", 2 "alsa" */
 	atomic_int loads, sent, reloads, start;
 	atomic_int pid;
@@ -181,10 +185,26 @@ const char *SDL_GetError(void) { return ""; }
 SDL_bool SDL_SetHint(const char *k, const char *v) { (void)k; (void)v; return SDL_TRUE; }
 int SDL_GetDesktopDisplayMode(int i, SDL_DisplayMode *m) { (void)i; m->w = 640; m->h = 480; return 0; }
 SDL_Window *SDL_CreateWindow(const char *t, int x, int y, int w, int h, Uint32 f)
-{ (void)t; (void)x; (void)y; (void)w; (void)h; (void)f; return (SDL_Window *)&F; }
+{
+	(void)x; (void)y; (void)w; (void)h;
+	atomic_store(&W->named, !strcmp(t, "plorpOS Video"));
+	atomic_store(&W->full, (f & SDL_WINDOW_FULLSCREEN) != 0);
+	return (SDL_Window *)&F;
+}
 void SDL_DestroyWindow(SDL_Window *w) { (void)w; }
 int SDL_ShowCursor(int on) { (void)on; return 0; }
-int SDL_PollEvent(SDL_Event *e) { (void)e; return 0; }
+int SDL_PollEvent(SDL_Event *e)
+{
+	int t = atomic_exchange(&W->touch, 0);
+
+	if (!t) return 0;
+	memset(e, 0, sizeof *e);
+	e->type = (Uint32)t;
+	e->tfinger.x = atomic_load(&W->tx) / 1000.0f;
+	e->tfinger.y = atomic_load(&W->ty) / 1000.0f;
+	return 1;
+}
+int SDL_GetNumTouchFingers(SDL_TouchID id) { (void)id; return 1; }
 int SDL_GL_SetAttribute(SDL_GLattr a, int v) { (void)a; (void)v; return 0; }
 SDL_GLContext SDL_GL_CreateContext(SDL_Window *w) { (void)w; return (SDL_GLContext)&F; }
 void SDL_GL_DeleteContext(SDL_GLContext g) { (void)g; }
@@ -196,12 +216,13 @@ void SDL_GL_SwapWindow(SDL_Window *w) { (void)w; }
 void *SDL_GL_GetProcAddress(const char *n) { (void)n; return NULL; }
 SDL_bool SDL_GL_ExtensionSupported(const char *n) { (void)n; return SDL_TRUE; }
 
-bool plat_pad_init(void) { return true; }
+bool plat_pad_init(void) { atomic_fetch_add(&W->pads, 1); return true; }
 void plat_input_flush(void) { }
 void plat_pad_poll(in_state *st)
 {
 	int k = atomic_exchange(&W->key, 0);
 
+	atomic_fetch_add(&W->pads, 1);
 	memset(st, 0, sizeof *st);
 	if (k) st->pressed[k - 1] = true;
 }
@@ -526,6 +547,63 @@ static void tracks_chosen(void)
 	g_more = "";
 }
 
+static void finger_at(play *p, int type, int x, int y)
+{
+	atomic_store(&p->w->tx, x);
+	atomic_store(&p->w->ty, y);
+	atomic_store(&p->w->touch, type);
+	usleep(60000);
+}
+
+static void swipe(play *p, int x, int y, int x2, int y2)
+{
+	finger_at(p, SDL_FINGERDOWN, x, y);
+	finger_at(p, SDL_FINGERMOTION, x2, y2);
+	finger_at(p, SDL_FINGERUP, x2, y2);
+	usleep(60000);
+	vr_read(p->st, &p->s);
+}
+
+/* On the RG DS's second screen (plorpos-b94k.47): touch, and never the pad. */
+static void second(void)
+{
+	play p;
+
+	g_more = "second=1\n";
+	begin(&p, 0, 500000, false, true);
+	OK(until(&p, VPL_PLAYING) && atomic_load(&p.w->named) && !p.s.touches && !p.s.edges, "plays, in a window sway knows");
+	press_key(&p, IN_ACCEPT);
+	OK(is(&p, VPL_PLAYING) && !atomic_load(&p.w->pads), "the pad is the game's");
+	swipe(&p, 500, 500, 500, 500);
+	OK(p.s.state == VPL_PAUSED && p.s.touches == 1, "a tap pauses: %d, %d touches", p.s.state, p.s.touches);
+	freeze(&p);
+	thaw(&p, 25000);
+	usleep(200000);
+	OK(!over(&p) && is(&p, VPL_PAUSED), "still paused after a sleep");
+	swipe(&p, 500, 500, 500, 500);
+	OK(until(&p, VPL_PLAYING), "a tap plays");
+	swipe(&p, 200, 500, 700, 500);
+	OK(until(&p, VPL_PLAYING) && atomic_load(&p.w->sent) == 1 && atomic_load(&p.w->pos) == 510, "10 s on: %d", atomic_load(&p.w->pos));
+	swipe(&p, 990, 500, 700, 500);
+	OK(p.s.edges == 1 && p.s.edge == VRE_RIGHT && p.s.state == VPL_PLAYING, "from the right edge: %d, %d", p.s.edges, p.s.edge);
+	swipe(&p, 500, 990, 500, 700);
+	OK(p.s.edges == 2 && p.s.edge == VRE_BOTTOM, "from the bottom");
+	swipe(&p, 500, 10, 500, 900);
+	OK(p.s.edges == 3 && p.s.edge == VRE_TOP && p.s.touches == 6 && !over(&p) && atomic_load(&p.w->sent) == 1, "from the top, and it goes on");
+	swipe(&p, 500, 500, 500, 500);
+	swipe(&p, 500, 300, 500, 800);
+	OK(until_over(&p) && p.s.state == VPL_PAUSED && p.s.at_ms == 510000 && WIFEXITED(p.rc) && !WEXITSTATUS(p.rc), "down leaves, paused too, at %ld", p.s.at_ms);
+	OK(p.s.edges == 3 && p.s.touches == 8, "the last status has them too");
+	end(&p);
+	g_more = "";
+
+	begin(&p, 0, 500000, false, true);
+	OK(until(&p, VPL_PLAYING) && !atomic_load(&p.w->named) && atomic_load(&p.w->full) && atomic_load(&p.w->pads), "anywhere else as before");
+	swipe(&p, 500, 500, 500, 500);
+	OK(p.s.state == VPL_PLAYING && !p.s.touches, "and no touch");
+	end(&p);
+}
+
 /* The number that failed; *n more were run. */
 int play_check(int *n)
 {
@@ -543,6 +621,7 @@ int play_check(int *n)
 	seek_and_sleep(false, true);
 	place();
 	tracks_chosen();
+	second();
 	orphan(false);
 	orphan(true);
 	snprintf(cmd, sizeof cmd, "rm -rf %s", where);

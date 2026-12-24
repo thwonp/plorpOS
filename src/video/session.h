@@ -24,6 +24,8 @@
  *   alang=  slang=      preferred languages, "" none; slang "off": no subtitles
  *   turn=0|1|2          an upright panel: the picture turned left, right (vp_turn)
  *   abswap=0|1          Swap A and B in Menus (../abswap.h)
+ *   second=0|1          on the RG DS's secondary beside the shelf or a game: a
+ *                       window sway places, no pad, touch alone (vp_finger)
  *   status=             where the player writes its own file
  *
  * The player's status file, replaced whole by rename once a second and at
@@ -37,6 +39,9 @@
  *   aud=  sub=          the atrack and strack chosen, from 1; 0 as it was
  *   swap=0|1            left for those: the launcher plays on with them, from at_ms
  *   idle_ms=            paused, and no button for this long
+ *   touches=            second: fingers put down so far
+ *   edges=  edge=top|bottom|right   second: swipes in from an edge, which are the
+ *                       launcher's, so far; and the last one's
  *   gone=0|1            failed: `url` is of no more use, as a conversion's after
  *                       a sleep. The launcher asks for a new one, from at_ms
  *

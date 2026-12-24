@@ -37,6 +37,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -892,6 +893,108 @@ void plat_still_drop(void)
 }
 #endif
 
+#if defined(PLATFORM_RGDS)
+/* ---- a video beside the shelf or a game (platform.h, plorpos-b94k.47) ---- */
+#define BESIDE_KILL_MS 2500        /* the player gives itself 2 s to go */
+
+static struct {
+	pid_t pid;                 /* 0 none */
+	bool placed, over;         /* over: not told yet, `rc` how */
+	int rc;
+	unsigned place_at, start_at;
+	unsigned term_at;          /* when it was told to end, 0 not */
+	char prog[512];
+} bs;
+static char run_prog[512];         /* plat_run's child, while it runs */
+
+pid_t plat_beside_pid(void) { return bs.pid > 0 ? bs.pid : -1; }
+
+bool plat_beside_start(char *const argv[], const char *const envkv[], const char *workdir)
+{
+	char **env;
+	pid_t pid;
+
+	/* The player would go with the thread that forked it. */
+	if ((pid_t)syscall(SYS_gettid) != getpid()) { fprintf(stderr, "beside: not from this thread\n"); return false; }
+	if (bs.pid > 0 || (g_run_pid > 0 && !strcmp(run_prog, argv[0]))) {
+		fprintf(stderr, "beside: a player is on already\n");
+		return false;
+	}
+	if (!(env = child_environ(envkv))) return false;
+	rgds_beside_rules();
+	pid = run_fork(argv, env, workdir);
+	free(env);
+	if (pid <= 0) return false;
+	memset(&bs, 0, sizeof bs);
+	bs.pid = pid;
+	bs.start_at = plat_now_ms();
+	snprintf(bs.prog, sizeof bs.prog, "%s", argv[0]);
+	return true;
+}
+
+/* Gone, or not yet; never waits. */
+static bool beside_reap(void)
+{
+	pid_t pid = bs.pid, r;
+	int st = 0;
+
+	if (pid <= 0) return true;
+	if ((r = waitpid(pid, &st, WNOHANG)) == 0 || (r < 0 && errno == EINTR)) return false;
+	kill(-pid, SIGKILL);       /* anything of it left behind */
+	bs.pid = 0;
+	bs.over = true;
+	bs.rc = r == pid && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+	fprintf(stderr, "beside: over, exit %d%s\n", bs.rc, bs.term_at ? ", as told" : "");
+	rgds_beside_gone();
+	return true;
+}
+
+plat_beside plat_beside_poll(int *rc)
+{
+	unsigned now = plat_now_ms();
+
+	if (beside_reap()) {
+		if (!bs.over) return BESIDE_NONE;
+		bs.over = false;
+		if (rc) *rc = bs.rc;
+		return BESIDE_OVER;
+	}
+	if (bs.term_at) {
+		if ((int)(now - bs.term_at) > BESIDE_KILL_MS) group_kill(bs.pid, SIGKILL);
+		return BESIDE_ON;
+	}
+	/* Until sway has mapped the window: every 100 ms, later once a second. */
+	if (!bs.placed && now - bs.place_at >= (now - bs.start_at < 5000 ? 100 : 1000)) {
+		bs.placed = rgds_beside_place();
+		bs.place_at = plat_now_ms();
+		if (bs.placed) fprintf(stderr, "beside: window up in %u ms\n", bs.place_at - bs.start_at);
+	}
+	return BESIDE_ON;
+}
+
+void plat_beside_stop(bool wait)
+{
+	if (beside_reap()) return;
+	if (!bs.term_at) {
+		group_kill(bs.pid, SIGTERM);
+		group_kill(bs.pid, SIGCONT);   /* a stopped one does not act on it */
+		bs.term_at = plat_now_ms() | 1;
+	}
+	while (wait && !beside_reap()) {
+		int ms = (int)(plat_now_ms() - bs.term_at);
+
+		if (ms > BESIDE_KILL_MS) group_kill(bs.pid, SIGKILL);
+		if (ms > BESIDE_KILL_MS + 1000) break;     /* stuck in the kernel: poll has it */
+		usleep(5000);
+	}
+}
+
+void plat_beside_freeze(bool on)
+{
+	if (bs.pid > 0 && !bs.term_at) group_kill(bs.pid, on ? SIGSTOP : SIGCONT);
+}
+#endif
+
 static pwr_action run_idle;
 void plat_run_idle(pwr_action what) { run_idle = what; }
 
@@ -905,6 +1008,11 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	run_own_menu = own_menu_next;
 	own_menu_next = false;
 	if (!env) return -1;
+#if defined(PLATFORM_RGDS)
+	/* A video over the whole screen: never two players. */
+	if (bs.pid > 0 && !strcmp(bs.prog, argv[0])) plat_beside_stop(true);
+	snprintf(run_prog, sizeof run_prog, "%s", argv[0]);
+#endif
 	run_idle = PWR_NONE;
 	run_power_pressed = false;
 	run_asleep_ms = 0;
