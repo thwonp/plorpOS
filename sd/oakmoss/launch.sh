@@ -168,7 +168,8 @@ LOG=$LOGS_PATH/tortos.log
 # Charging (plorpos-d98.11): whenever the USB port leaves device mode - a DAC
 # plugged in or out, or the USB Debugging write above - the kernel drops the
 # AXP2202's input limit to its 100 mA floor and leaves it there until the
-# charger is plugged in again: less than the board draws, so it drains while it
+# charger is plugged in again. One limit serves both ports, so a charger in the
+# DC port is held to it too: less than the board draws, so it drains while it
 # says Charging. (oakMOSS's patch 137 is the cure in the kernel; this one works
 # on any image.) On power and still at the floor 5 s on, it gets the 2500 mA the
 # driver itself gives a charger. A computer that has claimed the port reads
