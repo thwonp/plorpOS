@@ -158,6 +158,11 @@ int main(void)
 		   "a corner is the bottom's");
 		ok(edge_down(&f, 630, 5, 640, 480, true) && edge_moved(&f, 630, 70) == EDGE_TOP, "or the top's");
 		ok(!edge_down(&f, 5, 240, 640, 480, true), "the left edge is nobody's here");
+		edge_down(&f, 420, 455, 640, 480, false);
+		ok(edge_moved(&f, 424, 450) == EDGE_NONE && edge_tap(&f), "a tap on a tab in the bottom band is one");
+		edge_down(&f, 420, 455, 640, 480, false);
+		edge_moved(&f, 420, 415);
+		ok(!edge_tap(&f), "a swipe that turned back is not");
 	}
 	printf(fails ? "%d FAILED\n" : "vscroll: all as Android's\n", fails);
 	return fails != 0;

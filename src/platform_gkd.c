@@ -487,8 +487,12 @@ static bool edge_watch(const SDL_Event *e)
 {
 	float x = e->tfinger.x * bw, y = e->tfinger.y * bh;
 	int from;
+	static SDL_Event down;
 
-	if (e->type == SDL_FINGERDOWN) return edge_down(&e_f, x, y, bw, bh, b_right && !b_session && !b_queue);
+	if (e->type == SDL_FINGERDOWN) {
+		down = *e;
+		return edge_down(&e_f, x, y, bw, bh, b_right && !b_session && !b_queue);
+	}
 	if (!e_f.from) return false;
 	if ((from = edge_moved(&e_f, x, y)) == EDGE_RIGHT) plat_bottom_edge_give(from);
 	else if (from) {
@@ -496,7 +500,12 @@ static bool edge_watch(const SDL_Event *e)
 		b_edge_brief = false;
 		if (b_session) b_primary_tap = true;   /* ends Muse or the switcher there */
 	}
-	if (e->type == SDL_FINGERUP) e_f.from = EDGE_NONE;
+	if (e->type == SDL_FINGERUP) {
+		/* Put down and lifted there is a tap on what a session shows - a
+		 * list's tabs lie in the bottom band - as it is on the primary. */
+		if (b_session && edge_tap(&e_f)) { touch_event(&down, bw, bh); touch_event(e, bw, bh); }
+		e_f.from = EDGE_NONE;
+	}
 	return true;
 }
 
