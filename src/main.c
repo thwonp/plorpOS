@@ -4724,6 +4724,8 @@ static void cpu_gov_follow(bool game)
 	int want = game ? (int)g_game_gov : musec_playing() ? GOV_POWERSAVE : GOV_ONDEMAND;
 	char path[96];
 
+	if (want == GOV_POWERSAVE && vid2_heard()) want = GOV_ONDEMAND;   /* it decodes in software */
+
 	gpuf_follow(game && g_game_gpu_floor, plat_now_ms());
 	if (want == now) return;
 	now = want;

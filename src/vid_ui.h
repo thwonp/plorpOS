@@ -809,6 +809,8 @@ static void vid_black(app *a, void *ctx)
 	SDL_RenderClear(a->r);
 }
 
+static const char NO_PLAYER[] = "The video player is missing from this card";
+
 /* What any play tells the player, and where that is kept meanwhile. */
 typedef struct { vr_session s; char ca[CFG_STR * 2], ep[300], title[480]; } vid_ses;
 static void vid_ses_make(vid_ses *b, const vid_on *o, const char *status)
@@ -846,9 +848,6 @@ static int vid_run(app *a, bool has_next)
 	ses.s.turn = V.turn;
 	ses.s.abswap = ab_swapped();
 	unlink(VID_STATUS);
-#if defined(PLATFORM_RGDS)
-	vid2_stop();                         /* one player at a time */
-#endif
 	vid_quiet_muse();
 	plat_child_audio_reset();
 	if (!vr_write(VID_SESSION, &VR.p, &ses.s)) return -2;
@@ -963,11 +962,12 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 	int has = -1;
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
-	if (access(elf, X_OK) != 0) { vid_say(a, "The video player is missing from this card"); return; }
+	if (access(elf, X_OK) != 0) { vid_say(a, NO_PLAYER); return; }
 	if (first->heavy && !vid_heavy_ok(a, "Play Anyway")) return;
 	asked = first->heavy;
 #if defined(PLATFORM_RGDS)
 	first = vid2_take(first, &start_ms);
+	vid2_stop();                         /* one player at a time; and before next_ask, which they share */
 #endif
 	vpl_begin(&VR, s, V.src == VSRC_LOCAL, &VID_LANGS, first, start_ms, sub);
 	for (;;) {
@@ -1110,6 +1110,9 @@ static void vid_item_menu(app *a, const vid_item *row)
 	c.u.conv = vid_conv_now();
 	c.u.can_subs = s->subs != NULL;
 	c.u.can_dl = s->dl_add != NULL;
+#if defined(PLATFORM_RGDS)
+	c.u.second = vpb_has(s, &it) ? VM2_STOP : VM2_PLAY;
+#endif
 	c.u.why = it.dl < 0 && s->dl_why ? s->dl_why(&it) : NULL;
 	c.u.can_del = s->del && (V.src == VSRC_LOCAL || it.dl == 1 || it.dl < 0);
 	menu_run(a, &(menu_style){ .accent = VIDEO_ACCENT, .fixed_w = menu_std_width(a) },
@@ -1119,6 +1122,12 @@ static void vid_item_menu(app *a, const vid_item *row)
 	case VMI_RESUME:    vid_play_from(a, &it, it.at_ms, NULL); break;
 	case VMI_START:     vid_play_from(a, &it, 0, NULL); break;
 	case VMI_SUBS:      vid_play_subs(a, &it); break;
+#if defined(PLATFORM_RGDS)
+	case VMI_SECOND:                     /* the same one again: stopped, if it is still on */
+		if (c.u.second == VM2_PLAY) vid2_play(a, &it);
+		else if (vpb_has(s, &it)) vid2_stop();
+		break;
+#endif
 	case VMI_WATCHED:   s->set_watched(&it, !(it.watched && !it.at_ms)); break;
 	case VMI_WATCHLIST:
 		muse_toast(!vmk_set(s->name, &it, VMK_WATCH, !c.u.listed) ? "The card could not be written"

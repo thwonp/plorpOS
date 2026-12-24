@@ -111,14 +111,18 @@ static void vid2_tick(void)
 	}
 }
 
-/* From Video's source as it is now, instead of any that is on. */
-__attribute__((unused)) static void vid2_play(const vid_item *it, long start_ms, const char *sub)
+/* From Video's source as it is now, from its place, instead of any that is on. */
+static void vid2_play(app *a, const vid_item *it)
 {
+	char elf[CFG_STR * 2];
 	static const vpb_ops OPS = { VID2_STATUS, vid2_player, vid2_player_over, vid2_player_stop, vid2_say };
 
+	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
+	if (access(elf, X_OK) != 0) { vid_say(a, NO_PLAYER); return; }
 	vid_settings_load();
 	g_vid2_ran = true;
-	vpb_play(&OPS, vid_cur(), V.src == VSRC_LOCAL, &VID_LANGS, it, start_ms, sub, plat_now_ms());
+	vpb_play(&OPS, vid_cur(), V.src == VSRC_LOCAL, &VID_LANGS, it, it->at_ms, NULL, plat_now_ms());
+	muse_toast("Starting on the second screen");      /* a server takes seconds */
 }
 
 static bool vid2_heard(void)

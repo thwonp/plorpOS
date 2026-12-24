@@ -75,6 +75,16 @@ static void items(void)
 	OK(!strcmp(vm_conv(VCQ_SCREEN, 768), "768p") && !strcmp(vm_conv(VCQ_720, 480), "720p") && !strcmp(vm_conv(VCQ_LOW, 480), "Low Data"),
 	   "the value the Converted Quality row chose");
 	OK(!strcmp(r[0].value, "10:00") && !strcmp(h, "The Office\nS2 E5 - Halloween"), "%s", h);
+	u.second = VM2_PLAY;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[3].label, "Play on Second Screen") && id[3] == VMI_SECOND && id[4] == VMI_WATCHED, "RG DS: %s", labels(r, n));
+	u.second = VM2_STOP;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[3].label, "Stop on Second Screen"), "on there: %s", labels(r, n));
+	u.it = &s;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(n == 1, "never a show: %s", labels(r, n));
+	u.it = &e; u.second = VM2_NONE;
 	e.dl = 2; u.can_del = true;
 	n = vm_item_build(&u, r, id, 16, &h);
 	OK(id[4] == VMI_DL_CANCEL && n == 5 , "coming down: %s", labels(r, n));
