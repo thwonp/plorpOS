@@ -35,11 +35,13 @@ long vp_iso(const char *s);
 /* ---- media ---- */
 
 #define VP_SUBS  40
+#define VP_AUDS  16
 #define VP_MEDIA 6
 
 typedef struct {
 	char id[24];             /* Plex's stream id, Jellyfin's stream index */
 	char label[96], ext[8];  /* ext: as a file, "" when it is not text */
+	char lang[8];            /* "eng", "" unknown */
 	char key[128];           /* Plex: where an external one is fetched */
 	bool external, chosen;   /* a file beside the video; the server's own choice */
 } vp_sub;
@@ -54,6 +56,8 @@ typedef struct {
 	long long size;
 	long dur_ms;
 	vp_sub sub[VP_SUBS]; int nsub;
+	vp_sub aud[VP_AUDS]; int naud;   /* id, label, lang and chosen */
+	char ask_aud[24];        /* set by the core: the one a conversion is to have, "" the server's choice */
 } vp_media;
 
 /* The versions of an item: how many. */

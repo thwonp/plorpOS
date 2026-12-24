@@ -48,6 +48,7 @@ typedef struct {
 	void (*identity)(char *out, size_t n);        /* server and account: its caches' own */
 	coverq_fetch_fn poster_cb;           /* calls vsrv_poster_fetch on this source */
 	bool burns;                          /* any subtitle can be asked for, burned in */
+	bool auds;                           /* and any audio track (vp_media.ask_aud) */
 
 	/* Everything below runs on a worker and answers with the HTTP status, 0
 	 * for no answer. */
@@ -109,9 +110,11 @@ void vsrv_ask(vsrv *v, vid_list_kind k, const char *parent, bool refresh);
 vid_state vsrv_poll(vsrv *v, const vid_item **rows, int *n, unsigned *gen);
 bool vsrv_poster(vsrv *v, const vid_item *it, char *path, size_t n);
 void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub);
+void vsrv_play_as(vsrv *v, const vid_item *it, long start_ms, const vid_track *aud, const vid_track *sub);
 int  vsrv_play_poll(vsrv *v, vid_play *out);
 void vsrv_play_cancel(vsrv *v);
 int  vsrv_subs(vsrv *v, const vid_track **out);
+int  vsrv_auds(vsrv *v, const vid_track **out);
 void vsrv_reported(vsrv *v, const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);
 void vsrv_stopped(vsrv *v, const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done);
 void vsrv_set_watched(vsrv *v, const vid_item *it, bool on);
@@ -138,6 +141,8 @@ void vsrv_tick(vsrv *v);
 	static int s_play_poll(vid_play *o) { return vsrv_play_poll(V, o); } \
 	static void s_play_cancel(void) { vsrv_play_cancel(V); } \
 	static int s_subs(const vid_track **o) { return vsrv_subs(V, o); } \
+	static int s_auds(const vid_track **o) { return vsrv_auds(V, o); } \
+	static void s_play_as(const vid_item *it, long ms, const vid_track *a, const vid_track *u) { vsrv_play_as(V, it, ms, a, u); } \
 	static void s_report(const vid_item *it, const vid_play *p, bool z, long a, long l) { vsrv_reported(V, it, p, z, a, l); } \
 	static void s_stopped(const vid_item *it, const vid_play *p, long a, long l, bool d) { vsrv_stopped(V, it, p, a, l, d); } \
 	static void s_set_watched(const vid_item *it, bool on) { vsrv_set_watched(V, it, on); } \
@@ -155,6 +160,7 @@ void vsrv_tick(vsrv *v);
 	static const vid_src SRC = { \
 		.name = NAME, .ready = s_ready, .why = s_why, .ask = s_ask, .poll = s_poll, .poster = s_poster, \
 		.play_ask = s_play_ask, .play_poll = s_play_poll, .play_cancel = s_play_cancel, .subs = s_subs, \
+		.auds = s_auds, .play_as = s_play_as, \
 		.report = s_report, .stopped = s_stopped, .set_watched = s_set_watched, \
 		.next_ask = s_next_ask, .next_poll = s_next_poll, .end = s_end, .dl_ask = s_dl_ask, .dl_poll = s_dl_poll, .dl_add = s_dl_add, .dl_cancel = s_dl_cancel, .dl_why = s_dl_why, \
 		.del = s_del, .dl_status = s_dl_status, .tick = s_tick, \

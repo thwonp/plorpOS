@@ -17,6 +17,18 @@ static void put(FILE *f, const char *key, const char *v)
 	fputc('\n', f);
 }
 
+static void put_tracks(FILE *f, const char *key, const vid_track *t, int n)
+{
+	char v[140], lang[8];
+
+	for (int i = 0; i < n; i++) {
+		snprintf(lang, sizeof lang, "%s", t[i].lang[0] ? t[i].lang : "-");
+		for (char *p = lang; *p; p++) if (*p == ' ') *p = '-';
+		snprintf(v, sizeof v, "%d %s %s", t[i].on, lang, t[i].label);
+		put(f, key, v);
+	}
+}
+
 bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 {
 	int fd;
@@ -39,6 +51,10 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 	put(f, "slang", s->slang);
 	fprintf(f, "turn=%d\nabswap=%d\n", s->turn, s->abswap);
 	put(f, "status", s->status);
+	fprintf(f, "paused=%d\n", s->paused);
+	put(f, "notice", s->notice);
+	put_tracks(f, "atrack", s->auds, s->naud);
+	put_tracks(f, "strack", s->subs, s->nsub);
 	ok = !ferror(f);
 	if (fclose(f) != 0) ok = false;
 	if (!ok) unlink(path);
@@ -69,6 +85,9 @@ bool vr_read(const char *path, vr_status *out)
 		else if (!strcmp(l, "next"))     st.next = atoi(v) != 0;
 		else if (!strcmp(l, "gone"))     st.gone = atoi(v) != 0;
 		else if (!strcmp(l, "turn"))     st.turn = atoi(v);
+		else if (!strcmp(l, "aud"))      st.aud = atoi(v);
+		else if (!strcmp(l, "sub"))      st.sub = atoi(v);
+		else if (!strcmp(l, "swap"))     st.swap = atoi(v) != 0;
 		else if (!strcmp(l, "idle_ms"))  st.idle_ms = atol(v);
 		else if (!strcmp(l, "why"))      snprintf(st.why, sizeof st.why, "%.159s", v);
 		else if (!strcmp(l, "alang"))    snprintf(st.alang, sizeof st.alang, "%.31s", v);

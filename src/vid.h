@@ -83,7 +83,8 @@ typedef struct {
 	bool sub_on;         /* and show it from the start */
 } vid_play;
 
-typedef struct { char id[48], label[96]; bool on; } vid_track;   /* a subtitle or audio choice */
+/* A subtitle or audio choice. lang: "eng", "" unknown, "off" for no subtitles. */
+typedef struct { char id[48], label[96]; bool on; char lang[8]; } vid_track;
 
 /* An original: VO_HEAVY is over the device's limits, VO_NEVER nothing the
  * player can open, VO_FAILED: why() says it. */
@@ -115,6 +116,15 @@ typedef struct vid_src {
 	 * is, the tracks inside are the player's to choose and are not here.
 	 * Good until the next play_ask. NULL: none (Local). */
 	int  (*subs)(const vid_track **out);
+
+	/* A conversion has the one audio track and the subtitles it was asked for
+	 * with (plorpos-b94k.35). auds: as subs, the audio tracks one can be asked for
+	 * with, none where the server takes no such wish or has one track. play_as:
+	 * play_ask with tracks of these lists, NULL as the server has it. One without
+	 * its id is found by its name, else its language: the choice for the last
+	 * episode. No choice is told to the server as one to keep. Both NULL on Local. */
+	int  (*auds)(const vid_track **out);
+	void (*play_as)(const vid_item *it, long start_ms, const vid_track *aud, const vid_track *sub);
 
 	/* Where it is, each second while it plays; the source paces what it sends. */
 	void (*report)(const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);

@@ -13,6 +13,10 @@ typedef struct {
 	const char *sink, *ca, *alang, *slang, *status;
 	int turn;                          /* vp_turn: 0 upright, 1 left, 2 right */
 	bool abswap;                       /* Swap A and B in Menus */
+	const vid_track *auds, *subs;      /* what a conversion can be asked for with instead */
+	int naud, nsub;
+	bool paused;                       /* it was, when it was left for this one */
+	const char *notice;                /* said over the first picture */
 } vr_session;
 
 /* 0600, and new: a file or link already there is removed, never written
@@ -27,6 +31,8 @@ typedef struct {
 	int turn;
 	long idle_ms;                      /* paused, and no button for this long */
 	char why[160], alang[32], slang[32];
+	int aud, sub;                      /* chosen of auds and subs, from 1; 0: as it was */
+	bool swap;                         /* left to be played on from at_ms with those */
 } vr_status;
 
 /* False (and *out as it was) when there is no whole status there: the player

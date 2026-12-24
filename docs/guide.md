@@ -950,7 +950,7 @@ While a video plays:
 | **Left / Right** | 10 seconds back or on; held, in bigger steps |
 | **L1 / R1** | 5 minutes back or on |
 | **Up / Down** | next / previous chapter; without chapters, 1 minute on or back |
-| **X** | next subtitles, or off (a converted video has the ones it was started with) |
+| **X** | next subtitles, or off |
 | **Y** | next audio track |
 | **MENU** | Audio, Subtitles, Subtitle Delay, Aspect, Rotate (Zero 40), Next Episode, Start Over, Quit |
 | **B** | hides the bar; again, back to the list. The place is kept |
@@ -970,6 +970,11 @@ Plex and Jellyfin can convert a video while it plays.
 |---|---|
 | **Convert Videos** | `When Needed` (default): only what is more than the device plays smoothly. `Always`: every video, for a slow connection. `Never`: the original; one that may stutter asks first. What the player cannot open is still converted |
 | **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download for This Device** uses it too |
+
+A converted video starts again at the same place, after a few seconds, when you
+change its audio or subtitles. Jellyfin offers every track. Plex offers the
+subtitles chosen in Plex, Off, and subtitle files beside the video; its audio is
+the track chosen in Plex. What is chosen on the server never changes.
 
 **Download Original** always takes the file as it is, whatever Convert Videos
 says. One that may stutter asks first; one the player cannot open can only be

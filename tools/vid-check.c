@@ -94,24 +94,27 @@ static void media(void)
 		"{\"id\":1,\"streamType\":1,\"bitDepth\":10,\"frameRate\":23.976,\"colorTrc\":\"smpte2084\"}]}]},"
 		"{\"width\":1920,\"height\":800,\"videoCodec\":\"h264\",\"container\":\"mkv\",\"bitrate\":9000,\"duration\":100,"
 		"\"Part\":[{\"key\":\"/library/parts/2/1/file.mkv\",\"size\":5,\"Stream\":["
-		"{\"id\":2,\"streamType\":1,\"bitDepth\":8,\"frameRate\":23.976},{\"id\":3,\"streamType\":2,\"selected\":true},"
+		"{\"id\":2,\"streamType\":1,\"bitDepth\":8,\"frameRate\":23.976},{\"id\":3,\"streamType\":2,\"languageCode\":\"eng\",\"displayTitle\":\"English\",\"selected\":true},"
 		"{\"id\":4,\"streamType\":3,\"codec\":\"pgs\",\"displayTitle\":\"English\",\"selected\":true},"
 		"{\"id\":5,\"streamType\":3,\"codec\":\"srt\",\"key\":\"/library/streams/5\",\"extendedDisplayTitle\":\"Dansk\"}]}]}]}"), m, VP_MEDIA);
 
 	CHECK(n == 2 && m[0].hdr && m[0].depth == 10 && m[0].size == 7865779769LL, "two versions, HDR");
 	CHECK(m[1].nsub == 2 && m[1].sub[0].chosen && !m[1].sub[0].external && !m[1].sub[0].ext[0], "the disc's own subtitle");
+	CHECK(m[1].naud == 1 && m[1].aud[0].chosen && !strcmp(m[1].aud[0].id, "3") && !strcmp(m[1].aud[0].lang, "eng"), "its sound");
 	CHECK(m[1].sub[1].external && !strcmp(m[1].sub[1].ext, "srt") && !strcmp(m[1].sub[1].key, "/library/streams/5"), "the file beside it");
 	CHECK(vp_pick(m, n, &CAPS, &direct) == 1 && direct, "the version that plays is taken");
 	CHECK(vp_pick(m, 1, &CAPS, &direct) == 0 && !direct, "HDR alone is converted");
 
 	n = vp_jf_media(J("{\"MediaSources\":[{\"Id\":\"v1\",\"Protocol\":\"File\",\"VideoType\":\"VideoFile\",\"Container\":\"mov,mp4,m4a\","
-		"\"Size\":10,\"Bitrate\":4000000,\"RunTimeTicks\":3000000000,\"DefaultSubtitleStreamIndex\":0,\"MediaStreams\":["
+		"\"Size\":10,\"Bitrate\":4000000,\"RunTimeTicks\":3000000000,\"DefaultSubtitleStreamIndex\":0,\"DefaultAudioStreamIndex\":3,\"MediaStreams\":["
+		"{\"Type\":\"Audio\",\"Index\":2,\"Language\":\"eng\",\"DisplayTitle\":\"English\"},{\"Type\":\"Audio\",\"Index\":3,\"Language\":\"spa\"},"
 		"{\"Type\":\"Subtitle\",\"Index\":0,\"Codec\":\"subrip\",\"IsExternal\":true,\"DisplayTitle\":\"Eng\"},"
 		"{\"Type\":\"Video\",\"Index\":1,\"Codec\":\"h264\",\"Width\":1920,\"Height\":1080,\"BitDepth\":8,\"RealFrameRate\":23.976,"
 		"\"VideoRange\":\"SDR\",\"IsInterlaced\":false},{\"Type\":\"Video\",\"Codec\":\"mjpeg\",\"Width\":1,\"Height\":1}]}]}"), m, VP_MEDIA);
 	CHECK(n == 1 && !strcmp(m[0].container, "mov") && !strcmp(m[0].vcodec, "h264") && m[0].kbps == 4000 && m[0].dur_ms == 300000,
 	      "jellyfin: %s %s %d %ld", m[0].container, m[0].vcodec, m[0].kbps, m[0].dur_ms);
 	CHECK(m[0].nsub == 1 && m[0].sub[0].chosen && m[0].sub[0].external, "its subtitle");
+	CHECK(m[0].naud == 2 && !m[0].aud[0].chosen && m[0].aud[1].chosen && !strcmp(m[0].aud[1].id, "3") && !strcmp(m[0].aud[0].lang, "eng"), "its sound");
 	CHECK(vp_direct(&m[0], &CAPS), "plays as it is");
 	{
 		vid_caps_t less = CAPS;

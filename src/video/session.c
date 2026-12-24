@@ -16,6 +16,17 @@ static void copy(char *out, size_t n, const char *v)
 	snprintf(out, n, "%s", v);
 }
 
+static void track_read(vp_track *t, int max, int *n, const char *v)
+{
+	char lang[8];
+	int on, at = 0;
+
+	if (*n >= max || sscanf(v, "%d %7s %n", &on, lang, &at) < 2 || !at) return;
+	t[*n].on = on != 0;
+	copy(t[*n].lang, sizeof t->lang, strcmp(lang, "-") ? lang : "");
+	copy(t[(*n)++].name, sizeof t->name, v + at);
+}
+
 bool vp_session_read(const char *path, vp_session *s)
 {
 	char *line = NULL;
@@ -52,6 +63,10 @@ bool vp_session_read(const char *path, vp_session *s)
 		else if (!strcmp(line, "converted")) s->converted = atoi(v) != 0;
 		else if (!strcmp(line, "sub")) copy(s->sub, sizeof s->sub, v);
 		else if (!strcmp(line, "sub_on")) s->sub_on = atoi(v) != 0;
+		else if (!strcmp(line, "atrack")) track_read(s->atrack, VP_ATRACKS, &s->natrack, v);
+		else if (!strcmp(line, "strack")) track_read(s->strack, VP_STRACKS, &s->nstrack, v);
+		else if (!strcmp(line, "paused")) s->paused = atoi(v) != 0;
+		else if (!strcmp(line, "notice")) copy(s->notice, sizeof s->notice, v);
 		else if (!strcmp(line, "has_next")) s->has_next = atoi(v) != 0;
 	}
 	if (line) explicit_bzero(line, cap);
@@ -74,9 +89,10 @@ bool vp_status_write(const char *path, const vp_status *s)
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)) < 0) return false;
 	if (!(f = fdopen(fd, "w"))) { close(fd); return false; }
-	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\n",
+	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\naud=%d\nsub=%d\nswap=%d\n",
 	        names[s->state], s->at_ms, s->len_ms, s->why ? s->why : "", s->next,
-	        s->alang, s->slang, s->gone, s->turn, s->idle_ms);
+	        s->alang, s->slang, s->gone, s->turn, s->idle_ms,
+	        s->aud, s->sub, s->swap);
 	if (fclose(f) != 0) return false;
 	return rename(tmp, path) == 0;
 }

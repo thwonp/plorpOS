@@ -510,6 +510,7 @@ static void muse_refresh(app *a);
 #define vid_open(a) ((void)(a))
 #define vid_textures_forget() ((void)0)
 #define VID_UNDER NULL
+#define vid_swaps(a) ((void)(a), false)
 #else
 #define HAVE_VIDEO 1
 static bool is_video(const system_cfg *s);
@@ -517,6 +518,7 @@ static void vid_tick_all(void);
 static void vid_draw(app *a, void *ctx);
 #define VID_UNDER vid_draw       /* g_shelf_under while Video is up */
 static void vid_open(app *a);
+static bool vid_swaps(const app *a);     /* the player was left for other tracks, and comes again */
 static void vid_poster_done(app *a, int serial, SDL_Surface *surf);
 static void vid_textures_forget(void);
 #endif
@@ -26079,7 +26081,7 @@ static bool g_still_up;
 static bool still_wanted(const app *a)
 {
 	return a->running && !want_quit && !plat_run_power_pressed() && !a->to_splore &&
-	       !g_switch_tag[0] && !g_sw_shelf && !g_go_switcher && access(TORTOS_POWEROFF_FLAG, F_OK) != 0;
+	       !g_switch_tag[0] && !g_sw_shelf && !g_go_switcher && !vid_swaps(a) && access(TORTOS_POWEROFF_FLAG, F_OK) != 0;
 }
 
 /* The art the still shows, in before the first real frame, or the list would

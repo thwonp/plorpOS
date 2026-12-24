@@ -13,6 +13,11 @@
 
 /* ---- session.c ---- */
 
+/* A track the server can convert with (session.h). */
+typedef struct { bool on; char lang[8], name[80]; } vp_track;
+#define VP_ATRACKS 16
+#define VP_STRACKS 41
+
 typedef struct {
 	char url[4096];              /* secret: never logged, shown or passed on */
 	char proxy[160], title[256], subtitle[256];
@@ -21,7 +26,10 @@ typedef struct {
 	int turn;                    /* vp_turn */
 	bool abswap;                 /* Swap A and B in Menus */
 	char sub[300];               /* a subtitle file to go with it */
-	bool converted, has_next, sub_on;
+	bool converted, has_next, sub_on, paused;
+	char notice[80];
+	vp_track atrack[VP_ATRACKS], strack[VP_STRACKS];
+	int natrack, nstrack;
 } vp_session;
 
 /* Reads the file and unlinks it, whether or not it was any good. */
@@ -46,6 +54,8 @@ typedef struct {
 	bool gone;                   /* failed: the server no longer has what `url` names */
 	int turn;
 	long idle_ms;                /* paused, and no button for this long */
+	int aud, sub;                /* the atrack and strack chosen, from 1; 0 as it was */
+	bool swap;                   /* left for them */
 } vp_status;
 
 bool vp_status_write(const char *path, const vp_status *s);

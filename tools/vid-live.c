@@ -7,9 +7,9 @@
  *   vid-live <plex|jellyfin> <card folder> <command> ...
  *     list <continue|movies|shows|seasons|episodes|downloads> [parent id]
  *     poster <list> [parent]            the first few rows' posters
- *     play <id> <kind> <start s> [sub id | none]   leaves it running: url in
+ *     play <id> <kind> <start s> [sub id | none | -] [audio id]   leaves it running: url in
  *                                        $VID_URL (0600), then waits for a line
- *     watch <id> <kind> <from s> <to s> <len s> <step s>   plays that, reported, stopped
+ *     watch <id> <kind> <from s> <to s> <len s> <step s> [wait s] [sub id] [audio id]   plays that, reported, stopped
  *     mark <id> <kind> <on|off>
  *     next <id>
  *     dl <id> <kind> <orig|conv> <seconds, 0 to the end>
@@ -73,18 +73,24 @@ static int list(const char *k, const char *parent, bool refresh, const vid_item 
 	return n;
 }
 
+static const char *g_aud;
 static int play(const vid_item *it, long ms, const char *sub, vid_play *p)
 {
+	vid_track wa = { 0 }, ws = { 0 };
 	int st, i, n;
 	const vid_track *t;
 
 	t0 = msrv_now_ms();
-	S->play_ask(it, ms, sub);
+	if (g_aud) snprintf(wa.id, sizeof wa.id, "%s", g_aud);
+	if (sub) snprintf(ws.id, sizeof ws.id, "%s", sub);
+	S->play_as(it, ms, g_aud ? &wa : NULL, sub ? &ws : NULL);
 	while (!(st = S->play_poll(p))) usleep(5000);
 	printf("play %d at %.2f s: converted %d session %d start %ld len %ld sub '%s' on %d why: %s\n", st, since(),
 	       p->converted, p->session[0] != 0, p->start_ms, p->dur_ms, st == 1 ? p->sub : "", p->sub_on, S->why());
 	n = st == 1 ? S->subs(&t) : 0;
 	for (i = 0; i < n; i++) printf("  sub %s%s%s\n", t[i].id[0] ? t[i].id : "-", t[i].on ? " on " : " ", T(t[i].label));
+	n = st == 1 ? S->auds(&t) : 0;
+	for (i = 0; i < n; i++) printf("  aud %s%s%s %s\n", t[i].id, t[i].on ? " on " : " ", t[i].lang, T(t[i].label));
 	fflush(stdout);
 	return st;
 }
@@ -141,6 +147,8 @@ int main(int argc, char **argv)
 		vid_item it = item(a[0], a[1]);
 		vid_play p = { 0 };
 
+		g_aud = a[4];
+		if (a[3] && !strcmp(a[3], "-")) a[3] = NULL;
 		if (play(&it, atol(a[2]) * 1000, a[3] ? strcmp(a[3], "none") ? a[3] : "" : NULL, &p) == 1) {
 			const char *f = getenv("VID_URL");
 			int fd = f ? open(f, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
@@ -158,7 +166,8 @@ int main(int argc, char **argv)
 		vid_play p = { 0 };
 		double from = atof(a[2]), to = atof(a[3]), len = atof(a[4]), step = atof(a[5]), at;
 
-		if (play(&it, (long)(from * 1000), "", &p) != 1) return 1;
+		g_aud = argc > 12 ? argv[12] : NULL;
+		if (play(&it, (long)(from * 1000), a[6] && a[7] ? a[7] : "", &p) != 1) return 1;
 		for (at = from; at < to; at += step) { S->report(&it, &p, false, (long)(at * 1000), (long)(len * 1000)); run(1); }
 		S->report(&it, &p, true, (long)(at * 1000), (long)(len * 1000));
 		run(1);

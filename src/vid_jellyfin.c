@@ -180,11 +180,12 @@ static bool sub(const char *id, const vp_media *m, const vp_sub *u, char *url, s
 static bool slow(void) { return false; }
 
 /* Every subtitle burned in, by its index; MediaSourceId always, or the server
- * uses the first track whatever was asked. */
+ * uses the first track whatever was asked. Asked for here a track is not kept:
+ * the server saves the ones that a report names, so ours name none. */
 static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub,
                      vsrv_sess *s, char *url, size_t n, char *why, size_t wn)
 {
-	char path[160], body[2000], base[256], err[48], *turl = NULL, *b = NULL;
+	char path[160], body[2000], base[256], err[48], aud[48] = "", *turl = NULL, *b = NULL;
 	long bps = c->kbps * 1000L;
 	int code = -1;
 	size_t len;
@@ -192,8 +193,9 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 
 	(void)mi;
 	snprintf(path, sizeof path, "/Items/%s/PlaybackInfo?userId=%s", id, jellyfin_user_id());
+	if (m->ask_aud[0]) snprintf(aud, sizeof aud, "\"AudioStreamIndex\":%d,", atoi(m->ask_aud));
 	snprintf(body, sizeof body,
-	         "{\"UserId\":\"%s\",\"MediaSourceId\":\"%s\",\"MaxStreamingBitrate\":%ld,"
+	         "{\"UserId\":\"%s\",\"MediaSourceId\":\"%s\",\"MaxStreamingBitrate\":%ld,%s"
 	         "\"SubtitleStreamIndex\":%d,\"EnableDirectPlay\":false,\"EnableDirectStream\":false,"
 	         "\"AllowVideoStreamCopy\":false,\"AllowAudioStreamCopy\":false,"
 	         "\"DeviceProfile\":{\"MaxStreamingBitrate\":%ld,\"DirectPlayProfiles\":[],"
@@ -207,7 +209,7 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 	         "{\"Format\":\"ass\",\"Method\":\"Encode\"},{\"Format\":\"ssa\",\"Method\":\"Encode\"},"
 	         "{\"Format\":\"vtt\",\"Method\":\"Encode\"},{\"Format\":\"pgssub\",\"Method\":\"Encode\"},"
 	         "{\"Format\":\"dvdsub\",\"Method\":\"Encode\"}]}}",
-	         jellyfin_user_id(), m->id, bps, sub && sub[0] ? atoi(sub) : -1, bps, c->w, c->h, vp_level(c->w, c->h));
+	         jellyfin_user_id(), m->id, bps, aud, sub && sub[0] ? atoi(sub) : -1, bps, c->w, c->h, vp_level(c->w, c->h));
 	code = jellyfin_call("POST", path, body, &b, &len, 30);
 	if (code != 200) goto out;
 	code = -1;
@@ -339,7 +341,7 @@ static bool poster_cb(const char *thumb, const char *base) { return vsrv_poster_
 
 static const vsrv_ops OPS = {
 	.name = "Jellyfin", .tag = "jellyfin", .dir = "jellyfin", .muse = jellyfin_src, .ready = jellyfin_has_server,
-	.identity = identity, .poster_cb = poster_cb, .burns = true, .page = page, .item = item, .poster = poster,
+	.identity = identity, .poster_cb = poster_cb, .burns = true, .auds = true, .page = page, .item = item, .poster = poster,
 	.direct = direct, .file = file, .slow = slow, .open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr,
 	.no_answer = jellyfin_no_answer, .downloads = downloads, .report = report, .watched = watched, .late = late,
 	.next = next,

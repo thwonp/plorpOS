@@ -73,10 +73,11 @@ typedef struct vjob {
 	int kind;
 	unsigned seq;
 	unsigned long long srv;        /* where `id` is from */
-	char id[64], sid[64], src[64], sub[48];
+	char id[64], sid[64], src[64];
+	vid_track aud, sub;            /* VJ_PLAY: wanted, with has_aud, has_sub */
 	dl_t *d;                       /* VJ_ERASE: its record */
 	unsigned long long key;        /* VJ_PART */
-	bool has_sub, conv, on, first, left;   /* left: from where it was left, not from `at` */
+	bool has_aud, has_sub, conv, on, first, left;   /* left: from where it was left, not from `at` */
 	int  what;
 	long at, len, when;
 	struct vjob *next;
@@ -117,6 +118,7 @@ struct vsrv {
 	vid_play pout;
 	vsrv_sess cur;
 	vid_track tracks[VP_SUBS + 1]; int ntracks;
+	vid_track auds[VP_AUDS]; int nauds;
 	unsigned place_ms;             /* a file on the card, waiting since then for the server's place; 0 not */
 	volatile int play_off;         /* the play being opened is not wanted any more */
 	bool playing_conv;             /* a conversion is being watched: downloads' wait */
@@ -1177,6 +1179,43 @@ static const vp_sub *sub_pick(vsrv *v, const vp_media *m, const char *want, bool
 	return NULL;
 }
 
+/* It can be asked for: as a file, or in the picture. */
+static bool sub_offered(vsrv *v, const vp_sub *u, bool direct)
+{
+	return (u->external && u->ext[0]) || (!direct && (v->o->burns || u->chosen));
+}
+
+/* The one of `u` that `w` means: by its id, else its name, else its language.
+ * Among the subtitles only one that can be had. NULL: none is like it. */
+static const vp_sub *track_like(vsrv *v, const vp_sub *u, int n, const vid_track *w, bool subs, bool direct)
+{
+	for (int by = 0; by < 3; by++) {
+		const char *want = by == 0 ? w->id : by == 1 ? w->label : w->lang;
+
+		for (int i = 0; want[0] && i < n; i++)
+			if (!strcmp(by == 0 ? u[i].id : by == 1 ? u[i].label : u[i].lang, want) &&
+			    (!subs || sub_offered(v, &u[i], direct))) return &u[i];
+	}
+	return NULL;
+}
+
+/* The audio tracks a conversion could be asked for with. */
+static int aud_tracks(vsrv *v, const vp_media *m, bool direct, vid_track *t)
+{
+	int i, on = 0;
+
+	if (direct || !v->o->auds || m->naud < 2) return 0;
+	for (i = 0; i < m->naud; i++) if (m->ask_aud[0] ? !strcmp(m->aud[i].id, m->ask_aud) : m->aud[i].chosen) on = i;
+	for (i = 0; i < m->naud; i++) {
+		snprintf(t[i].id, sizeof t[i].id, "%s", m->aud[i].id);
+		if (m->aud[i].label[0]) snprintf(t[i].label, sizeof t[i].label, "%s", m->aud[i].label);
+		else snprintf(t[i].label, sizeof t[i].label, "Track %d", i + 1);
+		snprintf(t[i].lang, sizeof t[i].lang, "%s", m->aud[i].lang);
+		t[i].on = i == on;
+	}
+	return m->naud;
+}
+
 /* The subtitles that could be asked for instead, as the user picks them. */
 static int sub_tracks(vsrv *v, const vp_media *m, const vp_sub *on, bool direct, vid_track *t)
 {
@@ -1184,14 +1223,15 @@ static int sub_tracks(vsrv *v, const vp_media *m, const vp_sub *on, bool direct,
 
 	memset(&t[0], 0, sizeof t[0]);
 	snprintf(t[0].label, sizeof t[0].label, "Off");
+	snprintf(t[0].lang, sizeof t[0].lang, "off");
 	t[0].on = !on;
 	for (i = 0; i < m->nsub; i++) {
 		const vp_sub *u = &m->sub[i];
-		bool loose = u->external && u->ext[0];
 
-		if (!(loose || (!direct && (v->o->burns || u->chosen)))) continue;
+		if (!sub_offered(v, u, direct)) continue;
 		snprintf(t[n].id, sizeof t[n].id, "%s", u->id);
 		snprintf(t[n].label, sizeof t[n].label, "%s", u->label[0] ? u->label : "Subtitles");
+		snprintf(t[n].lang, sizeof t[n].lang, "%s", u->lang);
 		t[n++].on = u == on;
 	}
 	return n > 1 ? n : 0;
@@ -1239,12 +1279,13 @@ static void do_play(vsrv *v, vjob *j)
 	vid_item *it = malloc(sizeof *it);
 	vid_play p = { 0 };
 	vsrv_sess s = { 0 };
-	vid_track *t = calloc(VP_SUBS + 1, sizeof *t);
+	vid_track *t = calloc(VP_SUBS + 1 + VP_AUDS, sizeof *t);     /* the subtitles, then the audio */
 	const vp_sub *u = NULL, *beside = NULL;
+	const char *want = NULL;
 	char show[320], why[160] = "", url[1200];
 	const char *px;
 	vid_caps_t c;
-	int code = -1, nm = 0, mi, i, nt = 0;
+	int code = -1, nm = 0, mi, i, nt = 0, na = 0;
 	bool direct = false, file = false, wanted, left;
 
 	LOCK();
@@ -1263,8 +1304,19 @@ static void do_play(vsrv *v, vjob *j)
 		if (!direct) mi = 0;
 	} else mi = vp_pick(m, nm, &c, &direct);
 	if (v->o->slow()) direct = false;
-	u = sub_pick(v, &m[mi], j->has_sub ? j->sub : NULL, direct, &file);
+	if (j->has_sub) {
+		u = track_like(v, m[mi].sub, m[mi].nsub, &j->sub, true, direct);
+		if (u) want = u->id;
+		else if (!strcmp(j->sub.lang, "off") || !(j->sub.label[0] || j->sub.lang[0])) want = "";
+	}
+	u = sub_pick(v, &m[mi], want, direct, &file);
 	nt = sub_tracks(v, &m[mi], u, direct, t);
+	if (j->has_aud && v->o->auds) {
+		const vp_sub *w = track_like(v, m[mi].aud, m[mi].naud, &j->aud, false, direct);
+
+		if (w) snprintf(m[mi].ask_aud, sizeof m[mi].ask_aud, "%s", w->id);
+	}
+	na = aud_tracks(v, &m[mi], direct, t + VP_SUBS + 1);
 	if (file) beside = u;
 	if (direct && !beside)                       /* offered in the player's own menu */
 		for (i = 0; i < m[mi].nsub && !beside; i++)
@@ -1304,6 +1356,8 @@ out:
 			v->cur = s;
 			memcpy(v->tracks, t, sizeof *t * (VP_SUBS + 1));
 			v->ntracks = nt;
+			memcpy(v->auds, t + VP_SUBS + 1, sizeof *t * VP_AUDS);
+			v->nauds = na;
 			v->playing_conv = !direct;
 			v->pst = 1;
 		} else {
@@ -1338,6 +1392,14 @@ static void do_place(vsrv *v, vjob *j)
 
 void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub)
 {
+	vid_track t = { 0 };
+
+	if (sub) snprintf(t.id, sizeof t.id, "%s", sub);
+	vsrv_play_as(v, it, start_ms, NULL, sub ? &t : NULL);
+}
+
+void vsrv_play_as(vsrv *v, const vid_item *it, long start_ms, const vid_track *aud, const vid_track *sub)
+{
 	unsigned long long srv = srv_of(v, it);
 	bool cur = srv == scope(v), left = start_ms == it->at_ms, gone = false;
 	bool ask = left && cur && v->o->ready() && !offline(v) && net_online();
@@ -1349,7 +1411,7 @@ void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub)
 	LOCK();
 	v->why[0] = '\0';
 	v->pst = 0;
-	v->ntracks = 0;
+	v->ntracks = v->nauds = 0;
 	if ((d = dl_find(v, srv, it->id)) && d->st == 'D') {
 		if (ours(v, d, path, sizeof path)) {
 			memset(&v->pout, 0, sizeof v->pout);
@@ -1379,7 +1441,8 @@ void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub)
 	j->seq = v->pseq;
 	j->at = start_ms > 0 ? start_ms : 0;
 	j->left = left;
-	if (sub) { j->has_sub = true; snprintf(j->sub, sizeof j->sub, "%s", sub); }
+	if ((j->has_aud = aud != NULL)) j->aud = *aud;
+	if ((j->has_sub = sub != NULL)) j->sub = *sub;
 	push(v, j);
 }
 
@@ -1398,6 +1461,12 @@ int vsrv_subs(vsrv *v, const vid_track **out)
 {
 	*out = v->tracks;
 	return v->pst == 1 ? v->ntracks : 0;
+}
+
+int vsrv_auds(vsrv *v, const vid_track **out)
+{
+	*out = v->auds;
+	return v->pst == 1 ? v->nauds : 0;
 }
 
 /* The play is over or was never wanted: its number moves on, so a late answer

@@ -12,7 +12,11 @@
  *
  *   url=  proxy=  title=  subtitle=  (second line: "S2 E5 - Name")
  *   start_ms=  (seek to it, on the item's own timeline)  dur_ms=  (0 unknown)
- *   converted=0|1       one audio track, subtitles in the picture: no track menu
+ *   converted=0|1       one audio track, subtitles in the picture
+ *   atrack=  strack=    "<0|1 this one is on> <language, - unknown> <name>", a line
+ *                       for each track the server can convert with instead
+ *   paused=0|1          to be shown paused
+ *   notice=             a few words to show over the first picture
  *   has_next=0|1        the menu offers Next Episode
  *   sub=  sub_on=0|1    a subtitle file to load beside it, and to show at once
  *   sink=               ALSA device, "" the default
@@ -30,6 +34,8 @@
  *   why=                failed: one short sentence, no address in it
  *   next=0|1            left through Next Episode
  *   alang=  slang=  turn=   as last chosen, to be kept
+ *   aud=  sub=          the atrack and strack chosen, from 1; 0 as it was
+ *   swap=0|1            left for those: the launcher plays on with them, from at_ms
  *   idle_ms=            paused, and no button for this long
  *   gone=0|1            failed: `url` is of no more use, as a conversion's after
  *                       a sleep. The launcher asks for a new one, from at_ms

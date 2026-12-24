@@ -31,7 +31,9 @@ static void session(void)
 	static vid_play p = { .proxy = "http://127.0.0.1:1055", .sub = "/mnt/x/Film = 1.srt", .sub_on = true,
 	                      .start_ms = 61500, .dur_ms = 7200000, .converted = true };
 	vr_session v = { .title = "A=B\nurl=http://evil", .subtitle = NULL, .has_next = true, .sink = "",
-	                 .ca = "/c.pem", .alang = "en", .slang = "off", .status = "/tmp/st", .turn = 2, .abswap = true };
+	                 .ca = "/c.pem", .alang = "en", .slang = "off", .status = "/tmp/st", .turn = 2, .abswap = true,
+	                 .auds = (vid_track[]){ { .id = "2", .label = "English (AAC)", .lang = "eng" }, { .id = "3", .label = "Track\n2", .on = true } },
+	                 .naud = 2, .paused = true, .notice = "a b" };
 	static vp_session s;
 	static char big[6000];
 
@@ -45,6 +47,9 @@ static void session(void)
 	OK(s.start_ms == 61500 && s.dur_ms == 7200000 && s.converted && s.has_next, "numbers");
 	OK(!s.subtitle[0] && !s.sink[0] && !strcmp(s.ca, "/c.pem") && !strcmp(s.alang, "en") &&
 	   !strcmp(s.slang, "off") && !strcmp(s.status, "/tmp/st") && s.turn == VP_RIGHT && s.abswap, "the rest");
+
+	OK(s.natrack == 2 && !s.nstrack && !s.atrack[0].on && !strcmp(s.atrack[0].lang, "eng") && !strcmp(s.atrack[0].name, "English (AAC)") &&
+	   s.atrack[1].on && !s.atrack[1].lang[0] && !strcmp(s.atrack[1].name, "Track 2") && s.paused && !strcmp(s.notice, "a b"), "the tracks");
 
 	put("title=x\nstart_ms=-5\n");
 	OK(!vp_session_read(path, &s) && s.start_ms == 0, "no url, but taken");
@@ -66,12 +71,12 @@ static void status(void)
 	struct stat sb;
 
 	for (size_t i = 0; i < sizeof st / sizeof *st; i++) {
-		vp_status w = { st[i].a, 1234, 99999, vp_err_text(VP_E_CERT), true, "jpn", "off", i % 2, VP_LEFT, 61000 };
+		vp_status w = { st[i].a, 1234, 99999, vp_err_text(VP_E_CERT), true, "jpn", "off", i % 2, VP_LEFT, 61000, 2, 3, i % 2 };
 		vr_status r = { 0 };
 
 		OK(vp_status_write(path, &w) && vr_read(path, &r), "status %zu", i);
 		OK(r.state == st[i].b && r.at_ms == 1234 && r.len_ms == 99999 && r.next && r.gone == w.gone &&
-		   !strcmp(r.why, w.why) && !strcmp(r.alang, "jpn") && !strcmp(r.slang, "off") && r.turn == VP_LEFT && r.idle_ms == 61000, "status %zu read back", i);
+		   !strcmp(r.why, w.why) && !strcmp(r.alang, "jpn") && !strcmp(r.slang, "off") && r.turn == VP_LEFT && r.idle_ms == 61000 && r.aud == 2 && r.sub == 3 && r.swap == w.swap, "status %zu read back", i);
 	}
 	OK(stat(path, &sb) == 0 && (sb.st_mode & 0777) == 0600, "status mode");
 	OK(!vp_status_write("", &(vp_status){ 0 }), "no status path");

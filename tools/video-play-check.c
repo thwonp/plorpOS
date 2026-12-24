@@ -209,6 +209,7 @@ void plat_pad_poll(in_state *st)
 /* ---- a play ---- */
 
 static char where[] = "/tmp/video-play-XXXXXX";
+static const char *g_more = "";           /* lines more for the session */
 
 static void begin(play *p, int n, long start_ms, bool converted, bool serve)
 {
@@ -226,7 +227,7 @@ static void begin(play *p, int n, long start_ms, bool converted, bool serve)
 	snprintf(p->st, sizeof p->st, "%s/%d.st", where, n);
 	snprintf(p->sound, sizeof p->sound, "%s/%d.snd", where, n);
 	if (!(f = fopen(ses_path, "w"))) { perror(ses_path); exit(1); }
-	fprintf(f, "url=http://localhost/x\nstart_ms=%ld\ndur_ms=7200000\nconverted=%d\nstatus=%s\n", start_ms, converted, p->st);
+	fprintf(f, "url=http://localhost/x\nstart_ms=%ld\ndur_ms=7200000\nconverted=%d\nstatus=%s\n%s", start_ms, converted, p->st, g_more);
 	fclose(f);
 	fflush(stdout);
 	if ((p->pid = fork()) == 0) {
@@ -469,6 +470,62 @@ static void orphan(bool frozen)
 	munmap(child, sizeof *child);
 }
 
+/* A conversion's tracks (plorpos-b94k.35): chosen in the menu or with X and Y,
+ * and taken once, when the menu closes or the presses stop. */
+static void tracks_chosen(void)
+{
+	static const char list[] = "atrack=1 eng English\natrack=0 spa Spanish\natrack=0 jpn Japanese\n"
+	                           "strack=1 off Off\nstrack=0 eng English\nstrack=0 spa Spanish\n";
+	static const in_button menu[] = { IN_MENU, IN_DOWN, IN_RIGHT, IN_RIGHT, IN_DOWN, IN_LEFT };   /* Japanese; Spanish */
+	static const in_button none[] = { IN_MENU, IN_DOWN, IN_RIGHT, IN_LEFT, IN_BACK };
+	play p;
+
+	g_more = list;
+	begin(&p, 0, 500000, true, true);
+	OK(until(&p, VPL_PLAYING) && !p.s.aud && !p.s.sub, "as asked for");
+	for (size_t i = 0; i < sizeof menu / sizeof *menu; i++) press_key(&p, menu[i]);
+	pass(&p, 5000);
+	OK(!over(&p), "not while the menu is open");
+	press_key(&p, IN_BACK);
+	OK(until_over(&p) && p.s.swap && p.s.aud == 3 && p.s.sub == 3 && p.s.state == VPL_PLAYING && p.s.at_ms == 500000,
+	   "menu closed: %d %d %d at %ld", p.s.swap, p.s.aud, p.s.sub, p.s.at_ms);
+	end(&p);
+
+	begin(&p, 0, 500000, true, true);
+	until(&p, VPL_PLAYING);
+	for (size_t i = 0; i < sizeof none / sizeof *none; i++) press_key(&p, none[i]);
+	pass(&p, 5000);
+	OK(!over(&p) && until(&p, VPL_PLAYING), "back to the one it had: nothing to ask for");
+	press_key(&p, IN_X);
+	pass(&p, 1000);
+	press_key(&p, IN_X);
+	pass(&p, 1000);
+	OK(!over(&p), "X again: still choosing");
+	pass(&p, 1000);
+	OK(until_over(&p) && p.s.swap && !p.s.aud && p.s.sub == 3, "X, and a rest: %d %d", p.s.swap, p.s.sub);
+	end(&p);
+
+	g_more = "atrack=1 eng English\natrack=0 spa Spanish\npaused=1\nnotice=x\n";
+	begin(&p, 0, 500000, true, true);
+	OK(until(&p, VPL_PAUSED), "shown paused");
+	press_key(&p, IN_Y);
+	freeze(&p);
+	thaw(&p, 25000);
+	usleep(200000);
+	OK(!over(&p), "chosen, then slept: not yet");
+	press_key(&p, IN_ACCEPT);
+	OK(until_over(&p) && p.s.swap && p.s.aud == 2 && p.s.state == VPL_PLAYING, "played on: taken");
+	end(&p);
+
+	begin(&p, 0, 500000, false, true);        /* an original's are its own */
+	until(&p, VPL_PAUSED);
+	press_key(&p, IN_Y);
+	pass(&p, 5000);
+	OK(!over(&p), "an original is not asked for again");
+	end(&p);
+	g_more = "";
+}
+
 /* The number that failed; *n more were run. */
 int play_check(int *n)
 {
@@ -485,6 +542,7 @@ int play_check(int *n)
 	seek_and_sleep(false, false);
 	seek_and_sleep(false, true);
 	place();
+	tracks_chosen();
 	orphan(false);
 	orphan(true);
 	snprintf(cmd, sizeof cmd, "rm -rf %s", where);

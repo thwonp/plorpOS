@@ -42,6 +42,7 @@
 
 #define OSD_MS      3000
 #define TOAST_MS    2000
+#define REST_MS     1500       /* X and Y: no other press for this long takes the track */
 #define GIVE_UP_MS  30000      /* to load, or to come back after a drop */
 #define STALE_MS    20000      /* asleep this long: the server's connection is not trusted */
 #define QUIET_SEEK_MS 5000     /* a conversion that sends nothing: see quiet() */
@@ -130,6 +131,9 @@ static struct {
 
 	char alang[64], slang[64];     /* as last chosen */
 	bool sub_file;                 /* the session's own subtitle file is the one shown */
+	int srv_on[2], srv_want[2];    /* of the server's audio and subtitles: played, and chosen */
+	long long t_take;              /* X or Y chose one: taken then */
+	bool swap;                     /* left for another conversion, with those */
 	bool next;
 	bool over;                     /* the last status is written */
 	char what[64];                 /* "h264 1280x720", and frames dropped, for the log */
@@ -172,9 +176,28 @@ static void show_bar(void) { c.bar_until = ms_now() + OSD_MS; }
 /* A paused picture keeps its bar until B takes it away. */
 static bool bar_shown(void) { return c.bar_until > ms_now() || (c.paused && c.bar_until); }
 
+/* The server's tracks (session.h), in place of the file's own: a conversion has
+ * only the ones it was asked for with. */
+static bool served(bool sub) { return ses.converted && (sub ? ses.nstrack : ses.natrack) > 1; }
+
+static int served_first(bool sub)
+{
+	const vp_track *t = sub ? ses.strack : ses.atrack;
+	int n = sub ? ses.nstrack : ses.natrack;
+
+	for (int i = 0; i < n; i++) if (t[i].on) return i;
+	return 0;
+}
+
+static int served_new(bool sub)
+{
+	return served(sub) && c.srv_want[sub] != served_first(sub) ? c.srv_want[sub] + 1 : 0;
+}
+
 static void finish(vp_state s, vp_err why)
 {
-	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "", false, atomic_load(&turn), 0 };
+	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "", false, atomic_load(&turn), 0,
+	                 served_new(false), served_new(true), c.swap };
 
 	if (c.over) return;
 	c.over = true;
@@ -187,7 +210,7 @@ static void finish(vp_state s, vp_err why)
 	/* One line a run, and nothing in it that says what was watched. */
 	fprintf(stderr, "video: %s%s%s at %ld s, %s, dropped %lld decoding %lld showing\n",
 	        s == VP_FAILED ? "failed: " : s == VP_ENDED ? "ended" : "left",
-	        st.why ? st.why : "", c.next ? " for the next" : "", st.at_ms / 1000,
+	        st.why ? st.why : "", c.swap ? " for other tracks" : c.next ? " for the next" : "", st.at_ms / 1000,
 	        c.what[0] ? c.what : "no picture", (long long)c.drops[0], (long long)c.drops[1]);
 	atomic_store(&exit_code, s == VP_FAILED ? 1 : 0);
 	atomic_store(&leaving, true);
@@ -245,9 +268,22 @@ static void refresh(long at)
 	else load(at);
 }
 
+static bool swap_due(void)
+{
+	return (served(false) && c.srv_want[0] != c.srv_on[0]) || (served(true) && c.srv_want[1] != c.srv_on[1]);
+}
+
+/* On with the tracks chosen: the launcher asks for a conversion with them. */
+static void swap_now(void)
+{
+	c.swap = true;
+	finish(c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE);
+}
+
 static void set_pause(bool on)
 {
 	c.paused = on;
+	if (!on && swap_due()) { swap_now(); return; }
 	set("pause", on ? "yes" : "no");
 	show_bar();
 	if (!on && c.stale) refresh(c.want >= 0 ? c.want : c.at);
@@ -394,6 +430,35 @@ static void sub_file(void)
 	if (ses.sub[0]) mpv_command_async(mpv, 0, cmd);
 }
 
+/* Off, or the file beside the video: shown and hidden here, at once. */
+static bool sub_here(int i) { return !i || (ses.sub[0] && ses.sub_on && i == served_first(true)); }
+
+static void sub_show(int i)
+{
+	track t[32];
+	char id[24] = "no";
+
+	c.sub_file = i != 0;
+	for (int k = 0, n = i ? tracks("sub", t, 32) : 0; k < n; k++)
+		if (t[k].given) snprintf(id, sizeof id, "%lld", (long long)t[k].id);
+	set("sid", id);
+	snprintf(c.slang, sizeof c.slang, "%s", ses.strack[i].lang);
+	c.srv_on[1] = i;
+}
+
+/* Chosen here, taken once: when the menu closes, or after a rest (`say`). */
+static void served_step(bool sub, int d, bool say)
+{
+	const vp_track *t = sub ? ses.strack : ses.atrack;
+	int n = sub ? ses.nstrack : ses.natrack, to = (c.srv_want[sub] + d + n) % n;
+
+	if (c.st != PLAYING) return;
+	c.srv_want[sub] = to;
+	if (sub && to != c.srv_on[1] && sub_here(c.srv_on[1]) && sub_here(to)) sub_show(to);
+	c.t_take = say && swap_due() ? ms_now() + REST_MS : 0;
+	if (say) toast(sub ? "Subtitles: %s" : "Audio: %s", t[to].name);
+}
+
 /* The next track (or, d < 0, the one before); subtitles have "off" too. */
 static void track_step(bool sub, int d, bool say)
 {
@@ -401,6 +466,7 @@ static void track_step(bool sub, int d, bool say)
 	int n = tracks(sub ? "sub" : "audio", t, 32), at = -1, stops = sub ? n + 1 : n;
 	char id[24];
 
+	if (served(sub)) { served_step(sub, d, say); return; }
 	if (one_track(sub)) { toast("%s", "The server sends one track"); return; }
 	if (c.st != PLAYING) return;
 	if (!n || (!sub && n < 2)) {
@@ -439,8 +505,8 @@ static int menu_rows(row_id *r)
 	int n = 0;
 
 	r[n++] = M_RESUME;
-	if (tr && !one_track(false) && tracks("audio", t, 2) > 1) r[n++] = M_AUDIO;
-	if (tr && !one_track(true) && tracks("sub", t, 2) > 0) {
+	if (tr && (served(false) || (!one_track(false) && tracks("audio", t, 2) > 1))) r[n++] = M_AUDIO;
+	if (tr && (served(true) || (!one_track(true) && tracks("sub", t, 2) > 0))) {
 		r[n++] = M_SUBS;
 		if (pi("sid", 0) > 0) r[n++] = M_DELAY;
 	}
@@ -456,6 +522,7 @@ static void menu_open(void)
 {
 	c.menu = true;
 	c.menu_sel = 0;
+	c.t_take = 0;                      /* when it closes */
 	c.menu_paused = !c.paused;
 	if (c.menu_paused) { c.paused = true; set("pause", "yes"); }
 }
@@ -464,6 +531,11 @@ static void menu_close(bool resume)
 {
 	c.menu = false;
 	c.bar_until = 0;
+	if (swap_due()) {
+		if (resume || c.menu_paused) c.paused = false;
+		swap_now();
+		return;
+	}
 	if (resume || c.menu_paused) set_pause(false);
 	else show_bar();
 }
@@ -640,6 +712,7 @@ static void on_restart(void)
 		mpv_free(codec);
 		c.played = true;
 		if (!c.bar_until) show_bar();
+		if (ses.notice[0]) toast("%s", ses.notice);
 	}
 	if (!isnan(at)) c.at = (long)(at * 1000);
 	c.t_stall = 0;
@@ -670,6 +743,7 @@ static void on_thaw(long asleep)
 	slept(&c.t_lost, asleep);
 	c.t_touch = ms_now();
 	if (c.menu) c.menu_paused = false;
+	c.t_take = 0;                      /* when it plays on */
 	if (!c.paused) set_pause(true);
 	show_bar();
 	atomic_store(&redraws, 4);
@@ -762,8 +836,13 @@ static void draw(void)
 		o.menu_sel = c.menu_sel;
 		for (int i = 0; i < o.menu_n; i++) {
 			o.menu[i].label = names[r[i]];
-			if (r[i] == M_AUDIO) track_now("audio", o.menu[i].value, sizeof o.menu[i].value);
-			if (r[i] == M_SUBS) track_now("sub", o.menu[i].value, sizeof o.menu[i].value);
+			if (r[i] == M_AUDIO || r[i] == M_SUBS) {
+				bool sub = r[i] == M_SUBS;
+
+				if (served(sub)) snprintf(o.menu[i].value, sizeof o.menu[i].value, "%s",
+				                          (sub ? ses.strack : ses.atrack)[c.srv_want[sub]].name);
+				else track_now(sub ? "sub" : "audio", o.menu[i].value, sizeof o.menu[i].value);
+			}
 			if (r[i] == M_DELAY) snprintf(o.menu[i].value, sizeof o.menu[i].value, "%+.1f s",
 			                              c.sub_delay == 0 ? 0.0 : c.sub_delay);
 			if (r[i] == M_ASPECT) snprintf(o.menu[i].value, sizeof o.menu[i].value, "%s",
@@ -818,7 +897,8 @@ static void say(void)
 	static vp_status last = { .state = -1 };
 	static long long next;
 	vp_status s = { c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
-	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "", false, atomic_load(&turn), 0 };
+	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "", false, atomic_load(&turn), 0,
+	                served_new(false), served_new(true), false };
 
 	if (!c.paused || !c.t_touch) c.t_touch = ms_now();
 	s.idle_ms = (long)(ms_now() - c.t_touch);
@@ -843,6 +923,8 @@ static void *control(void *arg)
 	snprintf(c.alang, sizeof c.alang, "%s", ses.alang);
 	snprintf(c.slang, sizeof c.slang, "%s", ses.slang);
 	c.sub_file = ses.sub_on;
+	for (int sub = 0; sub < 2; sub++) c.srv_on[sub] = c.srv_want[sub] = served_first(sub);
+	if (ses.paused) { c.paused = true; set("pause", "yes"); }
 	c.at = ses.start_ms;
 	if (c.len && c.at > c.len - 5000) c.at = 0;
 	if (!vp_remote(ses.url) && access(ses.url, R_OK) != 0) { finish(VP_FAILED, VP_E_FILE); return NULL; }
@@ -883,6 +965,7 @@ static void *control(void *arg)
 			}
 		}
 		if (c.over) break;
+		if (awake && c.t_take && now >= c.t_take) { swap_now(); break; }
 		if (awake && now >= next) { next = now + 100; watch(now); }
 		if (c.over) break;
 		sound_tick();

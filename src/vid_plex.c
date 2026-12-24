@@ -4,8 +4,9 @@
  * measured on 1.43.6: ~/projects/misc/coding-team/plorpos-video/server.
  *
  * Nothing here chooses a subtitle or audio track on the server: that choice is
- * the user's in every Plex app. A conversion burns in the one already chosen
- * there, or none. */
+ * the user's in every Plex app. A conversion has the audio track already chosen
+ * there and burns in the subtitles chosen there, or none: a track named in its
+ * address is not looked at (1.43.6, plorpos-b94k.35). */
 #if !defined(PLATFORM_MIYOO)
 #include <stdio.h>
 #include <stdlib.h>

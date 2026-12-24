@@ -40,6 +40,7 @@ const vid_caps_t *vid_caps_device(void) { return &DEV; }
 static const char BODY[] = "the file, byte for byte";
 static int g_port;
 static volatile int g_converted;
+static char g_asked[80];               /* the tracks the last conversion was asked for with */
 static bool g_allowed = true;
 static volatile bool g_net = true;
 bool vsrv_check_online(void) { return g_net; }
@@ -154,6 +155,20 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 	m->w = !strcmp(id, "big") ? 1920 : 1280;
 	m->h = !strcmp(id, "big") ? 1080 : 720;
 	m->depth = 8; m->fps = 24; m->parts = 1; m->dur_ms = 60000;
+	if (!strncmp(id, "hls", 3) && id[3]) { /* "hls2": the next episode, its tracks in another order */
+		static const char *const L[] = { "eng", "spa", "jpn" };
+
+		for (m->naud = 0; m->naud < 3; m->naud++) {
+			vp_sub *a = &m->aud[m->naud];
+
+			snprintf(a->id, sizeof a->id, "%d", m->naud + 1);
+			snprintf(a->lang, sizeof a->lang, "%s", L[id[3] == '2' ? 2 - m->naud : m->naud]);
+			snprintf(a->label, sizeof a->label, "Sound %s", L[id[3] == '2' ? 2 - m->naud : m->naud]);
+			a->chosen = m->naud == 0;
+			m->sub[m->naud] = *a;
+		}
+		m->nsub = 3;
+	}
 	m->size = !strcmp(id, "slow") ? FILM : !strcmp(id, "nosize") ? 0 : (long long)sizeof BODY - 1;
 	return 200;
 }
@@ -168,8 +183,9 @@ static bool file_url(const char *id, const vp_media *m, char *url, size_t n)
 static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub, vsrv_sess *s, char *url,
                      size_t n, char *why, size_t wn)
 {
-	(void)m; (void)mi; (void)c; (void)sub; (void)s;
-	if (!strcmp(id, "hls")) { snprintf(url, n, "http://127.0.0.1:%d/hls.m3u8", g_port); return 200; }
+	(void)mi; (void)c; (void)s;
+	snprintf(g_asked, sizeof g_asked, "a%s s%s", m->ask_aud, sub ? sub : "?");
+	if (!strncmp(id, "hls", 3)) { snprintf(url, n, "http://127.0.0.1:%d/hls.m3u8", g_port); return 200; }
 	g_converted++;
 	snprintf(why, wn, "converting");
 	return 403;
@@ -179,7 +195,7 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 static int report(const vsrv_report *r) { (void)r; sleep(6); return 0; }
 
 static const vsrv_ops OPS = {
-	.name = "Fake", .tag = "fake", .dir = "fake", .muse = plex_src, .ready = yes, .identity = ident, .poster_cb = poster_cb,
+	.name = "Fake", .tag = "fake", .dir = "fake", .muse = plex_src, .ready = yes, .identity = ident, .poster_cb = poster_cb, .burns = true, .auds = true,
 	.item = item, .poster = poster, .file = file_url, .slow = no, .open = open_conv, .hdr = hdr, .no_answer = quiet, .downloads = allowed, .report = report,
 };
 
@@ -418,6 +434,41 @@ static void full_card(vsrv *v)
 	OK(same(g_card, "Videos/Movies/Film again.mkv"), "and it is there");
 }
 
+/* What a conversion is asked for with. */
+static const char *asked(vsrv *v, const char *id, const vid_track *aud, const vid_track *sub)
+{
+	vid_item it = { .kind = VK_EPISODE };
+	vid_play p;
+
+	snprintf(it.id, sizeof it.id, "%s", id);
+	g_asked[0] = '\0';
+	vsrv_play_as(v, &it, 0, aud, sub);
+	for (int i = 0; !vsrv_play_poll(v, &p) && i < 1000; i++) usleep(5000);
+	return g_asked;
+}
+
+static void tracks(vsrv *v)
+{
+	vid_track a, u, gone = { .label = "Sound fre", .lang = "fre" }, old = { .id = "77" }, both = { .id = "2", .label = "Sound spa", .lang = "spa" };
+	const vid_track *t;
+
+	OK(!strcmp(asked(v, "hls1", NULL, NULL), "a s1"), "the server's choice: %s", g_asked);
+	OK(vsrv_auds(v, &t) == 3 && t[0].on && !t[1].on && !strcmp(t[1].lang, "spa"), "the sound to choose from");
+	a = t[2];
+	OK(vsrv_subs(v, &t) == 4 && !t[0].on && t[1].on && !strcmp(t[0].lang, "off"), "the subtitles");
+	u = t[0];
+	OK(!strcmp(asked(v, "hls1", &a, &u), "a3 s"), "Japanese, none: %s", g_asked);
+	OK(vsrv_auds(v, &t) == 3 && t[2].on && !t[0].on, "and it says so");
+	OK(!strcmp(asked(v, "hls1", &both, &both), "a2 s2"), "by id: %s", g_asked);
+	a.id[0] = '\0';
+	OK(!strcmp(asked(v, "hls2", &a, &u), "a1 s"), "the next episode, by name: %s", g_asked);
+	a.label[0] = '\0';
+	OK(!strcmp(asked(v, "hls2", &a, &a), "a1 s1"), "by language: %s", g_asked);
+	OK(!strcmp(asked(v, "hls1", &gone, &gone), "a s1"), "none like it: the server's: %s", g_asked);
+	OK(!strcmp(asked(v, "hls1", NULL, &old), "a s"), "an id that is gone: %s", g_asked);
+	vsrv_play_cancel(v);
+}
+
 #include "vidsrv-check-card.h"
 
 int main(void)
@@ -457,6 +508,7 @@ int main(void)
 		OK(!g_converted, "nor behind the user's back");
 		OK(fetched(v, "conv", false) == -2 && g_converted == 1, "for this device: converted");
 		full_card(v);
+		tracks(v);
 	}
 
 	{

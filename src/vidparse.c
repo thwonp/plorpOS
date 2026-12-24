@@ -207,6 +207,25 @@ static void first_token(const char *s, char *out, size_t n)
 	snprintf(out, n, "%.*s", (int)(l < n ? l : n - 1), s);
 }
 
+static void plex_track(jsv s, vp_sub *u)
+{
+	snprintf(u->id, sizeof u->id, "%ld", (long)num(s, "id"));
+	str(s, "extendedDisplayTitle", u->label, sizeof u->label);
+	if (!u->label[0]) str(s, "displayTitle", u->label, sizeof u->label);
+	str(s, "languageCode", u->lang, sizeof u->lang);
+	u->chosen = yes(s, "selected");
+}
+
+static void jf_track(jsv s, long chosen, vp_sub *u)
+{
+	long ix = (long)num(s, "Index");
+
+	snprintf(u->id, sizeof u->id, "%ld", ix);
+	str(s, "DisplayTitle", u->label, sizeof u->label);
+	str(s, "Language", u->lang, sizeof u->lang);
+	u->chosen = chosen >= 0 && ix == chosen;
+}
+
 int vp_plex_media(jsv item, vp_media *out, int max)
 {
 	jsv media, mi = { 0 }, me;
@@ -246,18 +265,17 @@ int vp_plex_media(jsv item, vp_media *out, int max)
 					str(s, "scanType", scan, sizeof scan);
 					m->hdr = !strcmp(trc, "smpte2084") || !strcmp(trc, "arib-std-b67") || yes(s, "DOVIPresent");
 					m->interlaced = !strcmp(scan, "interlaced");
+				} else if (type == 2 && m->naud < VP_AUDS) {
+					plex_track(s, &m->aud[m->naud++]);
 				} else if (type == 3 && m->nsub < VP_SUBS) {
 					vp_sub *u = &m->sub[m->nsub];
 					char codec[16];
 
-					snprintf(u->id, sizeof u->id, "%ld", (long)num(s, "id"));
-					str(s, "extendedDisplayTitle", u->label, sizeof u->label);
-					if (!u->label[0]) str(s, "displayTitle", u->label, sizeof u->label);
+					plex_track(s, u);
 					str(s, "codec", codec, sizeof codec);
 					snprintf(u->ext, sizeof u->ext, "%s", sub_ext(codec));
 					str(s, "key", u->key, sizeof u->key);
 					u->external = u->key[0] != '\0';
-					u->chosen = yes(s, "selected");
 					m->nsub++;
 				}
 			}
@@ -276,7 +294,7 @@ int vp_jf_media(jsv item, vp_media *out, int max)
 		vp_media *m = &out[n];
 		jsv st, si = { 0 }, s, v;
 		char cont[64], vt[16], proto[16];
-		long def = -1;
+		long def = -1, defa = -1;
 		bool strm;
 
 		memset(m, 0, sizeof *m);
@@ -293,6 +311,7 @@ int vp_jf_media(jsv item, vp_media *out, int max)
 		m->dur_ms = (long)(num(me, "RunTimeTicks") / 10000);
 		m->depth = 8;
 		if (js_member(me, "DefaultSubtitleStreamIndex", &v)) def = js_int(v);
+		if (js_member(me, "DefaultAudioStreamIndex", &v)) defa = js_int(v);
 		if (js_member(me, "MediaStreams", &st))
 			while (js_next(st, &si, &s)) {
 				char type[16];
@@ -310,17 +329,16 @@ int vp_jf_media(jsv item, vp_media *out, int max)
 					str(s, "VideoRange", range, sizeof range);
 					m->hdr = !strcmp(range, "HDR");
 					m->interlaced = yes(s, "IsInterlaced");
+				} else if (!strcmp(type, "Audio") && m->naud < VP_AUDS) {
+					jf_track(s, defa, &m->aud[m->naud++]);
 				} else if (!strcmp(type, "Subtitle") && m->nsub < VP_SUBS) {
 					vp_sub *u = &m->sub[m->nsub++];
 					char codec[16];
-					long ix = (long)num(s, "Index");
 
-					snprintf(u->id, sizeof u->id, "%ld", ix);
-					str(s, "DisplayTitle", u->label, sizeof u->label);
+					jf_track(s, def, u);
 					str(s, "Codec", codec, sizeof codec);
 					snprintf(u->ext, sizeof u->ext, "%s", sub_ext(codec));
 					u->external = yes(s, "IsExternal");
-					u->chosen = def >= 0 && ix == def;
 				}
 			}
 		n++;
