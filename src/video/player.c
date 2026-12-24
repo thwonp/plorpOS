@@ -223,7 +223,9 @@ static void load(long at)
 	char s[32];
 
 	snprintf(s, sizeof s, "%ld.%03ld", at / 1000, at % 1000);
-	set("start", s);
+	/* From the beginning without a seek: in a Jellyfin conversion one to 0 can
+	 * open at its second piece, 3 s on. */
+	set("start", at > 0 ? s : "none");
 	c.st = LOADING;
 	c.at = at;
 	c.seeking = false;
