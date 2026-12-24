@@ -272,6 +272,7 @@ static struct {
 	vid_item next;
 	vid_on o;
 } B;
+static bool g_yields;                /* to Muse, which was asked for after it */
 
 static void vpb_off(void)
 {
@@ -320,6 +321,7 @@ static void vpb_answered(int r, unsigned now)
 	default:        vpb_off(); return;
 	}
 	vpl_ready(&B.o);
+	if (!B.o.paused) g_yields = false;
 	B.is = VPB_ON;
 	if (!B.ops->start(&B.o)) vpb_over(-2, now);
 }
@@ -332,7 +334,7 @@ void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs 
 	B.ops = ops;
 	B.s = s;
 	B.at = now;
-	B.held = false;
+	B.held = g_yields = false;
 	vpl_begin(&B.o, s->beside, local, l, it, start_ms, sub);
 	vpb_ask();
 }
@@ -365,6 +367,20 @@ void vpb_hold(void)
 	B.touches = B.o.st.touches;
 	if (B.is == VPB_ASKED) B.o.paused = true;
 }
+
+bool vpb_muse(bool asked, bool playing)
+{
+	static bool asked_was, vid_was;
+	bool vid = B.is == VPB_ON && B.o.st.state == VPL_PLAYING;
+
+	if (asked && !asked_was) { g_yields = true; vpb_hold(); }
+	if (vid && !vid_was) g_yields = false;
+	asked_was = asked;
+	vid_was = vid;
+	return playing && vid && !g_yields;
+}
+
+bool vpb_yields(void) { return g_yields; }
 
 long vpb_stop(void)
 {

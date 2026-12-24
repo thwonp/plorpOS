@@ -406,6 +406,44 @@ static void held(void)
 	fresh(true);
 }
 
+/* Muse and it: the one asked for last is heard (plorpos-b94k.53). */
+static void muse(void)
+{
+	vpb_muse(false, false);
+	begun(false);
+	OK(!vpb_muse(false, false) && !vpb_yields(), "it alone");
+	OK(!vpb_muse(true, false) && vpb_yields(), "Muse asked for: it makes way");
+	status("state=paused\nat_ms=30000\nlen_ms=100000\n");
+	tick();
+	OK(!vpb_muse(true, true) && vpb_yields(), "and Muse plays");
+	status("state=playing\nat_ms=30000\nlen_ms=100000\ntouches=1\n");
+	tick();
+	OK(vpb_muse(true, true) && !vpb_yields(), "a finger: Muse makes way");
+	OK(!vpb_muse(false, false), "and has");
+
+	fresh(false);
+	vpb_muse(true, false);               /* its stream takes long */
+	play("film", 0);
+	OK(!vpb_muse(true, false) && !vpb_yields(), "picked since");
+	tick();
+	OK(vpb_is() == VPB_ON && !g_paused, "it starts playing");
+	status("state=playing\nat_ms=1000\nlen_ms=100000\n");
+	tick();
+	OK(!vpb_muse(true, false) && !vpb_yields(), "and goes on");
+	OK(vpb_muse(true, true) && !vpb_yields(), "when the music comes too, which is paused");
+	vpb_muse(false, false);
+
+	fresh(false);
+	g_ready = 0;
+	play("film", 0);
+	vpb_muse(true, false);
+	g_ready = 1;
+	tick();
+	OK(vpb_is() == VPB_ON && g_paused && vpb_yields(), "Muse asked for while it is: paused");
+	vpb_muse(false, false);
+	fresh(true);
+}
+
 /* What was on beside goes on full screen, and settings changed meanwhile stay. */
 static void beside_over(void)
 {
@@ -500,6 +538,7 @@ int main(void)
 	beside();
 	after();
 	held();
+	muse();
 	beside_over();
 	screen();
 	unlink(g_status);

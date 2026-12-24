@@ -89,6 +89,11 @@ void vpb_tick(unsigned now);
 /* It slept, or Muse began: until a finger touches it a player started for it, the
  * first or one in another's place, is paused, and no next episode follows. */
 void vpb_hold(void);
+/* Muse and it are not heard together: the one asked for last goes on, however
+ * long the other's stream takes to open. Each tick, on or not; asked: Muse plays or
+ * is about to. True: Muse is to be paused. */
+bool vpb_muse(bool asked, bool playing);
+bool vpb_yields(void);               /* it is to be paused, for as long as Muse is asked for */
 long vpb_stop(void);                 /* its place told; an ask forgotten. That place, -1 when none was on */
 /* The same, for it to go on elsewhere: *it and *start_ms ask for that very place.
  * The source's own is no help: a server keeps none near a film's start or end. */
