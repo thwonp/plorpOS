@@ -2860,6 +2860,27 @@ static void season_take(void *arg, const vid_item *it, const vp_media *m, int nm
 	if (i >= 0) e->size = m[i].size;
 }
 
+/* Copies of these taken away some other way, in Local or on a computer: their
+ * records go. Without Videos/ no card is in, and nothing is known. The folder
+ * they were in says nothing: Local's Delete takes an empty one along. */
+static void season_gone(vsrv *v, const sep_list *l)
+{
+	char p[1000];
+	int was;
+
+	card_path(v, "Videos", p, sizeof p);
+	if (access(p, F_OK) != 0) return;
+	LOCK();
+	was = v->moved;
+	for (int i = 0; i < l->n; i++) {
+		dl_t *d = dl_find(v, l->e[i].it.srv, l->e[i].it.id);
+
+		if (d && d->st == 'D' && !ours(v, d, p, sizeof p)) { dl_out(v, d); v->moved++; }
+	}
+	if (v->moved != was) dl_save(v);
+	UNLOCK();
+}
+
 static void do_season(vsrv *v, vjob *j)
 {
 	sep_list l = { 0 };
@@ -2871,6 +2892,7 @@ static void do_season(vsrv *v, vjob *j)
 	if (code != 200) why = cur ? why_of(v, code) : OTHER;
 	else if (!v->o->downloads()) why = "This server does not allow downloads";
 	for (i = 0; i < l.n; i++) l.e[i].it.srv = j->srv;
+	season_gone(v, &l);
 	room = card_free(v);
 	LOCK();
 	if (j->seq == v->sseq) {

@@ -444,6 +444,22 @@ static void seasons(const char *dir)
 	OK(SOON(parts() == 0), "with what had come of it");
 	OK(season(V0, "Long", &s) && s.here == 4 && s.todo == 2, "the rest stays: %d", s.here);
 
+	/* Taken away in Local or on a computer, the folder too: to do again. */
+	{
+		char cmd[300], off[200], on[200];
+
+		snprintf(on, sizeof on, "%s/Videos", g_card);
+		snprintf(off, sizeof off, "%s/no-card", g_card);
+		OK(!rename(on, off) && season(V0, "Long", &s) && s.here == 4, "no card in: nothing is forgotten: %d", s.here);
+		OK(!rename(off, on), "the card back");
+		snprintf(cmd, sizeof cmd, "rm -rf '%s/TV Shows/Long'", on);
+		OK(!system(cmd) && season(V0, "Long", &s) && s.here == 0 && s.todo == 6, "taken away: %d here, %d to do", s.here, s.todo);
+		vsrv_end(V0);
+		V0 = vsrv_new(&OPS0, g_card, g_sh);
+		OK(season(V0, "Long", &s) && vsrv_season_add(V0, true) == 6 && SOON(!coming(V0, &pct)[0]) &&
+		   is(LONG(1, "One"), "s1", "l1") && is(LONG(6, "Six"), "s1", "l6"), "and fetched again");
+	}
+
 	/* A card with room for some of them. */
 	for (i = 0; i < 6; i++) vsrv_del(V0, &(vid_item){ .kind = VK_EPISODE, .id = { IDS[i][0], IDS[i][1] } });
 	OK(SOON(on_card(g_card) >= 0 && there(LONG(6, "Six")) < 0), "deleted");
