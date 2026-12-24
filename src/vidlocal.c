@@ -1016,6 +1016,7 @@ static void play_ask(struct lplay *y, char *why, const vid_item *it, long start_
 		scan();
 		return;
 	}
+	if (y == &g_plays[1]) y->p.heavy = vn_tall_file(y->p.url);     /* not from the table: it may not say yet */
 	y->st = 1;
 	play_on(y, true);
 	y->saved = time(NULL);

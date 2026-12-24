@@ -71,6 +71,7 @@ typedef struct {
  * of both; Convert Videos moves the limits of vid_caps() alone: to nothing for
  * Always, to VN_NO_LIMIT for Never. */
 const vid_caps_t *vid_caps(void);          /* for a play */
+const vid_caps_t *vid_caps_beside(void);   /* for a play beside: as vid_caps, converted no larger than the screen */
 const vid_caps_t *vid_caps_device(void);   /* the device's own limits: a card file, a download */
 typedef enum { VCV_NEEDED, VCV_ALWAYS, VCV_NEVER, VCV_COUNT } vid_convert;
 typedef enum { VCQ_SCREEN, VCQ_1080, VCQ_720, VCQ_480, VCQ_LOW, VCQ_COUNT } vid_quality;
@@ -84,7 +85,8 @@ typedef struct {
 	char proxy[96];      /* http proxy for it, "" none */
 	char session[64];    /* the server's name for this play, "" for a file */
 	bool converted;      /* the server is converting: one audio track, subtitles burned in */
-	bool heavy;          /* the original, and over vid_caps_device(): the user is asked first */
+	bool heavy;          /* the original, and over vid_caps_device(): the user is asked first. In a play
+	                      * beside (vid_src.beside): over 720p, and nothing else (plorpos-b94k.50) */
 	bool refused;        /* converted, but not with the tracks asked for: the server would not save them */
 	long start_ms;       /* where the player seeks to, on the item's own timeline (0: its beginning).
 	                      * A converted url is always the whole item too: nothing is offset. */

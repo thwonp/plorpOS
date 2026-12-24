@@ -267,6 +267,12 @@ static void caps(void)
 		OK(!vid_quality_ok(q) || (c->w % 2 == 0 && abs(c->w * 9 - c->h * 16) <= 16 && c->h <= c->h264_h), "%dx%d", c->w, c->h);
 		OK(c->kbps <= (c->h > 720 ? 10000 : 4000) && c->kbps == vid_caps()->kbps, "%d kbps", c->kbps);
 	}
+	for (int q = 0; q < VCQ_COUNT; q++) {
+		vid_caps_choose(VCV_NEVER, (vid_quality)q);
+		c = vid_caps_beside();
+		OK(c->h <= 768 && c->kbps <= vid_caps()->kbps && (q == VCQ_1080 ? c->w == 1024 : c->w == vid_caps()->w) && c->h264_h == VN_NO_LIMIT,
+		   "beside: no larger than the screen: %dx%d", c->w, c->h);
+	}
 	OK(!vid_quality_ok(-1) && !vid_quality_ok(VCQ_COUNT) && vid_quality_ok(VCQ_SCREEN), "out of range");
 	vid_caps_choose(VCV_NEEDED, VCQ_SCREEN);
 }

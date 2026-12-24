@@ -86,6 +86,13 @@ typedef enum { VPB_OFF, VPB_ASKED, VPB_ON } vpb_state;
 void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs *l, const vid_item *it, long start_ms,
               const char *sub, unsigned now);
 void vpb_tick(unsigned now);
+/* One that is heavy (vid.h) starts only on a yes, which holds for the episodes
+ * after it too. vpb_asker: somebody is there to be asked, once vpb_doubt says so;
+ * then vpb_sure or vpb_stop. With nobody there, as for a next episode that is the
+ * first heavy one, it is not started, and says so. */
+void vpb_asker(bool on);
+bool vpb_doubt(void);
+void vpb_sure(void);
 /* It slept, or Muse began: until a finger touches it a player started for it, the
  * first or one in another's place, is paused, and no next episode follows. */
 void vpb_hold(void);

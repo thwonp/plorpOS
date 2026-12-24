@@ -35,6 +35,7 @@ static vid_caps_t DEV = { 640, 480, 1500, 720, 480, 8000, 3000, 0, 0, 0, 0 }, AN
 static vid_caps_t ALWAYS = { 640, 480, 1500, 0, 0, 8000, 3000, 0, 0, 0, 0 };
 static const vid_caps_t *g_caps = &ALWAYS;
 const vid_caps_t *vid_caps(void) { return g_caps; }
+const vid_caps_t *vid_caps_beside(void) { return g_caps; }
 const vid_caps_t *vid_caps_device(void) { return &DEV; }
 
 static const char BODY[] = "the file, byte for byte";
@@ -154,10 +155,11 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 	memset(m, 0, sizeof *m);
 	*nm = max ? 1 : 0;
 	snprintf(m->id, sizeof m->id, "v%s", id);
+	if (!strcmp(id, "pair") && max > 1) *nm = 2;
 	snprintf(m->container, sizeof m->container, "%s", !strcmp(id, "wmv") ? "asf" : "mkv");
 	snprintf(m->vcodec, sizeof m->vcodec, "%s", !strcmp(id, "wmv") ? "wmv3" : "h264");
-	m->w = !strcmp(id, "big") ? 1920 : 1280;
-	m->h = !strcmp(id, "big") ? 1080 : 720;
+	m->w = !strcmp(id, "big") || !strcmp(id, "pair") || !strcmp(id, "hls3") ? 1920 : 1280;
+	m->h = m->w == 1920 ? 1080 : 720;
 	m->depth = 8; m->fps = 24; m->parts = 1; m->dur_ms = 60000;
 	if (!strncmp(id, "hls", 3) && id[3]) { /* "hls2": the next episode, its tracks in another order */
 		static const char *const L[] = { "eng", "spa", "jpn" };
@@ -173,6 +175,7 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 		}
 		m->nsub = 3;
 	}
+	if (*nm == 2) { m[1] = m[0]; m[1].w = 1280; m[1].h = 720; strcpy(m[1].id, "vsmall"); }
 	m->size = !strcmp(id, "slow") ? FILM : !strcmp(id, "nosize") ? 0 : (long long)sizeof BODY - 1;
 	return 200;
 }
@@ -659,6 +662,55 @@ static int b_ready(vsrv *v, int pl, vid_play *p)
 	return st;
 }
 
+static bool b_direct(const char *id, const vp_media *m, const char *sid, char *url, size_t n) { (void)sid; return file_url(id, m, url, n); }
+
+/* Over 720p, on a device that plays 1080p full screen: beside a game converted,
+ * or asked about where the server cannot (plorpos-b94k.50). */
+static void tall(const char *dir, const char *sh)
+{
+	static vid_caps_t fhd;
+	const vid_caps_t dev = DEV, *was = g_caps;
+	vid_item big = { .kind = VK_MOVIE, .id = "big" }, conv = { .kind = VK_MOVIE, .id = "hls3" }, pair = { .kind = VK_MOVIE, .id = "pair" },
+	         small = { .kind = VK_MOVIE, .id = "small" }, wmv = { .kind = VK_MOVIE, .id = "wmv" };
+	vsrv_ops ops = OPS;
+	vid_play p;
+	vsrv *v;
+	int n;
+
+	ops.name = ops.tag = ops.dir = "tall";
+	ops.direct = b_direct;
+	ops.open = b_open; ops.close = b_close; ops.report = b_report; ops.watched = m_watched; ops.choose = m_choose;
+	v = vsrv_new(&ops, dir, sh);
+	DEV.h264_h = 1080;
+	fhd = DEV;
+	for (int i = 0; i < 2; i++) {                   /* Convert Videos: When Needed, then Never */
+		g_caps = i ? &ANY : &fhd;
+		vsrv_play_ask(v, 0, &conv, 0, NULL);
+		OK(b_ready(v, 0, &p) == 1 && !p.converted && !p.heavy, "full screen: as it is");
+		vsrv_play_cancel(v, 0);
+		vsrv_play_ask(v, 1, &conv, 0, NULL);
+		OK(b_ready(v, 1, &p) == 1 && p.converted && !p.heavy, "beside: converted, nothing asked");
+		n = g_converted;
+		vsrv_play_ask(v, 1, &big, 7000, NULL);
+		OK(b_ready(v, 1, &p) == 1 && !p.converted && p.heavy && g_converted == n + 1 && strstr(p.url, "/big") && p.start_ms == 7000,
+		   "the server cannot: the original, asked about");
+		n = g_converted;
+		vsrv_play_ask(v, 1, &pair, 0, NULL);
+		OK(b_ready(v, 1, &p) == 1 && !p.converted && !p.heavy && g_converted == n, "the smaller version");
+		vsrv_play_ask(v, 1, &small, 0, NULL);
+		OK(b_ready(v, 1, &p) == 1 && !p.converted && !p.heavy && g_converted == n, "720p: as it is");
+	}
+	g_caps = &ALWAYS;
+	vsrv_play_ask(v, 1, &pair, 0, NULL);
+	OK(b_ready(v, 1, &p) == 1 && !p.converted && !p.heavy, "Always, and it cannot: the smaller version");
+	vsrv_play_ask(v, 1, &wmv, 0, NULL);
+	OK(b_ready(v, 1, &p) == -1 && vsrv_play_why(v, 1)[0], "nothing the player opens: its reason");
+	vsrv_play_cancel(v, 1);
+	vsrv_end(v);
+	DEV = dev;
+	g_caps = was;
+}
+
 static void two(const char *dir, const char *sh)
 {
 	vsrv_ops ops = OPS;
@@ -760,6 +812,7 @@ int main(void)
 		mixed(dir, sh);
 		g_mixaud = 1;
 		two(dir, sh);
+		tall(dir, sh);
 	}
 
 	{

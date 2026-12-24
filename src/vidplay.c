@@ -268,6 +268,7 @@ static struct {
 	unsigned ready_at;
 	bool held;                       /* nothing plays by itself (vpb_hold)... */
 	int touches;                     /* ...until a finger: st.touches as it came */
+	bool asker, sure;                /* somebody is there to be asked about p.heavy; and said yes */
 	int has;                         /* next: 0 waiting for it, 1 there, -1 none */
 	vid_item next;
 	vid_on o;
@@ -334,7 +335,7 @@ void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs 
 	B.ops = ops;
 	B.s = s;
 	B.at = now;
-	B.held = g_yields = false;
+	B.held = g_yields = B.asker = B.sure = false;
 	vpl_begin(&B.o, s->beside, local, l, it, start_ms, sub);
 	vpb_ask();
 }
@@ -351,13 +352,27 @@ void vpb_tick(unsigned now)
 			if (r < 0) vpb_answered(r, now);
 			else { B.ready = true; B.ready_at = now; }
 		}
-		if (B.is == VPB_ASKED && B.ready) {
+		if (vpb_doubt()) {
+			if (!B.asker) {
+				B.o.s->play_cancel();
+				B.o.say = "Not started by itself: over 720p, it may stutter";
+				vpb_off();
+			}
+		} else if (B.is == VPB_ASKED && B.ready) {
 			if (!B.has) B.has = B.s->next_poll(&B.next);
 			if (B.has || now - B.ready_at >= NEXT_MS) vpb_answered(1, now);
 		}
 	} else if (B.ops->over(&r)) vpb_over(r, now);
 	else { vpl_report(&B.o, B.ops->status, now); vpb_touched(); }
 	B.busy = false;
+}
+
+bool vpb_doubt(void) { return B.is == VPB_ASKED && B.ready && B.o.p.heavy && !B.sure; }
+void vpb_asker(bool on) { B.asker = on; }
+void vpb_sure(void)
+{
+	B.sure = true;
+	B.held = B.o.paused = g_yields = false;      /* what came while it was asked is older */
 }
 
 void vpb_hold(void)

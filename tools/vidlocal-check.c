@@ -34,6 +34,20 @@ static void put(const char *rel, const char *text)
 	if ((f = fopen(p, "w"))) { fputs(text, f); fclose(f); }
 }
 
+/* An MKV's header, which says its picture's size and nothing more. */
+static void put_mkv(const char *rel, int w, int h)
+{
+	unsigned char b[] = { 0x1A, 0x45, 0xDF, 0xA3, 0x84, 0, 0, 0, 0, 0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	                      0x16, 0x54, 0xAE, 0x6B, 0xA0, 0xAE, 0x9E, 0x83, 0x81, 1, 0x86, 0x8F, 'V', '_', 'M', 'P', 'E', 'G', '4', '/', 'I', 'S', 'O', '/',
+	                      'A', 'V', 'C', 0xE0, 0x88, 0xB0, 0x82, (unsigned char)(w >> 8), (unsigned char)w, 0xBA, 0x82, (unsigned char)(h >> 8), (unsigned char)h };
+	char p[512];
+	FILE *f;
+
+	put(rel, "");
+	snprintf(p, sizeof p, "%s/card/Videos/%s", T, rel);
+	if ((f = fopen(p, "w"))) { fwrite(b, 1, sizeof b, f); fclose(f); }
+}
+
 static bool there(const char *rel)
 {
 	char p[512];
@@ -349,6 +363,27 @@ int main(int argc, char **argv)
 		vid_local()->play_ask(&alien, 0, NULL);
 		vid_local()->play_cancel();
 		OK(b->play_poll(&p) == 1 && strstr(p.url, heat.id) && p.start_ms == 5000, "another asked for leaves it");
+		put_mkv("Movies/Tall.mkv", 1920, 1080);        /* asked about beside a game (plorpos-b94k.50) */
+		put_mkv("Movies/Small.mkv", 1280, 720);
+		vid_local_rescan();
+		get(VL_MOVIES, "", true);
+		{
+			vid_item tall = row("Tall"), small = row("Small");
+
+			b->play_ask(&tall, 0, NULL);
+			OK(b->play_poll(&p) == 1 && p.heavy, "over 720p");
+			b->play_ask(&small, 0, NULL);
+			OK(b->play_poll(&p) == 1 && !p.heavy, "720p");
+			vid_local()->play_ask(&tall, 0, NULL);
+			OK(vid_local()->play_poll(&p) == 1 && !p.heavy, "full screen it is the row that says");
+			for (int i = 0; i < 2; i++) {
+				char f[1024];
+
+				snprintf(f, sizeof f, "%s/card/Videos/%s", T, i ? tall.id : small.id);
+				unlink(f);
+			}
+			vid_local_rescan();
+		}
 		vid_local()->play_ask(&alien, 0, NULL);
 		b->play_cancel();
 		OK(b->play_poll(&p) == 0 && vid_local()->play_poll(&q) == 1 && strstr(q.url, alien.id), "and its end the other");

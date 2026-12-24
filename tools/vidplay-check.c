@@ -444,6 +444,45 @@ static void muse(void)
 	fresh(true);
 }
 
+/* Over 720p (plorpos-b94k.50): on a yes only, and nothing waits for nobody. */
+static void asks(void)
+{
+	static const char END[] = "state=ended\nat_ms=100000\nlen_ms=100000\nnext=1\n";
+	vid_item it = item("e1", VK_EPISODE);
+
+#define HEAVY(H, ASKER) do { fresh(false); g_p.heavy = H; vpb_play(&OPS, &S, false, &LANGS, &it, 0, NULL, g_now); vpb_asker(ASKER); tick(); } while (0)
+	g_auto = true;
+	g_next = 1;
+	HEAVY(true, true);
+	tick();
+	OK(vpb_doubt() && vpb_is() == VPB_ASKED && !g_on, "it waits for an answer");
+	vpb_hold();
+	vpb_sure();
+	vpb_asker(false);
+	tick();
+	OK(!vpb_doubt() && vpb_is() == VPB_ON && !g_paused, "yes: it plays");
+	ends(END, 0);
+	tick();
+	OK(vpb_is() == VPB_ON && !strcmp(vpb_on()->it.id, "e2") && !g_said[0], "and the next, not asked about");
+	HEAVY(true, true);
+	g_log[0] = '\0';
+	vpb_stop();
+	OK(!vpb_doubt() && vpb_is() == VPB_OFF && was("cancel;"), "no");
+	HEAVY(true, false);
+	OK(vpb_is() == VPB_OFF && !g_on && strstr(g_said, "720p"), "nobody there: not started: %s", g_said);
+	HEAVY(false, true);
+	vpb_asker(false);
+	OK(vpb_is() == VPB_ON && !vpb_doubt(), "a light one: nothing to ask");
+	g_p.heavy = true;
+	ends(END, 0);
+	g_log[0] = '\0';
+	tick();
+	OK(vpb_is() == VPB_OFF && was("cancel;") && strstr(g_said, "720p"), "the next is the first heavy one: not started: %s", g_said);
+#undef HEAVY
+	g_auto = false;
+	fresh(true);
+}
+
 /* What was on beside goes on full screen, and settings changed meanwhile stay. */
 static void beside_over(void)
 {
@@ -539,6 +578,7 @@ int main(void)
 	after();
 	held();
 	muse();
+	asks();
 	beside_over();
 	screen();
 	unlink(g_status);

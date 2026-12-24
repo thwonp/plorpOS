@@ -1519,7 +1519,7 @@ static void do_play(vsrv *v, vjob *j)
 	const char *px;
 	vid_caps_t c;
 	int code = -1, nm = 0, mi, i, nt = 0, na = 0;
-	bool direct = false, file = false, wanted, left;
+	bool direct = false, file = false, wanted, left, tall = false, orig = false;
 
 	LOCK();
 	wanted = j->seq == y->pseq;
@@ -1530,13 +1530,24 @@ static void do_play(vsrv *v, vjob *j)
 	if (code == 200 && !nm) { code = -1; snprintf(why, sizeof why, "The server has no file for this"); }
 	LOCK(); wanted = j->seq == y->pseq; UNLOCK();
 	if (code != 200 || !wanted) goto out;
-	c = *vid_caps();
-	if (c.h264_h >= VN_NO_LIMIT) {               /* Convert Videos: Never */
-		mi = vp_original(m, nm, vid_caps_device(), &p.heavy);
+again:
+	c = j->pl ? *vid_caps_beside() : *vid_caps();
+	if (orig || c.h264_h >= VN_NO_LIMIT) {       /* orig: below. Convert Videos: Never */
+		mi = orig ? vp_small(m, nm, vid_caps_device()) : -1;
+		if (mi < 0) mi = vp_original(m, nm, vid_caps_device(), &p.heavy);
 		direct = mi >= 0;
 		if (!direct) mi = 0;
 	} else mi = vp_pick(m, nm, &c, &direct);
 	if (v->o->slow()) direct = false;
+	/* Beside a game nothing over 720p: another version, else converted
+	 * whatever Convert Videos says (plorpos-b94k.50). */
+	tall = j->pl && vn_tall(m[mi].w, m[mi].h);
+	if (tall && !orig) {
+		int small = direct ? vp_small(m, nm, &c) : -1;
+
+		direct = small >= 0;
+		if (direct) { mi = small; tall = false; }
+	}
 	if (j->has_sub) {
 		u = track_like(m[mi].sub, m[mi].nsub, &j->sub, true, direct);
 		if (u) want = u->id;
@@ -1570,6 +1581,17 @@ static void do_play(vsrv *v, vjob *j)
 		code = conv_open(v, j->id, &m[mi], mi, &c, u ? u->id : "", &s, p.url, sizeof p.url,
 		                 why, sizeof why, &y->play_off);
 	if (code == 200 && !url_ok(p.url)) { code = -1; snprintf(why, sizeof why, "The server gave an address that cannot be used"); }
+	/* The server answered that it cannot: the original, which is asked about. */
+	if (tall && !direct && code != 200 && (code > 0 || why[0]) && !v->o->slow() && !GET(y->play_off) &&
+	    vp_original(m, nm, vid_caps_device(), &p.heavy) >= 0) {
+		if (s.conv) conv_close(v, s.sid);
+		memset(&s, 0, sizeof s);
+		memset(&p, 0, sizeof p);
+		why[0] = '\0';
+		want = NULL;
+		orig = true;
+		goto again;
+	}
 	if (code != 200) { if (s.conv) conv_close(v, s.sid); goto out; }
 	if (beside && v->o->sub(j->id, &m[mi], beside, url, sizeof url)) {
 		snprintf(p.sub, sizeof p.sub, "/tmp/tortos-v%s-sub%s.%s", v->o->tag, j->pl ? "2" : "", beside->ext);
@@ -1582,7 +1604,7 @@ static void do_play(vsrv *v, vjob *j)
 	snprintf(s.item, sizeof s.item, "%s", j->id);
 	snprintf(s.src, sizeof s.src, "%s", m[mi].id);
 	p.converted = !direct;
-	p.heavy &= direct;
+	p.heavy = direct && (j->pl ? tall : p.heavy);
 	/* The list the play came from may be old: this was played elsewhere since. */
 	LOCK(); left = j->left && !unsent(v, j->srv, j->id); UNLOCK();
 	p.start_ms = left ? it->at_ms : j->at;
@@ -1667,6 +1689,7 @@ void vsrv_play_as(vsrv *v, int pl, const vid_item *it, long start_ms, const vid_
 			snprintf(y->pout.url, sizeof y->pout.url, "%s", path);
 			y->pout.start_ms = start_ms;
 			y->pout.dur_ms = d->it.dur_ms;
+			if (pl) y->pout.heavy = vn_tall_file(path);
 			/* With no server there a moment ago, not even a moment's wait. */
 			ask = ask && !unsent(v, srv, it->id) && (!v->quiet_ms || now_ms() - v->quiet_ms > 60000) &&
 			      (j = job(VJ_PLACE, srv, it->id));

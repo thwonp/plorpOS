@@ -106,6 +106,28 @@ static void vid2_tick(void)
 	}
 }
 
+static int vid2_poll_sure(void *ctx)
+{
+	(void)ctx;
+	return vpb_doubt() ? 1 : vpb_is() == VPB_ASKED ? 0 : -1;
+}
+
+/* One over 720p is asked about, on the screen it was picked on: known at once
+ * for a file on the card, else when the server has answered. False: it is not
+ * to come, or could not. */
+static bool vid2_sure(app *a)
+{
+	int r;
+
+	vpb_asker(true);
+	r = vid_wait(a, "Getting it ready...", vid2_poll_sure, NULL);
+	if (r > 0 && vid_confirm(a, "Video", NULL, "This video is over 720p. It may stutter, and so may a game beside it.", "Play Anyway"))
+		vpb_sure();
+	else if (r >= 0) vid2_stop();
+	vpb_asker(false);
+	return vid2_on() != NULL;
+}
+
 /* From Video's source as it is now, from its place, instead of any that is on. */
 static void vid2_play(app *a, const vid_item *it)
 {
@@ -117,7 +139,7 @@ static void vid2_play(app *a, const vid_item *it)
 	vid_settings_load();
 	g_vid2_ran = true;
 	vpb_play(&OPS, vid_cur(), V.src == VSRC_LOCAL, &VID_LANGS, it, it->at_ms, NULL, plat_now_ms());
-	muse_toast("Starting on the second screen");      /* a server takes seconds */
+	if (vid2_sure(a)) muse_toast("Starting on the second screen");
 }
 
 static bool vid2_heard(void)

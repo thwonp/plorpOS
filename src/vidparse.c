@@ -419,6 +419,15 @@ int vp_original(const vp_media *m, int n, const vid_caps_t *device, bool *heavy)
 	return ok ? i : -1;
 }
 
+int vp_small(const vp_media *m, int n, const vid_caps_t *c)
+{
+	int best = -1;
+
+	for (int i = 0; i < n; i++)
+		if (!vn_tall(m[i].w, m[i].h) && vp_direct(&m[i], c) && (best < 0 || m[i].h > m[best].h)) best = i;
+	return best;
+}
+
 int vp_level(int w, int h)
 {
 	int blocks = ((w + 15) / 16) * ((h + 15) / 16);
