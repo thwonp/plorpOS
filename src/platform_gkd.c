@@ -506,6 +506,13 @@ static bool edge_watch(const SDL_Event *e)
 		/* Put down and lifted there is a tap on what a session shows - a
 		 * list's tabs lie in the bottom band - as it is on the primary. */
 		if (b_session && b_band_taps && edge_tap(&e_f)) { touch_event(&down, bw, bh); touch_event(e, bw, bh); }
+		/* On Muse resting there it opens it, as a tap above the band. */
+		if (!b_session && b_keep && b_shown && !b_queue && edge_tap(&e_f)) {
+			b_want = true;
+			b_nheld = 0;
+			held_add(&down);
+			held_add(e);
+		}
 		e_f.from = EDGE_NONE;
 	}
 	return true;

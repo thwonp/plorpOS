@@ -29885,6 +29885,7 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	 * keeps its map for the finger that comes back (.18.3.8). */
 	ui_hit_set(1);
 	plat_bottom_session(true, tick != NULL);
+	plat_bottom_band_taps(true);          /* its tabs */
 	plat_bottom_over(true);
 	if (tick) {
 		/* Beside a game the GPU is the game's: lines too long rest rather
@@ -29927,6 +29928,7 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	/* Last: it hands the primary the finger (or the button) that ended the
 	 * session, so no flush after it. */
 	plat_bottom_session(false, tick != NULL);
+	plat_bottom_band_taps(false);
 	plat_bottom_over(false);
 	fprintf(stderr, "muse: back from the secondary\n");
 }

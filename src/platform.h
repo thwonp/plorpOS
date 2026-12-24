@@ -541,7 +541,7 @@ int  plat_bottom_swipe(void);
 int  plat_bottom_edge(void);
 /* Whether the right edge is one: off, a finger there is the page's. */
 void plat_bottom_right(bool on);
-/* In this session a tap in the edges' bands is the screen's: Video's tabs. */
+/* In this session a tap in the edges' bands is the screen's: Video's and Muse's tabs. */
 void plat_bottom_band_taps(bool on);
 /* The video's window there reports one of its own. Dropped, as any from the
  * right, when nobody asks for it at once. */
