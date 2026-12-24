@@ -315,6 +315,8 @@ void vpb_tick(unsigned now)
 	B.busy = false;
 }
 
+void vpb_slept(void) { if (B.is == VPB_ASKED) B.o.paused = true; }
+
 long vpb_stop(void)
 {
 	long at = -1;

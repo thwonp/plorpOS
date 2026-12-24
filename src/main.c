@@ -6063,9 +6063,10 @@ static bool idle_due(app *a)
 #else
 	/* A sync holds it as the charger does - not while music plays, when the
 	 * clock only turns the screen off (music_dark waits for the sync). Nor
-	 * does the charger then: Screen Off is always honored (plorpos-rgds.39). */
+	 * does the charger then: Screen Off is always honored (plorpos-rgds.39).
+	 * A video that plays on the RG DS's other screen holds it too; paused, not. */
 	return idle_check(&a->idle, plat_now_ms(), b < IN_COUNT,
-	                  !screen_off && (keep_awake() || (!musec_playing() && muse_syncing())));
+	                  !screen_off && (keep_awake() || vid2_heard() || (!musec_playing() && muse_syncing())));
 #endif
 }
 
@@ -24868,6 +24869,7 @@ static dark_end music_dark(app *a, unsigned *waited)
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+	plat_beside_freeze(true);             /* a finger on a dark panel would play it */
 	plat_screen(false);
 #if defined(PLATFORM_RGDS)
 	sec_place_drop();                     /* Now Playing again on a wake (rgds.37) */
@@ -24954,7 +24956,7 @@ static dark_end music_dark(app *a, unsigned *waited)
 		SDL_Delay(50);
 	}
 	/* Stopped stays dark: suspend or the power-off comes next. */
-	if (end != DARK_STOPPED) plat_screen(true);
+	if (end != DARK_STOPPED) { plat_screen(true); plat_beside_freeze(false); }
 	if (waited) *waited = end == DARK_STOPPED ? plat_now_ms() - stopped : 0;
 	fprintf(stderr, "sleep: music dark %us, %s%s\n",
 	        (plat_now_ms() - t0) / 1000, said[end],
@@ -24985,6 +24987,7 @@ static bool sleep_cycle(app *a)
 #if defined(PLATFORM_RGDS)
 	sec_place_drop();                     /* Now Playing again on a wake (rgds.37) */
 #endif
+	plat_beside_freeze(true);             /* first: not a moment on in the dark */
 	/* Dark before the checkpoint, not after: it is a synced state write, 1-4 s
 	 * on the RG35XX H's card, and the screen sat on for all of it after the
 	 * power tap. The save is still made before anything sleeps
@@ -25006,6 +25009,7 @@ static bool sleep_cycle(app *a)
 #endif
 	t0 = plat_now_ms();
 	awake = plat_light_sleep(waited);
+	plat_beside_freeze(false);
 #if defined(PLATFORM_MIYOO)
 	if (paused_music && awake) musec_toggle();
 #endif

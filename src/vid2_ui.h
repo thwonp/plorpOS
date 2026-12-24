@@ -95,11 +95,16 @@ static void vid2_tick(void)
 	static int touches;
 	const vid_on *o;
 
+	/* Muse's dark ticks too: nothing starts there. */
+	if (plat_beside_slept()) { vpb_slept(); return; }
 	vid2_sound();
 	if (!vid2_on()) return;
 	vpb_tick(plat_now_ms());
 	if (!(o = vid2_on())) { vid2_gone(); return; }
-	if (o->st.touches != touches && (touches = o->st.touches) > 0) plat_beside_refocus();
+	if (o->st.touches != touches && (touches = o->st.touches) > 0) {
+		plat_beside_refocus();
+		if (g_rgds_app) g_rgds_app->idle.since_ms = plat_now_ms();   /* somebody is there */
+	}
 }
 
 /* From Video's source as it is now, instead of any that is on. */

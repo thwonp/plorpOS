@@ -989,8 +989,20 @@ void plat_beside_stop(bool wait)
 	}
 }
 
+static bool bs_frozen, bs_slept;
+
+bool plat_beside_slept(void)
+{
+	bool was = bs_slept;
+
+	bs_slept = bs_frozen;
+	return was;
+}
+
 void plat_beside_freeze(bool on)
 {
+	bs_frozen = on;
+	if (on) bs_slept = true;
 	if (bs.pid > 0 && !bs.term_at) group_kill(bs.pid, on ? SIGSTOP : SIGCONT);
 }
 #endif
@@ -1198,6 +1210,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				if (pa == PWR_SLEEP) {
 					plat_screen(true);
 					group_kill(pid, SIGCONT);
+					plat_beside_freeze(false);
 					dark = false;
 					run_asleep_ms += now - dark_t0;
 					fprintf(stderr, "sleep: music dark %us, woke (child)\n", (now - dark_t0) / 1000);
@@ -1210,6 +1223,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 						bool awake = plat_light_sleep(now - dark_stopped);
 
 						group_kill(pid, SIGCONT);
+						plat_beside_freeze(false);
 						dark = false;
 						run_asleep_ms += plat_now_ms() - dark_t0;
 						fprintf(stderr, "sleep: music stopped, %s after %us (child)\n",
@@ -1223,6 +1237,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				/* Suspend is where the sound would stop (the DAC goes with
 				 * it): the screen off, the child frozen, Muse playing on. */
 				group_kill(pid, SIGSTOP);
+				plat_beside_freeze(true);
 				plat_screen(false);
 				hold.next = 0;
 				lv_down[0] = lv_down[1] = false;
@@ -1238,8 +1253,10 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				hold.next = 0;
 				lv_down[0] = lv_down[1] = false;   /* releases may go unseen */
 				group_kill(pid, SIGSTOP);
+				plat_beside_freeze(true);
 				awake = plat_light_sleep(0);
 				group_kill(pid, SIGCONT);
+				plat_beside_freeze(false);
 				run_asleep_ms += plat_now_ms() - t0;
 				fprintf(stderr, "sleep: %s after %us (child)\n",
 				        awake ? "awake" : "no suspend, powering off",

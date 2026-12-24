@@ -84,6 +84,7 @@ typedef enum { VPB_OFF, VPB_ASKED, VPB_ON } vpb_state;
 void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs *l, const vid_item *it, long start_ms,
               const char *sub, unsigned now);
 void vpb_tick(unsigned now);
+void vpb_slept(void);                /* one still asked for is shown paused: nothing plays by itself after a sleep */
 long vpb_stop(void);                 /* its place told; an ask forgotten. That place, -1 when none was on */
 vpb_state vpb_is(void);
 const vid_on *vpb_on(void);          /* what is on or asked for: it, st; NULL when off */

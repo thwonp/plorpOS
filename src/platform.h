@@ -594,8 +594,10 @@ void plat_bottom_snap_drop(void);
  * stop:    ends it, frozen or not. It is KILLed when that takes 2.5 s. `wait`:
  *          back only when it is gone, 0.15 s as a rule. The next poll says
  *          BESIDE_OVER either way.
- * freeze:  stopped, sound and all; its window stays. Thawed it is paused.
- *          Saying the same twice is harmless.
+ * freeze:  for a sleep or Muse's dark, whether or not one is on: stopped, sound
+ *          and all; its window stays. Thawed it is paused. Saying the same twice
+ *          is harmless. plat_run does it for its own.
+ * slept:   it is frozen, or has been since this was last asked.
  * refocus: for each touch the player tells of (vr_status.touches): sway has
  *          given its window the focus, and the next game would open there. Not
  *          needed at the end. */
@@ -605,6 +607,7 @@ bool plat_beside_start(char *const argv[], const char *const envkv[], const char
 plat_beside plat_beside_poll(int *rc);
 void plat_beside_stop(bool wait);
 void plat_beside_freeze(bool on);
+bool plat_beside_slept(void);
 void plat_beside_refocus(void);
 pid_t plat_beside_pid(void);           /* -1 none */
 #else
@@ -616,6 +619,7 @@ static inline bool plat_beside_start(char *const argv[], const char *const envkv
 static inline plat_beside plat_beside_poll(int *rc) { (void)rc; return BESIDE_NONE; }
 static inline void plat_beside_stop(bool wait) { (void)wait; }
 static inline void plat_beside_freeze(bool on) { (void)on; }
+static inline bool plat_beside_slept(void) { return false; }
 static inline void plat_beside_refocus(void) { }
 static inline pid_t plat_beside_pid(void) { return -1; }
 #endif
