@@ -907,6 +907,8 @@ static struct {
 } bs;
 static char run_prog[512];         /* plat_run's child, while it runs */
 
+static bool beside_reap(void);
+
 pid_t plat_beside_pid(void) { return bs.pid > 0 ? bs.pid : -1; }
 
 bool plat_beside_start(char *const argv[], const char *const envkv[], const char *workdir)
@@ -916,7 +918,8 @@ bool plat_beside_start(char *const argv[], const char *const envkv[], const char
 
 	/* The player would go with the thread that forked it. */
 	if ((pid_t)syscall(SYS_gettid) != getpid()) { fprintf(stderr, "beside: not from this thread\n"); return false; }
-	if (bs.pid > 0 || (g_run_pid > 0 && !strcmp(run_prog, argv[0]))) {
+	/* One that a stop could not end in time may have gone since. */
+	if (!beside_reap() || (g_run_pid > 0 && !strcmp(run_prog, argv[0]))) {
 		fprintf(stderr, "beside: a player is on already\n");
 		return false;
 	}

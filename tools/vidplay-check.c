@@ -295,6 +295,50 @@ static void beside(void)
 	OK(was("ask file 0;player file 0;at file 30000;also there 30000;stopped file 31000;also stopped there 31000;"), "both told");
 }
 
+/* What was on beside goes on full screen, and settings changed meanwhile stay. */
+static void beside_over(void)
+{
+	static const struct { long at; const char *st; } A[] = { { 3000, "playing" }, { 50000, "paused" }, { 95000, "playing" } };
+	vid_item it = item("film", VK_MOVIE);
+	char t[100];
+	long ms;
+
+	for (int i = 0; i < 3; i++) {
+		fresh(true);
+		play("film", 0);
+		tick();
+		snprintf(t, sizeof t, "state=%s\nat_ms=%ld\nlen_ms=100000\n", A[i].st, A[i].at);
+		status(t);
+		it.at_ms = ms = 1000;
+		OK(vpb_has(&S, &it) && !vpb_has(&O, &it), "this one");
+		vpb_take(&it, &ms);
+		/* -1: not "where it was left", which the source answers with its own place */
+		OK(!vpb_on() && ms == A[i].at && it.at_ms == -1, "from its very place: %ld, %ld", ms, it.at_ms);
+	}
+	begun(true);
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\n", 1);
+	it.at_ms = ms = 1000;
+	vpb_take(&it, &ms);
+	OK(ms == 45000 && it.at_ms == -1, "between two conversions too: %ld", ms);
+	fresh(true);
+	g_ready = 0;
+	play("film", 1000);
+	it.at_ms = ms = 1000;
+	vpb_take(&it, &ms);
+	OK(ms == 1000 && it.at_ms == 1000, "only asked for: as it was");
+
+	fresh(false);
+	strcpy(g_sl, "eng");
+	play("film", 0);
+	tick();
+	status("state=playing\nat_ms=5000\nlen_ms=100000\nslang=eng\nalang=\n");
+	tick();
+	strcpy(g_sl, "spa");
+	strcpy(g_al, "fre");
+	vpb_stop();
+	OK(!strcmp(g_sl, "spa") && !strcmp(g_al, "fre") && !g_kept, "languages set meanwhile stay: %s, %s", g_sl, g_al);
+}
+
 /* What the full screen's loop asks for besides. */
 static void screen(void)
 {
@@ -343,6 +387,7 @@ int main(void)
 	if (fd < 0) { printf("vidplay-check: could not start\n"); return 1; }
 	close(fd);
 	beside();
+	beside_over();
 	screen();
 	unlink(g_status);
 	if (fails) { printf("vidplay-check: %d of %d FAILED\n", fails, runs); return 1; }

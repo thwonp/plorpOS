@@ -14503,6 +14503,7 @@ static bool srv_choose_library(app *a, muse_src s)
 
 static void srv_sign_out(muse_src s)
 {
+	vid2_stop();                     /* while there is an account to stop it with */
 	if (s == MSRC_PLEX) plex_sign_out();
 	else if (s == MSRC_JELLYFIN) jellyfin_sign_out();
 }

@@ -25,6 +25,7 @@ typedef struct {
 	vr_status st;
 	bool any, quit;                  /* a status was read; the menu over it ended it */
 	bool shown;                      /* there was a picture */
+	char alang[VPL_LANG], slang[VPL_LANG];       /* the settings it was started with */
 	vr_state told;
 	unsigned told_at;
 	long at, len;                    /* where it ended */
@@ -86,6 +87,10 @@ void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs 
 void vpb_tick(unsigned now);
 void vpb_slept(void);                /* one still asked for is shown paused: nothing plays by itself after a sleep */
 long vpb_stop(void);                 /* its place told; an ask forgotten. That place, -1 when none was on */
+/* The same, for it to go on elsewhere: *it and *start_ms ask for that very place.
+ * The source's own is no help: a server keeps none near a film's start or end. */
+void vpb_take(vid_item *it, long *start_ms);
+bool vpb_has(const vid_src *s, const vid_item *it);      /* it is the one on */
 vpb_state vpb_is(void);
 const vid_on *vpb_on(void);          /* what is on or asked for: it, st; NULL when off */
 

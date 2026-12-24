@@ -10,6 +10,7 @@
 #define VID2_SESSION "/tmp/plorpos-video2.session"
 #define VID2_STATUS  "/tmp/plorpos-video2.status"
 
+static bool g_vid2_ran;              /* one has been on, this run */
 static bool g_vid2_over;             /* one has ended, and Video's list has its old place */
 
 static const vid_on *vid2_on(void);
@@ -93,11 +94,14 @@ static void vid2_stop(void)
 static void vid2_tick(void)
 {
 	static int touches;
+	static unsigned sources;
 	const vid_on *o;
 
 	/* Muse's dark ticks too: nothing starts there. */
 	if (plat_beside_slept()) { vpb_slept(); return; }
 	vid2_sound();
+	/* What a server missed, in a game too, which ticks no source. */
+	if (g_vid2_ran && plat_now_ms() - sources >= 1000) { sources = plat_now_ms(); vid_tick_all(); }
 	if (!vid2_on()) return;
 	vpb_tick(plat_now_ms());
 	if (!(o = vid2_on())) { vid2_gone(); return; }
@@ -113,6 +117,7 @@ __attribute__((unused)) static void vid2_play(const vid_item *it, long start_ms,
 	static const vpb_ops OPS = { VID2_STATUS, vid2_player, vid2_player_over, vid2_player_stop, vid2_say };
 
 	vid_settings_load();
+	g_vid2_ran = true;
 	vpb_play(&OPS, vid_cur(), V.src == VSRC_LOCAL, &VID_LANGS, it, start_ms, sub, plat_now_ms());
 }
 
@@ -126,13 +131,10 @@ static bool vid2_heard(void)
 static const vid_item *vid2_take(const vid_item *it, long *start_ms)
 {
 	static vid_item moved;
-	const vid_on *o = vid2_on();
-	long at;
 
-	if (!o || *start_ms != it->at_ms || strcmp(o->s->name, vid_cur()->name) || o->it.srv != it->srv || strcmp(o->it.id, it->id)) return it;
+	if (!vpb_has(vid_cur(), it) || *start_ms != it->at_ms) return it;
 	moved = *it;
-	at = vpb_stop();
+	vpb_take(&moved, start_ms);
 	vid2_gone();
-	if (at >= 0) moved.at_ms = *start_ms = at;
 	return &moved;
 }

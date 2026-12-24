@@ -139,6 +139,8 @@ void vpl_ready(vid_on *o)
 	o->nsub = o->p.converted ? tracks_of(o->s->subs, o->sub, VID_SUBS) : 0;
 	/* It came down meanwhile: the file's own tracks, by the language picked. */
 	if (o->change && !o->p.converted) want_keep(o);
+	snprintf(o->alang, sizeof o->alang, "%s", o->l->alang);
+	snprintf(o->slang, sizeof o->slang, "%s", o->l->slang);
 }
 
 void vpl_report(vid_on *o, const char *status, unsigned now)
@@ -174,13 +176,15 @@ void vpl_ended(vid_on *o)
 	else o->s->stopped(&o->it, &o->p, o->at, o->len, o->done);
 	if (o->also) o->also->stopped(&o->also_it, &o->p, o->at, o->len, o->done);
 	memset(o->p.url, 0, sizeof o->p.url);
+	/* Compared with what it was started with, not the setting: beside a play on
+	 * the other screen that may have been changed meanwhile (plorpos-b94k.51). */
 	if (o->any && st->state != VPL_FAILED && st->state != VPL_LOADING) {
 		if (!o->p.converted) {
-			want_lang(&o->want.has_sub, &o->want.sub, o->l->slang, st->slang);
-			want_lang(&o->want.has_aud, &o->want.aud, o->l->alang, st->alang);
+			want_lang(&o->want.has_sub, &o->want.sub, o->slang, st->slang);
+			want_lang(&o->want.has_aud, &o->want.aud, o->alang, st->alang);
 		}
-		lang_keep(o, true, st->slang);
-		lang_keep(o, false, st->alang);
+		if (strcmp(o->slang, st->slang)) lang_keep(o, true, st->slang);
+		if (strcmp(o->alang, st->alang)) lang_keep(o, false, st->alang);
 		if (o->change) want_keep(o);
 	}
 }
@@ -323,8 +327,10 @@ long vpb_stop(void)
 
 	if (B.is == VPB_OFF || B.busy) return at;
 	B.busy = true;
-	if (B.is == VPB_ASKED) B.o.s->play_cancel();
-	else {
+	if (B.is == VPB_ASKED) {
+		B.o.s->play_cancel();
+		if (B.o.same) at = B.o.start_ms;       /* it was on, and is to go on there */
+	} else {
 		B.ops->stop();
 		if (vr_read(B.ops->status, &B.o.st)) B.o.any = true;
 		B.o.quit = true;
@@ -334,6 +340,20 @@ long vpb_stop(void)
 	B.is = VPB_OFF;
 	B.busy = false;
 	return at;
+}
+
+bool vpb_has(const vid_src *s, const vid_item *it)
+{
+	return B.is != VPB_OFF && !strcmp(B.o.s->name, s->name) && B.o.it.srv == it->srv && !strcmp(B.o.it.id, it->id);
+}
+
+void vpb_take(vid_item *it, long *start_ms)
+{
+	long at = vpb_stop();
+
+	if (at < 0) return;
+	*start_ms = B.o.st.state == VPL_ENDED ? 0 : at;
+	it->at_ms = -1;
 }
 
 vpb_state vpb_is(void) { return B.is; }
