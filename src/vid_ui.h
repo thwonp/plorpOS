@@ -89,19 +89,12 @@ static const char *vid_shelf_line(void)
 	return line;
 }
 
-/* On the shelf: drawn again when the line changes; and the files a server's
- * downloads brought or took are Local's too. */
-static void vid_shelf_poll(void)
+/* The files a server's downloads brought or took are Local's too. */
+static void vid_local_follow(void)
 {
-	static char was[64];
 	static int had = -1;
-	static unsigned at;
-	unsigned now = SDL_GetTicks();
-	const char *line;
 	int all = 0;
 
-	if (at && now - at < 500) return;
-	at = now ? now : 1;
 	for (int s = VSRC_LOCAL + 1; s < VSRC_COUNT; s++) {
 		const vid_src *v = vid_src_of((vm_src)s);
 		int f, w, card = 0;
@@ -111,6 +104,19 @@ static void vid_shelf_poll(void)
 	}
 	if (had >= 0 && all != had) vid_local_rescan();
 	had = all;
+}
+
+/* On the shelf: drawn again when the line changes. */
+static void vid_shelf_poll(void)
+{
+	static char was[64];
+	static unsigned at;
+	unsigned now = SDL_GetTicks();
+	const char *line;
+
+	if (at && now - at < 500) return;
+	at = now ? now : 1;
+	vid_local_follow();
 	line = vid_shelf_line();
 	if (!strcmp(line, was)) return;
 	snprintf(was, sizeof was, "%s", line);
@@ -342,6 +348,7 @@ static void vid_tab_set(int t)
 
 static void vid_src_set(vm_src s)
 {
+	if (s == VSRC_LOCAL) vid_local_follow();
 	V.src = s;
 	db_set_int(db_dev(), "vid.src", s);
 	vid_sort_load();
@@ -617,7 +624,7 @@ static menu_result vid_set_key(app *a, void *ctx, in_button key, int sel)
 	switch (c->ids[sel]) {
 	case VMS_SOURCE:  vid_source_pick(a); return MENU_DONE;
 	case VMS_REFRESH: vid_ask(true); return MENU_DONE;
-	case VMS_QUEUE:   vid_queue_screen(a); return MENU_STAY;
+	case VMS_QUEUE:   if (c->u.queue > 0) vid_queue_screen(a); return MENU_STAY;
 	case VMS_SUBS:    vid_lang_pick(a, true); return MENU_STAY;
 	case VMS_AUDIO:   vid_lang_pick(a, false); return MENU_STAY;
 	case VMS_ACCOUNT:

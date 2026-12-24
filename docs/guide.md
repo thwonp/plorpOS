@@ -993,7 +993,8 @@ or on its way is skipped. It asks once at most: when some of it may stutter, or
 the card has too little room. **Cancel Download** there cancels the season.
 
 **MENU > Download Queue** is there while downloads run: what is on its way, then
-the rest in order. **X** cancels one. Failed ones are in the Downloads tab.
+the rest in order. **X** cancels one. Those that end while it is open stay listed as
+done, failed or cancelled. Failed ones are in the Downloads tab.
 
 A download never replaces a file: with a `Film.mkv` there already it is saved as
 `Film (2).mkv`, and deleting it leaves your own files alone.

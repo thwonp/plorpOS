@@ -108,6 +108,9 @@ static void settings(void)
 	   !strcmp(r[2].value, "12"), "Plex: %s", labels(r, n));
 	u.queue = 0;
 	n = vm_set_build(&u, r, id, 16, &h);
+	OK(id[2] == VMS_QUEUE && !strcmp(r[2].value, "0"), "the last came while the menu is up: the rows below stay: %s", labels(r, n));
+	u.queued = false;
+	n = vm_set_build(&u, r, id, 16, &h);
 	OK(!strstr(labels(r, n), "Queue"), "nothing on its way: no row");
 	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "When Needed") && !strcmp(r[3].value, "Match Screen") &&
 	   !strcmp(r[4].value, "Off") && !strcmp(r[5].value, "Japanese"), "%s %s", r[4].value, r[5].value);
@@ -184,15 +187,17 @@ static void season(void)
 static void queue(void)
 {
 	static vm_queue_ui u;
+	static vid_item q[VMQ_MAX];
 	menu_row r[VMQ_MAX + 8];
 	const char *h;
 	int n;
 
 	OK(vm_queue_build(&u, r, VMQ_MAX + 8, &h) == 0, "empty: it closes");
-	u.it[0] = (vid_item){ .kind = VK_EPISODE, .show = "The Office", .title = "Halloween", .season = 2, .episode = 5 };
-	u.it[1] = (vid_item){ .kind = VK_MOVIE, .title = "The Matrix" };
-	u.it[2] = (vid_item){ .kind = VK_EPISODE, .show = "The Office", .title = "The Fight", .season = 2, .episode = 6 };
-	u.n = 3; u.pct = 40;
+	q[0] = (vid_item){ .kind = VK_EPISODE, .id = "1", .show = "The Office", .title = "Halloween", .season = 2, .episode = 5 };
+	q[1] = (vid_item){ .kind = VK_MOVIE, .id = "2", .title = "The Matrix" };
+	q[2] = (vid_item){ .kind = VK_EPISODE, .id = "3", .show = "The Office", .title = "The Fight", .season = 2, .episode = 6 };
+	vm_queue_take(&u, q, 3);
+	u.pct = 40;
 	strcpy(u.foot, "1 of 3, 40%");
 	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
 	OK(!strcmp(labels(r, n), "The Office|The Matrix|The Office|-|1 of 3, 40%|X: cancel this download"), "queue: %s", labels(r, n));
@@ -200,9 +205,30 @@ static void queue(void)
 	u.pct = -1;
 	vm_queue_build(&u, r, VMQ_MAX + 8, &h);
 	OK(!strcmp(r[0].value, "S2 E5, waiting"), "%s", r[0].value);
-	u.n = VMQ_MAX + 12;
+
+	/* The first ends under the cursor: its row is still its own. */
+	vm_queue_take(&u, q + 1, 2);
+	OK(u.rows == 3 && !strcmp(u.it[0].id, "1") && u.over[0] && !u.over[1] && !u.over[2], "no row moves up");
+	u.over[0] = "done";
+	u.pct = 7;
+	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(!strcmp(r[0].value, "S2 E5, done") && r[0].live && !strcmp(r[1].value, "7%") && n == 6, "%s, %s", r[0].value, r[1].value);
+	u.over[1] = "cancelled";
+	vm_queue_take(&u, q + 2, 1);
+	OK(u.rows == 3 && !strcmp(u.over[0], "done") && !strcmp(u.over[1], "cancelled") && u.now == 2, "what is said of them stays");
+	vm_queue_take(&u, q, 0);
+	OK(vm_queue_build(&u, r, VMQ_MAX + 8, &h) == 0, "nothing to come: it closes");
+
+	u.rows = 0;
+	for (int i = 0; i < VMQ_MAX; i++) { q[i] = q[2]; snprintf(q[i].id, sizeof q[i].id, "%d", i); }
+	vm_queue_take(&u, q, VMQ_MAX + 12);
 	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
 	OK(n == VMQ_MAX + 4 && !strcmp(r[VMQ_MAX + 1].label, "and 12 more"), "a long one: %d rows", n);
+	memmove(q, q + 1, sizeof *q * (VMQ_MAX - 1));
+	strcpy(q[VMQ_MAX - 1].id, "next");
+	vm_queue_take(&u, q, VMQ_MAX + 11);
+	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(n == VMQ_MAX + 4 && !strcmp(r[VMQ_MAX + 1].label, "and 12 more"), "one of it ended, 12 are still not shown: %s", r[VMQ_MAX + 1].label);
 }
 
 int plat_panel_w = 1024, plat_panel_h = 768;

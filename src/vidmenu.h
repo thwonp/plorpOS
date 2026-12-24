@@ -38,14 +38,19 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 /* Download Converted's value for a vid_quality; `lines`: the box's, Match Screen's own words here. */
 const char *vm_conv(int q, int lines);
 
-/* Download Queue: row i is it[i], then what is only to read; 0 rows once it is empty. */
+/* Download Queue: row i is it[i], then what is only to read; 0 rows once
+ * nothing is to come. A row stays while the screen is up, whatever becomes of
+ * its item, so that a press is always for the one it was made on. */
 #define VMQ_MAX 48
 typedef struct {
-	vid_item it[VMQ_MAX];              /* vid_src.dl_queue's */
-	int n, pct;                        /* how many in all, which may be more */
+	vid_item it[VMQ_MAX];
+	const char *over[VMQ_MAX];         /* NULL: to come; else how it ended, "" just now: the caller's to say */
+	int rows;                          /* of it[] */
+	int now, n, pct;                   /* the row on its way, -1 none; how many are to come in all */
 	char foot[96];                     /* vid_src.dl_status */
 	char val[VMQ_MAX][56], more[32];
 } vm_queue_ui;
+void vm_queue_take(vm_queue_ui *u, const vid_item *q, int n);     /* what dl_queue says now: n may be over VMQ_MAX */
 int vm_queue_build(vm_queue_ui *u, menu_row *rows, int max, const char **heading);
 
 /* A season's menu (X). */
@@ -76,6 +81,7 @@ typedef struct {
 	bool autonext;
 	bool sleep;                        /* paused, it sleeps as a menu does */
 	int queue;                         /* downloads on their way */
+	bool queued;                       /* its row was there: it stays, or those below move up under a press */
 	char nq[12];
 } vm_set_ui;
 int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading);

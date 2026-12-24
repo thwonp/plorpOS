@@ -275,7 +275,8 @@ int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const c
 	if (u->servers) ROW(VMS_SOURCE, "Source", vm_src_name(u->src));
 	if (u->sorts) ROW(VMS_SORT, "Sort By", vm_sort(u->sort));
 	ROW(VMS_REFRESH, server ? "Refresh" : "Rescan Folder", NULL);
-	if (u->queue > 0) {
+	if (u->queue > 0) u->queued = true;
+	if (u->queued) {
 		snprintf(u->nq, sizeof u->nq, "%d", u->queue);
 		ROW(VMS_QUEUE, "Download Queue", u->nq);
 	}
@@ -292,9 +293,30 @@ int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const c
 	return n;
 }
 
+void vm_queue_take(vm_queue_ui *u, const vid_item *q, int n)
+{
+	int k = n < VMQ_MAX ? n : VMQ_MAX, had = u->rows, i, j;
+
+	u->n = n;
+	u->now = -1;
+	for (i = 0; i < had; i++) {
+		for (j = 0; j < k && (q[j].srv != u->it[i].srv || strcmp(q[j].id, u->it[i].id)); j++) {}
+		if (j == k && !u->over[i]) u->over[i] = "";
+		if (j < k) u->over[i] = NULL;
+		if (!j && k) u->now = i;
+	}
+	for (j = 0; j < k && u->rows < VMQ_MAX; j++) {
+		for (i = 0; i < had && (q[j].srv != u->it[i].srv || strcmp(q[j].id, u->it[i].id)); i++) {}
+		if (i < had) continue;
+		if (!j) u->now = u->rows;
+		u->over[u->rows] = NULL;
+		u->it[u->rows++] = q[j];
+	}
+}
+
 int vm_queue_build(vm_queue_ui *u, menu_row *rows, int max, const char **heading)
 {
-	int k = u->n < VMQ_MAX ? u->n : VMQ_MAX, n = 0;
+	int k = u->n > 0 ? u->rows : 0, n = 0, more = u->n;
 
 	*heading = "Download Queue";
 	if (k > max - 4) k = max - 4;
@@ -306,13 +328,15 @@ int vm_queue_build(vm_queue_ui *u, menu_row *rows, int max, const char **heading
 
 		/* The number at the row's end, where a long show's name does not cut it. */
 		if (ep) number(it, num, sizeof num);
-		if (!i && u->pct >= 0) snprintf(how, sizeof how, "%d%%", u->pct);
-		else if (!i) snprintf(how, sizeof how, "waiting");
+		more -= !u->over[i];
+		if (u->over[i]) snprintf(how, sizeof how, "%s", u->over[i]);
+		else if (i == u->now && u->pct >= 0) snprintf(how, sizeof how, "%d%%", u->pct);
+		else if (i == u->now) snprintf(how, sizeof how, "waiting");
 		snprintf(u->val[i], sizeof u->val[i], "%s%s%s", num, num[0] && how[0] ? ", " : "", how);
 		rows[n++] = (menu_row){ ep ? it->show : it->title, u->val[i][0] ? u->val[i] : NULL, true };
 	}
 	rows[n++] = MENU_RULE;
-	if (u->n > k) { snprintf(u->more, sizeof u->more, "and %d more", u->n - k); rows[n++] = MENU_NOTE(u->more); }
+	if (more > 0) { snprintf(u->more, sizeof u->more, "and %d more", more); rows[n++] = MENU_NOTE(u->more); }
 	if (u->foot[0]) rows[n++] = MENU_NOTE(u->foot);
 	rows[n++] = MENU_NOTE("X: cancel this download");
 	return n;
