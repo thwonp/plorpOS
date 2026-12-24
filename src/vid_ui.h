@@ -13,12 +13,11 @@
 #define VID_UPNEXT_MS 8000u
 #define GL_KEY_VIDEO (-8)
 
-enum { VT_CONTINUE, VT_MOVIES, VT_SHOWS, VT_DOWNLOADS, VT_COUNT };
-static const char *const VT_NAME[VT_COUNT] = { "Continue Watching", "Movies", "TV Shows", "Downloads" };
+enum { VT_CONTINUE, VT_WATCHLIST, VT_MOVIES, VT_SHOWS, VT_DOWNLOADS, VT_COUNT };
+static const char *const VT_NAME[VT_COUNT] = { "Continue Watching", "Watchlist", "Movies", "TV Shows", "Downloads" };
 /* The footer's, and what fits a 480 px one. */
-static const char *const VT_SHORT[VT_COUNT] = { "Continue", "Movies", "TV Shows", "Downloads" };
-static const char *const VT_NARROW[VT_COUNT] = { "Continue", "Movies", "TV", "Downloads" };
-static const vid_list_kind VT_KIND[VT_COUNT] = { VL_CONTINUE, VL_MOVIES, VL_SHOWS, VL_DOWNLOADS };
+static const char *const VT_SHORT[VT_COUNT] = { "Continue", "Watchlist", "Movies", "TV", "Downloads" };
+static const vid_list_kind VT_KIND[VT_COUNT] = { VL_CONTINUE, VL_WATCHLIST, VL_MOVIES, VL_SHOWS, VL_DOWNLOADS };
 
 /* A list on the way down: 0 the tab's, 1 a show's, 2 a season's. */
 typedef struct {
@@ -364,7 +363,7 @@ static void vid_describe(app *a, gl_list *L)
 	L->mark = vid_row_mark;
 	L->dl = vid_row_dl;
 	L->fav = vid_row_fav;
-	L->tabs = UI_PORTRAIT ? VT_NARROW : VT_SHORT;
+	L->tabs = VT_SHORT;
 	L->ntabs = vid_tabs();
 	L->tab = V.tab;
 	L->toast = muse_toast_now();
@@ -1070,8 +1069,9 @@ static void vid_item_menu(app *a, const vid_item *row)
 	vid_item it = *row;
 	vid_item_ctx c = { .chosen = VMI_COUNT };
 
-	if (it.kind != VK_MOVIE && it.kind != VK_EPISODE) return;
+	if (it.kind == VK_SEASON) return;
 	c.u.it = &it;
+	c.u.listed = vmk_is(s->name, &it, VMK_WATCH);
 	c.u.can_subs = s->subs != NULL;
 	c.u.can_dl = s->dl_add != NULL;
 	c.u.why = it.dl < 0 && s->dl_why ? s->dl_why(&it) : NULL;
@@ -1084,6 +1084,11 @@ static void vid_item_menu(app *a, const vid_item *row)
 	case VMI_START:     vid_play_from(a, &it, 0, NULL); break;
 	case VMI_SUBS:      vid_play_subs(a, &it); break;
 	case VMI_WATCHED:   s->set_watched(&it, !(it.watched && !it.at_ms)); break;
+	case VMI_WATCHLIST:
+		muse_toast(!vmk_set(s->name, &it, VMK_WATCH, !c.u.listed) ? "The card could not be written"
+		           : c.u.listed ? "Removed from Watchlist" : "Added to Watchlist");
+		if (V.lv[V.depth].kind == VL_WATCHLIST) vid_ask(false);
+		break;
 	case VMI_DL_ORIG:
 		if (!vid_orig_ok(a, &it)) break;
 		/* fall through */
@@ -1140,7 +1145,7 @@ static void vid_fav_tap(void)
 	if (it->kind == VK_SEASON) { muse_toast("Y marks shows and episodes"); return; }
 	if (!vmk_set(src, it, VMK_FAV, !vmk_is(src, it, VMK_FAV))) muse_toast("The card could not be written");
 	/* Unmarked among the favorites, it leaves them. */
-	if (vid_list_marks(V.lv[V.depth].kind)) vid_ask(false);
+	if (vid_list_marks(V.lv[V.depth].kind) && V.tab != VT_WATCHLIST) vid_ask(false);
 	else ui_redraw_now();
 }
 

@@ -936,10 +936,10 @@ capture's. The GKD and the RG Rotate show all 60.
 | Button | Does |
 |---|---|
 | **A** | plays, from where you left it; opens a show or season |
-| **X** | the item's menu: Play from Start, Mark Watched, Download, Delete |
+| **X** | the item's menu: Play from Start, Mark Watched, Watchlist, Download, Delete |
 | **Y** | marks a favorite, or unmarks it; held, only the favorites, and again for all |
 | **B** | up a level, then out |
-| **L2 / R2** | tabs: Continue Watching, Movies, TV Shows, Downloads (servers only) |
+| **L2 / R2** | tabs: Continue Watching, Watchlist, Movies, TV Shows, Downloads (servers only) |
 | **L1 / R1** | a screen up or down |
 | **MENU** | Source, Sort By, Subtitles, Audio, Autoplay Next, Sleep When Paused, Sign In; on a server, the two rows below too |
 
@@ -949,8 +949,11 @@ Added`, both newest first. Each source keeps its own.
 **Favorites** are movies, shows and single episodes. Hold **Y** in Movies or TV
 Shows to see only them; favorite episodes come after the shows.
 
-They are kept on the card, apart for each source and account, and show without
-Wi-Fi. Plex and Jellyfin are not told of them.
+**Watchlist** holds the movies and shows you mean to see: **X**, `Add to
+Watchlist`. Each stays, watched or not, until you remove it there.
+
+Favorites and the Watchlist are kept on the card, apart for each source and
+account, and show without Wi-Fi. Plex and Jellyfin are not told of them.
 
 While a video plays:
 

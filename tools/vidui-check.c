@@ -53,7 +53,13 @@ static void items(void)
 	OK(!strcmp(t, "S2 E5 - Halloween"), "%s", t);
 
 	n = vm_item_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Play|Mark Watched|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
+	OK(!strcmp(labels(r, n), "Play|Mark Watched|Add to Watchlist|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
+	u.listed = true;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[2].label, "Remove from Watchlist") && id[2] == VMI_WATCHLIST, "on it: %s", labels(r, n));
+	u.listed = false; u.it = &s;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(labels(r, n), "Add to Watchlist") && !strcmp(h, "The Office"), "a show: %s", labels(r, n));
 	vm_row(&e, VL_FAV_SHOWS, t, sizeof t, v, sizeof v);
 	OK(!strcmp(t, "The Office") && !strcmp(v, "S2 E5"), "a favorite episode: %s / %s", t, v);
 	n = vm_under(&e, VL_FAV_SHOWS, un, 3);
@@ -120,7 +126,7 @@ static void settings(void)
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, "No answer."), "sign in") &&
 	   strstr(vm_empty(VSRC_LOCAL, VL_MOVIES, false, false, ""), "Videos/Movies/") &&
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
-	OK(strstr(vm_empty(VSRC_PLEX, VL_FAV_SHOWS, true, false, ""), "Hold Y"),
+	OK(strstr(vm_empty(VSRC_LOCAL, VL_WATCHLIST, true, false, ""), "Press X") && strstr(vm_empty(VSRC_PLEX, VL_FAV_SHOWS, true, false, ""), "Hold Y"),
 	   "how a mark is made, and how the favorites are left");
 }
 

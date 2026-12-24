@@ -114,6 +114,7 @@ const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const 
 	switch (k) {
 	case VL_CONTINUE:  return "Nothing started yet.\nWhat you watch waits here";
 	case VL_DOWNLOADS: return "No downloads.\nPress X on a movie or episode\nto download it";
+	case VL_WATCHLIST: return "Your watchlist is empty.\nPress X on a movie or show\nto add it";
 	case VL_FAV_MOVIES: return "No favorite movies.\nY on a movie marks it.\nHold Y to see all movies";
 	case VL_FAV_SHOWS: return "No favorite TV shows.\nY on a show or episode marks it.\nHold Y to see all shows";
 	case VL_SEASONS:
@@ -138,6 +139,10 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	if (it->kind == VK_EPISODE && it->show[0]) snprintf(u->head, sizeof u->head, "%s\n%s", it->show, ep);
 	else snprintf(u->head, sizeof u->head, "%s", it->title);
 	*heading = u->head;
+	if (it->kind == VK_SHOW) {
+		ROW(VMI_WATCHLIST, u->listed ? "Remove from Watchlist" : "Add to Watchlist", NULL, true);
+		return n;
+	}
 	if (it->at_ms > 0) {
 		long s = it->at_ms / 1000;
 
@@ -148,6 +153,7 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	} else ROW(VMI_START, "Play", NULL, true);
 	if (u->can_subs) ROW(VMI_SUBS, "Play with Subtitles", NULL, true);
 	ROW(VMI_WATCHED, it->watched && !it->at_ms ? "Mark Unwatched" : "Mark Watched", NULL, true);
+	if (it->kind == VK_MOVIE) ROW(VMI_WATCHLIST, u->listed ? "Remove from Watchlist" : "Add to Watchlist", NULL, true);
 	if (it->dl == 2) ROW(VMI_DL_CANCEL, "Cancel Download", NULL, true);
 	else if (u->can_dl && it->dl < 0) ROW(VMI_DL_AGAIN, "Try Again", NULL, true);
 	else if (u->can_dl && !it->dl) {
