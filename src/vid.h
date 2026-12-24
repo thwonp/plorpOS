@@ -76,6 +76,7 @@ typedef struct {
 	char session[64];    /* the server's name for this play, "" for a file */
 	bool converted;      /* the server is converting: one audio track, subtitles burned in */
 	bool heavy;          /* the original, and over vid_caps_device(): the user is asked first */
+	bool refused;        /* converted, but not with the tracks asked for: the server would not save them */
 	long start_ms;       /* where the player seeks to, on the item's own timeline (0: its beginning).
 	                      * A converted url is always the whole item too: nothing is offset. */
 	long dur_ms;
@@ -85,6 +86,8 @@ typedef struct {
 
 /* A subtitle or audio choice. lang: "eng", "" unknown, "off" for no subtitles. */
 typedef struct { char id[48], label[96]; bool on; char lang[8]; } vid_track;
+#define VID_SUBS 101       /* "Off" and 100 more: a film can have 80 */
+#define VID_AUDS 16
 
 /* An original: VO_HEAVY is over the device's limits, VO_NEVER nothing the
  * player can open, VO_FAILED: why() says it. */
@@ -119,10 +122,10 @@ typedef struct vid_src {
 
 	/* A conversion has the one audio track and the subtitles it was asked for
 	 * with (plorpos-b94k.35). auds: as subs, the audio tracks one can be asked for
-	 * with, none where the server takes no such wish or has one track. play_as:
-	 * play_ask with tracks of these lists, NULL as the server has it. One without
-	 * its id is found by its name, else its language: the choice for the last
-	 * episode. No choice is told to the server as one to keep. Both NULL on Local. */
+	 * with, none where there is one track. play_as: play_ask with tracks of these
+	 * lists, NULL as the server has it. One without its id is found by its name,
+	 * else its language: the choice for the last episode. Plex saves them for the
+	 * item, so only what the user picked is asked for. Both NULL on Local. */
 	int  (*auds)(const vid_track **out);
 	void (*play_as)(const vid_item *it, long start_ms, const vid_track *aud, const vid_track *sub);
 

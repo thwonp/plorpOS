@@ -12,7 +12,7 @@
  *
  *   url=  proxy=  title=  subtitle=  (second line: "S2 E5 - Name")
  *   start_ms=  (seek to it, on the item's own timeline)  dur_ms=  (0 unknown)
- *   converted=0|1       one audio track, subtitles in the picture
+ *   converted=0|1       one audio track, subtitles in the picture; no sub=
  *   atrack=  strack=    "<0|1 this one is on> <language, - unknown> <name>", a line
  *                       for each track the server can convert with instead
  *   paused=0|1          to be shown paused

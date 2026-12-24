@@ -180,6 +180,16 @@ static bool file_url(const char *id, const vp_media *m, char *url, size_t n)
 	return true;
 }
 
+/* As Plex: the tracks picked are to be saved first. */
+static char g_saved[80];
+static int g_save = 200;
+
+static int choose(const vp_media *m, const char *sub)
+{
+	snprintf(g_saved, sizeof g_saved, "a%s s%s", m->ask_aud, sub ? sub : "?");
+	return g_save;
+}
+
 static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub, vsrv_sess *s, char *url,
                      size_t n, char *why, size_t wn)
 {
@@ -195,7 +205,7 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 static int report(const vsrv_report *r) { (void)r; sleep(6); return 0; }
 
 static const vsrv_ops OPS = {
-	.name = "Fake", .tag = "fake", .dir = "fake", .muse = plex_src, .ready = yes, .identity = ident, .poster_cb = poster_cb, .burns = true, .auds = true,
+	.name = "Fake", .tag = "fake", .dir = "fake", .muse = plex_src, .ready = yes, .identity = ident, .poster_cb = poster_cb, .burns = true, .choose = choose,
 	.item = item, .poster = poster, .file = file_url, .slow = no, .open = open_conv, .hdr = hdr, .no_answer = quiet, .downloads = allowed, .report = report,
 };
 
@@ -435,6 +445,7 @@ static void full_card(vsrv *v)
 }
 
 /* What a conversion is asked for with. */
+static bool g_refused;
 static const char *asked(vsrv *v, const char *id, const vid_track *aud, const vid_track *sub)
 {
 	vid_item it = { .kind = VK_EPISODE };
@@ -444,6 +455,7 @@ static const char *asked(vsrv *v, const char *id, const vid_track *aud, const vi
 	g_asked[0] = '\0';
 	vsrv_play_as(v, &it, 0, aud, sub);
 	for (int i = 0; !vsrv_play_poll(v, &p) && i < 1000; i++) usleep(5000);
+	g_refused = p.refused;
 	return g_asked;
 }
 
@@ -466,6 +478,14 @@ static void tracks(vsrv *v)
 	OK(!strcmp(asked(v, "hls2", &a, &a), "a1 s1"), "by language: %s", g_asked);
 	OK(!strcmp(asked(v, "hls1", &gone, &gone), "a s1"), "none like it: the server's: %s", g_asked);
 	OK(!strcmp(asked(v, "hls1", NULL, &old), "a s"), "an id that is gone: %s", g_asked);
+	asked(v, "hls1", NULL, NULL);
+	OK(!strcmp(g_saved, "a s?") && !g_refused, "nothing picked, nothing to save: %s", g_saved);
+	asked(v, "hls1", &both, &u);
+	OK(!strcmp(g_saved, "a2 s") && !g_refused, "picked: %s", g_saved);
+	g_save = 403;
+	OK(!strcmp(asked(v, "hls1", &both, &both), "a s1") && g_refused, "not saved: as the server has it: %s", g_asked);
+	OK(vsrv_auds(v, &t) == 3 && t[0].on && vsrv_subs(v, &t) == 4 && t[1].on, "and it says so");
+	g_save = 200;
 	vsrv_play_cancel(v);
 }
 

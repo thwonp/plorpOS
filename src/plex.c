@@ -1334,7 +1334,7 @@ bool plex_where(char *base, size_t n, bool *local, bool *relay)
 	return true;
 }
 
-int plex_call(const char *path, char **body, size_t *len, int timeout_s)
+static int call(const char *method, const char *path, char **body, size_t *len, int timeout_s)
 {
 	char base[256], url[4096];
 	int code;
@@ -1342,10 +1342,13 @@ int plex_call(const char *path, char **body, size_t *len, int timeout_s)
 	if (body) *body = NULL;
 	if (msrv_offline(P) || !pick_base(P, base, sizeof base)) return 0;
 	snprintf(url, sizeof url, "%s%s", base, path);
-	code = plex_req("GET", url, true, body, len, timeout_s);
+	code = plex_req(method, url, true, body, len, timeout_s);
 	if (code == 0) base_failed(P);
 	return code;
 }
+
+int plex_call(const char *path, char **body, size_t *len, int timeout_s) { return call("GET", path, body, len, timeout_s); }
+int plex_put(const char *path, int timeout_s) { return call("PUT", path, NULL, NULL, timeout_s); }
 
 void plex_no_answer(void) { base_failed(P); }
 

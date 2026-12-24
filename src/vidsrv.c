@@ -117,7 +117,7 @@ struct vsrv {
 	unsigned pseq; int pst;        /* 0 waiting, 1 ready, -1 failed */
 	vid_play pout;
 	vsrv_sess cur;
-	vid_track tracks[VP_SUBS + 1]; int ntracks;
+	vid_track tracks[VID_SUBS]; int ntracks;
 	vid_track auds[VP_AUDS]; int nauds;
 	unsigned place_ms;             /* a file on the card, waiting since then for the server's place; 0 not */
 	volatile int play_off;         /* the play being opened is not wanted any more */
@@ -1159,8 +1159,9 @@ static bool told(vsrv *v, const vjob *j) { return j->srv == scope(v) && !offline
 /* ---- the play --------------------------------------------------------------------------- */
 
 /* The subtitle to use: `want` NULL the server's choice, "" none, else an id.
- * *file: it goes beside the video as a file, rather than into the picture. */
-static const vp_sub *sub_pick(vsrv *v, const vp_media *m, const char *want, bool direct, bool *file)
+ * *file: it goes beside the video as a file (`loose`: one that can does),
+ * rather than into the picture. */
+static const vp_sub *sub_pick(const vp_media *m, const char *want, bool direct, bool loose, bool *file)
 {
 	int i;
 
@@ -1168,43 +1169,37 @@ static const vp_sub *sub_pick(vsrv *v, const vp_media *m, const char *want, bool
 	if (want && !want[0]) return NULL;
 	for (i = 0; i < m->nsub; i++) {
 		const vp_sub *u = &m->sub[i];
-		bool loose = u->external && u->ext[0];
 
 		if (want ? strcmp(u->id, want) != 0 : !u->chosen) continue;
-		if (direct) { *file = loose; return loose ? u : NULL; }
-		if (v->o->burns) return u;
-		if (loose) { *file = true; return u; }
-		return u->chosen ? u : NULL;             /* the server burns only its own choice */
+		*file = loose && u->external && u->ext[0];
+		return *file || !direct ? u : NULL;
 	}
 	return NULL;
 }
 
 /* It can be asked for: as a file, or in the picture. */
-static bool sub_offered(vsrv *v, const vp_sub *u, bool direct)
-{
-	return (u->external && u->ext[0]) || (!direct && (v->o->burns || u->chosen));
-}
+static bool sub_offered(const vp_sub *u, bool direct) { return !direct || (u->external && u->ext[0]); }
 
 /* The one of `u` that `w` means: by its id, else its name, else its language.
  * Among the subtitles only one that can be had. NULL: none is like it. */
-static const vp_sub *track_like(vsrv *v, const vp_sub *u, int n, const vid_track *w, bool subs, bool direct)
+static const vp_sub *track_like(const vp_sub *u, int n, const vid_track *w, bool subs, bool direct)
 {
 	for (int by = 0; by < 3; by++) {
 		const char *want = by == 0 ? w->id : by == 1 ? w->label : w->lang;
 
 		for (int i = 0; want[0] && i < n; i++)
 			if (!strcmp(by == 0 ? u[i].id : by == 1 ? u[i].label : u[i].lang, want) &&
-			    (!subs || sub_offered(v, &u[i], direct))) return &u[i];
+			    (!subs || sub_offered(&u[i], direct))) return &u[i];
 	}
 	return NULL;
 }
 
 /* The audio tracks a conversion could be asked for with. */
-static int aud_tracks(vsrv *v, const vp_media *m, bool direct, vid_track *t)
+static int aud_tracks(const vp_media *m, bool direct, vid_track *t)
 {
 	int i, on = 0;
 
-	if (direct || !v->o->auds || m->naud < 2) return 0;
+	if (direct || m->naud < 2) return 0;
 	for (i = 0; i < m->naud; i++) if (m->ask_aud[0] ? !strcmp(m->aud[i].id, m->ask_aud) : m->aud[i].chosen) on = i;
 	for (i = 0; i < m->naud; i++) {
 		snprintf(t[i].id, sizeof t[i].id, "%s", m->aud[i].id);
@@ -1217,7 +1212,7 @@ static int aud_tracks(vsrv *v, const vp_media *m, bool direct, vid_track *t)
 }
 
 /* The subtitles that could be asked for instead, as the user picks them. */
-static int sub_tracks(vsrv *v, const vp_media *m, const vp_sub *on, bool direct, vid_track *t)
+static int sub_tracks(const vp_media *m, const vp_sub *on, bool direct, vid_track *t)
 {
 	int i, n = 1;
 
@@ -1228,7 +1223,7 @@ static int sub_tracks(vsrv *v, const vp_media *m, const vp_sub *on, bool direct,
 	for (i = 0; i < m->nsub; i++) {
 		const vp_sub *u = &m->sub[i];
 
-		if (!sub_offered(v, u, direct)) continue;
+		if (!sub_offered(u, direct)) continue;
 		snprintf(t[n].id, sizeof t[n].id, "%s", u->id);
 		snprintf(t[n].label, sizeof t[n].label, "%s", u->label[0] ? u->label : "Subtitles");
 		snprintf(t[n].lang, sizeof t[n].lang, "%s", u->lang);
@@ -1305,18 +1300,24 @@ static void do_play(vsrv *v, vjob *j)
 	} else mi = vp_pick(m, nm, &c, &direct);
 	if (v->o->slow()) direct = false;
 	if (j->has_sub) {
-		u = track_like(v, m[mi].sub, m[mi].nsub, &j->sub, true, direct);
+		u = track_like(m[mi].sub, m[mi].nsub, &j->sub, true, direct);
 		if (u) want = u->id;
 		else if (!strcmp(j->sub.lang, "off") || !(j->sub.label[0] || j->sub.lang[0])) want = "";
 	}
-	u = sub_pick(v, &m[mi], want, direct, &file);
-	nt = sub_tracks(v, &m[mi], u, direct, t);
-	if (j->has_aud && v->o->auds) {
-		const vp_sub *w = track_like(v, m[mi].aud, m[mi].naud, &j->aud, false, direct);
+	if (j->has_aud && !direct) {
+		const vp_sub *w = track_like(m[mi].aud, m[mi].naud, &j->aud, false, direct);
 
 		if (w) snprintf(m[mi].ask_aud, sizeof m[mi].ask_aud, "%s", w->id);
 	}
-	na = aud_tracks(v, &m[mi], direct, t + VP_SUBS + 1);
+	if (!direct && v->o->choose && !ok2(v->o->choose(&m[mi], want))) {
+		fprintf(stderr, "%s: the tracks chosen could not be saved\n", v->o->tag);
+		p.refused = true;
+		m[mi].ask_aud[0] = '\0';
+		want = NULL;
+	}
+	u = sub_pick(&m[mi], want, direct, direct, &file);
+	nt = sub_tracks(&m[mi], u, direct, t);
+	na = aud_tracks(&m[mi], direct, t + VP_SUBS + 1);
 	if (file) beside = u;
 	if (direct && !beside)                       /* offered in the player's own menu */
 		for (i = 0; i < m[mi].nsub && !beside; i++)
@@ -1325,7 +1326,7 @@ static void do_play(vsrv *v, vjob *j)
 		vsrv_new_sid(s.sid, sizeof s.sid);
 		code = v->o->direct(j->id, &m[mi], s.sid, p.url, sizeof p.url) ? 200 : 0;
 	} else
-		code = conv_open(v, j->id, &m[mi], mi, &c, u && !file ? u->id : "", &s, p.url, sizeof p.url,
+		code = conv_open(v, j->id, &m[mi], mi, &c, u ? u->id : "", &s, p.url, sizeof p.url,
 		                 why, sizeof why, &v->play_off);
 	if (code == 200 && !url_ok(p.url)) { code = -1; snprintf(why, sizeof why, "The server gave an address that cannot be used"); }
 	if (code != 200) { if (s.conv) conv_close(v, s.sid); goto out; }
@@ -2484,7 +2485,7 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 	}
 	LOCK(); yield = v->playing_conv; UNLOCK();
 	if (!direct && yield) { res = DL_WAIT; goto out; }
-	u = sub_pick(v, &m[mi], NULL, direct, &file);
+	u = sub_pick(&m[mi], NULL, direct, direct || !v->o->burns, &file);
 	if (direct && !u) {
 		int i;
 

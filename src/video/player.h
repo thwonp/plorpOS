@@ -15,8 +15,8 @@
 
 /* A track the server can convert with (session.h). */
 typedef struct { bool on; char lang[8], name[80]; } vp_track;
-#define VP_ATRACKS 16
-#define VP_STRACKS 41
+#define VP_ATRACKS 16           /* VID_AUDS and VID_SUBS */
+#define VP_STRACKS 101
 
 typedef struct {
 	char url[4096];              /* secret: never logged, shown or passed on */

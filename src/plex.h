@@ -217,6 +217,7 @@ void plex_identity(char *out, size_t n);          /* the server and account, to 
 void plex_auth(char *hdr, size_t n);              /* the token's header line */
 bool plex_where(char *base, size_t n, bool *local, bool *relay);
 int  plex_call(const char *path, char **body, size_t *len, int timeout_s);
+int  plex_put(const char *path, int timeout_s);   /* the same, to change something there */
 void plex_no_answer(void);            /* a request of its own got none: the address is looked for again */
 
 #endif

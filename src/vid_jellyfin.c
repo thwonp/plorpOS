@@ -341,7 +341,7 @@ static bool poster_cb(const char *thumb, const char *base) { return vsrv_poster_
 
 static const vsrv_ops OPS = {
 	.name = "Jellyfin", .tag = "jellyfin", .dir = "jellyfin", .muse = jellyfin_src, .ready = jellyfin_has_server,
-	.identity = identity, .poster_cb = poster_cb, .burns = true, .auds = true, .page = page, .item = item, .poster = poster,
+	.identity = identity, .poster_cb = poster_cb, .burns = true, .page = page, .item = item, .poster = poster,
 	.direct = direct, .file = file, .slow = slow, .open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr,
 	.no_answer = jellyfin_no_answer, .downloads = downloads, .report = report, .watched = watched, .late = late,
 	.next = next,

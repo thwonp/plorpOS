@@ -34,8 +34,8 @@ long vp_iso(const char *s);
 
 /* ---- media ---- */
 
-#define VP_SUBS  40
-#define VP_AUDS  16
+#define VP_SUBS  (VID_SUBS - 1)
+#define VP_AUDS  VID_AUDS
 #define VP_MEDIA 6
 
 typedef struct {

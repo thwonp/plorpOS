@@ -722,7 +722,7 @@ static void vid_quiet_muse(void)
 typedef struct { bool has_aud, has_sub; vid_track aud, sub; } vid_want;
 
 /* What it can be asked for with, as the player's menu has them. */
-static struct { vid_track aud[16], sub[41]; int naud, nsub; } VTR;
+static struct { vid_track aud[VID_AUDS], sub[VID_SUBS]; int naud, nsub; } VTR;
 
 static int vid_tracks_of(int (*list)(const vid_track **out), vid_track *t, int max)
 {
@@ -736,8 +736,18 @@ static int vid_tracks_of(int (*list)(const vid_track **out), vid_track *t, int m
 
 static void vid_tracks_get(const vid_src *s)
 {
-	VTR.naud = VR.p.converted ? vid_tracks_of(s->auds, VTR.aud, 16) : 0;
-	VTR.nsub = VR.p.converted ? vid_tracks_of(s->subs, VTR.sub, 41) : 0;
+	VTR.naud = VR.p.converted ? vid_tracks_of(s->auds, VTR.aud, VID_AUDS) : 0;
+	VTR.nsub = VR.p.converted ? vid_tracks_of(s->subs, VTR.sub, VID_SUBS) : 0;
+}
+
+/* The ones it plays with. */
+static vid_want vid_want_on(void)
+{
+	vid_want w = { 0 };
+
+	for (int i = 0; i < VTR.naud; i++) if (VTR.aud[i].on) { w.has_aud = true; w.aud = VTR.aud[i]; }
+	for (int i = 0; i < VTR.nsub; i++) if (VTR.sub[i].on) { w.has_sub = true; w.sub = VTR.sub[i]; }
+	return w;
 }
 
 /* The player's choice of them into `w`; its name for the wait, NULL without one. */
@@ -945,6 +955,8 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 	unsigned again = 0;                  /* when a new conversion was last asked for */
 	bool asked;
 	vid_want want = { .has_sub = sub != NULL }, was = want;     /* was: before the change being made */
+	vid_want old = { 0 };                /* what it played with then */
+	bool back = false;                   /* to those: the server may have saved the new ones */
 	const char *change = NULL, *notice = NULL;                   /* that change, in words; it failed */
 	bool same = false, paused = false;   /* on in the same video; it was paused */
 	vid_next nx = { 0 };
@@ -957,6 +969,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 	asked = it.heavy;
 	if (sub) snprintf(want.sub.id, sizeof want.sub.id, "%s", sub);
 	for (;;) {
+		const vid_want *ask;
 		int rc;
 		long at, len;
 		bool done;
@@ -970,16 +983,24 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 			memset(&nx, 0, sizeof nx);
 			if (it.kind == VK_EPISODE) s->next_ask(&it);
 		}
-		if (s->play_as) s->play_as(&it, start_ms, want.has_aud ? &want.aud : NULL, want.has_sub ? &want.sub : NULL);
+		ask = back ? &old : &want;
+		back = false;
+		if (s->play_as) s->play_as(&it, start_ms, ask->has_aud ? &ask->aud : NULL, ask->has_sub ? &ask->sub : NULL);
 		else s->play_ask(&it, start_ms, NULL);
 		if (same) g_shelf_under = vid_black;
 		rc = vid_wait(a, change ? change : "Getting it ready...", vid_poll_play, &VR.p);
 		g_shelf_under = under;
 		if (rc <= 0) {
 			s->play_cancel();
-			if (rc < 0 && change) { want = was; change = NULL; notice = "The change did not work"; continue; }
+			if (rc < 0 && change) { want = was; back = true; change = NULL; notice = "The change did not work"; continue; }
 			if (rc < 0) vid_say(a, s->why()[0] ? s->why() : "The video could not be opened");
 			return;
+		}
+		if (VR.p.refused) {                  /* it has the server's own tracks: the old ones */
+			if (!change) memset(&was, 0, sizeof was);
+			want = was;
+			change = NULL;
+			notice = "The change did not work";
 		}
 		/* A server's file is known only now. Once, not at each episode. */
 		if (VR.p.heavy && !asked) {
@@ -1027,6 +1048,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		/* The new tracks never came to a picture: the old ones, from the same place. */
 		if (change && VR.st.state == VPL_FAILED && !VR.shown && !VR.quit) {
 			want = was;
+			back = true;
 			change = NULL;
 			notice = "The change did not work";
 			start_ms = at;
@@ -1035,6 +1057,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		}
 		was = want;
 		change = VR.quit ? NULL : vid_want_take(&want);
+		if (change) old = vid_want_on();
 		if (change && VR.st.swap) {
 			/* A conversion opens at the end of the piece asked for, up to 3 s on:
 			 * rather some of it again than some of it missed. In its last 5 s the
@@ -1092,7 +1115,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
  * for, listed, then asked for again with the one chosen. */
 static void vid_play_subs(app *a, const vid_item *it)
 {
-	enum { MAX = 40 };
+	enum { MAX = VID_SUBS };
 	const vid_src *s = vid_cur();
 	static vid_track t[MAX];
 	const char *labels[MAX];

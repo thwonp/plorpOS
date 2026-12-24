@@ -47,8 +47,7 @@ typedef struct {
 	bool (*ready)(void);
 	void (*identity)(char *out, size_t n);        /* server and account: its caches' own */
 	coverq_fetch_fn poster_cb;           /* calls vsrv_poster_fetch on this source */
-	bool burns;                          /* any subtitle can be asked for, burned in */
-	bool auds;                           /* and any audio track (vp_media.ask_aud) */
+	bool burns;                          /* a converted download has a text file's subtitles in the picture too */
 
 	/* Everything below runs on a worker and answers with the HTTP status, 0
 	 * for no answer. */
@@ -65,9 +64,13 @@ typedef struct {
 	bool (*direct)(const char *id, const vp_media *m, const char *sid, char *url, size_t n);
 	bool (*file)(const char *id, const vp_media *m, char *url, size_t n);
 	bool (*slow)(void);                  /* the way there is a relay: nothing is played as it is */
+	/* Before open, for tracks the user picked, on a server that converts only
+	 * the ones saved for the item: m->ask_aud ("" not picked) and sub (NULL not
+	 * picked, "" none) are saved. NULL: open is told them. */
+	int  (*choose)(const vp_media *m, const char *sub);
 	/* A conversion to the caps' box, of the whole item, asked for; s->sid is set
-	 * (made here or the server's), url: its master playlist. sub: NULL the
-	 * server's choice, "" none, else a vp_sub id, burned in. */
+	 * (made here or the server's), url: its master playlist. sub: "" none, else a
+	 * vp_sub id, burned in. */
 	int  (*open)(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub,
 	             vsrv_sess *s, char *url, size_t n, char *why, size_t wn);
 	int  (*close)(const char *sid);

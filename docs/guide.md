@@ -972,9 +972,8 @@ Plex and Jellyfin can convert a video while it plays.
 | **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download for This Device** uses it too |
 
 A converted video starts again at the same place, after a few seconds, when you
-change its audio or subtitles. Jellyfin offers every track. Plex offers the
-subtitles chosen in Plex, Off, and subtitle files beside the video; its audio is
-the track chosen in Plex. What is chosen on the server never changes.
+change its audio or subtitles. On Plex the change is saved for that video, as in
+Plex's own apps, and they show it too. Jellyfin keeps its own choice.
 
 **Download Original** always takes the file as it is, whatever Convert Videos
 says. One that may stutter asks first; one the player cannot open can only be

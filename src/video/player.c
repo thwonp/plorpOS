@@ -131,7 +131,7 @@ static struct {
 
 	char alang[64], slang[64];     /* as last chosen */
 	bool sub_file;                 /* the session's own subtitle file is the one shown */
-	int srv_on[2], srv_want[2];    /* of the server's audio and subtitles: played, and chosen */
+	int srv_want[2];               /* chosen of the server's audio and subtitles */
 	long long t_take;              /* X or Y chose one: taken then */
 	bool swap;                     /* left for another conversion, with those */
 	bool next;
@@ -268,10 +268,7 @@ static void refresh(long at)
 	else load(at);
 }
 
-static bool swap_due(void)
-{
-	return (served(false) && c.srv_want[0] != c.srv_on[0]) || (served(true) && c.srv_want[1] != c.srv_on[1]);
-}
+static bool swap_due(void) { return served_new(false) || served_new(true); }
 
 /* On with the tracks chosen: the launcher asks for a conversion with them. */
 static void swap_now(void)
@@ -418,32 +415,12 @@ static const char *track_now(const char *type, char *out, size_t cap)
 	return out;
 }
 
-/* A converted stream has its one audio track, and its subtitles in the
- * picture unless a file came with it. */
-static bool one_track(bool sub) { return ses.converted && !(sub && ses.sub[0]); }
-
 /* The session's subtitle file, which every load forgets. */
 static void sub_file(void)
 {
 	const char *cmd[] = { "sub-add", ses.sub, c.sub_file ? "select" : "auto", NULL };
 
 	if (ses.sub[0]) mpv_command_async(mpv, 0, cmd);
-}
-
-/* Off, or the file beside the video: shown and hidden here, at once. */
-static bool sub_here(int i) { return !i || (ses.sub[0] && ses.sub_on && i == served_first(true)); }
-
-static void sub_show(int i)
-{
-	track t[32];
-	char id[24] = "no";
-
-	c.sub_file = i != 0;
-	for (int k = 0, n = i ? tracks("sub", t, 32) : 0; k < n; k++)
-		if (t[k].given) snprintf(id, sizeof id, "%lld", (long long)t[k].id);
-	set("sid", id);
-	snprintf(c.slang, sizeof c.slang, "%s", ses.strack[i].lang);
-	c.srv_on[1] = i;
 }
 
 /* Chosen here, taken once: when the menu closes, or after a rest (`say`). */
@@ -454,7 +431,6 @@ static void served_step(bool sub, int d, bool say)
 
 	if (c.st != PLAYING) return;
 	c.srv_want[sub] = to;
-	if (sub && to != c.srv_on[1] && sub_here(c.srv_on[1]) && sub_here(to)) sub_show(to);
 	c.t_take = say && swap_due() ? ms_now() + REST_MS : 0;
 	if (say) toast(sub ? "Subtitles: %s" : "Audio: %s", t[to].name);
 }
@@ -467,7 +443,7 @@ static void track_step(bool sub, int d, bool say)
 	char id[24];
 
 	if (served(sub)) { served_step(sub, d, say); return; }
-	if (one_track(sub)) { toast("%s", "The server sends one track"); return; }
+	if (ses.converted) { toast("%s", sub ? "No subtitles" : "Only one audio track"); return; }
 	if (c.st != PLAYING) return;
 	if (!n || (!sub && n < 2)) {
 		if (say) toast("%s", sub ? "No subtitles" : n ? "Only one audio track" : "No sound in this video");
@@ -505,8 +481,8 @@ static int menu_rows(row_id *r)
 	int n = 0;
 
 	r[n++] = M_RESUME;
-	if (tr && (served(false) || (!one_track(false) && tracks("audio", t, 2) > 1))) r[n++] = M_AUDIO;
-	if (tr && (served(true) || (!one_track(true) && tracks("sub", t, 2) > 0))) {
+	if (tr && (served(false) || (!ses.converted && tracks("audio", t, 2) > 1))) r[n++] = M_AUDIO;
+	if (tr && (served(true) || (!ses.converted && tracks("sub", t, 2) > 0))) {
 		r[n++] = M_SUBS;
 		if (pi("sid", 0) > 0) r[n++] = M_DELAY;
 	}
@@ -923,7 +899,7 @@ static void *control(void *arg)
 	snprintf(c.alang, sizeof c.alang, "%s", ses.alang);
 	snprintf(c.slang, sizeof c.slang, "%s", ses.slang);
 	c.sub_file = ses.sub_on;
-	for (int sub = 0; sub < 2; sub++) c.srv_on[sub] = c.srv_want[sub] = served_first(sub);
+	for (int sub = 0; sub < 2; sub++) c.srv_want[sub] = served_first(sub);
 	if (ses.paused) { c.paused = true; set("pause", "yes"); }
 	c.at = ses.start_ms;
 	if (c.len && c.at > c.len - 5000) c.at = 0;

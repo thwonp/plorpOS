@@ -3,10 +3,10 @@
  * Muse's sign-in (plex.h). What to ask for, and what Plex does with it, was
  * measured on 1.43.6: ~/projects/misc/coding-team/plorpos-video/server.
  *
- * Nothing here chooses a subtitle or audio track on the server: that choice is
- * the user's in every Plex app. A conversion has the audio track already chosen
- * there and burns in the subtitles chosen there, or none: a track named in its
- * address is not looked at (1.43.6, plorpos-b94k.35). */
+ * A conversion has the audio track and the subtitles saved on the server for the
+ * item: one named in its address is not looked at (1.43.6, plorpos-b94k.35). So
+ * a track the user picks is saved there first, as Plex's own apps do (choose);
+ * nothing else changes what is saved. */
 #if !defined(PLATFORM_MIYOO)
 #include <stdio.h>
 #include <stdlib.h>
@@ -204,6 +204,26 @@ static bool slow(void)
 	return plex_where(base, sizeof base, &local, &relay) && relay;
 }
 
+/* Saved for the item, unless it is already. The same request with an id the
+ * file does not have answers 400. */
+static int choose(const vp_media *m, const char *sub)
+{
+	static const char PARTS[] = "/library/parts/";
+	const char *aud = m->ask_aud, *on = "";
+	char path[160];
+	int i, n;
+
+	for (i = 0; i < m->naud; i++) if (m->aud[i].chosen && !strcmp(m->aud[i].id, aud)) aud = "";
+	for (i = 0; i < m->nsub; i++) if (m->sub[i].chosen) on = m->sub[i].id;
+	if (sub && !strcmp(sub, on)) sub = NULL;
+	if (!aud[0] && !sub) return 200;
+	if (strncmp(m->part, PARTS, sizeof PARTS - 1)) return -1;
+	n = snprintf(path, sizeof path, "%s%ld?allParts=1", PARTS, atol(m->part + sizeof PARTS - 1));
+	if (aud[0]) n += snprintf(path + n, sizeof path - (size_t)n, "&audioStreamID=%s", aud);
+	if (sub) snprintf(path + n, sizeof path - (size_t)n, "&subtitleStreamID=%s", sub[0] ? sub : "0");
+	return plex_put(path, 10);
+}
+
 /* The decision first, always, with the very parameters of the start: without
  * it the start answers 400 as often as not. The playlist's segments need no
  * token, only the session's name, so the player is given none. */
@@ -358,7 +378,7 @@ static bool poster_cb(const char *thumb, const char *base) { return vsrv_poster_
 static const vsrv_ops OPS = {
 	.name = "Plex", .tag = "plex", .dir = "plex", .muse = plex_src, .ready = plex_has_server, .identity = plex_identity,
 	.poster_cb = poster_cb, .page = page, .item = item, .poster = poster, .direct = direct, .file = file, .slow = slow,
-	.open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr, .no_answer = plex_no_answer, .downloads = downloads,
+	.choose = choose, .open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr, .no_answer = plex_no_answer, .downloads = downloads,
 	.report = report, .watched = watched, .late = late, .next = next,
 };
 
