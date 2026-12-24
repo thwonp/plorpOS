@@ -29675,6 +29675,15 @@ static bool g_qs_dirty = true;
 /* Details drawn again at its next tick: something else had the panel. */
 static bool g_details_stale;
 static void details_redraw(void) { g_details_stale = true; }
+/* Beside a port nothing ticks Details: drawn here, at once, when something
+ * else had the panel - Videos, Muse+, a level bar. */
+static bool g_details_once;
+static void details_once(app *a)
+{
+	g_details_once = true;
+	details_tick(a);
+	g_details_once = false;
+}
 
 /* An edge swipe on the secondary (plorpos-rgds.33.4): down from the top turns
  * Muse+ on or off there, up from the bottom opens the recent games there, in
@@ -29722,7 +29731,11 @@ static void muse_panel_game_tick(void (*tick)(void))
 	fresh = sec_edge(g_rgds_app, tick) != 0;
 	if (epoch != plat_bottom_epoch()) { epoch = plat_bottom_epoch(); fresh = true; }
 	/* Beside a port: its Details stay; Quick Settings are a Diatom game's. */
-	if (!g_dual_muse && tick != on_game_tick) { plat_bottom_keep(false); return; }
+	if (!g_dual_muse && tick != on_game_tick) {
+		plat_bottom_keep(false);
+		if (fresh && g_rgds_app) details_once(g_rgds_app);
+		return;
+	}
 	qs_disc_take();
 	plat_bottom_keep(true);           /* a finger on it opens it there */
 	if (plat_bottom_want() && g_rgds_app) {
@@ -30054,8 +30067,6 @@ static void vid_on_secondary(app *a, void (*tick)(void))
 	g_vid_sec = vm_touch = false;
 	plat_bottom_band_taps(false);
 	sec_end(a, tick, &ss);
-	/* A port's Details are drawn once, on the shelf: over the lists now. */
-	if (tick && tick != on_game_tick && !g_dual_muse) details_tick(a);
 }
 
 /* Quick Settings (plorpos-rgds.33.3): the in-game menu's rows on the
@@ -30275,7 +30286,7 @@ static void details_tick(app *a)
 	}
 	g_qs_dirty = true;                   /* the shelf has the panel */
 	g_qs_disc_for[0] = '\0';             /* the next game's discs asked anew */
-	{
+	if (!g_details_once) {
 		int e = sec_edge(a, NULL);
 
 		if (e < 0 || e == EDGE_RIGHT) return;   /* the switcher, which may have launched, or Videos had the panel */
@@ -30310,7 +30321,7 @@ static void details_tick(app *a)
 		/* Into a shelf from the carousel: at once. Along a list: once the
 		 * cursor rests, so scrolling does not draw every step. */
 		if (game && !strncmp(shown, "sys/", 4)) pend_at = now - DETAILS_SETTLE_MS;
-		else if (strcmp(key, pend)) pend_at = now;
+		else if (strcmp(key, pend) && !g_details_once) pend_at = now;
 		snprintf(pend, sizeof pend, "%s", key);
 		if (now - pend_at >= DETAILS_SETTLE_MS) {
 			if (game) details_gather(a, shelf_owner(a, a->sys_cursor, v->cursor), &v->list.items[v->cursor], &d);
