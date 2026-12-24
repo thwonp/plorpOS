@@ -474,6 +474,8 @@ static bool b_edge_brief;  /* not kept for whoever asks much later */
 static Uint32 b_edge_at;
 
 void plat_bottom_right(bool on) { b_right = on; }
+static bool b_band_taps;
+void plat_bottom_band_taps(bool on) { b_band_taps = on; }
 
 void plat_bottom_edge_give(int e)
 {
@@ -503,7 +505,7 @@ static bool edge_watch(const SDL_Event *e)
 	if (e->type == SDL_FINGERUP) {
 		/* Put down and lifted there is a tap on what a session shows - a
 		 * list's tabs lie in the bottom band - as it is on the primary. */
-		if (b_session && edge_tap(&e_f)) { touch_event(&down, bw, bh); touch_event(e, bw, bh); }
+		if (b_session && b_band_taps && edge_tap(&e_f)) { touch_event(&down, bw, bh); touch_event(e, bw, bh); }
 		e_f.from = EDGE_NONE;
 	}
 	return true;
