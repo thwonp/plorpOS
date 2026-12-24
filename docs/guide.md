@@ -1010,8 +1010,8 @@ bottom edge opens the recent games.
 **Right Swipe** (System Settings): `Videos` (default) or `Off`. Swipe in from the
 second screen's right edge to open Videos there, beside the shelf or a game. What
 you pick plays there. Not in DS games, nor while a menu, Muse+ or a video is
-open on the main screen. To close the lists, swipe in from a side; beside a game
-**Menu** closes them too, on the shelf any button.
+open on the main screen. A swipe in from a side goes back, from the first list
+it closes them; beside a game **Menu** closes them too, on the shelf any button.
 
 ### Conversion
 
