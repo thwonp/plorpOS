@@ -539,9 +539,11 @@ int  plat_bottom_swipe(void);
  * from its top edge (Muse+), -1 up from its bottom edge (recent games), +2 in
  * from its right edge (Videos, plorpos-b94k.40), 0 none (edge.h). */
 int  plat_bottom_edge(void);
+/* `fn` draws a word over what the secondary shows, in panel pixels, for `ms`. */
+void plat_bottom_note(void (*fn)(SDL_Renderer *r), unsigned ms);
 /* Whether the right edge is one: off, a finger there is the page's. */
 void plat_bottom_right(bool on);
-/* In this session a tap in the edges' bands is the screen's: Video's tabs. */
+/* In this session a tap in the edges' bands is the screen's: Video's and Muse's tabs. */
 void plat_bottom_band_taps(bool on);
 /* The video's window there reports one of its own. Dropped, as any from the
  * right, when nobody asks for it at once. */

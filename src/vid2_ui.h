@@ -25,7 +25,7 @@ static bool g_vid_sec, g_vid_sec_over;
  * plays it again. */
 static void vid2_sound(void)
 {
-	bool muse = musec_heard();
+	bool muse = musec_heard() || musec_fetching();   /* asked for counts, a server's track still to come */
 	aout_state s;
 	const char *out;
 
@@ -62,12 +62,26 @@ static bool vid2_player_over(int *rc)
 }
 
 static void vid2_player_stop(void) { plat_beside_stop(true); }
+/* What became of it is said where it was, on the second screen, over what is
+ * there now: a game or a shelf on the primary shows no such word. */
+static char g_sec_note[200];
+static void sec_note_draw(SDL_Renderer *r)
+{
+	SDL_RenderSetScale(r, plat_scale(), plat_scale());
+	toast_draw_r(r, g_sec_note, VIDEO_ACCENT);
+	SDL_RenderSetScale(r, 1.0f, 1.0f);
+}
+static void sec_note(const char *msg)
+{
+	snprintf(g_sec_note, sizeof g_sec_note, "%s", msg);
+	plat_bottom_note(sec_note_draw, 5000);
+}
 static bool g_vid2_picking;          /* vid2_pick waits, and says it itself */
 static char g_vid2_why[200];
 static void vid2_say(const char *msg)
 {
 	if (g_vid2_picking) snprintf(g_vid2_why, sizeof g_vid2_why, "%s", msg);
-	else muse_toast(msg);
+	else { muse_toast(msg); sec_note(msg); }
 }
 static bool vid2_autonext(void) { return V.autonext; }
 
@@ -167,17 +181,22 @@ static int vid2_poll_up(void *ctx)
  * screens closed meanwhile leave it to come. */
 static void vid2_pick(app *a, const vid_item *it, long start_ms, const char *sub)
 {
+	bool on;
 	int r;
 
 	g_vid2_why[0] = '\0';
 	g_vid2_picking = true;
-	/* The one that is on under them: shown again as it is. */
-	if (!(vpb_has(vid_cur(), it) && start_ms == it->at_ms && !sub) && !vid2_play(a, it, start_ms, sub)) {
+	/* The one that is on under them: shown again as it is. One still asked for,
+	 * by lists closed since, may have to be asked about yet. */
+	if (!vpb_has(vid_cur(), it) || start_ms != it->at_ms || sub) on = vid2_play(a, it, start_ms, sub);
+	else on = vpb_is() != VPB_ASKED || vid2_sure(a);
+	if (!on) {
 		g_vid2_picking = false;
 		if (g_vid2_why[0]) vid_say(a, g_vid2_why);
 		return;
 	}
-	r = vid_wait(a, "Getting it ready...", vid2_poll_up, NULL);
+	/* Closed while it was asked for: that press was spent on the first wait. */
+	r = plat_bottom_ended() ? 0 : vid_wait(a, "Getting it ready...", vid2_poll_up, NULL);
 	g_vid2_picking = false;
 	if (r > 0) g_vid_sec_over = true;
 	else if (r < 0 && g_vid2_why[0]) vid_say(a, g_vid2_why);

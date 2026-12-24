@@ -40,8 +40,8 @@ plorpOS uses the main screen and puts something useful on the other.
 
 - **Anbernic + Home** swaps them, on the shelf or in a game. Remembered.
 - Second screen on the shelf: **Details** for the game under the cursor
-  (cover, scrape info, play time, achievements). Swipe sideways for its three
-  pages.
+  (cover, scrape info, play time, achievements). Swipe sideways, not from the
+  very edge, for its three pages.
 - Second screen in a game: **Quick Settings**, the in-game menu's rows by
   touch (no Hotkeys). The game keeps running: Display, Shader and the rest apply
   live; **Reset** and **Save and Quit** need a second tap.
@@ -60,6 +60,8 @@ Edge swipes on the second screen, anywhere:
   track to play it.
 - **Up from the bottom**: **Recent games**. Pick one to play it, even from
   inside another game.
+- **In from the right**: **Videos**. Pick one to play it on the second screen,
+  beside the shelf or a game. **Right Swipe** in System Settings turns it off.
 
 ### Buttons and brightness
 

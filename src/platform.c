@@ -1171,6 +1171,11 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 #endif
 			if (ev.type == EV_KEY && ev.code == KEY_POWER)
 				pwr_down = ev.value != 0;
+#if defined(PLATFORM_RGDS)
+			/* Down and up both waiting: a session on the second screen took
+			 * longer to close than the tap (plorpos-b94k.56). As a lid's. */
+			if (ev.type == EV_KEY && ev.code == KEY_POWER && ev.value) lid_tap = true;
+#endif
 			/* The Rotate's volume keys share POWER's node (platform_rotate.c
 			 * levels_fd) and were dropped here: no volume or brightness in
 			 * a port or native PICO-8, and Menu+Vol held on into the switcher
@@ -1193,7 +1198,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 #endif
 		}
 #if defined(PLATFORM_RGDS)
-		lid_tap = rgds_lid_take();       /* the hall, debounced (plorpos-rgds.35) */
+		lid_tap |= rgds_lid_take();      /* the hall, debounced (plorpos-rgds.35) */
 #endif
 #if defined(PLATFORM_H700) || defined(PLATFORM_RGDS)
 		/* A closed lid is a POWER tap: down, and up on the call below. Not
@@ -2964,6 +2969,10 @@ static int diatom_wait(void)
 #endif
 				if (ev.type == EV_KEY && ev.code == KEY_POWER)
 					pwr_down = ev.value != 0;
+#if defined(PLATFORM_RGDS)
+				/* Down and up both waiting, as in plat_run: a lid's tap. */
+				if (ev.type == EV_KEY && ev.code == KEY_POWER && ev.value) lid_tap = true;
+#endif
 #if defined(PLATFORM_H700)
 				if (ev.type == EV_KEY && ev.code == LID_CLOSE_KEY && ev.value == 1)
 					lid_tap = true;
@@ -2978,7 +2987,7 @@ static int diatom_wait(void)
 				sw_swipe = swivel_in_game(&lid_tap);
 #endif
 #if defined(PLATFORM_RGDS)
-			lid_tap = rgds_lid_take();   /* the hall, debounced (plorpos-rgds.35) */
+			lid_tap |= rgds_lid_take();   /* the hall, debounced (plorpos-rgds.35) */
 #endif
 #if defined(PLATFORM_H700) || defined(PLATFORM_RGDS)
 			/* A closed lid is a POWER tap here too, as on the shelf and in a

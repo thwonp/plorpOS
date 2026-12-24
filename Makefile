@@ -1148,11 +1148,12 @@ build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.
 # Podcast feeds and OPML (plorpos-7ni.2): the reader's edge cases.
 # Video (plorpos-b94k): names and headers, the card's library on a card made
 # in /tmp, and what the screens and the player's files say.
-check-video: build-native/vidname-check build-native/vidlocal-check build-native/vidui-check build-native/vidplay-check build-native/video-check
+check-video: build-native/vidname-check build-native/vidlocal-check build-native/vidui-check build-native/vidplay-check build-native/vid2-check build-native/video-check
 	@./build-native/vidname-check
 	@./build-native/vidlocal-check
 	@./build-native/vidui-check
 	@./build-native/vidplay-check 2>/dev/null
+	@./build-native/vid2-check 2>/dev/null
 	@./build-native/video-check
 
 build-native/video-check: tools/video-check.c tools/video-play-check.c src/video/player.c src/video/session.c src/video/osd.c src/video/audio.c src/video/player.h src/vidrun.c src/vidrun.h FORCE
@@ -1173,6 +1174,10 @@ build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vi
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c \
 	      src/vidcaps.c src/vidname.c src/abswap.c $$(pkg-config --cflags sdl2)
+
+build-native/vid2-check: tools/vid2-check.c src/vid2_ui.h src/edge.h src/vidplay.c src/vidplay.h src/vidrun.c src/vidrun.h src/vid.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vid2-check.c src/vidplay.c src/vidrun.c -lm
 
 build-native/vidplay-check: tools/vidplay-check.c src/vidplay.c src/vidplay.h src/vidrun.c src/vidrun.h src/vid.h FORCE
 	@mkdir -p build-native
