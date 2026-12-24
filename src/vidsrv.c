@@ -595,6 +595,28 @@ void vsrv_count(vsrv *v, int *films, int *shows, int *card)
 	if (read && pthread_create(&th, &v->at, count_main, v) == 0) pthread_detach(th);
 }
 
+/* Rows kept from before have the place their own list last read; the record of
+ * a copy is told by every list and play since. True: one differed. */
+static bool from_copies(vsrv *v, vid_item *r, int n)
+{
+	bool differs = false;
+
+	LOCK();
+	for (int d = 0; d < v->ndl; d++) {
+		const dl_t *x = &v->dl[d];
+
+		for (int i = 0; x->st == 'D' && i < n; i++) {
+			if (r[i].srv != x->it.srv || strcmp(r[i].id, x->it.id)) continue;
+			if (r[i].at_ms == x->it.at_ms && r[i].watched == x->it.watched) continue;
+			r[i].at_ms = x->it.at_ms;
+			r[i].watched = x->it.watched;
+			differs = true;
+		}
+	}
+	UNLOCK();
+	return differs;
+}
+
 static void list_read(vsrv *v, const ask_t *a)
 {
 	char path[900], tmp[930], *text = NULL;
@@ -603,7 +625,7 @@ static void list_read(vsrv *v, const ask_t *a)
 	unsigned long long was, h = FNV0, srv = scope(v);
 	long mtime = 0, now = (long)time(NULL);
 	int n, had, start = 0, count = 0, total = 0, code = 0, nlast = 0, s;
-	bool lib = a->k == VL_MOVIES || a->k == VL_SHOWS, more = true, stale;
+	bool lib = a->k == VL_MOVIES || a->k == VL_SHOWS, more = true, stale, moved;
 	FILE *f;
 
 	list_path(v, srv, a->k, a->by, a->parent, path, sizeof path);
@@ -622,12 +644,13 @@ static void list_read(vsrv *v, const ask_t *a)
 		was = 0;
 		mtime = 0;
 	}
+	moved = had > 0 && from_copies(v, r, had);
 	if (offline(v)) {
 		n = had > 0 ? only_here(v, a->k, r, had) : 0;
 		put(v, a->seq, r, n, n, true, false, VS_DONE);
 		return;
 	}
-	LOCK(); stale = v->touched >= mtime; UNLOCK();
+	LOCK(); stale = moved || v->touched >= mtime; UNLOCK();
 	if (had >= 0) {
 		bool done = lib && !a->refresh && !stale && now >= mtime && now - mtime < FRESH_S;
 
@@ -821,6 +844,7 @@ static void rows_from_marks(vsrv *v)
 	free(v->rows);
 	v->n = v->cap = vmk_rows(v->o->name, scope(v), v->kind, &v->rows);
 	if (v->kind != VL_WATCHLIST) vn_sort(v->rows, v->n, v->sort);
+	from_copies(v, v->rows, v->n);
 	LOCK();
 	for (k = 0; k < v->nlocal; k++)
 		for (i = 0; i < v->n; i++)

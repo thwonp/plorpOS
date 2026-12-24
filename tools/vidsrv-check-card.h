@@ -1042,6 +1042,51 @@ static void marked_and_here(void)
 	OK(vmk_is("srva", &a, VMK_WATCH), "marked still");
 }
 
+/* A copy watched on after its lists were read: with no server after a restart
+ * it starts where it was left, from Favorites and from Movies. */
+static void marked_and_played(void)
+{
+	vid_item a = want(V0, "5"), m = { 0 };
+	const vid_item *r;
+	vid_play p;
+	unsigned g;
+	long was;
+	int n;
+
+	vmk_set("srva", &a, VMK_FAV, true);
+	IDS(V0, VL_FAV_MOVIES, "5 ");
+	OK(get(V0, &a) == 1, "a copy");
+	a = want(V0, "5");
+	was = a.at_ms;
+	OK(play(V0, &a, a.at_ms, &p) && p.url[0] == '/', "played from the list of films");
+	vsrv_stopped(V0, &a, &p, 40 * MIN, 100 * MIN, false);
+	OK(SOON(at_of("s1", "5") == 40 * MIN), "told");
+	mute(true);
+	restart();
+	IDS(V0, VL_FAV_MOVIES, "5 ");
+	vsrv_poll(V0, &r, &n, &g);
+	if (n == 1) m = r[0];
+	OK(m.at_ms == 40 * MIN, "the favorite's place: %ld", m.at_ms / MIN);
+	OK(play(V0, &m, m.at_ms, &p) && p.url[0] == '/' && p.start_ms == 40 * MIN, "and it starts at %ld", p.start_ms / MIN);
+	vsrv_play_cancel(V0);
+	OK(row(V0, VL_MOVIES, "5", &m) && m.at_ms == 40 * MIN, "in the kept list of films: %ld", m.at_ms / MIN);
+	mute(false);
+	/* Put back on the server to what the kept list had: that counts. */
+	at_set("s1", "5", was);
+	OK(row(V0, VL_MOVIES, "5", &m) && m.at_ms == was, "as the server has it now: %ld", m.at_ms / MIN);
+	OK(row(V0, VL_DOWNLOADS, "5", &m) && m.at_ms == was, "and its copy: %ld", m.at_ms / MIN);
+	/* The same with a list read in this run, and the copy told by another one. */
+	usleep(1100000);                             /* a cache knows its age in seconds */
+	want(V0, "5");
+	at_set("s1", "5", 50 * MIN);
+	IDS(V0, VL_FAV_MOVIES, "5 ");
+	at_set("s1", "5", was);
+	OK(row(V0, VL_MOVIES, "5", &m) && m.at_ms == was, "again: %ld", m.at_ms / MIN);
+	vmk_set("srva", &a, VMK_FAV, false);
+	drop(V0, &a, "Videos/Movies/Film (2).mkv");
+	at_set("s1", "5", 0);
+}
+
 /* Sort By, and what the player marked. */
 static void lists(void)
 {
@@ -1102,6 +1147,7 @@ static void lists(void)
 	vmk_set("srva", &gone, VMK_WATCH, false);
 	IDS(V0, VL_WATCHLIST, "1 ");
 	marked_and_here();
+	marked_and_played();
 	db_shutdown();
 	at_set("s1", "1", 0);
 }
