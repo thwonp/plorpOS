@@ -167,17 +167,22 @@ static int vid2_poll_up(void *ctx)
  * screens closed meanwhile leave it to come. */
 static void vid2_pick(app *a, const vid_item *it, long start_ms, const char *sub)
 {
+	bool on;
 	int r;
 
 	g_vid2_why[0] = '\0';
 	g_vid2_picking = true;
-	/* The one that is on under them: shown again as it is. */
-	if (!(vpb_has(vid_cur(), it) && start_ms == it->at_ms && !sub) && !vid2_play(a, it, start_ms, sub)) {
+	/* The one that is on under them: shown again as it is. One still asked for,
+	 * by lists closed since, may have to be asked about yet. */
+	if (!vpb_has(vid_cur(), it) || start_ms != it->at_ms || sub) on = vid2_play(a, it, start_ms, sub);
+	else on = vpb_is() != VPB_ASKED || vid2_sure(a);
+	if (!on) {
 		g_vid2_picking = false;
 		if (g_vid2_why[0]) vid_say(a, g_vid2_why);
 		return;
 	}
-	r = vid_wait(a, "Getting it ready...", vid2_poll_up, NULL);
+	/* Closed while it was asked for: that press was spent on the first wait. */
+	r = plat_bottom_ended() ? 0 : vid_wait(a, "Getting it ready...", vid2_poll_up, NULL);
 	g_vid2_picking = false;
 	if (r > 0) g_vid_sec_over = true;
 	else if (r < 0 && g_vid2_why[0]) vid_say(a, g_vid2_why);
