@@ -69,10 +69,12 @@ static unsigned next_char(const char **s)
 }
 
 /* About how wide a character is, in hundredths of the size, in menu.ttf and
- * head.ttf - enough for where to cut a title and how big to draw a pill. */
+ * head.ttf - enough for where to cut a title and how big to draw a pill. Greek,
+ * Cyrillic and what is past them are drawn in Kosugi Maru, all of it full width
+ * and at the line's size (text). */
 static int char_w(unsigned c)
 {
-	if (c >= 0x1100) return c >= 0x2000 && c < 0x2E80 ? 60 : 100;
+	if (c >= 0x370) return c >= 0x2000 && c < 0x2E80 ? 60 : 150;
 	if (c >= 128) return 62;
 	if (strchr("iIjl.,:;'!| ", (int)c)) return 25;
 	if (strchr("ftr-()1", (int)c)) return 40;
