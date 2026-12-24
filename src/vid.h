@@ -110,6 +110,11 @@ typedef struct vid_src {
 	/* The order of the films and shows, all or the favorites, from the next ask on. */
 	void (*sort)(vid_sort by);
 
+	/* The films and shows in it, by its last complete lists: -1 not known (yet).
+	 * `card`: how many files a server's downloads have on the card. At once,
+	 * from memory; what is kept on the card is read in the background. */
+	void (*count)(int *films, int *shows, int *card);
+
 	/* A poster as a file on the card: true with its path when it is there,
 	 * else it is fetched and a later call finds it. */
 	bool (*poster)(const vid_item *it, char *path, size_t n);
@@ -153,6 +158,7 @@ typedef struct vid_src {
 } vid_src;
 
 const vid_src *vid_local(void);
+void vid_local_rescan(void);     /* files came or went that it did not move itself */
 /* A card file has subtitles, pictures or a .nfo named after it, which its
  * del() removes too. */
 bool vid_local_sides(const vid_item *it);

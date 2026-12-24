@@ -178,8 +178,11 @@ static int second(void)
 {
 	unsigned gen;
 	bool early = false;
+	int f = -1, s = -1, c;
 
 	init();
+	for (int i = 0; i < 2000 && f < 0; i++) { vid_local()->count(&f, &s, &c); usleep(1000); }
+	OK(f == 2 && s == 3, "the kept library, counted before Video is opened: %d %d", f, s);
 	vid_local()->ask(VL_MOVIES, "", false);
 	for (int i = 0; i < 2000; i++) {
 		vid_state s = vid_local()->poll(&R, &N, &gen);
@@ -190,6 +193,8 @@ static int second(void)
 	}
 	(void)early;                      /* a fast disk may finish the walk first */
 	IS("Alien|Heat|The Matrix|New One");
+	vid_local()->count(&f, &s, &c);
+	OK(f == 4 && s == 3, "and the walk's: %d %d", f, s);
 	OK(row("Heat").at_ms == 1000000 && row("Heat").dur_ms == 6000000, "Heat's place: %ld", row("Heat").at_ms);
 	OK(row("Alien").watched, "Alien is seen");
 	{
@@ -297,6 +302,12 @@ int main(int argc, char **argv)
 	get(VL_CONTINUE, "", false);
 	IS("Heat|Diversity Day");
 
+	{
+		int f, s, c;
+
+		vid_local()->count(&f, &s, &c);
+		OK(f == 3 && s == 3 && !c, "how many: %d %d", f, s);
+	}
 	lists();
 
 	/* deleting: the file and what is named after it, nothing else */

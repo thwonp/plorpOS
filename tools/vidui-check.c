@@ -109,6 +109,18 @@ static void settings(void)
 	n = vm_set_build(&u, r, id, 16, &h);
 	OK(!strcmp(r[1].value, "Recently Added") && !strcmp(vm_sort(VSO_YEAR), "Year"), "%s", r[1].value);
 	u.sorts = false;
+	{
+		static const struct { int f, s; const char *want; } C[] = {
+			{ 12, 3, "12 movies, 3 shows" }, { 1, 1, "1 movie, 1 show" }, { 5, 0, "5 movies" }, { 0, 2, "2 shows" }, { 7, -1, "7 movies" },
+			{ 0, 0, "no movies or shows" }, { -1, -1, "Movies and TV shows" }, { 0, -1, "Movies and TV shows" } };
+
+		for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
+			char l[64];
+
+			vm_shelf(C[i].f, C[i].s, l, sizeof l);
+			OK(!strcmp(l, C[i].want), "the shelf: %s", l);
+		}
+	}
 	u.narrow = true;
 	n = vm_set_build(&u, r, id, 16, &h);
 	OK(!strncmp(labels(r, n), "Source|Refresh|Convert|Quality|", 31), "upright: %s", labels(r, n));

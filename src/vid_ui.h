@@ -69,6 +69,54 @@ static void vid_tick_all(void)
 	}
 }
 
+static void vid_settings_load(void);
+
+/* The line under Video's card: what its source has, as far as is known. */
+static const char *vid_shelf_line(void)
+{
+	static char line[64];
+	static unsigned at;
+	unsigned now = SDL_GetTicks();
+	const vid_src *v;
+	int films = -1, shows = -1, card;
+
+	if (line[0] && now - at < 300) return line;
+	at = now;
+	vid_settings_load();
+	v = vid_cur();
+	if (v->count && (V.src == VSRC_LOCAL || v->ready())) v->count(&films, &shows, &card);
+	vm_shelf(films, shows, line, sizeof line);
+	return line;
+}
+
+/* On the shelf: drawn again when the line changes; and the files a server's
+ * downloads brought or took are Local's too. */
+static void vid_shelf_poll(void)
+{
+	static char was[64];
+	static int had = -1;
+	static unsigned at;
+	unsigned now = SDL_GetTicks();
+	const char *line;
+	int all = 0;
+
+	if (at && now - at < 500) return;
+	at = now ? now : 1;
+	for (int s = VSRC_LOCAL + 1; s < VSRC_COUNT; s++) {
+		const vid_src *v = vid_src_of((vm_src)s);
+		int f, w, card = 0;
+
+		if (v && v->count) v->count(&f, &w, &card);
+		all += card;
+	}
+	if (had >= 0 && all != had) vid_local_rescan();
+	had = all;
+	line = vid_shelf_line();
+	if (!strcmp(line, was)) return;
+	snprintf(was, sizeof was, "%s", line);
+	ui_redraw_now();
+}
+
 static void vid_end(void)
 {
 	for (int s = 0; s < VSRC_COUNT; s++) {

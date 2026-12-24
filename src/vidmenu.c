@@ -169,6 +169,16 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	return n;
 }
 
+void vm_shelf(int films, int shows, char *out, size_t n)
+{
+	char f[32] = "", s[32] = "";
+
+	if (films > 0) snprintf(f, sizeof f, "%d movie%s", films, films == 1 ? "" : "s");
+	if (shows > 0) snprintf(s, sizeof s, "%d show%s", shows, shows == 1 ? "" : "s");
+	if (f[0] || s[0]) snprintf(out, n, "%s%s%s", f, f[0] && s[0] ? ", " : "", s);
+	else snprintf(out, n, films == 0 && shows == 0 ? "no movies or shows" : "Movies and TV shows");
+}
+
 const char *vm_sort(int s)
 {
 	static const char *const S[VSO_COUNT] = { "Name", "Year", "Recently Added" };

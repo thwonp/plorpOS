@@ -52,6 +52,8 @@ typedef struct {
 int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading);
 
 const char *vm_sort(int s);
+/* Under Video's card on the shelf; -1: not known. */
+void vm_shelf(int films, int shows, char *out, size_t n);
 const char *vm_convert(int c);
 const char *vm_quality(int q);
 

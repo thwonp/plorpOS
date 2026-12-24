@@ -69,6 +69,7 @@ static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 static tab *g_new;              /* a table the main thread has not taken */
 static bool g_run, g_again, g_walked;
 static bool g_badcard;
+static int g_films = -1, g_shows = -1;   /* how many, -1 not known */
 static volatile bool g_playing; /* the scan leaves the card to the video */
 
 /* The main thread's. */
@@ -498,6 +499,33 @@ static char *slurp(const char *path, size_t *n)
 	return b;
 }
 
+static void count(const tab *t, bool walked)
+{
+	int films = 0, shows = 0;
+
+	for (int i = 0; i < t->n; i++) {
+		if (!t->e[i].ep) films++;
+		else if (!i || !t->e[i - 1].ep || strcmp(t->e[i - 1].show, t->e[i].show)) shows++;
+	}
+	pthread_mutex_lock(&g_mx);
+	if (walked ? !g_badcard : g_films < 0) { g_films = films; g_shows = shows; }
+	pthread_mutex_unlock(&g_mx);
+}
+
+/* The kept library, for the count alone: Video has not been opened yet. */
+static void *count_main(void *arg)
+{
+	size_t n;
+	char *b = slurp(g_cache, &n);
+	tab *t = b ? tab_parse(b) : NULL;
+
+	(void)arg;
+	if (t) count(t, false);
+	tab_free(t);
+	free(b);
+	return NULL;
+}
+
 static void *scan_main(void *arg)
 {
 	static tab *was;            /* this thread's; one runs at a time */
@@ -527,6 +555,7 @@ static void *scan_main(void *arg)
 		carry(t, was);
 		if (t->n) qsort(t->e, (size_t)t->n, sizeof *t->e, ent_cmp);
 		publish(t, true);
+		count(t, true);
 		tab_free(was);
 		was = t;
 		/* The names are on screen; now what only the files say. */
@@ -915,6 +944,20 @@ static const char *l_why(void) { return g_why; }
 
 static void l_sort(vid_sort by) { g_sort = by; }
 
+static void l_count(int *films, int *shows, int *card)
+{
+	static bool asked;
+
+	pthread_mutex_lock(&g_mx);
+	*films = g_films;
+	*shows = g_shows;
+	pthread_mutex_unlock(&g_mx);
+	*card = 0;
+	if (*films < 0 && !asked) { asked = true; (void)spawn(count_main, NULL); }
+}
+
+void vid_local_rescan(void) { scan(); }
+
 static void l_ask(vid_list_kind k, const char *parent, bool refresh)
 {
 	g_kind = k;
@@ -1094,7 +1137,7 @@ static void l_tick(void) { }
 const vid_src *vid_local(void)
 {
 	static const vid_src S = {
-		.name = "Local", .ready = l_ready, .why = l_why, .ask = l_ask, .poll = l_poll, .sort = l_sort, .poster = l_poster,
+		.name = "Local", .ready = l_ready, .why = l_why, .ask = l_ask, .poll = l_poll, .sort = l_sort, .count = l_count, .poster = l_poster,
 		.play_ask = l_play_ask, .play_poll = l_play_poll, .play_cancel = l_play_cancel,
 		.report = l_report, .stopped = l_stopped, .set_watched = l_set_watched,
 		.next_ask = l_next_ask, .next_poll = l_next_poll, .del = l_del, .tick = l_tick,

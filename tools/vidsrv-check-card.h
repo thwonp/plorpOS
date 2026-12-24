@@ -879,11 +879,24 @@ static void lists(void)
 	const vid_item *r;
 	char p[3][200];
 	unsigned g;
-	int n;
+	int n, f, s, c;
 
 	for (n = 0; n < 3; n++) snprintf(p[n], sizeof p[n], "%s/check%d.db", g_sh, n);
 	if (!db_init(p[0], p[1], p[2])) { OK(false, "no database"); return; }
+	vsrv_count(V0, &f, &s, &c);
 	IDS(V0, VL_MOVIES, "1 2 3 4 5 6 ");
+	IDS(V0, VL_SHOWS, "e1 e2 o1 o2 ");
+	vsrv_count(V0, &f, &s, &c);
+	OK(f == 6 && s == 4, "how many: %d %d", f, s);
+	mute(true);
+	restart();
+	(void)SOON((vsrv_count(V0, &f, &s, &c), f >= 0 && s >= 0));
+	OK(f == 6 && s == 4, "after a restart, no server: %d %d", f, s);
+	sign(0, "s2");
+	vsrv_count(V0, &f, &s, &c);
+	OK(f != 6, "not another server's: %d", f);
+	sign(0, "s1");
+	mute(false);
 	vsrv_sort(V0, VSO_ADDED);
 	IDS(V0, VL_MOVIES, "6 5 4 3 2 1 ");
 	mute(true);

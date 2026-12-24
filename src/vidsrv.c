@@ -103,6 +103,8 @@ struct vsrv {
 	unsigned seq;
 	struct { vid_item *r; int n, cap, total; bool any, replace, fresh; vid_state st; } in;
 	int asks;                      /* list threads alive */
+	/* how many films [0] and shows [1] this server has, -1 not known, under mu */
+	struct { unsigned long long srv; int n[2]; bool read; } cnt;
 
 	char why[160], why_ui[160], dl_why[160], dl_why_ui[160];
 	/* places and marks made here, newer than a cached list, under mu */
@@ -514,6 +516,66 @@ static void marks_read(vsrv *v, ask_t *a)
 	free(got);
 }
 
+/* ---- how many ---- */
+
+/* Under the lock: the counts are this server's. */
+static void count_for(vsrv *v, unsigned long long srv)
+{
+	if (v->cnt.srv == srv) return;
+	v->cnt.srv = srv;
+	v->cnt.n[0] = v->cnt.n[1] = -1;
+	v->cnt.read = false;
+}
+
+/* The kept lists' own counts, of the newest one of each kind. */
+static void *count_main(void *arg)
+{
+	vsrv *v = arg;
+	unsigned long long srv = scope(v);
+	int n[2] = { -1, -1 };
+
+	for (int k = 0; k < 2; k++) {
+		time_t newest = 0;
+
+		for (int s = 0; s < VSO_COUNT; s++) {
+			char path[900], line[32];
+			struct stat st;
+			int c;
+			FILE *f;
+
+			list_path(v, srv, k ? VL_SHOWS : VL_MOVIES, (vid_sort)s, "", path, sizeof path);
+			if (!(f = fopen(path, "r"))) continue;
+			if (fgets(line, sizeof line, f) && sscanf(line, "v1 %d", &c) == 1 && fstat(fileno(f), &st) == 0 && st.st_mtime >= newest) {
+				newest = st.st_mtime;
+				n[k] = c;
+			}
+			fclose(f);
+		}
+	}
+	LOCK();
+	if (v->cnt.srv == srv) for (int k = 0; k < 2; k++) if (v->cnt.n[k] < 0) v->cnt.n[k] = n[k];   /* a list read meanwhile knows better */
+	UNLOCK();
+	return NULL;
+}
+
+void vsrv_count(vsrv *v, int *films, int *shows, int *card)
+{
+	unsigned long long srv = scope(v);
+	pthread_t th;
+	bool read;
+	int d;
+
+	LOCK();
+	count_for(v, srv);
+	read = !v->cnt.read;
+	v->cnt.read = true;
+	*films = v->cnt.n[0];
+	*shows = v->cnt.n[1];
+	for (d = *card = 0; d < v->ndl; d++) *card += v->dl[d].st == 'D';
+	UNLOCK();
+	if (read && pthread_create(&th, &v->at, count_main, v) == 0) pthread_detach(th);
+}
+
 static void list_read(vsrv *v, const ask_t *a)
 {
 	char path[900], tmp[930], *text = NULL;
@@ -598,6 +660,12 @@ static void list_read(vsrv *v, const ask_t *a)
 			put(v, a->seq, NULL, 0, 0, false, false, had >= 0 || count ? VS_DONE : VS_FAILED);
 		}
 		return;
+	}
+	if (lib) {
+		LOCK();
+		count_for(v, srv);
+		v->cnt.n[a->k == VL_SHOWS] = count;
+		UNLOCK();
 	}
 	if (f) {
 		bool good = !ferror(f), same = had >= 0 && h == was && count == had;
