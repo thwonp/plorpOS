@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#if !defined(PLATFORM_MIYOO)
 #include "vidplay.h"
 
 #include <stdio.h>
@@ -335,3 +336,5 @@ long vpb_stop(void)
 
 vpb_state vpb_is(void) { return B.is; }
 const vid_on *vpb_on(void) { return B.is == VPB_OFF ? NULL : &B.o; }
+
+#endif

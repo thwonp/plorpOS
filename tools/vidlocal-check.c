@@ -337,6 +337,22 @@ int main(int argc, char **argv)
 
 	snprintf(x.id, sizeof x.id, "Movies/../../dev.db");
 	OK(!vid_local()->del(&x), "a path out of Videos is refused");
+	{                                              /* one beside it (plorpos-b94k.48) */
+		const vid_src *b = vid_local()->beside;
+		vid_item z = { .kind = VK_MOVIE, .id = "Movies/Beside.mkv" };
+		vid_play p, q;
+
+		put("Movies/Beside.mkv", "x"); put("Movies/Here.mkv", "x");
+		b->play_ask(&z, 5000, NULL);
+		snprintf(x.id, sizeof x.id, "Movies/Here.mkv");
+		vid_local()->play_ask(&x, 0, NULL);
+		vid_local()->play_cancel();
+		OK(b->play_poll(&p) == 1 && strstr(p.url, "Beside") && p.start_ms == 5000, "another asked for leaves it");
+		vid_local()->play_ask(&x, 0, NULL);
+		b->stopped(&z, &p, 9000, 100000, false);
+		OK(b->play_poll(&p) == 0 && vid_local()->play_poll(&q) == 1 && strstr(q.url, "Here"), "and its end the other");
+		vid_local()->play_cancel();
+	}
 	vid_local()->play_ask(&y, 0, NULL);
 	snprintf(y.id, sizeof y.id, "Movies/gone.mkv");
 	vid_local()->play_ask(&y, 0, NULL);
