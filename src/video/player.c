@@ -821,7 +821,8 @@ static void draw(void)
 	o.at_ms = c.want >= 0 ? c.want : c.at;
 	o.len_ms = c.len;
 	if (c.toast_until > ms_now()) o.toast = c.toast;
-	else if (ses.second && o.bar) o.toast = "Tap: Pause   Swipe: 10 s   Swipe down: Close";
+	else if (ses.second && o.bar) o.toast = c.paused ? "Tap: Play   Swipe: 10 s   Swipe down: Close"
+	                                               : "Tap: Pause   Swipe: 10 s   Swipe down: Close";
 	if (c.menu) {
 		static const char *const names[] = { "Resume", "Audio", "Subtitles", "Subtitle Delay",
 		                                     "Aspect", "Rotate", "Next Episode", "Start Over", "Quit" };
