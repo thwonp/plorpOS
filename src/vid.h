@@ -160,6 +160,11 @@ typedef struct vid_src {
 	void (*stopped)(const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done);
 	void (*set_watched)(const vid_item *it, bool on);
 
+	/* The same source for a second play beside this one's: name, ready, why and
+	 * the play's calls above, with a play of its own. What is asked of one of
+	 * the two leaves the other's conversion alone; downloads wait for both. */
+	const struct vid_src *beside;
+
 	/* The episode after this one, for Up Next: 0 waiting, 1 found, -1 none. */
 	void (*next_ask)(const vid_item *it);
 	int  (*next_poll)(vid_item *out);

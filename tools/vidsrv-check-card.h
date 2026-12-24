@@ -371,8 +371,8 @@ static bool play(vsrv *v, const vid_item *it, long ms, vid_play *p)
 {
 	int st;
 
-	vsrv_play_ask(v, it, ms, NULL);
-	(void)SOON((st = vsrv_play_poll(v, p)) != 0);
+	vsrv_play_ask(v, 0, it, ms, NULL);
+	(void)SOON((st = vsrv_play_poll(v, 0, p)) != 0);
 	return st == 1;
 }
 
@@ -636,7 +636,7 @@ static void users_card(const char *dir)
 	snprintf(p, sizeof p, "%s/Videos/Movies/Film (2).mkv", g_card);
 	OK(!vsrv_owns_file(V0, p, &c), "not ours any more");
 	OK(play(V0, &e, 0, &pl) && !strncmp(pl.url, "http", 4), "nor played for it: %s", pl.url);
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	OK(get(V0, &e) == 1 && is("Videos/Movies/Film (3).mkv", "s1", "5"), "fetched again under a new name");
 	put("Videos/Movies/Film (3).srt", "the file, byte for bytE");      /* as long as it was */
 	OK(there("Videos/Movies/Film (3).srt") == (long)sizeof BODY - 1, "of one length");
@@ -728,7 +728,7 @@ static void users_card(const char *dir)
 	vsrv_dl_add(V0, &c, true);
 	OK(SOON(parts() == 2), "a part: %d", parts());
 	sign(0, "");
-	vsrv_play_cancel(V0);                        /* wakes the old thread: nothing for it now */
+	vsrv_play_cancel(V0, 0);                        /* wakes the old thread: nothing for it now */
 	usleep(300000);
 	put("Videos/.parts/srva-00000000000000aa.part", "left over");
 	put("Videos/.parts/srva-00000000000000aa.part.idx", "left over");
@@ -768,7 +768,7 @@ static void users_card(const char *dir)
 	vsrv_dl_add(V0, &c, true);
 	OK(SOON(parts() == 2), "a part: %d", parts());
 	sign(0, "");
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	usleep(300000);
 	snprintf(q, sizeof q, "%s", part_of("srva-"));
 	put("Videos/Movies/Twin.mkv", "0123456789");
@@ -842,12 +842,12 @@ static void servers(void)
 	b = want(V0, "1");
 	OK(!strcmp(b.title, "Beta") && b.dl == 0 && b.srv != a.srv, "Beta is not on the card");
 	OK(play(V0, &b, 0, &p) && strstr(p.url, "/f/s2/1/"), "Beta plays from its server: %s", p.url);
-	vsrv_stopped(V0, &b, &p, 7 * MIN, 100 * MIN, false);
+	vsrv_stopped(V0, 0, &b, &p, 7 * MIN, 100 * MIN, false);
 	OK(SOON(at_of("s2", "1") == 7 * MIN) && at_of("s1", "1") == 0, "and its place goes there");
 	OK(!vsrv_del(V0, &b) && there("Videos/Movies/Alpha (2).mkv") > 0, "there is no copy of Beta to delete");
 	OK(state(V0, &a) == 1 && row(V0, VL_DOWNLOADS, "1", &x) && !strcmp(x.title, "Alpha") && !x.at_ms, "Alpha is listed still");
 	OK(play(V0, &x, 0, &p) && strstr(p.url, "Alpha (2).mkv"), "and plays: %s", p.url);
-	vsrv_stopped(V0, &x, &p, 30 * MIN, 100 * MIN, false);
+	vsrv_stopped(V0, 0, &x, &p, 30 * MIN, 100 * MIN, false);
 	snprintf(path, sizeof path, "%s/Videos/Movies/Alpha (2).mkv", g_card);
 	OK(vsrv_owns_file(V0, path, &y) && y.srv == a.srv && y.at_ms == 30 * MIN, "its place is kept with it");
 	OK(get(V0, &b) == 1 && is("Videos/Movies/Beta (2).mkv", "s2", "1") && state(V0, &a) == 1, "both, one id");
@@ -894,25 +894,25 @@ static void old_list(void)
 	at_set("s1", "1", 50 * MIN);
 	at_set("s1", "5", 50 * MIN);
 	OK(play(V0, &a, a.at_ms, &p) && p.start_ms == 50 * MIN, "resumed at %ld", p.start_ms / MIN);
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	OK(play(V0, &a, 0, &p) && !p.start_ms, "Start Over starts over");
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	OK(play(V0, &a, 20 * MIN, &p) && p.start_ms == 20 * MIN, "a place of the launcher's own stands");
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	OK(play(V0, &b, b.at_ms, &p) && p.url[0] == '/' && p.start_ms == 50 * MIN, "a copy at %ld", p.start_ms / MIN);
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	OK(play(V0, &b, 0, &p) && p.url[0] == '/' && !p.start_ms, "and over");
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	/* One not told yet is newer than the server's. */
 	mute(true);
 	b.at_ms = 60 * MIN;
 	OK(play(V0, &b, b.at_ms, &p) && p.start_ms == 60 * MIN, "no answer: as the list has it");
-	vsrv_stopped(V0, &b, &p, 61 * MIN, 100 * MIN, false);
+	vsrv_stopped(V0, 0, &b, &p, 61 * MIN, 100 * MIN, false);
 	usleep(1200000);
 	mute(false);
 	b.at_ms = 61 * MIN;
 	OK(play(V0, &b, b.at_ms, &p) && p.start_ms == 61 * MIN, "not sent yet: %ld", p.start_ms / MIN);
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	restart();
 	vsrv_tick(V0);
 	OK(SOON(at_of("s1", "5") == 61 * MIN), "sent");
@@ -986,7 +986,7 @@ static void addresses(void)
 	pthread_mutex_lock(&g_mx); g_badurl = true; pthread_mutex_unlock(&g_mx);
 	a = want(V0, "1");
 	OK(!play(V0, &a, 0, &p) && vsrv_why(V0)[0], "refused for the player: %s", vsrv_why(V0));
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	pthread_mutex_lock(&g_mx); g_badurl = false; pthread_mutex_unlock(&g_mx);
 }
 
@@ -1075,7 +1075,7 @@ static void marked_and_played(void)
 	a = want(V0, "5");
 	was = a.at_ms;
 	OK(play(V0, &a, a.at_ms, &p) && p.url[0] == '/', "played from the list of films");
-	vsrv_stopped(V0, &a, &p, 40 * MIN, 100 * MIN, false);
+	vsrv_stopped(V0, 0, &a, &p, 40 * MIN, 100 * MIN, false);
 	OK(SOON(at_of("s1", "5") == 40 * MIN), "told");
 	mute(true);
 	restart();
@@ -1084,7 +1084,7 @@ static void marked_and_played(void)
 	if (n == 1) m = r[0];
 	OK(m.at_ms == 40 * MIN, "the favorite's place: %ld", m.at_ms / MIN);
 	OK(play(V0, &m, m.at_ms, &p) && p.url[0] == '/' && p.start_ms == 40 * MIN, "and it starts at %ld", p.start_ms / MIN);
-	vsrv_play_cancel(V0);
+	vsrv_play_cancel(V0, 0);
 	OK(row(V0, VL_MOVIES, "5", &m) && m.at_ms == 40 * MIN, "in the kept list of films: %ld", m.at_ms / MIN);
 	mute(false);
 	/* Put back on the server to what the kept list had: that counts. */

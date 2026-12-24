@@ -78,6 +78,7 @@
 #include "usbkeys.h"
 #include "vidmark.h"
 #include "vidmenu.h"
+#include "vidplay.h"
 #include "vidrun.h"
 #include "replace.h"
 
@@ -525,6 +526,10 @@ static void vid_open(app *a);
 static bool vid_swaps(const app *a);     /* the player was left for other tracks, and comes again */
 static void vid_poster_done(app *a, int serial, SDL_Surface *surf);
 static void vid_textures_forget(void);
+#if defined(PLATFORM_RGDS)
+static void vid2_tick(void);             /* the play on the other screen, vid2_ui.h */
+static void vid2_stop(void);
+#endif
 #endif
 static const char *muse_dlq_label(void);
 static bool is_pico8(const system_cfg *s);
@@ -2552,6 +2557,9 @@ static void muse_poll(void)
 {
 	const mu_now *mn;
 
+#if defined(PLATFORM_RGDS)
+	vid2_tick();                       /* here: the one poll that every loop runs, a game's too */
+#endif
 	usbkeys_poll(!g_poll_in_game);     /* first: its track keys are musec_poll's */
 	musec_poll();
 	sleep_timer_tick();
@@ -31259,6 +31267,9 @@ done:
 	 * them only every 30 and 5 seconds otherwise (plorpos-3yv.70). */
 	book_keep(true);
 	if (g_queue_file[0]) musec_queue_save(g_queue_file);
+#if defined(PLATFORM_RGDS)
+	vid2_stop();                       /* before what tells the servers */
+#endif
 #if defined(HAVE_VIDEO)
 	vid_end();
 #endif

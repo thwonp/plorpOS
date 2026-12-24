@@ -1,0 +1,351 @@
+/* SPDX-License-Identifier: MIT */
+/* A play from its ask to its result (src/vidplay.c, plorpos-b94k.48), against a
+ * source and a player made up here: the one beside everything else as muse_poll
+ * ticks it, and the steps the full screen's loop takes. */
+#include "../src/vidplay.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int fails, runs;
+#define OK(c, ...) do { runs++; if (!(c)) { fails++; printf("  !! %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+/* ---- a source: what was asked of it, in a line ---- */
+
+static char g_log[2000];
+static int g_ready;                  /* what play_poll says */
+static vid_play g_p;
+static bool g_two;                   /* it has tracks to choose from */
+
+static void note(const char *f, const char *a, long b)
+{
+	size_t n = strlen(g_log);
+
+	snprintf(g_log + n, sizeof g_log - n, f, a, b);
+}
+static bool was(const char *w)
+{
+	bool same = !strcmp(g_log, w);
+
+	if (!same) printf("  is: %s\n", g_log);
+	g_log[0] = '\0';
+	return same;
+}
+
+static bool ready(void) { return true; }
+static const char *why(void) { return "no answer"; }
+static void play_as(const vid_item *it, long ms, const vid_track *a, const vid_track *u)
+{
+	note("ask %s %ld", it->id, ms);
+	if (it->at_ms < 0) note(" same%s", "", 0);
+	if (a) note(" a:%s", a->id[0] ? a->id : a->lang, 0);
+	if (u) note(" s:%s", u->id[0] ? u->id : u->lang[0] ? u->lang : "-", 0);
+	note(";%s", "", 0);
+	g_p.start_ms = ms;
+}
+static int play_poll(vid_play *o) { if (g_ready == 1) *o = g_p; return g_ready; }
+static void play_cancel(void) { note("cancel;%s", "", 0); }
+static void report(const vid_item *it, const vid_play *p, bool z, long at, long len)
+{
+	(void)p; (void)len;
+	note(z ? "paused %s %ld;" : "at %s %ld;", it->id, at);
+}
+static void stopped(const vid_item *it, const vid_play *p, long at, long len, bool done)
+{
+	(void)p; (void)len;
+	note(done ? "done %s %ld;" : "stopped %s %ld;", it->id, at);
+}
+static const vid_track AUD[] = { { "a1", "English", true, "eng" }, { "a2", "Spanish", false, "spa" } };
+static const vid_track SUB[] = { { "", "Off", true, "off" }, { "s1", "French", false, "fre" } };
+static int auds(const vid_track **o) { *o = AUD; return g_two ? 2 : 0; }
+static int subs(const vid_track **o) { *o = SUB; return g_two ? 2 : 0; }
+
+static const vid_src S2 = { .name = "X", .ready = ready, .why = why, .play_as = play_as, .play_poll = play_poll, .play_cancel = play_cancel,
+                            .report = report, .stopped = stopped, .auds = auds, .subs = subs };
+static const vid_src S = { .name = "X", .ready = ready, .why = why, .play_as = play_as, .play_poll = play_poll, .play_cancel = play_cancel,
+                           .report = report, .stopped = stopped, .auds = auds, .subs = subs, .beside = &S2 };
+
+/* The server a card file came from: its own play and the one beside it. */
+static void o_report(const vid_item *it, const vid_play *p, bool z, long at, long len) { (void)p; (void)z; (void)len; note("also %s %ld;", it->id, at); }
+static void o_stopped(const vid_item *it, const vid_play *p, long at, long len, bool d) { (void)p; (void)d; (void)len; note("also stopped %s %ld;", it->id, at); }
+static void o_wrong(const vid_item *it, const vid_play *p, long at, long len, bool d) { (void)p; (void)d; (void)len; note("WRONG %s %ld;", it->id, at); }
+static const vid_src O2 = { .name = "O", .report = o_report, .stopped = o_stopped };
+static const vid_src O = { .name = "O", .report = o_report, .stopped = o_wrong, .beside = &O2 };
+const vid_src *vid_server_of(const char *path, vid_item *out)
+{
+	(void)path;
+	memset(out, 0, sizeof *out);
+	snprintf(out->id, sizeof out->id, "there");
+	return &O;
+}
+
+/* ---- a player ---- */
+
+static char g_status[] = "/tmp/vidplay-XXXXXX";
+static bool g_on, g_nostart, g_exits;
+static int g_rc, g_starts;
+static char g_said[200], g_notice[80];
+static bool g_paused;
+
+static void status(const char *t)
+{
+	FILE *f = fopen(g_status, "w");
+
+	if (f) { fputs(t, f); fclose(f); }
+}
+
+static unsigned g_now = 1000;
+static void tick(void) { vpb_tick(g_now += 100); }
+
+static bool start(vid_on *o)
+{
+	unlink(g_status);
+	vpb_tick(g_now += 1000);             /* as from a loop it runs: nothing */
+	if (g_nostart) return false;
+	g_starts++;
+	g_on = true;
+	g_exits = false;
+	g_paused = o->paused;
+	snprintf(g_notice, sizeof g_notice, "%s", o->notice ? o->notice : "");
+	note("player %s %ld;", o->it.id, o->p.start_ms);
+	return true;
+}
+static bool over(int *rc)
+{
+	if (!g_exits) return false;
+	*rc = g_rc;
+	g_on = false;
+	return true;
+}
+static void stop(void) { g_on = false; note("end%s;", "", 0); }
+static void say(const char *m) { snprintf(g_said, sizeof g_said, "%s", m); }
+static const vpb_ops OPS = { g_status, start, over, stop, say };
+
+static char g_al[VPL_LANG], g_sl[VPL_LANG];
+static int g_kept;
+static void keep(bool subs) { (void)subs; g_kept++; }
+static const vpl_langs LANGS = { g_al, g_sl, keep };
+
+static vid_item item(const char *id, vid_kind k)
+{
+	vid_item it = { .kind = k, .dur_ms = 100000 };
+
+	snprintf(it.id, sizeof it.id, "%s", id);
+	return it;
+}
+
+static void fresh(bool conv)
+{
+	vpb_stop();
+	g_log[0] = g_said[0] = g_notice[0] = '\0';
+	memset(&g_p, 0, sizeof g_p);
+	g_p.converted = conv;
+	g_p.dur_ms = 100000;
+	g_ready = 1;
+	g_two = conv;
+	g_nostart = g_exits = g_on = false;
+	g_rc = 0;
+	g_al[0] = g_sl[0] = '\0';
+	g_kept = 0;
+	g_now += 60000;
+}
+
+static void play(const char *id, long ms) { vid_item it = item(id, VK_MOVIE); vpb_play(&OPS, &S, false, &LANGS, &it, ms, NULL, g_now); }
+static void ends(const char *t, int rc) { status(t); g_rc = rc; g_exits = true; tick(); }
+static void begun(bool conv) { fresh(conv); play("film", 20000); tick(); status("state=playing\nat_ms=30000\nlen_ms=100000\n"); tick(); g_log[0] = '\0'; }
+
+static void beside(void)
+{
+	vid_item it;
+
+	/* asked for, on, told of once a second, seen to its end */
+	fresh(true);
+	g_ready = 0;
+	OK(vpb_is() == VPB_OFF && !vpb_on(), "nothing on");
+	play("film", 20000);
+	OK(vpb_is() == VPB_ASKED && !strcmp(vpb_on()->it.id, "film"), "asked for");
+	tick(); tick();
+	OK(vpb_is() == VPB_ASKED && was("ask film 20000;"), "it waits, and asks once");
+	g_ready = 1;
+	tick();
+	OK(vpb_is() == VPB_ON && was("player film 20000;"), "it has its player");
+	status("state=loading\nat_ms=20000\n");
+	tick();
+	OK(was(""), "loading: nothing to tell");
+	status("state=playing\nat_ms=21000\nlen_ms=100000\n");
+	for (int i = 0; i < 9; i++) tick();
+	OK(was("at film 21000;"), "told once in a second");
+	status("state=paused\nat_ms=22000\nlen_ms=100000\n");
+	tick();
+	OK(was("paused film 22000;") && vpb_on()->st.state == VPL_PAUSED, "a pause at once");
+	ends("state=ended\nat_ms=100000\nlen_ms=100000\n", 0);
+	OK(vpb_is() == VPB_OFF && was("done film 100000;") && !g_said[0], "the end: %s", g_said);
+	tick();
+	OK(was(""), "and nothing after it");
+
+	/* left in the middle */
+	begun(true);
+	ends("state=paused\nat_ms=40000\nlen_ms=100000\n", 0);
+	OK(vpb_is() == VPB_OFF && was("stopped film 40000;") && !g_said[0], "left: %s", g_said);
+
+	/* what goes wrong */
+	begun(false);
+	ends("state=failed\nat_ms=0\nwhy=It broke\n", 1);
+	OK(vpb_is() == VPB_OFF && was("stopped film 20000;") && !strcmp(g_said, "It broke"), "failed: %s", g_said);
+	begun(false);
+	ends("state=playing\nat_ms=50000\nlen_ms=100000\n", -1);
+	OK(was("stopped film 50000;") && strstr(g_said, "unexpectedly"), "killed: %s", g_said);
+	begun(false);
+	ends("state=ended\nat_ms=50000\nlen_ms=100000\n", 0);
+	OK(was("stopped film 50000;") && strstr(g_said, "incomplete"), "a file cut short: %s", g_said);
+	fresh(false);
+	g_ready = -1;
+	play("film", 0);
+	tick();
+	OK(vpb_is() == VPB_OFF && was("ask film 0;cancel;") && !strcmp(g_said, "no answer"), "never opened: %s", g_said);
+	fresh(false);
+	g_nostart = true;
+	play("film", 20000);
+	tick();
+	OK(vpb_is() == VPB_OFF && was("ask film 20000;stopped film 20000;") && strstr(g_said, "started"), "no player: %s", g_said);
+
+	/* the conversion is lost: a new one from there, but not twice in a row */
+	begun(true);
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\n", 1);
+	OK(vpb_is() == VPB_ASKED && was("stopped film 45000;ask film 45000 same;") && !g_said[0], "asked for again");
+	tick();
+	OK(vpb_is() == VPB_ON && was("player film 45000;"), "and on");
+	ends("state=failed\nat_ms=46000\nlen_ms=100000\ngone=1\nwhy=Lost\n", 1);
+	OK(vpb_is() == VPB_OFF && was("stopped film 46000;") && !strcmp(g_said, "Lost"), "lost at once: over: %s", g_said);
+	begun(true);
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\n", 1);
+	tick();
+	g_now += 20000;
+	ends("state=failed\nat_ms=60000\nlen_ms=100000\ngone=1\n", 1);
+	OK(vpb_is() == VPB_ASKED, "lost again after a while: again");
+	g_ready = -1;                        /* the server is gone too */
+	tick();
+	OK(vpb_is() == VPB_OFF && !strcmp(g_said, "no answer"), "and no server: %s", g_said);
+
+	/* other tracks */
+	begun(true);
+	ends("state=paused\nat_ms=45000\nlen_ms=100000\naud=2\nswap=1\n", 0);
+	OK(vpb_is() == VPB_ASKED && was("stopped film 45000;ask film 45000 same a:a2;"), "the sound picked");
+	OK(!strcmp(vpb_on()->change, "Changing audio..."), "and what it waits for");
+	tick();
+	OK(vpb_is() == VPB_ON && g_paused && !g_notice[0], "paused as it was");
+	status("state=playing\nat_ms=45000\nlen_ms=100000\n");
+	tick();
+	ends("state=paused\nat_ms=46000\nlen_ms=100000\nalang=spa\n", 0);
+	OK(vpb_is() == VPB_OFF && !strcmp(g_al, "spa") && g_kept == 1, "its language is kept: %s", g_al);
+	begun(true);
+	ends("state=playing\nat_ms=45000\nlen_ms=100000\nsub=2\nswap=1\n", 0);
+	g_log[0] = '\0';
+	g_ready = -1;
+	tick();
+	OK(vpb_is() == VPB_ASKED && was("cancel;ask film 45000 same a:a1 s:off;"), "refused: the old ones");
+	g_ready = 1;
+	tick();
+	OK(vpb_is() == VPB_ON && !strcmp(g_notice, "The change did not work") && !g_said[0], "said over the picture");
+
+	/* two asks at once, and a stop: the first is forgotten, no player for it */
+	fresh(true);
+	g_ready = 0;
+	g_starts = 0;
+	play("one", 0);
+	tick();
+	play("two", 0);
+	OK(was("ask one 0;cancel;ask two 0;"), "one at a time");
+	g_ready = 1;
+	tick();
+	OK(g_starts == 1 && !strcmp(vpb_on()->it.id, "two"), "the last");
+	fresh(true);
+	g_ready = 0;
+	g_starts = 0;
+	play("one", 0);
+	tick();
+	OK(vpb_stop() == -1 && vpb_is() == VPB_OFF && was("ask one 0;cancel;"), "stopped while asked for");
+	g_ready = 1;
+	tick();
+	OK(!g_starts && !g_said[0], "it does not come later");
+	begun(true);
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\n", 1);
+	g_log[0] = '\0';
+	vpb_stop();
+	OK(vpb_is() == VPB_OFF && was("cancel;"), "stopped between two conversions: its place was told");
+
+	/* one that is on makes way */
+	begun(true);
+	OK(vpb_stop() == 30000 && !g_on && was("end;stopped film 30000;"), "stopped, its place told");
+	OK(vpb_stop() == -1 && was(""), "once");
+	begun(true);
+	play("other", 0);
+	OK(!g_on && was("end;stopped film 30000;ask other 0;"), "told before the next is asked for");
+
+	/* a server's file from the card: its play beside, not the one a screen has */
+	fresh(false);
+	it = item("file", VK_MOVIE);
+	vpb_play(&OPS, &S, true, &LANGS, &it, 0, NULL, g_now);
+	tick();
+	status("state=playing\nat_ms=30000\nlen_ms=100000\n");
+	tick();
+	ends("state=paused\nat_ms=31000\nlen_ms=100000\n", 0);
+	OK(was("ask file 0;player file 0;at file 30000;also there 30000;stopped file 31000;also stopped there 31000;"), "both told");
+}
+
+/* What the full screen's loop asks for besides. */
+static void screen(void)
+{
+	static vid_on o;
+	vid_item a = item("e1", VK_EPISODE), b = item("e2", VK_EPISODE);
+	vid_track none = { 0 };
+
+	fresh(true);
+	b.at_ms = 7000;
+	vpl_begin(&o, &S, false, &LANGS, &a, 0, "s1");
+	vpl_ask(&o);
+	OK(was("ask e1 0 s:s1;"), "with subtitles picked before");
+	OK(vpl_answer(&o, play_poll(&o.p)) == VPL_GO, "a play");
+	vpl_ready(&o);
+	OK(o.naud == 2 && o.nsub == 2, "its tracks");
+	o.any = true;
+	o.st = (vr_status){ .state = VPL_ENDED, .at_ms = 100000, .len_ms = 100000 };
+	vpl_ended(&o);
+	OK(o.done && vpl_result(&o, 0, false, 1) == VPL_OVER && !o.say, "no Autoplay Next");
+	OK(vpl_result(&o, 0, true, 1) == VPL_NEXT, "Autoplay Next");
+	o.st = (vr_status){ .state = VPL_PLAYING, .at_ms = 50000, .len_ms = 100000, .next = true, .aud = 2 };
+	OK(vpl_result(&o, 0, false, 1) == VPL_NEXT, "Next Episode");
+	g_log[0] = '\0';
+	vpl_next(&o, &b);
+	OK(!strcmp(g_al, "spa"), "a pick on the way to it is kept: %s", g_al);
+	vpl_ask(&o);
+	OK(was("ask e2 7000 a:spa;"), "by its language; an id was the last one's");
+	OK(o.st.state == VPL_NONE && !o.st.at_ms && !o.st.next && !o.any && !o.p.url[0], "nothing of the last run");
+
+	o.quit = true;
+	o.st = (vr_status){ .state = VPL_PLAYING, .gone = true, .next = true };
+	OK(vpl_result(&o, 0, true, 1) == VPL_OVER, "the menu's Quit is over");
+
+	OK(vpl_answer(&o, 0) == VPL_OVER && !o.say && was("cancel;"), "B in the wait: nothing said");
+	o.p = (vid_play){ .refused = true };
+	o.want.has_aud = true;
+	o.want.aud = none;
+	o.change = "x";
+	OK(vpl_answer(&o, 1) == VPL_GO && o.notice && !o.change, "played on with the server's own tracks");
+}
+
+int main(void)
+{
+	int fd = mkstemp(g_status);
+
+	if (fd < 0) { printf("vidplay-check: could not start\n"); return 1; }
+	close(fd);
+	beside();
+	screen();
+	unlink(g_status);
+	if (fails) { printf("vidplay-check: %d of %d FAILED\n", fails, runs); return 1; }
+	printf("vidplay-check: %d cases\n", runs);
+	return 0;
+}
