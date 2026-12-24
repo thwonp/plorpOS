@@ -25,7 +25,7 @@ static bool g_vid_sec, g_vid_sec_over;
  * plays it again. */
 static void vid2_sound(void)
 {
-	bool muse = musec_heard();
+	bool muse = musec_heard() || musec_fetching();   /* asked for counts, a server's track still to come */
 	aout_state s;
 	const char *out;
 

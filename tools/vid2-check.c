@@ -38,6 +38,7 @@ static unsigned since(void) { return g_clk - g_t0; }
 static unsigned plat_now_ms(void) { return g_clk; }
 static bool musec_heard(void) { return false; }
 static bool musec_playing(void) { return false; }
+static bool musec_fetching(void) { return false; }
 static void musec_pause(void) { }
 static aout_state aout_now(void) { return (aout_state){ 0 }; }
 static const char *aout_device(const aout_state *s) { (void)s; return ""; }
