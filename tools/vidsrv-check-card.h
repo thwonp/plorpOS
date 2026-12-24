@@ -835,6 +835,40 @@ static void addresses(void)
 	pthread_mutex_lock(&g_mx); g_badurl = false; pthread_mutex_unlock(&g_mx);
 }
 
+/* What is still to come, "id id id". */
+static const char *coming(vsrv *v, int *pct)
+{
+	static vid_item q[64];
+	static char o[600];
+	int n = vsrv_dl_queue(v, q, 64, pct);
+
+	o[0] = '\0';
+	for (int i = 0; i < n && i < 64; i++) sprintf(o + strlen(o), "%s%s", i ? " " : "", q[i].id);
+	return o;
+}
+
+/* Download Queue: the one on its way, then the rest as they will be fetched. */
+static void queue(void)
+{
+	vid_item a = want(V0, "1"), slow = want(V0, "3"), e = want(V0, "o1");
+	int pct = 0;
+
+	OK(!coming(V0, &pct)[0] && pct == -1, "nothing on its way: %s", coming(V0, &pct));
+	vsrv_dl_add(V0, &slow, true);
+	OK(SOON((coming(V0, &pct), pct > 0)), "its percent: %d", pct);
+	vsrv_dl_add(V0, &e, true);
+	vsrv_dl_add(V0, &a, true);
+	OK(!strcmp(coming(V0, &pct), "3 o1 1"), "in order: %s", coming(V0, &pct));
+	OK(vsrv_dl_queue(V0, NULL, 0, &pct) == 3, "counted alone");
+	vsrv_dl_cancel(V0, &e);
+	OK(!strcmp(coming(V0, &pct), "3 1"), "one cancelled: %s", coming(V0, &pct));
+	vsrv_dl_cancel(V0, &slow);
+	OK(!strcmp(coming(V0, &pct), "1") || !coming(V0, &pct)[0], "the one on its way: %s", coming(V0, &pct));
+	OK(SOON(state(V0, &a) == 1) && !coming(V0, &pct)[0], "the last came");
+	OK(vsrv_del(V0, &a) && SOON(parts() == 0), "cleared up");
+	usleep(200000);
+}
+
 static void settings(void)
 {
 	char *now;
@@ -843,6 +877,7 @@ static void settings(void)
 	old_list();
 	same_list();
 	addresses();
+	queue();
 	usleep(200000);
 	now = tree();
 	OK(!strcmp(now, g_before), "in the end the card was\n%s and is\n%s", g_before, now);

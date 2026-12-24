@@ -2506,6 +2506,8 @@ static void *dl_main(void *arg)
 		if (!dl_find(v, srv, d->it.id)) { UNLOCK(); free(d); continue; }    /* cancelled just now */
 		snprintf(v->dl_id, sizeof v->dl_id, "%s", d->it.id);
 		v->dl_srv = srv;
+		v->dl_size = 0;                            /* not the last one's percent */
+		v->dl_pct = 0;
 		SET(v->dl_stop, 0);
 		UNLOCK();
 		res = dl_one(v, d, &moved);
@@ -2626,26 +2628,58 @@ const char *vsrv_dl_why(vsrv *v, const vid_item *it)
 	return v->dl_why_ui;
 }
 
-bool vsrv_dl_status(vsrv *v, char *out, size_t n)
+/* How far the one on its way is, in percent; -1: none is, or it waits. */
+static int dl_percent(vsrv *v)
 {
-	int i, left = 0, pct;
 	char part[1000];
 	long long size;
 	bool wait;
+	int pct;
 
 	LOCK();
-	for (i = 0; i < v->ndl; i++) left += v->dl[i].st == 'Q';
 	pct = v->dl_pct;
 	size = v->dl_size;
 	snprintf(part, sizeof part, "%s", v->dl_id[0] ? v->dl_part : "");
 	wait = v->dl_wait_net || !v->dl_id[0];
+	UNLOCK();
+	if (part[0]) pct = size > 0 ? (int)(size_of(part) * 100 / size) : 0;
+	return wait ? -1 : pct;
+}
+
+bool vsrv_dl_status(vsrv *v, char *out, size_t n)
+{
+	int i, left = 0, pct = dl_percent(v);
+
+	LOCK();
+	for (i = 0; i < v->ndl; i++) left += v->dl[i].st == 'Q';
 	i = v->dl_done;
 	UNLOCK();
 	if (!left) { out[0] = '\0'; return false; }
-	if (part[0]) pct = size > 0 ? (int)(size_of(part) * 100 / size) : 0;
-	if (wait) snprintf(out, n, "%d of %d, waiting", i + 1, i + left);
+	if (pct < 0) snprintf(out, n, "%d of %d, waiting", i + 1, i + left);
 	else snprintf(out, n, "%d of %d, %d%%", i + 1, i + left, pct);
 	return true;
+}
+
+/* dl_main's order: the one it has, then the record's. Another account's wait
+ * until it is signed in to again: last. */
+int vsrv_dl_queue(vsrv *v, vid_item *out, int max, int *pct)
+{
+	unsigned long long srv = scope(v);
+	int n = 0;
+
+	*pct = max > 0 ? dl_percent(v) : -1;
+	LOCK();
+	for (int turn = 0; turn < 3; turn++)
+		for (int i = 0; i < v->ndl; i++) {
+			const dl_t *d = &v->dl[i];
+			int its = d->it.srv != srv ? 2 : v->dl_srv == srv && v->dl_id[0] && !strcmp(d->it.id, v->dl_id) ? 0 : 1;
+
+			if (d->st != 'Q' || its != turn) continue;
+			if (n < max) { out[n] = d->it; out[n].dl = 2; }
+			n++;
+		}
+	UNLOCK();
+	return n;
 }
 
 bool vsrv_owns_file(vsrv *v, const char *path, vid_item *out)

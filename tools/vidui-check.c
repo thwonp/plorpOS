@@ -86,10 +86,13 @@ static void settings(void)
 
 	OK(!strcmp(labels(r, n), "Rescan Folder|Subtitles|Audio|Autoplay Next|Sleep When Paused"), "no servers: %s", labels(r, n));
 	u.servers = true; u.src = VSRC_PLEX; u.slang = "off"; u.alang = "ja";
-	strcpy(u.dl, "1 of 2, 40%");
+	u.queue = 12;
 	n = vm_set_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Source|Refresh|Convert Videos|Converted Quality|Subtitles|Audio|Autoplay Next|Sleep When Paused|Sign In|-|1 of 2, 40%"),
-	   "Plex: %s", labels(r, n));
+	OK(!strcmp(labels(r, n), "Source|Refresh|Download Queue|Convert Videos|Converted Quality|Subtitles|Audio|Autoplay Next|Sleep When Paused|Sign In") &&
+	   !strcmp(r[2].value, "12"), "Plex: %s", labels(r, n));
+	u.queue = 0;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strstr(labels(r, n), "Queue"), "nothing on its way: no row");
 	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "When Needed") && !strcmp(r[3].value, "Match Screen") &&
 	   !strcmp(r[4].value, "Off") && !strcmp(r[5].value, "Japanese"), "%s %s", r[4].value, r[5].value);
 	u.narrow = true;
@@ -109,6 +112,30 @@ static void settings(void)
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, "No answer."), "sign in") &&
 	   strstr(vm_empty(VSRC_LOCAL, VL_MOVIES, false, false, ""), "Videos/Movies/") &&
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
+}
+
+static void queue(void)
+{
+	static vm_queue_ui u;
+	menu_row r[VMQ_MAX + 8];
+	const char *h;
+	int n;
+
+	OK(vm_queue_build(&u, r, VMQ_MAX + 8, &h) == 0, "empty: it closes");
+	u.it[0] = (vid_item){ .kind = VK_EPISODE, .show = "The Office", .title = "Halloween", .season = 2, .episode = 5 };
+	u.it[1] = (vid_item){ .kind = VK_MOVIE, .title = "The Matrix" };
+	u.it[2] = (vid_item){ .kind = VK_EPISODE, .show = "The Office", .title = "The Fight", .season = 2, .episode = 6 };
+	u.n = 3; u.pct = 40;
+	strcpy(u.foot, "1 of 3, 40%");
+	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(!strcmp(labels(r, n), "The Office|The Matrix|The Office|-|1 of 3, 40%|X: cancel this download"), "queue: %s", labels(r, n));
+	OK(!strcmp(r[0].value, "S2 E5, 40%") && !r[1].value && !strcmp(r[2].value, "S2 E6"), "%s", r[0].value);
+	u.pct = -1;
+	vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(!strcmp(r[0].value, "S2 E5, waiting"), "%s", r[0].value);
+	u.n = VMQ_MAX + 12;
+	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(n == VMQ_MAX + 4 && !strcmp(r[VMQ_MAX + 1].label, "and 12 more"), "a long one: %d rows", n);
 }
 
 int plat_panel_w = 1024, plat_panel_h = 768;
@@ -183,6 +210,7 @@ int main(void)
 {
 	items();
 	settings();
+	queue();
 	caps();
 	files();
 	if (fails) { printf("vidui-check: %d of %d FAILED\n", fails, runs); return 1; }

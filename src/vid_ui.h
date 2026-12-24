@@ -484,13 +484,15 @@ static void vid_lang_pick(app *a, bool subs)
 	db_set_str(db_dev(), subs ? "vid.slang" : "vid.alang", val);
 }
 
-typedef struct { vm_set_ui u; vm_set_row ids[VMS_COUNT + 2]; } vid_set_ctx;
+typedef struct { vm_set_ui u; vm_set_row ids[VMS_COUNT]; } vid_set_ctx;
+
+static void vid_queue_screen(app *a);           /* viddl_ui.h */
 
 static int vid_set_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	vid_set_ctx *c = ctx;
 	const vid_src *s = vid_cur();
-	int cap = VMS_COUNT + 2 < max ? VMS_COUNT + 2 : max;
+	int cap = VMS_COUNT < max ? VMS_COUNT : max, pct;
 
 	c->u.src = V.src;
 	c->u.servers = vid_src_of(VSRC_PLEX) || vid_src_of(VSRC_JELLYFIN);
@@ -502,7 +504,7 @@ static int vid_set_build(void *ctx, menu_row *rows, int max, const char **headin
 	c->u.alang = V.alang;
 	c->u.autonext = V.autonext;
 	c->u.sleep = V.sleep;
-	if (!s->dl_status || !s->dl_status(c->u.dl, sizeof c->u.dl)) c->u.dl[0] = '\0';
+	c->u.queue = s->dl_queue ? s->dl_queue(NULL, 0, &pct) : 0;
 	return vm_set_build(&c->u, rows, c->ids, cap, heading);
 }
 
@@ -537,6 +539,7 @@ static menu_result vid_set_key(app *a, void *ctx, in_button key, int sel)
 	switch (c->ids[sel]) {
 	case VMS_SOURCE:  vid_source_pick(a); return MENU_DONE;
 	case VMS_REFRESH: vid_ask(true); return MENU_DONE;
+	case VMS_QUEUE:   vid_queue_screen(a); return MENU_STAY;
 	case VMS_SUBS:    vid_lang_pick(a, true); return MENU_STAY;
 	case VMS_AUDIO:   vid_lang_pick(a, false); return MENU_STAY;
 	case VMS_ACCOUNT:
@@ -986,6 +989,8 @@ static void vid_play_subs(app *a, const vid_item *it)
 	if ((k = vid_pick(a, "Subtitles", labels, n, at)) < 0) return;
 	vid_play_from(a, it, it->at_ms, t[k].id);
 }
+
+#include "viddl_ui.h"
 
 /* ---- X: an item's menu --------------------------------------------------- */
 

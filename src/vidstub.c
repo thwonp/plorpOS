@@ -37,7 +37,7 @@ static vid_item g_next;
 static int g_next_st, g_play;
 static vid_play g_p;
 static unsigned g_dl_at;
-static vid_item *g_dl_it;
+static vid_item *g_dl_it;                   /* the one on its way */
 
 static unsigned now_ms(void)
 {
@@ -135,6 +135,28 @@ static void fill(void)
 	}
 }
 
+static int waiting(vid_item *out, int max)
+{
+	int n = 0;
+
+	for (int i = 0; i < NMOV + NEP; i++) {
+		vid_item *it = i < NMOV ? &g_mov[i] : &g_ep[i - NMOV];
+
+		if (it->dl != 2 || it == g_dl_it) continue;
+		if (n < max) out[n] = *it;
+		n++;
+	}
+	return n;
+}
+
+static void dl_next(void)
+{
+	vid_item first;
+
+	g_dl_it = NULL;
+	if (waiting(&first, 1)) { g_dl_it = real(&first); g_dl_at = now_ms(); }
+}
+
 static bool f_ready(void) { return !mode("signin"); }
 static const char *f_why(void) { return mode("fail") ? "The server did not answer." : ""; }
 
@@ -152,7 +174,7 @@ static vid_state f_poll(const vid_item **r, int *n, unsigned *gen)
 {
 	int late = (int)(now_ms() - g_due), show = g_n;
 
-	if (g_dl_it && now_ms() - g_dl_at > 4000) { g_dl_it->dl = 1; g_dl_it = NULL; fill(); }
+	if (g_dl_it && now_ms() - g_dl_at > 4000) { g_dl_it->dl = 1; dl_next(); fill(); }
 	*r = g_rows;
 	*gen = g_gen;
 	*n = 0;
@@ -263,15 +285,22 @@ static int f_next_poll(vid_item *o) { if (g_next_st == 1) *o = g_next; return g_
 static vid_orig g_orig;
 static void f_dl_ask(const vid_item *it) { g_orig = (vid_orig)(VO_YES + it->year % 3); }
 static vid_orig f_dl_poll(void) { return g_orig; }
-static void f_dl_add(const vid_item *it, bool orig) { (void)orig; g_dl_it = real(it); g_dl_it->dl = 2; g_dl_at = now_ms(); fill(); }
+static void f_dl_add(const vid_item *it, bool orig) { (void)orig; real(it)->dl = 2; if (!g_dl_it) dl_next(); fill(); }
 static const char *f_dl_why(const vid_item *it) { (void)it; return "Too large for this card's format (FAT32)"; }
-static void f_dl_cancel(const vid_item *it) { real(it)->dl = 0; g_dl_it = NULL; fill(); }
+static void f_dl_cancel(const vid_item *it) { real(it)->dl = 0; if (real(it) == g_dl_it) dl_next(); fill(); }
 static bool f_del(const vid_item *it) { real(it)->dl = 0; fill(); return true; }
 static bool f_dl_status(char *o, size_t n)
 {
 	if (!g_dl_it) return false;
-	snprintf(o, n, "1 of 1, %u%%", (now_ms() - g_dl_at) / 40);
+	snprintf(o, n, "1 of %d, %u%%", 1 + waiting(NULL, 0), (now_ms() - g_dl_at) / 40);
 	return true;
+}
+static int f_dl_queue(vid_item *out, int max, int *pct)
+{
+	*pct = (int)(now_ms() - g_dl_at) / 40;
+	if (!g_dl_it) return 0;
+	if (max > 0) out[0] = *g_dl_it;
+	return 1 + waiting(max > 0 ? out + 1 : NULL, max - 1);
 }
 static void f_tick(void) { }
 
@@ -279,7 +308,7 @@ static void f_tick(void) { }
 	.play_ask = f_play_ask, .play_poll = f_play_poll, .play_cancel = f_play_cancel, .subs = f_subs, .report = f_report, \
 	.stopped = f_stopped, .set_watched = f_watched, .next_ask = f_next_ask, .next_poll = f_next_poll, \
 	.dl_ask = f_dl_ask, .dl_poll = f_dl_poll, .dl_add = f_dl_add, \
-	.dl_cancel = f_dl_cancel, .dl_why = f_dl_why, .del = f_del, .dl_status = f_dl_status, .tick = f_tick }
+	.dl_cancel = f_dl_cancel, .dl_why = f_dl_why, .del = f_del, .dl_status = f_dl_status, .dl_queue = f_dl_queue, .tick = f_tick }
 
 /* ---- keys from a script ----------------------------------------------------
  *

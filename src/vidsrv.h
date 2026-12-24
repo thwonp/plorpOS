@@ -125,6 +125,7 @@ void vsrv_dl_cancel(vsrv *v, const vid_item *it);
 const char *vsrv_dl_why(vsrv *v, const vid_item *it);
 bool vsrv_del(vsrv *v, const vid_item *it);
 bool vsrv_dl_status(vsrv *v, char *out, size_t n);
+int  vsrv_dl_queue(vsrv *v, vid_item *out, int max, int *pct);
 void vsrv_tick(vsrv *v);
 
 /* vid_src's calls take no source: a set of them bound to `V`. */
@@ -151,13 +152,14 @@ void vsrv_tick(vsrv *v);
 	static const char *s_dl_why(const vid_item *it) { return vsrv_dl_why(V, it); } \
 	static bool s_del(const vid_item *it) { return vsrv_del(V, it); } \
 	static bool s_dl_status(char *o, size_t n) { return vsrv_dl_status(V, o, n); } \
+	static int s_dl_queue(vid_item *o, int max, int *pct) { return vsrv_dl_queue(V, o, max, pct); } \
 	static void s_tick(void) { vsrv_tick(V); } \
 	static const vid_src SRC = { \
 		.name = NAME, .ready = s_ready, .why = s_why, .ask = s_ask, .poll = s_poll, .poster = s_poster, \
 		.play_ask = s_play_ask, .play_poll = s_play_poll, .play_cancel = s_play_cancel, .subs = s_subs, \
 		.report = s_report, .stopped = s_stopped, .set_watched = s_set_watched, \
 		.next_ask = s_next_ask, .next_poll = s_next_poll, .end = s_end, .dl_ask = s_dl_ask, .dl_poll = s_dl_poll, .dl_add = s_dl_add, .dl_cancel = s_dl_cancel, .dl_why = s_dl_why, \
-		.del = s_del, .dl_status = s_dl_status, .tick = s_tick, \
+		.del = s_del, .dl_status = s_dl_status, .dl_queue = s_dl_queue, .tick = s_tick, \
 	}
 
 #endif

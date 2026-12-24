@@ -136,6 +136,9 @@ typedef struct vid_src {
 	const char *(*dl_why)(const vid_item *it);   /* why one was given up, "" no longer known */
 	bool (*del)(const vid_item *it);
 	bool (*dl_status)(char *out, size_t n);   /* "2 of 5, 40%"; false when idle */
+	/* What is still to come, in the order it is fetched: how many in all,
+	 * the first `max` of them in out. *pct: the first one's, -1 while it waits. */
+	int (*dl_queue)(vid_item *out, int max, int *pct);
 
 	void (*tick)(void);   /* the main loop's, and the tick while a video plays */
 	void (*end)(void);    /* the launcher is going: a moment to tell the server the rest; NULL on Local */

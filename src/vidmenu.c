@@ -184,6 +184,10 @@ int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const c
 	*heading = "Video";
 	if (u->servers) ROW(VMS_SOURCE, "Source", vm_src_name(u->src));
 	ROW(VMS_REFRESH, server ? "Refresh" : "Rescan Folder", NULL);
+	if (u->queue > 0) {
+		snprintf(u->nq, sizeof u->nq, "%d", u->queue);
+		ROW(VMS_QUEUE, "Download Queue", u->nq);
+	}
 	if (server) {
 		ROW(VMS_CONVERT, u->narrow ? "Convert" : "Convert Videos", vm_convert(u->convert));
 		ROW(VMS_QUALITY, u->narrow ? "Quality" : "Converted Quality", vm_quality(u->quality));
@@ -193,11 +197,33 @@ int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const c
 	ROW(VMS_AUTONEXT, "Autoplay Next", u->autonext ? "on" : "off");
 	ROW(VMS_SLEEP, u->narrow ? "Paused Sleep" : "Sleep When Paused", u->sleep ? "on" : "off");
 	if (server) ROW(VMS_ACCOUNT, u->signed_in ? "Sign Out" : "Sign In", NULL);
-	if (u->dl[0] && n + 2 <= max) {
-		ids[n] = VMS_COUNT; rows[n++] = MENU_RULE;
-		ids[n] = VMS_COUNT; rows[n++] = MENU_NOTE(u->dl);
-	}
 #undef ROW
+	return n;
+}
+
+int vm_queue_build(vm_queue_ui *u, menu_row *rows, int max, const char **heading)
+{
+	int k = u->n < VMQ_MAX ? u->n : VMQ_MAX, n = 0;
+
+	*heading = "Download Queue";
+	if (k > max - 4) k = max - 4;
+	if (k <= 0) return 0;
+	for (int i = 0; i < k; i++) {
+		const vid_item *it = &u->it[i];
+		bool ep = it->kind == VK_EPISODE && it->show[0];
+		char num[32] = "", how[16] = "";
+
+		/* The number at the row's end, where a long show's name does not cut it. */
+		if (ep) number(it, num, sizeof num);
+		if (!i && u->pct >= 0) snprintf(how, sizeof how, "%d%%", u->pct);
+		else if (!i) snprintf(how, sizeof how, "waiting");
+		snprintf(u->val[i], sizeof u->val[i], "%s%s%s", num, num[0] && how[0] ? ", " : "", how);
+		rows[n++] = (menu_row){ ep ? it->show : it->title, u->val[i][0] ? u->val[i] : NULL, true };
+	}
+	rows[n++] = MENU_RULE;
+	if (u->n > k) { snprintf(u->more, sizeof u->more, "and %d more", u->n - k); rows[n++] = MENU_NOTE(u->more); }
+	if (u->foot[0]) rows[n++] = MENU_NOTE(u->foot);
+	rows[n++] = MENU_NOTE("X: cancel this download");
 	return n;
 }
 

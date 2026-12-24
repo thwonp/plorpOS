@@ -975,6 +975,9 @@ Plex and Jellyfin can convert a video while it plays.
 says. One that may stutter asks first; one the player cannot open can only be
 downloaded with **Download for This Device**.
 
+**MENU > Download Queue** is there while downloads run: what is on its way, then
+the rest in order. **X** cancels one. Failed ones are in the Downloads tab.
+
 A download never replaces a file: with a `Film.mkv` there already it is saved as
 `Film (2).mkv`, and deleting it leaves your own files alone.
 

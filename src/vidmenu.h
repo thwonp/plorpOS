@@ -34,7 +34,7 @@ typedef struct {
 int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, const char **heading);
 
 /* Video's own menu (MENU). */
-typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_CONVERT, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_SLEEP, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
+typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_QUEUE, VMS_CONVERT, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_SLEEP, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
 typedef struct {
 	vm_src src;
 	bool narrow;                       /* an upright panel: short labels */
@@ -44,9 +44,20 @@ typedef struct {
 	const char *slang, *alang;         /* "" the file's own, "off" none */
 	bool autonext;
 	bool sleep;                        /* paused, it sleeps as a menu does */
-	char dl[96];                       /* downloads under way, "" none */
+	int queue;                         /* downloads on their way */
+	char nq[12];
 } vm_set_ui;
 int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading);
+
+/* Download Queue: row i is it[i], then what is only to read; 0 rows once it is empty. */
+#define VMQ_MAX 48
+typedef struct {
+	vid_item it[VMQ_MAX];              /* vid_src.dl_queue's */
+	int n, pct;                        /* how many in all, which may be more */
+	char foot[96];                     /* vid_src.dl_status */
+	char val[VMQ_MAX][56], more[32];
+} vm_queue_ui;
+int vm_queue_build(vm_queue_ui *u, menu_row *rows, int max, const char **heading);
 
 const char *vm_convert(int c);
 const char *vm_quality(int q);
