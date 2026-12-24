@@ -302,12 +302,15 @@ void plat_rgds_alone_tick(void)
 	if (pid != pid_was) { pid_was = pid; tries = 0; }
 	if (pid <= 0 || !g_prim_bottom || tries > 50) return;
 	snprintf(c, sizeof c, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
-	tries = helper(argv) ? 51 : tries + 1;
+	if (helper(argv)) { tries = 51; rgds_beside_place(); }
+	else tries++;
 }
 
 /* The game's window, once sway has mapped it: at a launch it can open on
  * another workspace than 1 while the panels are being rearranged. From the
- * launcher's 10 Hz tick during a game; up to 5 s. */
+ * launcher's 10 Hz tick during a game; up to 5 s. With Primary Bottom that is
+ * the secondary's, where its fullscreen ends that of a video there: the video's
+ * again after it, here and for a port (plorpos-b94k.49). */
 void plat_rgds_game_tick(void)
 {
 	char c[160];
@@ -317,7 +320,8 @@ void plat_rgds_game_tick(void)
 	swap_tick();
 	if (!rp_pending || pid <= 0) return;
 	snprintf(c, sizeof c, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
-	if (helper(argv) || ++rp_tries > 50) rp_pending = false;
+	if (helper(argv)) { rp_pending = false; rgds_beside_place(); }
+	else if (++rp_tries > 50) rp_pending = false;
 }
 
 /* A port or native PICO-8 asks for fullscreen on SDL's display 0, the top
@@ -348,6 +352,7 @@ void plat_rgds_child_tick(void)
 	else if ((Sint32)(SDL_GetTicks() - next) < 0) return;
 	else next = SDL_GetTicks() + 1000;
 	helper(argv);
+	rgds_beside_place();
 }
 static bool helper(char *const argv[]);
 
@@ -382,6 +387,7 @@ static void resident_place(bool on_screen)
 		snprintf(crit, sizeof crit, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
 		rp_pending = !helper(cmd);   /* not mapped yet: plat_rgds_game_tick tries again */
 		rp_tries = 0;
+		if (!rp_pending) rgds_beside_place();
 		return;
 	}
 	rp_pending = false;
