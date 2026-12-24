@@ -339,18 +339,19 @@ int main(int argc, char **argv)
 	OK(!vid_local()->del(&x), "a path out of Videos is refused");
 	{                                              /* one beside it (plorpos-b94k.48) */
 		const vid_src *b = vid_local()->beside;
-		vid_item z = { .kind = VK_MOVIE, .id = "Movies/Beside.mkv" };
+		vid_item heat, alien;
 		vid_play p, q;
 
-		put("Movies/Beside.mkv", "x"); put("Movies/Here.mkv", "x");
-		b->play_ask(&z, 5000, NULL);
-		snprintf(x.id, sizeof x.id, "Movies/Here.mkv");
-		vid_local()->play_ask(&x, 0, NULL);
+		get(VL_MOVIES, "", true);
+		heat = row("Heat");
+		alien = row("Alien");
+		b->play_ask(&heat, 5000, NULL);
+		vid_local()->play_ask(&alien, 0, NULL);
 		vid_local()->play_cancel();
-		OK(b->play_poll(&p) == 1 && strstr(p.url, "Beside") && p.start_ms == 5000, "another asked for leaves it");
-		vid_local()->play_ask(&x, 0, NULL);
-		b->stopped(&z, &p, 9000, 100000, false);
-		OK(b->play_poll(&p) == 0 && vid_local()->play_poll(&q) == 1 && strstr(q.url, "Here"), "and its end the other");
+		OK(b->play_poll(&p) == 1 && strstr(p.url, heat.id) && p.start_ms == 5000, "another asked for leaves it");
+		vid_local()->play_ask(&alien, 0, NULL);
+		b->play_cancel();
+		OK(b->play_poll(&p) == 0 && vid_local()->play_poll(&q) == 1 && strstr(q.url, alien.id), "and its end the other");
 		vid_local()->play_cancel();
 	}
 	vid_local()->play_ask(&y, 0, NULL);
