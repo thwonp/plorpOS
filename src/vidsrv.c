@@ -155,6 +155,7 @@ struct vsrv {
 	pthread_cond_t dcv;
 	dl_t *dl; int ndl, cdl;
 	unsigned dl_gen;
+	int moved;                     /* copies that came to the card or left it, this run */
 	char dl_id[512]; unsigned long long dl_srv; char dl_part[1000]; long long dl_size; int dl_pct; int dl_done;
 	bool dl_wait_net;
 	volatile int dl_stop;
@@ -582,7 +583,6 @@ void vsrv_count(vsrv *v, int *films, int *shows, int *card)
 	unsigned long long srv = scope(v);
 	pthread_t th;
 	bool read;
-	int d;
 
 	LOCK();
 	count_for(v, srv);
@@ -590,7 +590,7 @@ void vsrv_count(vsrv *v, int *films, int *shows, int *card)
 	v->cnt.read = true;
 	*films = v->cnt.n[0];
 	*shows = v->cnt.n[1];
-	for (d = *card = 0; d < v->ndl; d++) *card += v->dl[d].st == 'D';
+	*card = v->moved;
 	UNLOCK();
 	if (read && pthread_create(&th, &v->at, count_main, v) == 0) pthread_detach(th);
 }
@@ -1562,7 +1562,7 @@ void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub)
 		 * with the folder it was in there is the record dropped. */
 		*strrchr(path, '/') = '\0';
 		gone = access(path, F_OK) == 0;
-		if (gone) dl_drop(v, d);
+		if (gone) { v->moved++; dl_drop(v, d); }
 	}
 	if (!cur) { snprintf(v->why, sizeof v->why, "%s", OTHER); v->pst = -1; }
 	UNLOCK();
@@ -2133,6 +2133,7 @@ static void erase(vsrv *v, const dl_t *d)
 
 	if (!in_videos(d->path) || !ours(v, d, p, sizeof p)) return;
 	unlink(p);
+	LOCK(); v->moved++; UNLOCK();
 	stem(p, st, sizeof st);
 	shared = vn_stem_used(st, true);
 	for (i = 0; i < SIDES && d->side[i].size; i++) {
@@ -2716,6 +2717,7 @@ static void *dl_main(void *arg)
 			x->it.at_ms = at;
 			x->st = 'D';
 			v->dl_done++;
+			v->moved++;
 			dl_save(v);
 			fprintf(stderr, "%s: a video is on the card, %lld MB\n", v->o->tag, d->size >> 20);
 		} else if (res == DL_FAIL && x) {

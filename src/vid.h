@@ -119,8 +119,8 @@ typedef struct vid_src {
 	void (*sort)(vid_sort by);
 
 	/* The films and shows in it, by its last complete lists: -1 not known (yet).
-	 * `card`: how many files a server's downloads have on the card. At once,
-	 * from memory; what is kept on the card is read in the background. */
+	 * `card`: how many copies a server's downloads brought to the card or took
+	 * from it, this run. At once, from memory; what is kept on the card is read in the background. */
 	void (*count)(int *films, int *shows, int *card);
 
 	/* A poster as a file on the card: true with its path when it is there,

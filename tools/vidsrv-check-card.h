@@ -990,6 +990,58 @@ static const char *ids(vsrv *v, vid_list_kind k)
 }
 #define IDS(v, k, want) do { const char *s_ = ids(v, k); OK(!strcmp(s_, want), "[%s] not [%s]", s_, want); } while (0)
 
+/* downloads.tsv as 2.0.3's first builds wrote it: no date in its rows. */
+static void undated(const char *file)
+{
+	char *t = NULL, line[2600];
+	size_t n;
+	FILE *f = fopen(file, "r"), *o = open_memstream(&t, &n);
+
+	OK(f && o, "%s", file);
+	while (f && fgets(line, sizeof line, f)) {
+		char *dot = strstr(line, "\t.\n"), *tab;
+
+		if (!dot) continue;
+		*dot = '\0';
+		if ((tab = strrchr(line, '\t'))) *tab = '\0';
+		fprintf(o, "%s\t.\n", line);
+	}
+	if (f) fclose(f);
+	fclose(o);
+	if ((f = fopen(file, "w"))) { fputs(t, f); fclose(f); }
+	free(t);
+}
+
+/* On the Watchlist (item 1 alone is), queued, on the card, deleted: the mark
+ * stays, the row says which, and Local is told that files came or went. */
+static void marked_and_here(void)
+{
+	vid_item a = want(V0, "1");
+	const vid_item *r;
+	char p[300];
+	unsigned g;
+	int n, f, s, was, now;
+
+#define LISTED(want_) (vsrv_poll(V0, &r, &n, &g), n == 1 && r[0].dl == (want_))
+	vsrv_count(V0, &f, &s, &was);
+	IDS(V0, VL_WATCHLIST, "1 ");
+	OK(LISTED(0), "not here yet: %d", r[0].dl);
+	vsrv_dl_add(V0, &a, true);
+	OK(SOON(LISTED(1)), "it came while the list was up");
+	vsrv_count(V0, &f, &s, &now);
+	OK(now == was + 1, "one came: %d, %d", was, now);
+	snprintf(p, sizeof p, "%s/srva/video/downloads.tsv", g_sh);
+	undated(p);
+	restart();
+	OK(state(V0, &a) == 1, "a record without dates");
+	IDS(V0, VL_WATCHLIST, "1 ");
+	OK(LISTED(1), "after a restart: %d", r[0].dl);
+	vsrv_count(V0, &f, &s, &was);
+	OK(vsrv_del(V0, &a) && LISTED(0), "deleted, and still listed");
+	OK(SOON((vsrv_count(V0, &f, &s, &now), now == was + 1)), "one went: %d, %d", was, now);
+	OK(vmk_is("srva", &a, VMK_WATCH), "marked still");
+}
+
 /* Sort By, and what the player marked. */
 static void lists(void)
 {
@@ -1049,6 +1101,7 @@ static void lists(void)
 	mute(false);
 	vmk_set("srva", &gone, VMK_WATCH, false);
 	IDS(V0, VL_WATCHLIST, "1 ");
+	marked_and_here();
 	db_shutdown();
 	at_set("s1", "1", 0);
 }
