@@ -191,6 +191,7 @@ devices. Not on the Miyoo Mini Flip.
 | **Auto Sleep** | idle time before it sleeps, as a POWER tap. Counts only on the shelf and in menus, never during play |
 | **Select Shortcut** | what SELECT opens where it opened Muse+: `Muse+` (default), `Switcher` or `off`. Inside Muse+ SELECT still closes it |
 | **Menu Hold** | what holding MENU opens: `Switcher` (default), `Muse+` or `off` |
+| **Right Swipe** | RG DS: a swipe in from the second screen's right edge opens `Videos` there (default), or `Off`. See [On the second screen](#on-the-second-screen-rg-ds) |
 | **Swap A and B in Menus** | `on`: B confirms and A goes back (Xbox layout) on every plorpOS screen, Muse+ and the in-game menu included. Games keep their buttons (see Button Mapping). Off by default |
 
 - **Menu Hold** on `Muse+` works from any screen. In a game, the game pauses
@@ -980,14 +981,17 @@ A movie or episode can play on the second screen, beside the shelf or a game.
 
 - **Start**: **X** on it, `Play on Second Screen`. It goes on from where you
   left it.
-- **Stop**: swipe down on it, or **X** on it again, `Stop on Second Screen`. The
+- **Stop**: swipe down from its middle, or **X** on it again, `Stop on Second Screen`. The
   place is kept. A video started on the main screen ends it too.
 
 | Touch on the video | Does |
 |---|---|
 | tap | pause, play |
 | swipe left / right | 10 seconds back or on |
-| swipe down | closes it |
+| swipe down from the middle | closes it |
+
+From the very top edge a swipe down opens Muse+, not this. A swipe up from the
+bottom edge opens the recent games.
 
 - **Sound**: a game is silent while the video plays, and heard while it is
   paused. Muse+ and the video pause each other: the one you started last is heard.
@@ -999,12 +1003,15 @@ A movie or episode can play on the second screen, beside the shelf or a game.
 - **1080p**: over 720p, video and game may stutter, so it asks first. Your yes
   holds for the episodes after it. A next episode never asks: if it is the first
   over 720p, it does not start by itself.
-- **Plex and Jellyfin** convert what is over 720p to the screen's size here,
-  whatever Convert Videos says. It asks only if the server cannot.
+- **Plex and Jellyfin** play a version up to 720p if the server has one. If not,
+  they convert to the screen's size here, whatever Convert Videos says (`480p`
+  and `Low Data` stay as set). It asks only if the server may not convert.
 
 **Right Swipe** (System Settings): `Videos` (default) or `Off`. Swipe in from the
 second screen's right edge to open Videos there, beside the shelf or a game. What
-you pick plays there. Not in DS games.
+you pick plays there. Not in DS games, nor while a menu, Muse+ or a video is
+open on the main screen. To close the lists, swipe in from a side; beside a game
+**Menu** closes them too, on the shelf any button.
 
 ### Conversion
 
