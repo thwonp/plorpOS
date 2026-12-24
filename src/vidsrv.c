@@ -1345,6 +1345,9 @@ static void do_play(vsrv *v, vjob *j)
 	/* The list the play came from may be old: this was played elsewhere since. */
 	LOCK(); left = j->left && !unsent(v, j->srv, j->id); UNLOCK();
 	p.start_ms = left ? it->at_ms : j->at;
+	/* A conversion opens at the end of the piece asked for, up to 3 s on: rather
+	 * some of it again than some of it missed. */
+	if (!direct && p.start_ms > 0) p.start_ms = p.start_ms > 3000 ? p.start_ms - 3000 : 0;
 	p.dur_ms = m[mi].dur_ms > 0 ? m[mi].dur_ms : it->dur_ms;
 	fprintf(stderr, "%s: video %dx%d %s %d-bit %d kbps %s\n", v->o->tag, m[mi].w, m[mi].h, m[mi].vcodec,
 	        m[mi].depth, m[mi].kbps, direct ? "as it is" : "converted");

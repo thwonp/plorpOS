@@ -1059,11 +1059,9 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		change = VR.quit ? NULL : vid_want_take(&want);
 		if (change) old = vid_want_on();
 		if (change && VR.st.swap) {
-			/* A conversion opens at the end of the piece asked for, up to 3 s on:
-			 * rather some of it again than some of it missed. In its last 5 s the
-			 * player would start over. */
-			start_ms = len > 6000 && at > len - 3000 ? len - 6000 : at - 3000;
-			if (start_ms < 0) start_ms = 0;
+			/* In its last 5 s the player would start over: a conversion is
+			 * opened 3 s before what is asked for. */
+			start_ms = len > 6000 && at > len - 3000 ? len - 3000 : at;
 			paused = VR.st.state == VPL_PAUSED;
 			same = true;
 			continue;
