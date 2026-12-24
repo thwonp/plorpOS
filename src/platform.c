@@ -786,6 +786,14 @@ bool plat_abs_pressed(int fd, const struct input_event *ev)
 static pid_t g_run_pid = -1;
 void plat_child_quiet(bool quiet) { if (g_run_pid > 0) child_quiet(g_run_pid, quiet); }
 pid_t plat_run_child(void) { return g_run_pid; }
+#if defined(PLATFORM_RGDS)
+bool plat_run_gone(void)
+{
+	siginfo_t si = { 0 };
+
+	return g_run_pid > 0 && waitid(P_PID, (id_t)g_run_pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 && si.si_pid == g_run_pid;
+}
+#endif
 
 
 #if defined(PLATFORM_ROTATE)

@@ -15,6 +15,10 @@ static bool g_vid2_over;             /* one has ended, and Video's list has its 
 
 static const vid_on *vid2_on(void);
 
+/* Video's screens are on the second screen themselves (vid_on_secondary in
+ * main.c), and are to close: a title picked there is on. */
+static bool g_vid_sec, g_vid_sec_over;
+
 /* Muse and the video are not heard together: vpb_muse says which goes on. Muse
  * is paused as ever; the player pauses when its sound is said to have nowhere to
  * go (sound_tick, as in the full screen's vid_tick), and a finger on it then
@@ -58,7 +62,13 @@ static bool vid2_player_over(int *rc)
 }
 
 static void vid2_player_stop(void) { plat_beside_stop(true); }
-static void vid2_say(const char *msg) { muse_toast(msg); }
+static bool g_vid2_picking;          /* vid2_pick waits, and says it itself */
+static char g_vid2_why[200];
+static void vid2_say(const char *msg)
+{
+	if (g_vid2_picking) snprintf(g_vid2_why, sizeof g_vid2_why, "%s", msg);
+	else muse_toast(msg);
+}
 static bool vid2_autonext(void) { return V.autonext; }
 
 static const vid_on *vid2_on(void) { return vpb_on(); }
@@ -88,7 +98,7 @@ static void vid2_stop(void)
 
 static void vid2_tick(void)
 {
-	static int touches;
+	static int touches, edges;
 	static unsigned sources;
 	const vid_on *o;
 
@@ -104,6 +114,10 @@ static void vid2_tick(void)
 		plat_beside_refocus();
 		if (g_rgds_app) g_rgds_app->idle.since_ms = plat_now_ms();   /* somebody is there */
 	}
+	/* A swipe in from an edge does over it what it does without it. */
+	if (o->st.edges != edges && (edges = o->st.edges) > 0)
+		plat_bottom_edge_give(o->st.edge == VRE_TOP ? EDGE_TOP : o->st.edge == VRE_BOTTOM ? EDGE_BOTTOM :
+		                      o->st.edge == VRE_RIGHT ? EDGE_RIGHT : EDGE_NONE);
 }
 
 static int vid2_poll_sure(void *ctx)
@@ -123,23 +137,51 @@ static bool vid2_sure(app *a)
 	r = vid_wait(a, "Getting it ready...", vid2_poll_sure, NULL);
 	if (r > 0 && vid_confirm(a, "Video", NULL, "This video is over 720p. It may stutter, and so may a game beside it.", "Play Anyway"))
 		vpb_sure();
-	else if (r >= 0) vid2_stop();
+	else if (r > 0 || (!r && !plat_bottom_ended())) vid2_stop();
 	vpb_asker(false);
 	return vid2_on() != NULL;
 }
 
-/* From Video's source as it is now, from its place, instead of any that is on. */
-static void vid2_play(app *a, const vid_item *it)
+/* From Video's source as it is now, instead of any that is on. `sub` as vpl_begin's. */
+static bool vid2_play(app *a, const vid_item *it, long start_ms, const char *sub)
 {
 	char elf[CFG_STR * 2];
 	static const vpb_ops OPS = { VID2_STATUS, vid2_player, vid2_player_over, vid2_player_stop, vid2_say, vid2_autonext };
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
-	if (access(elf, X_OK) != 0) { vid_say(a, NO_PLAYER); return; }
+	if (access(elf, X_OK) != 0) { vid_say(a, NO_PLAYER); return false; }
 	vid_settings_load();
 	g_vid2_ran = true;
-	vpb_play(&OPS, vid_cur(), V.src == VSRC_LOCAL, &VID_LANGS, it, it->at_ms, NULL, plat_now_ms());
-	if (vid2_sure(a)) muse_toast("Starting on the second screen");
+	vpb_play(&OPS, vid_cur(), V.src == VSRC_LOCAL, &VID_LANGS, it, start_ms, sub, plat_now_ms());
+	return vid2_sure(a);
+}
+
+static int vid2_poll_up(void *ctx)
+{
+	(void)ctx;
+	return !vid2_on() ? -1 : vpb_is() == VPB_ON && (vpb_on()->st.state == VPL_PLAYING || vpb_on()->st.state == VPL_PAUSED);
+}
+
+/* A title picked in Video's screens on the second screen: once there is a
+ * picture they make way for it. B while it is awaited is none of it; the
+ * screens closed meanwhile leave it to come. */
+static void vid2_pick(app *a, const vid_item *it, long start_ms, const char *sub)
+{
+	int r;
+
+	g_vid2_why[0] = '\0';
+	g_vid2_picking = true;
+	/* The one that is on under them: shown again as it is. */
+	if (!(vpb_has(vid_cur(), it) && start_ms == it->at_ms && !sub) && !vid2_play(a, it, start_ms, sub)) {
+		g_vid2_picking = false;
+		if (g_vid2_why[0]) vid_say(a, g_vid2_why);
+		return;
+	}
+	r = vid_wait(a, "Getting it ready...", vid2_poll_up, NULL);
+	g_vid2_picking = false;
+	if (r > 0) g_vid_sec_over = true;
+	else if (r < 0 && g_vid2_why[0]) vid_say(a, g_vid2_why);
+	else if (!r && !plat_bottom_ended()) vid2_stop();
 }
 
 static bool vid2_heard(void)

@@ -162,6 +162,10 @@ static void settings(void)
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
 	OK(strstr(vm_empty(VSRC_LOCAL, VL_WATCHLIST, true, false, ""), "Press X") && strstr(vm_empty(VSRC_PLEX, VL_FAV_SHOWS, true, false, ""), "Hold Y"),
 	   "how a mark is made, and how the favorites are left");
+	vm_touch = true;
+	OK(strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "Tap here") && strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, ""), "Tap here") &&
+	   !strstr(vm_empty(VSRC_LOCAL, VL_WATCHLIST, true, false, ""), "Press"), "the same for a finger");
+	vm_touch = false;
 }
 
 static void season(void)

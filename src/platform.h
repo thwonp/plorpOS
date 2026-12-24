@@ -536,8 +536,16 @@ void plat_bottom_off(void);
 unsigned plat_bottom_epoch(void);
 int  plat_bottom_swipe(void);
 /* An edge swipe on the secondary since the last call (plorpos-rgds.33.4): +1 down
- * from its top edge (Muse+), -1 up from its bottom edge (recent games), 0 none. */
+ * from its top edge (Muse+), -1 up from its bottom edge (recent games), +2 in
+ * from its right edge (Videos, plorpos-b94k.40), 0 none (edge.h). */
 int  plat_bottom_edge(void);
+/* Whether the right edge is one: off, a finger there is the page's. */
+void plat_bottom_right(bool on);
+/* In this session a tap in the edges' bands is the screen's: Video's tabs. */
+void plat_bottom_band_taps(bool on);
+/* The video's window there reports one of its own. Dropped, as any from the
+ * right, when nobody asks for it at once. */
+void plat_bottom_edge_give(int e);
 /* The press that ends a session on the secondary: IN_SELECT (Muse) unless set. */
 void plat_bottom_close_key(in_button b);
 /* Run at the top of every input poll while set: the game's tick, while a session
@@ -545,6 +553,11 @@ void plat_bottom_close_key(in_button b);
 void plat_bottom_poll_hook(void (*fn)(void));
 /* Ends the session on the secondary at this poll, as a press on the primary would. */
 void plat_bottom_end_session(void);
+/* The press at this session's end was the end, not the user's own MENU. */
+bool plat_bottom_ended(void);
+/* Our window over the video's there, which plays on under it, and the video's
+ * back. Whether or not one is on: one that starts meanwhile stays under. */
+void plat_bottom_over(bool on);
 /* A tap on the bottom panel since the last call, in its pixels (plorpos-rgds.18.1.2). */
 bool plat_bottom_tap(int *x, int *y);
 /* Primary Screen = Bottom: the launcher and single-screen games on the bottom
@@ -563,6 +576,8 @@ bool rgds_lid_take(void);
 void plat_rgds_alone_tick(void);
 /* The child plat_run started last (its pid; -1 before any). */
 pid_t plat_run_child(void);
+/* That child has ended, and plat_run has yet to see it: it waits in its tick. */
+bool plat_run_gone(void);
 /* During a game, from its tick: the game's window onto the primary once mapped. */
 void plat_rgds_game_tick(void);
 void plat_rgds_child_tick(void);   /* a port's window onto the primary */

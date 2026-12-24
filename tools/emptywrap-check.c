@@ -58,15 +58,16 @@ int main(void)
 		                                                              : (float)PORTS[p].h / 768;
 		if (PORTS[p].h > PORTS[p].w) ts = (float)PORTS[p].w / 768;
 		int W = (int)(PORTS[p].w / ts), room = W - 2 * (W / 40);
-		const char *msgs[2 + VSRC_COUNT * (VL_COUNT + 2)] =
+		const char *msgs[2 + 2 * VSRC_COUNT * (VL_COUNT + 2)] =
 			{ MUSE_NO_BOOKS, PORTS[p].flip ? MUSE_NO_MUSIC_CARD : MUSE_NO_MUSIC_SRV };
-		static char said[VSRC_COUNT * (VL_COUNT + 2)][256];
+		static char said[2 * VSRC_COUNT * (VL_COUNT + 2)][256];
 		int nm = 2;
 
 		/* Video's, all of them (the Flip has no Video). */
-		for (int s = 0; s < VSRC_COUNT && !PORTS[p].flip; s++)
+		for (int s = 0; s < 2 * VSRC_COUNT && !PORTS[p].flip; s++)      /* and for a finger */
 			for (int k = VL_CONTINUE; k < VL_COUNT + 2; k++) {
-				snprintf(said[nm - 2], sizeof said[0], "%s", vm_empty((vm_src)s, k >= VL_COUNT ? VL_MOVIES : (vid_list_kind)k,
+				vm_touch = s >= VSRC_COUNT;
+				snprintf(said[nm - 2], sizeof said[0], "%s", vm_empty((vm_src)(s % VSRC_COUNT), k >= VL_COUNT ? VL_MOVIES : (vid_list_kind)k,
 				         k != VL_COUNT, false, k == VL_COUNT + 1 ? "The server did not answer." : ""));
 				msgs[nm] = said[nm - 2];
 				nm++;

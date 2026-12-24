@@ -255,6 +255,10 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	out[ST_SELECT]   = (menu_row){ "Select Shortcut", sys_menu_sc_label(u->sc_select), true };
 	out[ST_HOLD]     = (menu_row){ "Menu Hold", sys_menu_sc_label(u->sc_hold), true };
 #endif
+#if defined(PLATFORM_RGDS)
+	/* On the secondary, beside the shelf or a game (plorpos-b94k.40). */
+	out[ST_RIGHT]    = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
+#endif
 	/* The launcher's screens only; a game's buttons are Button Mapping's. */
 	out[ST_ABSWAP]   = (menu_row){ "Swap A and B in Menus", u->ab_swap ? "on" : "off", true };
 #if defined(PLATFORM_ROTATE)

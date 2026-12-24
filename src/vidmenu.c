@@ -101,16 +101,25 @@ const char *vm_src_name(vm_src s)
 	return s >= 0 && s < VSRC_COUNT ? N[s] : "";
 }
 
+bool vm_touch;
+
 const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const char *why)
 {
 	static char b[256];
 
 	if (waiting) return "Looking for videos...";
 	if (s != VSRC_LOCAL && !ready) {
-		snprintf(b, sizeof b, "Not signed in to %s.\n%s", vm_src_name(s), ab_text("Press A to sign in"));
+		snprintf(b, sizeof b, "Not signed in to %s.\n%s", vm_src_name(s), vm_touch ? "Tap here to sign in" : ab_text("Press A to sign in"));
 		return b;
 	}
-	if (why && *why) { snprintf(b, sizeof b, "%s\nX: try again", why); return b; }
+	if (why && *why) { snprintf(b, sizeof b, "%s\n%s", why, vm_touch ? "Tap here to try again" : "X: try again"); return b; }
+	if (vm_touch) switch (k) {
+	case VL_DOWNLOADS: return "No downloads.\nTwo fingers on a video\nor season to download it";
+	case VL_WATCHLIST: return "Your watchlist is empty.\nTwo fingers on a movie or\nshow to add it";
+	case VL_FAV_MOVIES: return "No favorite movies.\nHold one to mark it.\nTap here to see all movies";
+	case VL_FAV_SHOWS: return "No favorite TV shows.\nHold one to mark it.\nTap here to see all shows";
+	default: break;
+	}
 	switch (k) {
 	case VL_CONTINUE:  return "Nothing started yet.\nWhat you watch waits here";
 	case VL_DOWNLOADS: return "No downloads.\nPress X on a movie, episode\nor season to download it";
@@ -339,7 +348,7 @@ int vm_queue_build(vm_queue_ui *u, menu_row *rows, int max, const char **heading
 	rows[n++] = MENU_RULE;
 	if (more > 0) { snprintf(u->more, sizeof u->more, "and %d more", more); rows[n++] = MENU_NOTE(u->more); }
 	if (u->foot[0]) rows[n++] = MENU_NOTE(u->foot);
-	rows[n++] = MENU_NOTE("X: cancel this download");
+	rows[n++] = MENU_NOTE(vm_touch ? "Two fingers: cancel this download" : "X: cancel this download");
 	return n;
 }
 

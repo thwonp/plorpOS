@@ -608,7 +608,7 @@ check-menus: build-native/menu-check
 # OverScroller's own formula.
 check-vscroll: build-native/vscroll-check
 	@./build-native/vscroll-check
-build-native/vscroll-check: tools/vscroll-check.c src/vscroll.c src/vscroll.h src/fingers.h FORCE
+build-native/vscroll-check: tools/vscroll-check.c src/vscroll.c src/vscroll.h src/fingers.h src/edge.h FORCE
 	@mkdir -p build-native
 	@cc -std=c11 -O1 -Wall -Wextra -o $@ tools/vscroll-check.c src/vscroll.c -lm
 

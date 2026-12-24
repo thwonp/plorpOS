@@ -2,6 +2,7 @@
 /* The lists' touch scrolling (src/vscroll.c) against what Android does. */
 #include "../src/vscroll.h"
 #include "../src/fingers.h"
+#include "../src/edge.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -145,6 +146,24 @@ int main(void)
 		ok(pinch(&r) == FINGERS_IN, "and the first one after reports were lost");
 	}
 #endif
+	/* The RG DS's secondary, 640x480: swipes in from its edges (plorpos-b94k.40). */
+	{
+		edge_finger f;
+
+		ok(edge_down(&f, 620, 240, 640, 480, true) && edge_moved(&f, 570, 240) == EDGE_NONE &&
+		   edge_moved(&f, 560, 240) == EDGE_RIGHT && edge_moved(&f, 300, 240) == EDGE_NONE, "in from the right, once, 60 px in");
+		ok(!edge_down(&f, 620, 240, 640, 480, false) && edge_moved(&f, 300, 240) == EDGE_NONE, "with the row off it is the page's");
+		ok(!edge_down(&f, 600, 240, 640, 480, true) && edge_moved(&f, 300, 240) == EDGE_NONE, "Details' page swipe from elsewhere is its own");
+		ok(edge_down(&f, 630, 470, 640, 480, true) && edge_moved(&f, 500, 470) == EDGE_NONE && edge_moved(&f, 630, 400) == EDGE_BOTTOM,
+		   "a corner is the bottom's");
+		ok(edge_down(&f, 630, 5, 640, 480, true) && edge_moved(&f, 630, 70) == EDGE_TOP, "or the top's");
+		ok(!edge_down(&f, 5, 240, 640, 480, true), "the left edge is nobody's here");
+		edge_down(&f, 420, 455, 640, 480, false);
+		ok(edge_moved(&f, 424, 450) == EDGE_NONE && edge_tap(&f), "a tap on a tab in the bottom band is one");
+		edge_down(&f, 420, 455, 640, 480, false);
+		edge_moved(&f, 420, 415);
+		ok(!edge_tap(&f), "a swipe that turned back is not");
+	}
 	printf(fails ? "%d FAILED\n" : "vscroll: all as Android's\n", fails);
 	return fails != 0;
 }
