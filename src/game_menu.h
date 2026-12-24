@@ -165,7 +165,7 @@ const char *core_setting_step(const core_setting *cs, const char *stored, int d)
  * its own, else that one. Core is greyed where the shelf has one core (and on
  * PICO-8); Display (the DS's fill), Shader and Palette are there only where
  * they mean something, as in the in-game menu. */
-typedef enum { GO_CORE, GO_DISPLAY, GO_RES, GO_EDGE, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE,
+typedef enum { GO_CORE, GO_DISPLAY, GO_RES, GO_EDGE, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE, GO_COLOR,
                GO_ROWS } go_row;
 
 /* Each value NULL for the shelf's default, else the game's own label. */
@@ -178,7 +178,8 @@ typedef struct {
 	const char *shader;   bool shaders;     /* a list to pick from */
 	const char *governor; bool governors;   /* the launcher sets one (H700 family, plorpos-6u0z) */
 	bool        gov_only;                   /* a game diatom does not play: Governor is the only row */
-	const char *palette;  bool palette_shown; /* a Game Boy game with no colour of its own */
+	const char *palette;  bool palette_shown; /* a Game Boy game with no colour of its own, or a NES game */
+	const char *color;    bool color_shown;   /* Color Correction: a Game Boy Color or Advance game */
 	bool        hotkeys, turbo;             /* the game has its own */
 } go_ui;
 
@@ -194,7 +195,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids);
  * without opening a menu to get there. */
 
 typedef enum {
-	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_DISC,
+	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_COLOR, GM_DISC,
 	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_QUIT,
 	GM_ROWS
 } gm_row;
@@ -207,6 +208,7 @@ typedef struct {
 	const char *shader;   /* the shader's name (plorpos-gkd.72.4) */
 	bool        shaders;  /* a list to pick from - the GKD's, never a Brick's */
 	const char *palette;  /* this game's palette; NULL: not a Game Boy or NES game (plorpos-gkd.76) */
+	const char *color;    /* Color Correction, "Off"|"On"; NULL: not a Game Boy Color or Advance game (plorpos-imbk) */
 	const char *stylus;   /* "Left Stick"|"Right Stick"; NULL: not a DS game on a unit with two sticks (plorpos-reo.21.7) */
 	const char *disc;     /* "Disc N"; NULL: not an .m3u, or nothing to swap (plorpos-gkd.47) */
 	int         earned;
@@ -227,9 +229,9 @@ typedef enum { GMN_CONTINUE, GMN_DISPLAY, GMN_RESET, GMN_SPLORE, GMN_QUIT, GMN_R
 
 /* Splore ends the cart and opens Splore (plorpos-gkd.50.21); greyed in
  * Splore itself, where Reset is the same thing. */
-/* The rows gm_rows made, less the three that can never do anything here:
- * Shader with no list (every Brick), Palette on a game that is not a Game Boy
- * game, and Disc on a game that was not launched from an .m3u. Compacted in place; ids[i] is the gm_row that row i now shows, which
+/* The rows gm_rows made, less those that can never do anything here:
+ * Shader with no list (every Brick), Palette and Color Correction on a game
+ * that has none, and Disc on a game that was not launched from an .m3u. Compacted in place; ids[i] is the gm_row that row i now shows, which
  * is how a selection is read back. Cheevos stays when dead: its "none" answers
  * the question the menu was opened to ask. Returns the new count. */
 int gm_compact(menu_row *rows, int n, int *ids);

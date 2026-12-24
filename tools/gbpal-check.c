@@ -37,16 +37,14 @@ static const char *const FCEUMM[] = {
 	"digital-prime-fbx", "magnum-fbx", "smooth-v2-fbx", "nes-classic-fbx", "royaltea", "mugicha",
 };
 
-/* Each core's colour correction option and its on/off values. Gambatte and
- * gpSP are the Flip's builds (libretro-gambatte at 2817f5f, libretro-gpsp at
- * 5819380), armGBA's is v1.6 as its core declares it, and mGBA's is 0.11.0. */
-static const struct { const char *core, *on, *off; } CC[] = {
-	{ "gambatte",      "gambatte_gbc_color_correction=GBC only", "gambatte_gbc_color_correction=disabled" },
-	{ "gpsp",          "gpsp_color_correction=enabled",          "gpsp_color_correction=disabled" },
-	{ "armgba",        "armgba_color_correction=enabled",        "armgba_color_correction=disabled" },
-	{ "pokedaisy_gba", "armgba_color_correction=enabled",        "armgba_color_correction=disabled" },
-	{ "mgba",          "mgba_color_correction=Auto",             "mgba_color_correction=OFF" },
-	{ "pokedaisy_gbc", "mgba_color_correction=Auto",             "mgba_color_correction=OFF" },
+/* Each core's color correction option as the shipped cores declare it: the
+ * key, then every value (2.0.3, read from the .so files' option tables). */
+static const struct { const char *core, *key, *vals[5]; } CC[] = {
+	{ "gambatte",      "gambatte_gbc_color_correction", { "GBC only", "always", "disabled" } },
+	{ "gpsp",          "gpsp_color_correction",         { "enabled", "disabled" } },
+	{ "armgba",        "arq_gba_color_correction",      { "disabled", "enabled" } },
+	{ "pokedaisy_gba", "arq_gba_color_correction",      { "disabled", "enabled" } },
+	{ "mgba",          "mgba_color_correction",         { "OFF", "GBA", "GBC", "Auto" } },
 };
 
 static int declared(const char *v)
@@ -122,13 +120,20 @@ int main(void)
 	}
 	ck(dup == 0, "no two labels alike");
 
-	printf("colour correction:\n");
-	for (i = 0; i < (int)(sizeof CC / sizeof CC[0]); i++) {
-		ck(ccpal_opt(0, CC[i].core, p, sizeof p) && !strcmp(p, CC[i].on), CC[i].on);
-		ck(ccpal_opt(1, CC[i].core, p, sizeof p) && !strcmp(p, CC[i].off), CC[i].off);
-	}
-	ck(!ccpal_opt(0, "fceumm", p, sizeof p) && !p[0], "a core with no correction gets no option");
-	ck(!ccpal_opt(0, "gambatte", p, 8) && !p[0], "too small does not fit");
+	printf("color correction:\n");
+	for (i = 0; i < (int)(sizeof CC / sizeof CC[0]); i++)
+		for (j = 0; j < 2; j++) {
+			const char *o = colorcorr_opt(CC[i].core, j);
+			size_t k, len = strlen(CC[i].key);
+			int hit = 0;
+
+			for (k = 0; o && k < 5 && CC[i].vals[k]; k++)
+				hit |= !strncmp(o, CC[i].key, len) && o[len] == '=' && !strcmp(o + len + 1, CC[i].vals[k]);
+			snprintf(what, sizeof what, "%-14s %s %s", CC[i].core, j ? "on " : "off", o ? o : "(none)");
+			ck(hit && strcmp(colorcorr_opt(CC[i].core, 0), colorcorr_opt(CC[i].core, 1)) != 0, what);
+		}
+	ck(!colorcorr_opt("fceumm", 1) && !colorcorr_opt("pokedaisy_gbc", 1) && !colorcorr_opt("", 0),
+	   "a core with no such option has none");
 
 	printf(fails ? "%d FAILED\n" : "ALL PASS\n", fails);
 	return fails != 0;

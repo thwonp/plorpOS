@@ -267,7 +267,8 @@ makers|Arcade|Nintendo|Sega|...
 | Resolution (N64, DC, PSP, PS1 on RG DS/GKD) | `coreopt.<TAG>.<option>` (library) | `res.<TAG>.<rom>` = the core's value | device |
 | Edge Coverage (N64) | `coreopt..arq_n64_gl_coverage` (library) | `edge.<TAG>.<rom>` = the core's value | device |
 | Hotkeys + Button Mapping | `hotkey.<TAG>`, `btnmap.<TAG>` | `ghotkey.<TAG>/<rom>` + `gbtnmap.<TAG>/<rom>` (written together) | library |
-| Palette | `palettedef.<TAG>` (Auto) | `palette.<TAG>.<rom>` | library |
+| Palette | `palettedef.<TAG>` (Auto; NES: Default) | `palette.<TAG>.<rom>` | library |
+| Color Correction | `colorcorrdef.<TAG>` (off) | `colorcorr.<TAG>.<rom>` | library |
 | Turbo | `turbomap.<TAG>` | `turbomap.<TAG>/<rom>` | library |
 | Disc | - | `disc.<TAG>.<m3u>` (0-based) | library |
 
@@ -284,6 +285,12 @@ makers|Arcade|Nintendo|Sega|...
   `gambatte_gb_colorization`/`gambatte_gb_internal_palette` or mGBA's
   `mgba_gb_colors_preset`/`mgba_gb_colors` after the core options. Auto = what
   a GBC does: boot-ROM colours, else Dark Green. Save states don't carry it.
+- **NES Palette** sets `fceumm_palette`; **Color Correction** (GBA games, and
+  Color games on both Game Boy shelves) sets the core's own option
+  (`src/gbpal.c`). Nothing chosen = nothing sent: the core's default, or a
+  `coreopt` row added by hand, which the row then shows. A choice wins over it.
+  No Color Correction row on `pokedaisy_gbc` (no such option) or on mGBA on the
+  Game Boy shelf (`mgba_gb_model` = Game Boy: Color games run as original ones).
 - **Core per game:** GB, GBC, GBA and DS shelves (and the Flip's SNES and Neo
   Geo Pocket) have several: Gambatte (GB/GBC) or arqGBA (GBA) by default,
   PokeDaisy, mGBA. `.srm` is shared by every core; states are per core (load on the old

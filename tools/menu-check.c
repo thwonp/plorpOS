@@ -613,7 +613,14 @@ static void system_menu(void)
 		ck(rows[0].live && !strcmp(val(&rows[0]), "PokeDaisy"), "two cores: the default, live");
 		ck(n == 5 && ids[4] == SD_PALETTE && !strcmp(val(&rows[4]), "Auto"),
 		   "a Game Boy shelf's Palette, under Hotkeys");
-		u.engine = NULL; u.palette = NULL;
+		u.color = "Off";
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(n == 6 && ids[4] == SD_PALETTE && ids[5] == SD_COLOR && !strcmp(rows[5].label, "Color Correction") &&
+		   !strcmp(val(&rows[5]), "Off") && rows[5].live, "Color Correction, its own row under Palette (plorpos-imbk)");
+		u.palette = NULL; u.color = "On";
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(n == 5 && ids[4] == SD_COLOR && !strcmp(val(&rows[4]), "On"), "without Palette on the Game Boy Advance shelf");
+		u.engine = NULL; u.color = NULL;
 		u.overrides = false;
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		ck(n == 3, "no Hotkeys or Turbo where diatom does not play");
@@ -787,6 +794,11 @@ static void system_menu(void)
 		   !strcmp(val(&rows[3]), "2") && rows[3].live && rows[0].live,
 		   "Governor after Shader, counted; Reset All covers it");
 		u.governor = NULL; memset(cnt, 0, sizeof cnt);
+		u.color = "Off"; cnt[SR_COLOR] = 2;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(n == 6 && ids[5] == SR_COLOR && !strcmp(rows[5].label, "Color Correction") && !strcmp(val(&rows[5]), "2") &&
+		   rows[5].live && rows[0].live, "Color Correction counted; Reset All covers it");
+		u.color = NULL; memset(cnt, 0, sizeof cnt);
 	}
 
 	/* Favorites, which is not a system: no core and no folder, so four of the
@@ -1267,6 +1279,13 @@ static void game_overrides(void)
 	ck(rows[0].live && !strcmp(rows[0].value, "PokeDaisy"), "the game's core");
 	ck(!strcmp(rows[1].value, "Aspect") && !strcmp(rows[3].value, "custom") &&
 	   !strcmp(rows[4].value, GO_DEFAULT), "own values, custom hotkeys, the shelf's palette");
+	u.palette_shown = false; u.color_shown = true;
+	n = go_rows(&u, rows, ids);
+	ck(n == 5 && ids[4] == GO_COLOR && !strcmp(rows[4].label, "Color Correction") && !strcmp(rows[4].value, GO_DEFAULT),
+	   "a Color game: Color Correction where Palette would be, the shelf's until it has its own");
+	u.color = "On";
+	go_rows(&u, rows, ids);
+	ck(!strcmp(rows[4].value, "On"), "then its own");
 
 	memset(&u, 0, sizeof u);
 	u.nds = true; u.fill_shown = true; u.fill = "Stretch";
@@ -1330,7 +1349,7 @@ static void ingame_rows(void)
 
 	u.dmode = "Native"; u.earned = 12; u.total = 40;
 	u.nds = false; u.fill = NULL;
-	u.shader = "Real LCD"; u.shaders = true; u.palette = "GB Pocket";
+	u.shader = "Real LCD"; u.shaders = true; u.palette = "GB Pocket"; u.color = "Off";
 	u.disc = "Disc 2"; u.stylus = NULL;
 	n = gm_rows(&u, rows, &b);
 
@@ -1371,8 +1390,10 @@ static void ingame_rows(void)
 	   "Palette is under Shader (plorpos-gkd.76)");
 	ck(!strcmp(val(&rows[GM_PALETTE]), "GB Pocket"), "and carries the game's palette");
 	ck(rows[GM_PALETTE].live, "and is reachable on a Game Boy game");
-	ck(GM_DISC == GM_PALETTE + 1 && !strcmp(rows[GM_DISC].label, "Disc"),
-	   "Disc is under Palette (plorpos-gkd.47)");
+	ck(GM_COLOR == GM_PALETTE + 1 && !strcmp(rows[GM_COLOR].label, "Color Correction") &&
+	   !strcmp(val(&rows[GM_COLOR]), "Off") && rows[GM_COLOR].live, "Color Correction is under Palette (plorpos-imbk)");
+	ck(GM_DISC == GM_COLOR + 1 && !strcmp(rows[GM_DISC].label, "Disc"),
+	   "Disc is under both (plorpos-gkd.47)");
 	ck(!strcmp(val(&rows[GM_DISC]), "Disc 2"), "and carries the disc in the drive");
 	ck(rows[GM_DISC].live, "and is reachable on an .m3u game");
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "12 / 40"), "Achievements counts the set");
@@ -1404,13 +1425,14 @@ static void ingame_rows(void)
 	ck(!holds(got, k, GM_SHADER), "so the cursor never rests on it");
 	ck(holds(got, k, GM_DISPLAY), "and Display above it still works");
 
-	u.palette = NULL;
+	u.palette = NULL; u.color = NULL;
 	n = gm_rows(&u, rows, &b);
 	printf("in-game menu, not a Game Boy game:\n");
 	ck(!strcmp(val(&rows[GM_PALETTE]), "None"), "Palette says None");
 	ck(!rows[GM_PALETTE].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
 	ck(!holds(got, k, GM_PALETTE), "so the cursor never rests on it");
+	ck(!rows[GM_COLOR].live && !holds(got, k, GM_COLOR), "nor on Color Correction");
 	ck(holds(got, k, GM_HOTKEYS), "and the rows below it still work");
 
 	{
@@ -1422,7 +1444,7 @@ static void ingame_rows(void)
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 5, "Display (the DS's), Shader, Palette, Disc, Stylus Stick are not drawn at all");
+		ck(m == GM_ROWS - 6, "Display (the DS's), Shader, Palette, Color Correction, Disc, Stylus Stick are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1439,14 +1461,21 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 3 && ids[GM_PALETTE - 1] == GM_PALETTE &&
-		   ids[GM_DISC - 1] == GM_CHEEVOS,
-		   "a Game Boy game on the GKD draws every row but Disc");
+		ck(m == GM_ROWS - 4 && ids[GM_PALETTE - 1] == GM_PALETTE &&
+		   ids[GM_PALETTE] == GM_CHEEVOS,
+		   "a Game Boy game on the GKD draws every row but Color Correction and Disc");
+
+		u.palette = NULL; u.color = "On";
+		n = gm_rows(&u, rows, &b);
+		m = gm_compact(rows, n, ids);
+		ck(m == GM_ROWS - 4 && ids[GM_PALETTE - 1] == GM_COLOR && ids[GM_PALETTE] == GM_CHEEVOS,
+		   "a Color game draws Color Correction where Palette would be");
+		u.color = NULL;
 
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 3 && ids[GM_PALETTE - 1] == GM_DISC &&
+		ck(m == GM_ROWS - 4 && ids[GM_PALETTE - 1] == GM_DISC &&
 		   !strcmp(rows[GM_PALETTE - 1].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
 	}

@@ -136,31 +136,24 @@ int nespal_opt(int i, char *opt, size_t cap)
 	return a > 0 && (size_t)a < cap;
 }
 
-/* Each core's colour correction option, with the value that turns it on and
- * the one that turns it off. PokeDaisy's cores carry the options of the
- * emulator under them: mGBA's on the Game Boy shelves, armGBA's on the Game Boy
- * Advance shelf. mGBA's Auto corrects for the console the game runs on. Read
- * from the cores: Gambatte and gpSP are the Flip's builds, armGBA is v1.6. */
-static const struct { const char *core, *key, *on, *off; } CC[] = {
-	{ "gambatte",      "gambatte_gbc_color_correction", "GBC only", "disabled" },
-	{ "gpsp",          "gpsp_color_correction",         "enabled",  "disabled" },
-	{ "armgba",        "armgba_color_correction",       "enabled",  "disabled" },
-	{ "pokedaisy_gba", "armgba_color_correction",       "enabled",  "disabled" },
-	{ "mgba",          "mgba_color_correction",         "Auto",     "OFF" },
-	{ "pokedaisy_gbc", "mgba_color_correction",         "Auto",     "OFF" },
+/* Each core's color correction option, off and on, as the cores that ship declare it (2.0.3: Gambatte 77f2567, the
+ * Flip's gpSP, mGBA 0.11, arqGBA 2.4 under its core name armgba, PokeDaisy on arqGBA). mGBA's Auto corrects for the
+ * console the game runs on. Off is each core's own default but Gambatte's (db.c seeds it off). pokedaisy_gbc has none:
+ * it carries mGBA's key but does not declare it. arqGBA's arq_gba_gb_color_correction is for Game Boy games, which no
+ * shelf plays on it. */
+static const struct { const char *core, *off, *on; } CC[] = {
+	{ "gambatte",      "gambatte_gbc_color_correction=disabled", "gambatte_gbc_color_correction=GBC only" },
+	{ "gpsp",          "gpsp_color_correction=disabled",         "gpsp_color_correction=enabled" },
+	{ "armgba",        "arq_gba_color_correction=disabled",      "arq_gba_color_correction=enabled" },
+	{ "pokedaisy_gba", "arq_gba_color_correction=disabled",      "arq_gba_color_correction=enabled" },
+	{ "mgba",          "mgba_color_correction=OFF",              "mgba_color_correction=Auto" },
 };
 
-int ccpal_opt(int i, const char *core, char *opt, size_t cap)
+const char *colorcorr_opt(const char *core, int on)
 {
 	size_t k;
-	int a;
 
-	for (k = 0; k < sizeof CC / sizeof CC[0]; k++) {
-		if (strcmp(CC[k].core, core)) continue;
-		a = snprintf(opt, cap, "%s=%s", CC[k].key, i == 1 ? CC[k].off : CC[k].on);
-		if (a > 0 && (size_t)a < cap) return 1;
-		break;
-	}
-	if (cap) opt[0] = '\0';
-	return 0;
+	for (k = 0; k < sizeof CC / sizeof CC[0]; k++)
+		if (!strcmp(CC[k].core, core)) return on ? CC[k].on : CC[k].off;
+	return NULL;
 }

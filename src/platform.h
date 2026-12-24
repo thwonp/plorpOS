@@ -259,7 +259,7 @@ typedef struct {
 	const char *save;
 	int         console;
 	const char *cheevos;
-	const char *opts[4];
+	const char *opts[5];
 	int         disc;   /* an .m3u's disc to start on, 1-based; 0 = the core's choice (plorpos-gkd.47) */
 	const char *shader; /* SETDISPLAY fields for the chain, "" for None, NULL with no shader list */
 	const char *mode;   /* Diatom display mode for the first frame, e.g. "aspect"; NULL = its own */
