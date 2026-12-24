@@ -66,6 +66,7 @@ bool vp_session_read(const char *path, vp_session *s)
 		else if (!strcmp(line, "atrack")) track_read(s->atrack, VP_ATRACKS, &s->natrack, v);
 		else if (!strcmp(line, "strack")) track_read(s->strack, VP_STRACKS, &s->nstrack, v);
 		else if (!strcmp(line, "paused")) s->paused = atoi(v) != 0;
+		else if (!strcmp(line, "second")) s->second = atoi(v) != 0;
 		else if (!strcmp(line, "notice")) copy(s->notice, sizeof s->notice, v);
 		else if (!strcmp(line, "has_next")) s->has_next = atoi(v) != 0;
 	}
@@ -81,6 +82,7 @@ bool vp_session_read(const char *path, vp_session *s)
 bool vp_status_write(const char *path, const vp_status *s)
 {
 	static const char *const names[] = { "loading", "playing", "paused", "ended", "failed" };
+	const char *edge = s->edge == VP_T_TOP ? "top" : s->edge == VP_T_BOTTOM ? "bottom" : s->edge == VP_T_RIGHT_EDGE ? "right" : "";
 	char tmp[300];
 	FILE *f;
 	int fd;
@@ -89,10 +91,10 @@ bool vp_status_write(const char *path, const vp_status *s)
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)) < 0) return false;
 	if (!(f = fdopen(fd, "w"))) { close(fd); return false; }
-	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\naud=%d\nsub=%d\nswap=%d\n",
+	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\naud=%d\nsub=%d\nswap=%d\ntouches=%d\nedges=%d\nedge=%s\n",
 	        names[s->state], s->at_ms, s->len_ms, s->why ? s->why : "", s->next,
 	        s->alang, s->slang, s->gone, s->turn, s->idle_ms,
-	        s->aud, s->sub, s->swap);
+	        s->aud, s->sub, s->swap, s->touches, s->edges, edge);
 	if (fclose(f) != 0) return false;
 	return rename(tmp, path) == 0;
 }
@@ -173,6 +175,38 @@ bool vp_cut_short(long at, long len)
 {
 	/* A server's playlist runs a few seconds past its last frame. */
 	return len > 0 && at < len - 20000 && at < len / 100 * 98;
+}
+
+/* The launcher's own bands and distance (platform_gkd.c, edge_watch). */
+#define EDGE_IN_PX 60
+
+void vp_finger_down(vp_finger *f, float x, float y, int w, int h)
+{
+	*f = (vp_finger){ .down = true, .x = x, .y = y };
+	f->edge = y < GESTURE_BAND_PX ? VP_T_TOP : y > h - GESTURE_BAND_PX ? VP_T_BOTTOM :
+	          x > w - GESTURE_BAND_PX ? VP_T_RIGHT_EDGE : VP_T_NONE;
+}
+
+vp_touch vp_finger_move(vp_finger *f, float x, float y)
+{
+	float in = f->edge == VP_T_TOP ? y - f->y : f->edge == VP_T_BOTTOM ? f->y - y : f->x - x;
+
+	if (!f->down || f->fired || !f->edge || in < EDGE_IN_PX) return VP_T_NONE;
+	f->fired = true;
+	return f->edge;
+}
+
+vp_touch vp_finger_up(vp_finger *f, float x, float y, int w, int h)
+{
+	vp_touch t = vp_finger_move(f, x, y);
+	float dx = x - f->x, dy = y - f->y, still = w / 20.0f;
+
+	if (!f->down || f->fired) { f->down = false; return t; }
+	f->down = false;
+	if (dx * dx + dy * dy < still * still) return VP_T_TAP;      /* near an edge too */
+	if (f->edge) return VP_T_NONE;
+	if (dx * dx > dy * dy) return dx > w * .15f ? VP_T_RIGHT : dx < w * -.15f ? VP_T_LEFT : VP_T_NONE;
+	return dy > h * .3f ? VP_T_LEAVE : VP_T_NONE;
 }
 
 void vp_time(char *out, size_t n, long ms)
