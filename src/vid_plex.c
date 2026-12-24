@@ -88,11 +88,12 @@ static int whole(bool shows, char *out, size_t n)
 	return code;
 }
 
-static int page(vid_list_kind k, const char *parent, int start, int n, vid_item **rows, int *made, int *got, int *total)
+static int page(vid_list_kind k, const char *parent, vid_sort by, int start, int n, vid_item **rows, int *made, int *got, int *total)
 {
 	/* Which listing, kept from a list's first page to its last: by the thread
 	 * reading it, as two lists can be on their way at once. */
 	static _Thread_local char from[80];
+	static const char *const BY[VSO_COUNT] = { "titleSort", "year:desc,titleSort", "addedAt:desc,titleSort" };
 	char path[500], what[140];
 	int code;
 
@@ -100,7 +101,7 @@ static int page(vid_list_kind k, const char *parent, int start, int n, vid_item 
 	case VL_MOVIES: case VL_SHOWS:
 		if (!start && (code = whole(k == VL_SHOWS, from, sizeof from)) != 200) return code;
 		if (!from[0]) return 200;                  /* no such library: an empty list */
-		snprintf(what, sizeof what, "%s?type=%d&sort=titleSort&", from, k == VL_MOVIES ? 1 : 2);
+		snprintf(what, sizeof what, "%s?type=%d&sort=%s&", from, k == VL_MOVIES ? 1 : 2, BY[by]);
 		break;
 	case VL_CONTINUE: snprintf(what, sizeof what, "/hubs/home/continueWatching?"); break;
 	default:          snprintf(what, sizeof what, "/library/metadata/%ld/children?", key(parent)); break;

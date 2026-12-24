@@ -562,12 +562,12 @@ VID_LIVE_SRC := src/vidsrv.c src/vid_plex.c src/vid_jellyfin.c src/vidparse.c sr
 build-native/vidsrv-check: tools/vidsrv-check.c $(VID_LIVE_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_GNU_SOURCE -DTORTOS_VERSION='"check"' \
-	      -DVIDSRV_CHECK -DFLUSH=262144 -O1 -g $(VIDSRV_CHECK_FLAGS) -o $@ tools/vidsrv-check.c $(VID_LIVE_SRC) -lpthread -lm
+	      -DVIDSRV_CHECK -DFLUSH=262144 -O1 -g $(VIDSRV_CHECK_FLAGS) -o $@ tools/vidsrv-check.c $(VID_LIVE_SRC) -lpthread -lm -ldl
 
 build-native/vid-live: tools/vid-live.c $(VID_LIVE_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_GNU_SOURCE -DTORTOS_VERSION='"check"' \
-	      -O1 -g $(VID_LIVE_CFLAGS) -o $@ tools/vid-live.c $(VID_LIVE_SRC) -lpthread -lm
+	      -O1 -g $(VID_LIVE_CFLAGS) -o $@ tools/vid-live.c $(VID_LIVE_SRC) -lpthread -lm -ldl
 
 check-hare: build-native/hare-check
 	@./build-native/hare-check

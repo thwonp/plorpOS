@@ -940,7 +940,10 @@ capture's. The GKD and the RG Rotate show all 60.
 | **B** | up a level, then out |
 | **L2 / R2** | tabs: Continue Watching, Movies, TV Shows, Downloads (servers only) |
 | **L1 / R1** | a screen up or down |
-| **MENU** | Source, Subtitles, Audio, Autoplay Next, Sleep When Paused, Sign In; on a server, the two rows below too |
+| **MENU** | Source, Sort By, Subtitles, Audio, Autoplay Next, Sleep When Paused, Sign In; on a server, the two rows below too |
+
+**Sort By** orders Movies and TV Shows: `Name` (default), `Year` or `Recently
+Added`, both newest first. Each source keeps its own.
 
 While a video plays:
 

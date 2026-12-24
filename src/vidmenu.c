@@ -161,6 +161,13 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	return n;
 }
 
+const char *vm_sort(int s)
+{
+	static const char *const S[VSO_COUNT] = { "Name", "Year", "Recently Added" };
+
+	return S[s < 0 || s >= VSO_COUNT ? 0 : s];
+}
+
 const char *vm_convert(int c)
 {
 	static const char *const C[VCV_COUNT] = { "When Needed", "Always", "Never" };
@@ -183,6 +190,7 @@ int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const c
 #define ROW(id, l, v) do { if (n < max) { ids[n] = (id); rows[n++] = (menu_row){ l, v, true }; } } while (0)
 	*heading = "Video";
 	if (u->servers) ROW(VMS_SOURCE, "Source", vm_src_name(u->src));
+	if (u->sorts) ROW(VMS_SORT, "Sort By", vm_sort(u->sort));
 	ROW(VMS_REFRESH, server ? "Refresh" : "Rescan Folder", NULL);
 	if (server) {
 		ROW(VMS_CONVERT, u->narrow ? "Convert" : "Convert Videos", vm_convert(u->convert));

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* vidsrv-check's second half: two sources, each signed in to one server or
  * another, on a card with the user's own files. */
+#include "../src/vidname.h"
 
 /* ---- the servers ---- */
 
@@ -86,7 +87,7 @@ static int c_item(int src, const char *id, vid_item *it, char *show, size_t sn, 
 	return code;
 }
 
-static int c_page(int src, vid_list_kind k, int start, vid_item **rows, int *made, int *got, int *total)
+static int c_page(int src, vid_list_kind k, vid_sort by, int start, vid_item **rows, int *made, int *got, int *total)
 {
 	int n = 0, code = 0;
 
@@ -96,6 +97,8 @@ static int c_page(int src, vid_list_kind k, int start, vid_item **rows, int *mad
 		*rows = malloc(sizeof **rows * NFILMS);
 		for (int i = 0; i < NFILMS && !start; i++)
 			if (!strcmp(FILMS[i].who, g_who[src]) && (k == VL_MOVIES) == !FILMS[i].show[0]) row_of(&FILMS[i], &(*rows)[n++]);
+		for (int i = 0; i < n; i++) (*rows)[i].added = 1000 + atoi((*rows)[i].id);
+		if (by != VSO_NAME) vn_sort(*rows, n, by);      /* by name: as they stand */
 		*made = *got = *total = n;
 	}
 	pthread_mutex_unlock(&g_mx);
@@ -157,7 +160,7 @@ static bool c_sub(const char *id, const vp_media *m, const vp_sub *u, char *url,
 	static bool ready##S(void) { return g_who[S][0] != '\0'; } \
 	static void who##S(char *o, size_t n) { pthread_mutex_lock(&g_mx); snprintf(o, n, "%s/me", g_who[S]); pthread_mutex_unlock(&g_mx); } \
 	static bool pcb##S(const char *t, const char *b) { return vsrv_poster_fetch(V##S, t, b); } \
-	static int page##S(vid_list_kind k, const char *p, int s, int n, vid_item **r, int *m, int *g, int *t) { (void)p; (void)n; return c_page(S, k, s, r, m, g, t); } \
+	static int page##S(vid_list_kind k, const char *p, vid_sort by, int s, int n, vid_item **r, int *m, int *g, int *t) { (void)p; (void)n; return c_page(S, k, by, s, r, m, g, t); } \
 	static int item##S(const char *id, vid_item *it, char *sh, size_t sn, vp_media *m, int max, int *nm) { return c_item(S, id, it, sh, sn, m, max, nm); } \
 	static bool direct##S(const char *id, const vp_media *m, const char *sid, char *u, size_t n) { (void)m; (void)sid; return c_url(S, id, u, n); } \
 	static bool file##S(const char *id, const vp_media *m, char *u, size_t n) { (void)m; return c_url(S, id, u, n); } \
@@ -835,6 +838,38 @@ static void addresses(void)
 	pthread_mutex_lock(&g_mx); g_badurl = false; pthread_mutex_unlock(&g_mx);
 }
 
+/* A list to its end, its ids in a row. */
+static const char *ids(vsrv *v, vid_list_kind k)
+{
+	static char s[200];
+	const vid_item *r;
+	unsigned g;
+	int n = 0;
+
+	vsrv_ask(v, k, NULL, true);
+	(void)SOON(vsrv_poll(v, &r, &n, &g) >= VS_DONE);
+	s[0] = '\0';
+	for (int i = 0; i < n; i++) snprintf(s + strlen(s), sizeof s - strlen(s), "%s ", r[i].id);
+	return s;
+}
+#define IDS(v, k, want) do { const char *s_ = ids(v, k); OK(!strcmp(s_, want), "[%s] not [%s]", s_, want); } while (0)
+
+/* Sort By. */
+static void lists(void)
+{
+	IDS(V0, VL_MOVIES, "1 2 3 4 5 6 ");
+	vsrv_sort(V0, VSO_ADDED);
+	IDS(V0, VL_MOVIES, "6 5 4 3 2 1 ");
+	mute(true);
+	IDS(V0, VL_MOVIES, "6 5 4 3 2 1 ");
+	vsrv_sort(V0, VSO_NAME);
+	IDS(V0, VL_MOVIES, "1 2 3 4 5 6 ");
+	vsrv_sort(V0, VSO_YEAR);                        /* never read, and none is known: by name */
+	IDS(V0, VL_MOVIES, "1 5 4 6 2 3 ");
+	mute(false);
+	vsrv_sort(V0, VSO_NAME);
+}
+
 static void settings(void)
 {
 	char *now;
@@ -843,6 +878,7 @@ static void settings(void)
 	old_list();
 	same_list();
 	addresses();
+	lists();
 	usleep(200000);
 	now = tree();
 	OK(!strcmp(now, g_before), "in the end the card was\n%s and is\n%s", g_before, now);

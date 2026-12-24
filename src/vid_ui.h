@@ -39,6 +39,7 @@ static struct {
 	unsigned gen, asked;                 /* the rows followed; when the list was asked for */
 	bool synced;
 	vid_state st;
+	int sort;                            /* the source's */
 	int convert, quality;
 	char slang[32], alang[32];
 	bool autonext, sleep;
@@ -77,6 +78,15 @@ static void vid_end(void)
 	}
 }
 
+static void vid_sort_load(void)
+{
+	char key[24];
+
+	snprintf(key, sizeof key, "vid.sort.%d", (int)V.src);
+	V.sort = db_get_int(db_dev(), key, VSO_NAME);
+	if (V.sort < 0 || V.sort >= VSO_COUNT) V.sort = VSO_NAME;
+}
+
 static void vid_settings_load(void)
 {
 	int s;
@@ -85,6 +95,7 @@ static void vid_settings_load(void)
 	V.loaded = true;
 	s = db_get_int(db_dev(), "vid.src", VSRC_LOCAL);
 	V.src = s > VSRC_LOCAL && s < VSRC_COUNT && vid_src_of((vm_src)s) ? (vm_src)s : VSRC_LOCAL;
+	vid_sort_load();
 	V.convert = db_get_int(db_dev(), "vid.convert", VCV_NEEDED);
 	if (V.convert < 0 || V.convert >= VCV_COUNT) V.convert = VCV_NEEDED;
 	V.quality = db_get_int(db_dev(), "vid.convq", VCQ_SCREEN);
@@ -254,6 +265,7 @@ static void vid_ask(bool refresh)
 	V.st = VS_WAIT;
 	V.synced = false;
 	V.asked = plat_now_ms();
+	vid_cur()->sort((vid_sort)V.sort);
 	vid_cur()->ask(l->kind, l->parent, refresh);
 	vid_poll();                          /* what it has already is drawn at once */
 	ui_redraw_now();
@@ -279,6 +291,7 @@ static void vid_src_set(vm_src s)
 {
 	V.src = s;
 	db_set_int(db_dev(), "vid.src", s);
+	vid_sort_load();
 	memset(V.tabwant, 0, sizeof V.tabwant);
 	memset(V.want, 0, sizeof V.want);
 	V.depth = 0;
@@ -496,6 +509,8 @@ static int vid_set_build(void *ctx, menu_row *rows, int max, const char **headin
 	c->u.servers = vid_src_of(VSRC_PLEX) || vid_src_of(VSRC_JELLYFIN);
 	c->u.signed_in = s->ready();
 	c->u.narrow = UI_PORTRAIT;
+	c->u.sorts = V.depth == 0 && (V.tab == VT_MOVIES || V.tab == VT_SHOWS);
+	c->u.sort = V.sort;
 	c->u.convert = V.convert;
 	c->u.quality = V.quality;
 	c->u.slang = V.slang;
@@ -513,6 +528,14 @@ static menu_result vid_set_key(app *a, void *ctx, in_button key, int sel)
 
 	if (!d) return MENU_STAY;
 	switch (c->ids[sel]) {
+	case VMS_SORT: {
+		char key[24];
+
+		V.sort = (V.sort + d + VSO_COUNT) % VSO_COUNT;
+		snprintf(key, sizeof key, "vid.sort.%d", (int)V.src);
+		db_set_int(db_dev(), key, V.sort);
+		return MENU_STAY;
+	}
 	case VMS_CONVERT:
 		V.convert = (V.convert + d + VCV_COUNT) % VCV_COUNT;
 		vid_caps_choose(V.convert, V.quality);
@@ -568,9 +591,17 @@ static int vid_menu_width(app *a)
 static void vid_menu(app *a)
 {
 	vid_set_ctx c = { 0 };
+	vm_src src = V.src;
+	int sort = V.sort;
 
 	menu_run(a, &(menu_style){ .accent = VIDEO_ACCENT, .fixed_w = vid_menu_width(a) },
 	         vid_set_build, vid_set_key, &c);
+	if (V.src != src || V.sort == sort) return;
+	/* Another order: from its top. */
+	V.tabwant[VT_MOVIES][0] = V.tabwant[VT_SHOWS][0] = V.want[0][0] = '\0';
+	V.cur = 0;
+	texload_forget();
+	vid_ask(false);
 }
 
 /* ---- a play -------------------------------------------------------------- */

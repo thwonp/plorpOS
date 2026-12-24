@@ -74,8 +74,13 @@ static int cont(vid_item **rows, int *made, int *got)
 	return code;
 }
 
-static int page(vid_list_kind k, const char *parent, int start, int n, vid_item **rows, int *made, int *got, int *total)
+static int page(vid_list_kind k, const char *parent, vid_sort by, int start, int n, vid_item **rows, int *made, int *got, int *total)
 {
+	static const char *const BY[VSO_COUNT] = {
+		"SortName,ProductionYear&sortOrder=Ascending",
+		"ProductionYear,SortName&sortOrder=Descending,Ascending",
+		"DateCreated,SortName&sortOrder=Descending,Ascending",
+	};
 	char path[600];
 	const char *u = jellyfin_user_id();
 
@@ -86,9 +91,9 @@ static int page(vid_list_kind k, const char *parent, int start, int n, vid_item 
 	/* No parentId: the libraries of the server as one sorted list. The count
 	 * is asked for once, it costs a pass over the library. */
 	case VL_MOVIES: case VL_SHOWS:
-		snprintf(path, sizeof path, "/Items?userId=%s&includeItemTypes=%s&recursive=true&sortBy=SortName,ProductionYear"
-		         "&sortOrder=Ascending&startIndex=%d&limit=%d&enableTotalRecordCount=%s" ART,
-		         u, k == VL_MOVIES ? "Movie" : "Series", start, n, start ? "false" : "true");
+		snprintf(path, sizeof path, "/Items?userId=%s&includeItemTypes=%s&recursive=true&sortBy=%s&fields=DateCreated"
+		         "&startIndex=%d&limit=%d&enableTotalRecordCount=%s" ART,
+		         u, k == VL_MOVIES ? "Movie" : "Series", BY[by], start, n, start ? "false" : "true");
 		break;
 	case VL_SEASONS:
 		if (start) return 200;

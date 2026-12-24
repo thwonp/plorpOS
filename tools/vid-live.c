@@ -42,7 +42,7 @@ static vid_list_kind kind_of(const char *s)
 	static const char *const K[] = { "continue", "movies", "shows", "seasons", "episodes", "downloads" };
 	int i;
 
-	for (i = 0; i < 6; i++) if (!strcmp(s, K[i])) return (vid_list_kind)i;
+	for (i = 0; i < VL_COUNT; i++) if (!strcmp(s, K[i])) return (vid_list_kind)i;
 	exit(2);
 }
 
@@ -62,6 +62,7 @@ static int list(const char *k, const char *parent, bool refresh, const vid_item 
 	vid_state st;
 
 	t0 = msrv_now_ms();
+	S->sort((vid_sort)atoi(getenv("VID_SORT") ? getenv("VID_SORT") : "0"));
 	S->ask(kind_of(k), parent, refresh);
 	for (;;) {
 		st = S->poll(rows, &n, &g);

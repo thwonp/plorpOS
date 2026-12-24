@@ -34,12 +34,14 @@ typedef struct {
 int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, const char **heading);
 
 /* Video's own menu (MENU). */
-typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_CONVERT, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_SLEEP, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
+typedef enum { VMS_SOURCE, VMS_SORT, VMS_REFRESH, VMS_CONVERT, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_SLEEP, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
 typedef struct {
 	vm_src src;
 	bool narrow;                       /* an upright panel: short labels */
 	bool servers;                      /* Plex and Jellyfin are built in */
 	bool signed_in;                    /* to src */
+	bool sorts;                        /* the list shown has an order to choose */
+	int sort;                          /* vid_sort */
 	int convert, quality;              /* vid_convert, vid_quality */
 	const char *slang, *alang;         /* "" the file's own, "off" none */
 	bool autonext;
@@ -48,6 +50,7 @@ typedef struct {
 } vm_set_ui;
 int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading);
 
+const char *vm_sort(int s);
 const char *vm_convert(int c);
 const char *vm_quality(int q);
 

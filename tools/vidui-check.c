@@ -92,6 +92,13 @@ static void settings(void)
 	   "Plex: %s", labels(r, n));
 	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "When Needed") && !strcmp(r[3].value, "Match Screen") &&
 	   !strcmp(r[4].value, "Off") && !strcmp(r[5].value, "Japanese"), "%s %s", r[4].value, r[5].value);
+	u.sorts = true;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strncmp(labels(r, n), "Source|Sort By|Refresh|", 23) && !strcmp(r[1].value, "Name"), "films or shows: %s", labels(r, n));
+	u.sort = VSO_ADDED;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[1].value, "Recently Added") && !strcmp(vm_sort(VSO_YEAR), "Year"), "%s", r[1].value);
+	u.sorts = false;
 	u.narrow = true;
 	n = vm_set_build(&u, r, id, 16, &h);
 	OK(!strncmp(labels(r, n), "Source|Refresh|Convert|Quality|", 31), "upright: %s", labels(r, n));

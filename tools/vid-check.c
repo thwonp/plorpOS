@@ -66,7 +66,7 @@ static void jf_items(void)
 static void rows(void)
 {
 	vid_item a = { .kind = VK_EPISODE, .id = "77", .title = "T", .show = "", .thumb = "/t", .year = 1, .season = 2,
-	               .episode = 3, .count = 4, .dur_ms = 5, .at_ms = 6, .watched = true }, b;
+	               .episode = 3, .count = 4, .dur_ms = 5, .at_ms = 6, .added = 7, .watched = true }, b;
 	char buf[600];
 	FILE *f = fmemopen(buf, sizeof buf, "w");
 
@@ -78,6 +78,8 @@ static void rows(void)
 	fclose(f);
 	buf[strlen(buf) - 3] = '\0';
 	CHECK(!vp_row_read(buf, &b), "a line cut short");
+	snprintf(buf, sizeof buf, "0\t9\tOld\t\t/t\t1999\t0\t0\t0\t5\t6\t1\t.\n");
+	CHECK(vp_row_read(buf, &b) && b.watched && !b.added && b.year == 1999, "a line from before there was a date");
 	CHECK(vp_iso("2026-12-21T17:04:00.1234567Z") == 1797872640, "date %ld", vp_iso("2026-12-21T17:04:00.1234567Z"));
 	CHECK(vp_iso("") == 0, "no date");
 }

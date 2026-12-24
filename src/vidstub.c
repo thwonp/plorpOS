@@ -14,6 +14,7 @@
 #include "platform.h"
 #include "ui.h"
 #include "vid.h"
+#include "vidname.h"
 
 #include <SDL_image.h>
 
@@ -32,6 +33,7 @@ static vid_item g_mov[NMOV], g_ep[NEP], g_rows[NMOV + NEP];
 static int g_n;
 static unsigned g_gen, g_due, g_play_due;
 static vid_list_kind g_kind;
+static vid_sort g_sort;
 static char g_parent[64];
 static vid_item g_next;
 static int g_next_st, g_play;
@@ -133,10 +135,13 @@ static void fill(void)
 			o->count = 8;
 		}
 	}
+	if (g_kind == VL_MOVIES || g_kind == VL_SHOWS) vn_sort(g_rows, g_n, g_sort);
 }
 
 static bool f_ready(void) { return !mode("signin"); }
 static const char *f_why(void) { return mode("fail") ? "The server did not answer." : ""; }
+
+static void f_sort(vid_sort by) { g_sort = by; }
 
 static void f_ask(vid_list_kind k, const char *p, bool refresh)
 {
@@ -275,7 +280,7 @@ static bool f_dl_status(char *o, size_t n)
 }
 static void f_tick(void) { }
 
-#define FAKE(NAME) { .name = NAME, .ready = f_ready, .why = f_why, .ask = f_ask, .poll = f_poll, .poster = f_poster, \
+#define FAKE(NAME) { .name = NAME, .ready = f_ready, .why = f_why, .ask = f_ask, .poll = f_poll, .sort = f_sort, .poster = f_poster, \
 	.play_ask = f_play_ask, .play_poll = f_play_poll, .play_cancel = f_play_cancel, .subs = f_subs, .report = f_report, \
 	.stopped = f_stopped, .set_watched = f_watched, .next_ask = f_next_ask, .next_poll = f_next_poll, \
 	.dl_ask = f_dl_ask, .dl_poll = f_dl_poll, .dl_add = f_dl_add, \

@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utime.h>
 
 void vid_local_init(const char *card, const char *shared);
 const vid_caps_t *vid_caps_device(void) { static const vid_caps_t c = { 1024, 576, 3500, 720, 480, 15000, 8000, 0, 0, 0, 0 }; return &c; }
@@ -95,6 +96,34 @@ static void init(void)
 	snprintf(b, sizeof b, "%s/shared", T);
 	mkdir(b, 0755);
 	vid_local_init(a, b);
+}
+
+static void dated(const char *rel, long t)
+{
+	char p[512];
+
+	snprintf(p, sizeof p, "%s/card/Videos/%s", T, rel);
+	utime(p, &(struct utimbuf){ t, t });
+}
+
+/* Sort By. */
+static void lists(void)
+{
+	dated("Movies/The Matrix (1999).mkv", 3000);
+	dated("Movies/Heat (1995)/heat.1995.1080p.mkv", 1000);
+	dated("Movies/Alien.1979.720p.BluRay.mkv", 2000);
+	dated("TV Shows/Loose Show S03E04.mkv", 2000000000);
+	get(VL_MOVIES, "", true);
+	vid_local()->sort(VSO_YEAR);
+	get(VL_MOVIES, "", false);
+	IS("The Matrix|Heat|Alien");
+	vid_local()->sort(VSO_ADDED);
+	get(VL_MOVIES, "", false);
+	IS("The Matrix|Alien|Heat");
+	get(VL_SHOWS, "", false);
+	OK(N == 3 && !strcmp(R[0].title, "Loose Show"), "the newest episode's show first: [%s]", all());
+
+	vid_local()->sort(VSO_NAME);
 }
 
 /* Another start of the launcher. Its first poll must have the rows already
@@ -213,6 +242,8 @@ int main(int argc, char **argv)
 	vid_local()->set_watched(&x, true);
 	get(VL_CONTINUE, "", false);
 	IS("Heat|Diversity Day");
+
+	lists();
 
 	/* deleting: the file and what is named after it, nothing else */
 	get(VL_MOVIES, "", false);
