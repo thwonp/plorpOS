@@ -76,6 +76,7 @@
 #include "ui.h"
 #include "wifi_menu.h"
 #include "usbkeys.h"
+#include "vidmark.h"
 #include "vidmenu.h"
 #include "vidrun.h"
 #include "replace.h"
@@ -511,10 +512,13 @@ static void muse_refresh(app *a);
 #define vid_textures_forget() ((void)0)
 #define VID_UNDER NULL
 #define vid_swaps(a) ((void)(a), false)
+#define vid_shelf_line() ""
 #else
 #define HAVE_VIDEO 1
 static bool is_video(const system_cfg *s);
 static void vid_tick_all(void);
+static const char *vid_shelf_line(void);
+static void vid_shelf_poll(void);
 static void vid_draw(app *a, void *ctx);
 #define VID_UNDER vid_draw       /* g_shelf_under while Video is up */
 static void vid_open(app *a);
@@ -4929,7 +4933,7 @@ static double muse_scrub_target(const mu_now *mn, double lead)
  * when it lifts; till the seek has landed it stays shown. `rec`: this np_draw
  * is the screen a finger drives, not a page at rest or behind a menu. */
 static struct { SDL_Rect r; int x, w; bool rec, on; double at; Uint32 until; } g_npbar;
-enum { NP_HIT_BAR = 100, NP_HIT_PREV, NP_HIT_NEXT };   /* past the buttons' ids */
+enum { NP_HIT_BAR = 100 };   /* past the buttons' ids */
 #endif
 
 /* Where Now Playing says it is: what plays, or where a scrub has it. */
@@ -6376,9 +6380,7 @@ static void draw_systems(app *a)
 		snprintf(line, sizeof line, "%s%s%s", al, al[0] && bk[0] ? ", " : "", bk);
 		if (!line[0]) snprintf(line, sizeof line, "no music or books");   /* the empty card (bn9.10) */
 	} else if (is_video(label)) {
-		/* Not counted: that would read the card, or ask a server, for a shelf
-		 * nobody has opened. */
-		snprintf(line, sizeof line, "Movies and TV shows");
+		snprintf(line, sizeof line, "%s", vid_shelf_line());
 	} else {
 		int gc = a->view[(int)(label - a->sys.systems)].list.count;
 
@@ -18787,14 +18789,12 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 	}
 
 #ifdef UI_VSCROLL
-	/* By touch: the cover is play or pause, its left edge and what is left of
-	 * it the track before, the right the next; the bar is where in the track.
-	 * The last one recorded lies on top. */
+	/* By touch: the middle of the cover is play or pause, the bar is where in
+	 * the track. The sides do nothing: as previous and next they were hit by
+	 * accident (owner). */
 	if (g_npbar.rec) {
 		int q = cov.w / 4;
 
-		ui_hit_id(&(SDL_Rect){ 0, cov.y, cov.x + q, cov.h }, NP_HIT_PREV);
-		ui_hit_id(&(SDL_Rect){ cov.x + cov.w - q, cov.y, TORTOS_SCREEN_W - cov.x - cov.w + q, cov.h }, NP_HIT_NEXT);
 		ui_hit_id(&(SDL_Rect){ cov.x + q, cov.y, cov.w - 2 * q, cov.h }, IN_ACCEPT);
 		g_npbar.r = (SDL_Rect){ cx - 16, bar - 32, cw + 32, UI_BAR_H + 48 + ui_font_line(UI_F_META) };
 		g_npbar.x = cx;
@@ -19927,8 +19927,8 @@ static bool np_touch(in_state *in, const mu_now *mn)
 	if (mn->len <= 0) g_npbar.on = tap = false;
 	if (id >= 0 && id < IN_COUNT) in->pressed[id] = true;
 	for (b = 0; b < IN_COUNT && !in->pressed[b]; b++) { }
-	/* A button or a track change may move the place: it counts from now. */
-	if (b < IN_COUNT || id == NP_HIT_PREV || id == NP_HIT_NEXT) g_npbar.until = SDL_GetTicks();
+	/* A button may move the place: it counts from now. */
+	if (b < IN_COUNT) g_npbar.until = SDL_GetTicks();
 	if (g_npbar.on || tap) {
 		double k = g_npbar.w > 0 ? (double)(x - g_npbar.x) / g_npbar.w : 0;
 
@@ -19937,8 +19937,7 @@ static bool np_touch(in_state *in, const mu_now *mn)
 			g_npbar.on = false;
 			if (st == 0) { musec_seek_by(g_npbar.at - mn->at); g_npbar.until = SDL_GetTicks() + 1500; }
 		}
-	} else if (id == NP_HIT_PREV) musec_prev();
-	else if (id == NP_HIT_NEXT) musec_next();
+	}
 	return was || g_npbar.on || tap;
 }
 #endif
@@ -30202,7 +30201,8 @@ static void details_tick(app *a)
 	while (plat_bottom_tap(&tx, &ty)) { }          /* Details takes swipes only */
 	game = a->screen == SCREEN_GAMES && v->list.count > 0;
 	if (game) snprintf(key, sizeof key, "%d/%s", a->sys_cursor, v->list.items[v->cursor].file);
-	else      snprintf(key, sizeof key, "sys/%d", a->sys_cursor);
+	else      snprintf(key, sizeof key, "sys/%d%s", a->sys_cursor,
+	                   is_video(&a->sys.systems[a->sys_cursor]) ? vid_shelf_line() : "");
 	if (strcmp(key, shown)) {
 		/* Into a shelf from the carousel: at once. Along a list: once the
 		 * cursor rests, so scrolling does not draw every step. */
@@ -30224,7 +30224,7 @@ static void details_tick(app *a)
 		int gc = v->list.count;
 
 		if (is_muse(s)) snprintf(line, sizeof line, "Music and audiobooks");
-		else if (is_video(s)) snprintf(line, sizeof line, "Movies and TV shows");
+		else if (is_video(s)) snprintf(line, sizeof line, "%s", vid_shelf_line());
 		else snprintf(line, sizeof line, "%d game%s", gc, gc == 1 ? "" : "s");
 		details_draw_system(r, w, h, s->name, s->accent, line);
 	}
@@ -31138,6 +31138,7 @@ int main(int argc, char *argv[])
 		pod_main_poll();
 #if defined(HAVE_VIDEO)
 		vid_tick_all();
+		vid_shelf_poll();
 #endif
 		if (cover_answers()) ui_redraw_now();
 		year_fill();

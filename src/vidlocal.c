@@ -5,6 +5,7 @@
 
 #include "atomic.h"
 #include "db.h"
+#include "vidmark.h"
 #include "vidname.h"
 
 #include <dirent.h>
@@ -68,6 +69,7 @@ static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 static tab *g_new;              /* a table the main thread has not taken */
 static bool g_run, g_again, g_walked;
 static bool g_badcard;
+static int g_films = -1, g_shows = -1;   /* how many, -1 not known */
 static volatile bool g_playing; /* the scan leaves the card to the video */
 
 /* The main thread's. */
@@ -76,6 +78,7 @@ static place *g_pl;
 static int g_npl, g_cappl;
 static bool g_pl_loaded, g_asked, g_dirty;
 static vid_list_kind g_kind;
+static vid_sort g_sort;
 static char g_parent[512];
 static vid_item *g_rows;
 static int g_nrows, g_caprows;
@@ -496,6 +499,33 @@ static char *slurp(const char *path, size_t *n)
 	return b;
 }
 
+static void count(const tab *t, bool walked)
+{
+	int films = 0, shows = 0;
+
+	for (int i = 0; i < t->n; i++) {
+		if (!t->e[i].ep) films++;
+		else if (!i || !t->e[i - 1].ep || strcmp(t->e[i - 1].show, t->e[i].show)) shows++;
+	}
+	pthread_mutex_lock(&g_mx);
+	if (walked ? !g_badcard : g_films < 0) { g_films = films; g_shows = shows; }
+	pthread_mutex_unlock(&g_mx);
+}
+
+/* The kept library, for the count alone: Video has not been opened yet. */
+static void *count_main(void *arg)
+{
+	size_t n;
+	char *b = slurp(g_cache, &n);
+	tab *t = b ? tab_parse(b) : NULL;
+
+	(void)arg;
+	if (t) count(t, false);
+	tab_free(t);
+	free(b);
+	return NULL;
+}
+
 static void *scan_main(void *arg)
 {
 	static tab *was;            /* this thread's; one runs at a time */
@@ -525,6 +555,7 @@ static void *scan_main(void *arg)
 		carry(t, was);
 		if (t->n) qsort(t->e, (size_t)t->n, sizeof *t->e, ent_cmp);
 		publish(t, true);
+		count(t, true);
 		tab_free(was);
 		was = t;
 		/* The names are on screen; now what only the files say. */
@@ -724,6 +755,7 @@ static bool fill(vid_item *o, const ent *e)
 	if (!set_id(o, e->rel)) return false;
 	snprintf(o->title, sizeof o->title, "%s", e->title);
 	o->year = e->year;
+	o->added = e->mtime;
 	if (e->ep) {
 		snprintf(o->show, sizeof o->show, "%s", e->show_title);
 		o->season = e->sea_no < SEA_SPECIAL ? e->sea_no : 0;
@@ -818,6 +850,55 @@ static void rows_continue(void)
 	free(c);
 }
 
+/* The show, or the season, whose episodes are e[a..b). */
+static bool fill_group(vid_item *o, int a, int b, bool byshow)
+{
+	const ent *e = &g_tab->e[a];
+	char id[900];
+	int seen = 0;
+
+	memset(o, 0, sizeof *o);
+	for (int i = a; i < b; i++) {
+		seen += is_watched(&g_tab->e[i]);
+		if (g_tab->e[i].mtime > o->added) o->added = g_tab->e[i].mtime;   /* its newest episode's */
+	}
+	o->kind = byshow ? VK_SHOW : VK_SEASON;
+	if (byshow) {
+		snprintf(id, sizeof id, "%s", e->show);
+		snprintf(o->title, sizeof o->title, "%s", e->show_title);
+		o->year = e->show_year;
+	} else {
+		snprintf(id, sizeof id, "%s|%s", e->show, e->sea);
+		sea_title(e, o->title, sizeof o->title);
+		snprintf(o->show, sizeof o->show, "%s", e->show_title);
+		o->season = e->sea_no < SEA_SPECIAL ? e->sea_no : 0;
+	}
+	o->count = b - a;
+	o->watched = seen == o->count;
+	thumb(o, e, false);
+	return set_id(o, id);
+}
+
+static int ent_index(const char *rel);
+
+/* What is marked and on the card: a mark stays when its file goes. */
+static void rows_marks(void)
+{
+	vid_item *m;
+	int n = vmk_rows("Local", 0, g_kind, &m);
+
+	for (int i = 0; i < n; i++) {
+		int a = m[i].kind == VK_SHOW ? 0 : ent_index(m[i].id);
+		vid_item *o;
+
+		if (m[i].kind == VK_SHOW) while (a < g_tab->n && (!g_tab->e[a].ep || strcmp(g_tab->e[a].show, m[i].id))) a++;
+		if (a < 0 || a == g_tab->n || !(o = row_add())) continue;
+		if (!(m[i].kind == VK_SHOW ? fill_group(o, a, show_end(a), true) : fill(o, &g_tab->e[a]))) g_nrows--;
+	}
+	free(m);
+	if (g_kind != VL_WATCHLIST) vn_sort(g_rows, g_nrows, g_sort);
+}
+
 static void rows_build(void)
 {
 	char show[640], sea[256] = "";
@@ -827,6 +908,7 @@ static void rows_build(void)
 	g_gen++;
 	if (!g_tab) return;
 	if (g_kind == VL_CONTINUE) { rows_continue(); return; }
+	if (vid_list_marks(g_kind)) { rows_marks(); return; }
 	snprintf(show, sizeof show, "%s", g_parent);
 	if (g_kind == VL_EPISODES && (bar = strchr(show, '|'))) {
 		*bar = '\0';
@@ -841,39 +923,40 @@ static void rows_build(void)
 		if (o) { if (!fill(o, e)) g_nrows--; continue; }
 		if (!e->ep || (g_kind != VL_SHOWS && g_kind != VL_SEASONS)) continue;
 		{
-			int b = i + 1, seen = is_watched(e);
+			int b = i + 1;
 			bool byshow = g_kind == VL_SHOWS;
-			char id[900];
 
 			while (b < g_tab->n && !strcmp(g_tab->e[b].show, e->show) &&
 			       (byshow || (g_tab->e[b].sea_no == e->sea_no && !strcmp(g_tab->e[b].sea, e->sea))))
-				seen += is_watched(&g_tab->e[b++]);
-			if ((byshow || !strcmp(e->show, show)) && (o = row_add())) {
-				o->kind = byshow ? VK_SHOW : VK_SEASON;
-				if (byshow) snprintf(id, sizeof id, "%s", e->show);
-				else        snprintf(id, sizeof id, "%s|%s", e->show, e->sea);
-				if (byshow) {
-					snprintf(o->title, sizeof o->title, "%s", e->show_title);
-					o->year = e->show_year;
-				} else {
-					sea_title(e, o->title, sizeof o->title);
-					snprintf(o->show, sizeof o->show, "%s", e->show_title);
-					o->season = e->sea_no < SEA_SPECIAL ? e->sea_no : 0;
-				}
-				o->count = b - i;
-				o->watched = seen == o->count;
-				thumb(o, e, false);
-				if (!set_id(o, id)) g_nrows--;
-			}
+				b++;
+			if ((byshow || !strcmp(e->show, show)) && (o = row_add()) && !fill_group(o, i, b, byshow)) g_nrows--;
 			i = b - 1;
 		}
 	}
+	/* The table is by name already. */
+	if (g_sort != VSO_NAME && (g_kind == VL_MOVIES || g_kind == VL_SHOWS)) vn_sort(g_rows, g_nrows, g_sort);
 }
 
 /* ---- the source ------------------------------------------------------------------ */
 
 static bool l_ready(void) { return g_tab && g_tab->n > 0; }
 static const char *l_why(void) { return g_why; }
+
+static void l_sort(vid_sort by) { g_sort = by; }
+
+static void l_count(int *films, int *shows, int *card)
+{
+	static bool asked;
+
+	pthread_mutex_lock(&g_mx);
+	*films = g_films;
+	*shows = g_shows;
+	pthread_mutex_unlock(&g_mx);
+	*card = 0;
+	if (*films < 0 && !asked) { asked = true; (void)spawn(count_main, NULL); }
+}
+
+void vid_local_rescan(void) { scan(); }
 
 static void l_ask(vid_list_kind k, const char *parent, bool refresh)
 {
@@ -1054,7 +1137,7 @@ static void l_tick(void) { }
 const vid_src *vid_local(void)
 {
 	static const vid_src S = {
-		.name = "Local", .ready = l_ready, .why = l_why, .ask = l_ask, .poll = l_poll, .poster = l_poster,
+		.name = "Local", .ready = l_ready, .why = l_why, .ask = l_ask, .poll = l_poll, .sort = l_sort, .count = l_count, .poster = l_poster,
 		.play_ask = l_play_ask, .play_poll = l_play_poll, .play_cancel = l_play_cancel,
 		.report = l_report, .stopped = l_stopped, .set_watched = l_set_watched,
 		.next_ask = l_next_ask, .next_poll = l_next_poll, .del = l_del, .tick = l_tick,

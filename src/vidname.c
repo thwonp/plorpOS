@@ -414,6 +414,42 @@ int vn_cmp(const char *a, const char *b)
 	return strcmp(a, b);
 }
 
+static int by_name(const void *pa, const void *pb)
+{
+	const vid_item *a = pa, *b = pb;
+	int c;
+
+	if ((a->kind == VK_EPISODE) != (b->kind == VK_EPISODE)) return a->kind == VK_EPISODE ? 1 : -1;
+	if (a->kind == VK_EPISODE) {
+		if ((c = vn_cmp(a->show, b->show))) return c;
+		if (a->season != b->season) return a->season < b->season ? -1 : 1;
+		if (a->episode != b->episode) return a->episode < b->episode ? -1 : 1;
+	}
+	if ((c = vn_cmp(a->title, b->title))) return c;
+	return a->year != b->year ? (a->year < b->year ? -1 : 1) : strcmp(a->id, b->id);
+}
+
+static int by_year(const void *pa, const void *pb)
+{
+	const vid_item *a = pa, *b = pb;
+
+	if (a->kind == VK_EPISODE || b->kind == VK_EPISODE || a->year == b->year) return by_name(pa, pb);
+	return a->year > b->year ? -1 : 1;
+}
+
+static int by_added(const void *pa, const void *pb)
+{
+	const vid_item *a = pa, *b = pb;
+
+	if (a->kind == VK_EPISODE || b->kind == VK_EPISODE || a->added == b->added) return by_name(pa, pb);
+	return a->added > b->added ? -1 : 1;
+}
+
+void vn_sort(vid_item *rows, int n, vid_sort by)
+{
+	if (n > 1) qsort(rows, (size_t)n, sizeof *rows, by == VSO_YEAR ? by_year : by == VSO_ADDED ? by_added : by_name);
+}
+
 /* ---- the header ------------------------------------------------------------ */
 
 typedef struct {

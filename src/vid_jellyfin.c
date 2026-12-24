@@ -74,8 +74,13 @@ static int cont(vid_item **rows, int *made, int *got)
 	return code;
 }
 
-static int page(vid_list_kind k, const char *parent, int start, int n, vid_item **rows, int *made, int *got, int *total)
+static int page(vid_list_kind k, const char *parent, vid_sort by, int start, int n, vid_item **rows, int *made, int *got, int *total)
 {
+	static const char *const BY[VSO_COUNT] = {
+		"SortName,ProductionYear&sortOrder=Ascending",
+		"ProductionYear,SortName&sortOrder=Descending,Ascending",
+		"DateCreated,SortName&sortOrder=Descending,Ascending",
+	};
 	char path[600];
 	const char *u = jellyfin_user_id();
 
@@ -86,9 +91,9 @@ static int page(vid_list_kind k, const char *parent, int start, int n, vid_item 
 	/* No parentId: the libraries of the server as one sorted list. The count
 	 * is asked for once, it costs a pass over the library. */
 	case VL_MOVIES: case VL_SHOWS:
-		snprintf(path, sizeof path, "/Items?userId=%s&includeItemTypes=%s&recursive=true&sortBy=SortName,ProductionYear"
-		         "&sortOrder=Ascending&startIndex=%d&limit=%d&enableTotalRecordCount=%s" ART,
-		         u, k == VL_MOVIES ? "Movie" : "Series", start, n, start ? "false" : "true");
+		snprintf(path, sizeof path, "/Items?userId=%s&includeItemTypes=%s&recursive=true&sortBy=%s&fields=DateCreated"
+		         "&startIndex=%d&limit=%d&enableTotalRecordCount=%s" ART,
+		         u, k == VL_MOVIES ? "Movie" : "Series", BY[by], start, n, start ? "false" : "true");
 		break;
 	case VL_SEASONS:
 		if (start) return 200;
@@ -101,6 +106,17 @@ static int page(vid_list_kind k, const char *parent, int start, int n, vid_item 
 		break;
 	}
 	return listing(path, false, rows, made, got, total);
+}
+
+static int items(const vid_item *want, int n, vid_item **rows, int *made)
+{
+	char path[2000];
+	int i, got = 0, total = 0;
+	size_t o = (size_t)snprintf(path, sizeof path, "/Items?userId=%s&fields=DateCreated,ChildCount" ART "&ids=", jellyfin_user_id());
+
+	for (i = 0; i < n && o + sizeof want->id < sizeof path; i++)
+		o += (size_t)snprintf(path + o, sizeof path - o, "%s%s", i ? "," : "", want[i].id);
+	return listing(path, true, rows, made, &got, &total);
 }
 
 static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m, int max, int *nm)
@@ -121,6 +137,18 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 			*nm = vp_jf_media(e, m, max);
 		}
 	}
+	free(b);
+	return code;
+}
+
+static int season(const char *id, vsrv_each_fn each, void *arg)
+{
+	char path[300], *b = NULL;
+	jsv root, items;
+	int code;
+
+	snprintf(path, sizeof path, "/Shows/%s/Episodes?userId=%s&seasonId=%s&fields=MediaSources" ART, id, jellyfin_user_id(), id);
+	if (get(path, &b, &root, &code, 60) && js_member(root, "Items", &items)) vsrv_each(items, vp_jf_item, vp_jf_media, each, arg);
 	free(b);
 	return code;
 }
@@ -341,10 +369,10 @@ static bool poster_cb(const char *thumb, const char *base) { return vsrv_poster_
 
 static const vsrv_ops OPS = {
 	.name = "Jellyfin", .tag = "jellyfin", .dir = "jellyfin", .muse = jellyfin_src, .ready = jellyfin_has_server,
-	.identity = identity, .poster_cb = poster_cb, .burns = true, .page = page, .item = item, .poster = poster,
+	.identity = identity, .poster_cb = poster_cb, .burns = true, .page = page, .items = items, .item = item, .poster = poster,
 	.direct = direct, .file = file, .slow = slow, .open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr,
 	.no_answer = jellyfin_no_answer, .downloads = downloads, .report = report, .watched = watched, .late = late,
-	.next = next,
+	.next = next, .season = season,
 };
 
 VSRV_SRC(V, "Jellyfin");

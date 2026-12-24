@@ -13,12 +13,11 @@
 #define VID_UPNEXT_MS 8000u
 #define GL_KEY_VIDEO (-8)
 
-enum { VT_CONTINUE, VT_MOVIES, VT_SHOWS, VT_DOWNLOADS, VT_COUNT };
-static const char *const VT_NAME[VT_COUNT] = { "Continue Watching", "Movies", "TV Shows", "Downloads" };
+enum { VT_CONTINUE, VT_WATCHLIST, VT_MOVIES, VT_SHOWS, VT_DOWNLOADS, VT_COUNT };
+static const char *const VT_NAME[VT_COUNT] = { "Continue Watching", "Watchlist", "Movies", "TV Shows", "Downloads" };
 /* The footer's, and what fits a 480 px one. */
-static const char *const VT_SHORT[VT_COUNT] = { "Continue", "Movies", "TV Shows", "Downloads" };
-static const char *const VT_NARROW[VT_COUNT] = { "Continue", "Movies", "TV", "Downloads" };
-static const vid_list_kind VT_KIND[VT_COUNT] = { VL_CONTINUE, VL_MOVIES, VL_SHOWS, VL_DOWNLOADS };
+static const char *const VT_SHORT[VT_COUNT] = { "Continue", "Watchlist", "Movies", "TV", "Downloads" };
+static const vid_list_kind VT_KIND[VT_COUNT] = { VL_CONTINUE, VL_WATCHLIST, VL_MOVIES, VL_SHOWS, VL_DOWNLOADS };
 
 /* A list on the way down: 0 the tab's, 1 a show's, 2 a season's. */
 typedef struct {
@@ -39,6 +38,8 @@ static struct {
 	unsigned gen, asked;                 /* the rows followed; when the list was asked for */
 	bool synced;
 	vid_state st;
+	int sort;                            /* the source's */
+	bool favs;                           /* Movies and TV Shows show only the favorites */
 	int convert, quality;
 	char slang[32], alang[32];
 	bool autonext, sleep;
@@ -68,6 +69,60 @@ static void vid_tick_all(void)
 	}
 }
 
+static void vid_settings_load(void);
+
+/* The line under Video's card: what its source has, as far as is known. */
+static const char *vid_shelf_line(void)
+{
+	static char line[64];
+	static unsigned at;
+	unsigned now = SDL_GetTicks();
+	const vid_src *v;
+	int films = -1, shows = -1, card;
+
+	if (line[0] && now - at < 300) return line;
+	at = now;
+	vid_settings_load();
+	v = vid_cur();
+	if (v->count && (V.src == VSRC_LOCAL || v->ready())) v->count(&films, &shows, &card);
+	vm_shelf(films, shows, line, sizeof line);
+	return line;
+}
+
+/* The files a server's downloads brought or took are Local's too. */
+static void vid_local_follow(void)
+{
+	static int had = -1;
+	int all = 0;
+
+	for (int s = VSRC_LOCAL + 1; s < VSRC_COUNT; s++) {
+		const vid_src *v = vid_src_of((vm_src)s);
+		int f, w, card = 0;
+
+		if (v && v->count) v->count(&f, &w, &card);
+		all += card;
+	}
+	if (had >= 0 && all != had) vid_local_rescan();
+	had = all;
+}
+
+/* On the shelf: drawn again when the line changes. */
+static void vid_shelf_poll(void)
+{
+	static char was[64];
+	static unsigned at;
+	unsigned now = SDL_GetTicks();
+	const char *line;
+
+	if (at && now - at < 500) return;
+	at = now ? now : 1;
+	vid_local_follow();
+	line = vid_shelf_line();
+	if (!strcmp(line, was)) return;
+	snprintf(was, sizeof was, "%s", line);
+	ui_redraw_now();
+}
+
 static void vid_end(void)
 {
 	for (int s = 0; s < VSRC_COUNT; s++) {
@@ -75,6 +130,15 @@ static void vid_end(void)
 
 		if (v && v->end) v->end();
 	}
+}
+
+static void vid_sort_load(void)
+{
+	char key[24];
+
+	snprintf(key, sizeof key, "vid.sort.%d", (int)V.src);
+	V.sort = db_get_int(db_dev(), key, VSO_NAME);
+	if (V.sort < 0 || V.sort >= VSO_COUNT) V.sort = VSO_NAME;
 }
 
 static void vid_settings_load(void)
@@ -85,6 +149,7 @@ static void vid_settings_load(void)
 	V.loaded = true;
 	s = db_get_int(db_dev(), "vid.src", VSRC_LOCAL);
 	V.src = s > VSRC_LOCAL && s < VSRC_COUNT && vid_src_of((vm_src)s) ? (vm_src)s : VSRC_LOCAL;
+	vid_sort_load();
 	V.convert = db_get_int(db_dev(), "vid.convert", VCV_NEEDED);
 	if (V.convert < 0 || V.convert >= VCV_COUNT) V.convert = VCV_NEEDED;
 	V.quality = db_get_int(db_dev(), "vid.convq", VCQ_SCREEN);
@@ -231,6 +296,8 @@ static bool vid_row_dl(void *ctx, int i)
 	return V.src != VSRC_LOCAL && V.tab != VT_DOWNLOADS && V.rows[i].dl == 1;
 }
 
+static bool vid_row_fav(void *ctx, int i) { (void)ctx; return vmk_is(vid_cur()->name, &V.rows[i], VMK_FAV); }
+
 static SDL_Texture *vid_row_art(void *ctx, int i, int *w, int *h)
 {
 	vid_poster *p = vid_poster_of(ctx, &V.rows[i]);
@@ -254,6 +321,7 @@ static void vid_ask(bool refresh)
 	V.st = VS_WAIT;
 	V.synced = false;
 	V.asked = plat_now_ms();
+	vid_cur()->sort((vid_sort)V.sort);
 	vid_cur()->ask(l->kind, l->parent, refresh);
 	vid_poll();                          /* what it has already is drawn at once */
 	ui_redraw_now();
@@ -261,15 +329,18 @@ static void vid_ask(bool refresh)
 
 static void vid_tab_set(int t)
 {
+	bool favs = V.favs && (t == VT_MOVIES || t == VT_SHOWS);
+	const char *name = !favs ? VT_NAME[t] : t == VT_MOVIES ? "Favorite Movies" : "Favorite TV Shows";
+
 	if (V.depth == 0) memcpy(V.tabwant[V.tab], V.want[0], sizeof V.want[0]);
 	else snprintf(V.tabwant[V.tab], sizeof V.tabwant[0], "%s", V.want[0]);
 	V.tab = t;
 	V.depth = 0;
 	V.cur = 0;
-	V.lv[0].kind = VT_KIND[t];
+	V.lv[0].kind = !favs ? VT_KIND[t] : t == VT_MOVIES ? VL_FAV_MOVIES : VL_FAV_SHOWS;
 	V.lv[0].parent[0] = '\0';
-	snprintf(V.lv[0].head, sizeof V.lv[0].head, "%s", VT_NAME[t]);
-	snprintf(V.lv[0].brief, sizeof V.lv[0].brief, "%s", VT_NAME[t]);
+	snprintf(V.lv[0].head, sizeof V.lv[0].head, "%s", name);
+	snprintf(V.lv[0].brief, sizeof V.lv[0].brief, "%s", name);
 	snprintf(V.want[0], sizeof V.want[0], "%s", V.tabwant[t]);
 	texload_forget();
 	vid_ask(false);
@@ -277,8 +348,11 @@ static void vid_tab_set(int t)
 
 static void vid_src_set(vm_src s)
 {
+	if (s == VSRC_LOCAL) vid_local_follow();
 	V.src = s;
 	db_set_int(db_dev(), "vid.src", s);
+	vid_sort_load();
+	V.favs = false;
 	memset(V.tabwant, 0, sizeof V.tabwant);
 	memset(V.want, 0, sizeof V.want);
 	V.depth = 0;
@@ -343,7 +417,8 @@ static void vid_describe(app *a, gl_list *L)
 	L->value = vid_row_value;
 	L->mark = vid_row_mark;
 	L->dl = vid_row_dl;
-	L->tabs = UI_PORTRAIT ? VT_NARROW : VT_SHORT;
+	L->fav = vid_row_fav;
+	L->tabs = VT_SHORT;
 	L->ntabs = vid_tabs();
 	L->tab = V.tab;
 	L->toast = muse_toast_now();
@@ -484,25 +559,29 @@ static void vid_lang_pick(app *a, bool subs)
 	db_set_str(db_dev(), subs ? "vid.slang" : "vid.alang", val);
 }
 
-typedef struct { vm_set_ui u; vm_set_row ids[VMS_COUNT + 2]; } vid_set_ctx;
+typedef struct { vm_set_ui u; vm_set_row ids[VMS_COUNT]; } vid_set_ctx;
+
+static void vid_queue_screen(app *a);           /* viddl_ui.h */
 
 static int vid_set_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	vid_set_ctx *c = ctx;
 	const vid_src *s = vid_cur();
-	int cap = VMS_COUNT + 2 < max ? VMS_COUNT + 2 : max;
+	int cap = VMS_COUNT < max ? VMS_COUNT : max, pct;
 
 	c->u.src = V.src;
 	c->u.servers = vid_src_of(VSRC_PLEX) || vid_src_of(VSRC_JELLYFIN);
 	c->u.signed_in = s->ready();
 	c->u.narrow = UI_PORTRAIT;
+	c->u.sorts = V.depth == 0 && (V.tab == VT_MOVIES || V.tab == VT_SHOWS);
+	c->u.sort = V.sort;
 	c->u.convert = V.convert;
 	c->u.quality = V.quality;
 	c->u.slang = V.slang;
 	c->u.alang = V.alang;
 	c->u.autonext = V.autonext;
 	c->u.sleep = V.sleep;
-	if (!s->dl_status || !s->dl_status(c->u.dl, sizeof c->u.dl)) c->u.dl[0] = '\0';
+	c->u.queue = s->dl_queue ? s->dl_queue(NULL, 0, &pct) : 0;
 	return vm_set_build(&c->u, rows, c->ids, cap, heading);
 }
 
@@ -513,6 +592,14 @@ static menu_result vid_set_key(app *a, void *ctx, in_button key, int sel)
 
 	if (!d) return MENU_STAY;
 	switch (c->ids[sel]) {
+	case VMS_SORT: {
+		char key[24];
+
+		V.sort = (V.sort + d + VSO_COUNT) % VSO_COUNT;
+		snprintf(key, sizeof key, "vid.sort.%d", (int)V.src);
+		db_set_int(db_dev(), key, V.sort);
+		return MENU_STAY;
+	}
 	case VMS_CONVERT:
 		V.convert = (V.convert + d + VCV_COUNT) % VCV_COUNT;
 		vid_caps_choose(V.convert, V.quality);
@@ -537,6 +624,7 @@ static menu_result vid_set_key(app *a, void *ctx, in_button key, int sel)
 	switch (c->ids[sel]) {
 	case VMS_SOURCE:  vid_source_pick(a); return MENU_DONE;
 	case VMS_REFRESH: vid_ask(true); return MENU_DONE;
+	case VMS_QUEUE:   if (c->u.queue > 0) vid_queue_screen(a); return MENU_STAY;
 	case VMS_SUBS:    vid_lang_pick(a, true); return MENU_STAY;
 	case VMS_AUDIO:   vid_lang_pick(a, false); return MENU_STAY;
 	case VMS_ACCOUNT:
@@ -568,9 +656,17 @@ static int vid_menu_width(app *a)
 static void vid_menu(app *a)
 {
 	vid_set_ctx c = { 0 };
+	vm_src src = V.src;
+	int sort = V.sort;
 
 	menu_run(a, &(menu_style){ .accent = VIDEO_ACCENT, .fixed_w = vid_menu_width(a) },
 	         vid_set_build, vid_set_key, &c);
+	if (V.src != src || V.sort == sort) return;
+	/* Another order: from its top. */
+	V.tabwant[VT_MOVIES][0] = V.tabwant[VT_SHOWS][0] = V.want[0][0] = '\0';
+	V.cur = 0;
+	texload_forget();
+	vid_ask(false);
 }
 
 /* ---- a play -------------------------------------------------------------- */
@@ -1141,6 +1237,8 @@ static void vid_play_subs(app *a, const vid_item *it)
 	vid_play_from(a, it, it->at_ms, t[k].id);
 }
 
+#include "viddl_ui.h"
+
 /* ---- X: an item's menu --------------------------------------------------- */
 
 typedef struct { vm_item_ui u; vm_item_row ids[VMI_COUNT + 2]; vm_item_row chosen; } vid_item_ctx;
@@ -1185,8 +1283,11 @@ static void vid_item_menu(app *a, const vid_item *row)
 	vid_item it = *row;
 	vid_item_ctx c = { .chosen = VMI_COUNT };
 
-	if (it.kind != VK_MOVIE && it.kind != VK_EPISODE) return;
+	if (it.kind == VK_SEASON) { vid_season_menu(a, &it); return; }
 	c.u.it = &it;
+	c.u.listed = vmk_is(s->name, &it, VMK_WATCH);
+	c.u.narrow = UI_PORTRAIT;
+	c.u.conv = vid_conv_now();
 	c.u.can_subs = s->subs != NULL;
 	c.u.can_dl = s->dl_add != NULL;
 	c.u.why = it.dl < 0 && s->dl_why ? s->dl_why(&it) : NULL;
@@ -1199,6 +1300,11 @@ static void vid_item_menu(app *a, const vid_item *row)
 	case VMI_START:     vid_play_from(a, &it, 0, NULL); break;
 	case VMI_SUBS:      vid_play_subs(a, &it); break;
 	case VMI_WATCHED:   s->set_watched(&it, !(it.watched && !it.at_ms)); break;
+	case VMI_WATCHLIST:
+		muse_toast(!vmk_set(s->name, &it, VMK_WATCH, !c.u.listed) ? "The card could not be written"
+		           : c.u.listed ? "Removed from Watchlist" : "Added to Watchlist");
+		if (V.lv[V.depth].kind == VL_WATCHLIST) vid_ask(false);
+		break;
 	case VMI_DL_ORIG:
 		if (!vid_orig_ok(a, &it)) break;
 		/* fall through */
@@ -1219,12 +1325,60 @@ static void vid_item_menu(app *a, const vid_item *row)
 	}
 }
 
+/* ---- Y: favorites -------------------------------------------------------- */
+
+#define VID_FAV_HOLD_MS 500u
+
+/* Y acts as it comes up, so that held it can mean something else, at once: 1 a
+ * tap, 2 held, 0 neither. With another button, taken by the list (a row out of
+ * sight), or with a menu or another list since the last look (`pass`, the
+ * screen's loop, counts on), it is nothing. */
+static int vid_y(const in_state *in, unsigned pass)
+{
+	static bool was, spent;
+	static unsigned last;
+	bool down = in->down[IN_Y];
+	int r = 0;
+
+	if (pass != last + 1) was = false;
+	last = pass;
+	if (in->pressed[IN_Y]) spent = false;
+	else if (down && !was) spent = true;
+	for (int b = 0; b < IN_COUNT; b++) if (b != IN_Y && in->pressed[b]) spent = true;
+	if (!spent) {
+		if (down && SDL_GetTicks() - in->down_since[IN_Y] >= VID_FAV_HOLD_MS) { spent = true; r = 2; }
+		else if (!down && (was || in->pressed[IN_Y])) r = 1;
+	}
+	was = down;
+	return r;
+}
+
+static void vid_fav_tap(void)
+{
+	const vid_item *it = &V.rows[V.cur];
+	const char *src = vid_cur()->name;
+
+	if (it->kind == VK_SEASON) { muse_toast("Y marks shows and episodes"); return; }
+	if (!vmk_set(src, it, VMK_FAV, !vmk_is(src, it, VMK_FAV))) muse_toast("The card could not be written");
+	/* Unmarked among the favorites, it leaves them. */
+	if (vid_list_marks(V.lv[V.depth].kind) && V.tab != VT_WATCHLIST) vid_ask(false);
+	else ui_redraw_now();
+}
+
+static void vid_fav_hold(void)
+{
+	if (V.depth || (V.tab != VT_MOVIES && V.tab != VT_SHOWS)) { muse_toast("Hold Y in Movies or TV Shows"); return; }
+	V.favs = !V.favs;
+	vid_tab_set(V.tab);
+}
+
 /* ---- the screen ---------------------------------------------------------- */
 
 static void vid_screen(app *a)
 {
 	ui_pace pace = {0};
 	gl_scroll gs = { 0 };
+	static unsigned pass;
 	bool first = V.lv[0].head[0] == '\0';
 
 	vid_settings_load();
@@ -1235,9 +1389,10 @@ static void vid_screen(app *a)
 	else vid_ask(false);
 	while (!vid_leaving(a)) {
 		gl_list L;
-		int n, was = V.cur, hit, t = -1;
+		int n, was = V.cur, hit, t = -1, y;
 		in_state *in = &a->in;
 
+		pass++;
 		g_menu_closing = false;
 		muse_screen_poll();
 		vid_tick_all();
@@ -1302,6 +1457,9 @@ static void vid_screen(app *a)
 			}
 			if (in->pressed[IN_X]) { vid_ask(true); continue; }
 		}
+		y = vid_y(in, pass);
+		if (y == 2) { vid_fav_hold(); continue; }
+		if (y == 1 && n > 0) { vid_fav_tap(); continue; }
 		if (screen_draw_due(a, &pace, (Uint32)(V.tab * 7919 + V.depth * 104729 + V.cur * 31 + n * 131 + (int)V.st +
 		                                      (muse_toast_now() != NULL) * 17))) {
 			tick_tint(a);

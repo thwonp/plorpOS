@@ -27,7 +27,7 @@ bool vp_jf_item(jsv o, bool mixed, vid_item *it);
  * (`line` is cut up). Neither holds an address or a token. */
 void vp_row_write(FILE *f, const vid_item *it);
 bool vp_row_read(char *line, vid_item *it);
-#define VP_ROW_FIELDS 13
+#define VP_ROW_FIELDS 14           /* 13 in a line written before `added` */
 
 /* "2026-12-21T17:04:00.1234567Z" as epoch seconds, 0 if it is not one. */
 long vp_iso(const char *s);

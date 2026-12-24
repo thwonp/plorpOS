@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* vidsrv-check's second half: two sources, each signed in to one server or
  * another, on a card with the user's own files. */
+#include "../src/db.h"
+#include "../src/vidmark.h"
+#include "../src/vidname.h"
 
 /* ---- the servers ---- */
 
@@ -25,6 +28,12 @@ static film_t FILMS[] = {
 	{ "s1", "e2", "Second", "Show", 1, 2, 31000, "fast", false, 0, false, 0, 0 },
 	{ "s1", "o1", "One", "Other Show", 1, 1, 32000, "fast", false, 0, false, 0, 0 },
 	{ "s1", "o2", "Two", "Other Show", 1, 2, 33000, "fast", false, 0, false, 0, 0 },
+	{ "s1", "l1", "One", "Long", 1, 1, 30000, "fast", false, 0, false, 0, 0 },
+	{ "s1", "l2", "Two", "Long", 1, 2, 1200000, "slow", false, 0, false, 0, 0 },
+	{ "s1", "l3", "Three", "Long", 1, 3, 30000, "fast", false, 0, false, 0, 0 },
+	{ "s1", "l4", "Four", "Long", 1, 4, 30000, "fast", false, 0, false, 0, 0 },
+	{ "s1", "l5", "Five", "Long", 1, 5, 30000, "fast", false, 0, false, 0, 0 },
+	{ "s1", "l6", "Six", "Long", 1, 6, 30000, "fast", false, 0, false, 0, 0 },
 	{ "s2", "1", "Beta", "", 0, 0, 61000, "fast", false, 0, false, 0, 0 },
 	{ "j1", "a", "Alpha", "", 0, 0, 62000, "fast", true, 0, false, 0, 0 },
 	{ "j1", "c", "Slow One", "", 0, 0, 1200000, "slow", false, 0, false, 0, 0 },
@@ -86,7 +95,38 @@ static int c_item(int src, const char *id, vid_item *it, char *show, size_t sn, 
 	return code;
 }
 
-static int c_page(int src, vid_list_kind k, int start, vid_item **rows, int *made, int *got, int *total)
+static int c_items(int src, const vid_item *want, int n, vid_item **rows, int *made)
+{
+	film_t *f;
+	int code = 0;
+
+	pthread_mutex_lock(&g_mx);
+	if (!g_mute) {
+		code = 200;
+		*rows = malloc(sizeof **rows * (size_t)n);
+		for (int i = n - 1; i >= 0; i--) if ((f = film_of(src, want[i].id))) row_of(f, &(*rows)[(*made)++]);
+	}
+	pthread_mutex_unlock(&g_mx);
+	return code;
+}
+
+/* The season's id is its show's name. */
+static int c_season(int src, const char *id, vsrv_each_fn each, void *arg)
+{
+	vp_media *m = malloc(sizeof *m);
+	vid_item it;
+	char show[100];
+	int code = 200, nm;
+
+	for (int i = 0; i < NFILMS && code; i++) {
+		if (strcmp(FILMS[i].show, id) || !film_of(src, FILMS[i].id)) continue;
+		if ((code = c_item(src, FILMS[i].id, &it, show, sizeof show, m, 1, &nm))) each(arg, &it, m, nm);
+	}
+	free(m);
+	return code;
+}
+
+static int c_page(int src, vid_list_kind k, vid_sort by, int start, vid_item **rows, int *made, int *got, int *total)
 {
 	int n = 0, code = 0;
 
@@ -96,6 +136,8 @@ static int c_page(int src, vid_list_kind k, int start, vid_item **rows, int *mad
 		*rows = malloc(sizeof **rows * NFILMS);
 		for (int i = 0; i < NFILMS && !start; i++)
 			if (!strcmp(FILMS[i].who, g_who[src]) && (k == VL_MOVIES) == !FILMS[i].show[0]) row_of(&FILMS[i], &(*rows)[n++]);
+		for (int i = 0; i < n; i++) (*rows)[i].added = 1000 + atoi((*rows)[i].id);
+		if (by != VSO_NAME) vn_sort(*rows, n, by);      /* by name: as they stand */
 		*made = *got = *total = n;
 	}
 	pthread_mutex_unlock(&g_mx);
@@ -157,8 +199,10 @@ static bool c_sub(const char *id, const vp_media *m, const vp_sub *u, char *url,
 	static bool ready##S(void) { return g_who[S][0] != '\0'; } \
 	static void who##S(char *o, size_t n) { pthread_mutex_lock(&g_mx); snprintf(o, n, "%s/me", g_who[S]); pthread_mutex_unlock(&g_mx); } \
 	static bool pcb##S(const char *t, const char *b) { return vsrv_poster_fetch(V##S, t, b); } \
-	static int page##S(vid_list_kind k, const char *p, int s, int n, vid_item **r, int *m, int *g, int *t) { (void)p; (void)n; return c_page(S, k, s, r, m, g, t); } \
+	static int page##S(vid_list_kind k, const char *p, vid_sort by, int s, int n, vid_item **r, int *m, int *g, int *t) { (void)p; (void)n; return c_page(S, k, by, s, r, m, g, t); } \
+	static int items##S(const vid_item *w, int n, vid_item **r, int *m) { return c_items(S, w, n, r, m); } \
 	static int item##S(const char *id, vid_item *it, char *sh, size_t sn, vp_media *m, int max, int *nm) { return c_item(S, id, it, sh, sn, m, max, nm); } \
+	static int season##S(const char *id, vsrv_each_fn e, void *a) { return c_season(S, id, e, a); } \
 	static bool direct##S(const char *id, const vp_media *m, const char *sid, char *u, size_t n) { (void)m; (void)sid; return c_url(S, id, u, n); } \
 	static bool file##S(const char *id, const vp_media *m, char *u, size_t n) { (void)m; return c_url(S, id, u, n); } \
 	static int report##S(const vsrv_report *r) { return c_place(S, r->id, r->at_ms, -1, false); } \
@@ -168,9 +212,9 @@ static bool c_sub(const char *id, const vp_media *m, const vp_sub *u, char *url,
 	static int next##S(const char *id, vid_item *o) { (void)id; (void)o; return 0; } \
 	static const vsrv_ops OPS##S = { \
 		.name = TAG, .tag = TAG, .dir = TAG, .muse = plex_src, .ready = ready##S, .identity = who##S, .poster_cb = pcb##S, \
-		.page = page##S, .item = item##S, .poster = c_poster, .direct = direct##S, .file = file##S, .slow = no, \
+		.page = page##S, .items = items##S, .item = item##S, .poster = c_poster, .direct = direct##S, .file = file##S, .slow = no, \
 		.open = open_conv, .close = c_close, .sub = c_sub, .hdr = hdr, .no_answer = quiet, .downloads = c_dl, \
-		.report = report##S, .watched = watched##S, .late = late##S, .next = next##S, \
+		.report = report##S, .watched = watched##S, .late = late##S, .next = next##S, .season = season##S, \
 	}
 BACKEND(0, "srva");
 BACKEND(1, "srvb");
@@ -330,6 +374,117 @@ static bool play(vsrv *v, const vid_item *it, long ms, vid_play *p)
 	vsrv_play_ask(v, it, ms, NULL);
 	(void)SOON((st = vsrv_play_poll(v, p)) != 0);
 	return st == 1;
+}
+
+/* What is still to come, "id id id". */
+static const char *coming(vsrv *v, int *pct)
+{
+	static vid_item q[64];
+	static char o[600];
+	int n = vsrv_dl_queue(v, q, 64, pct);
+
+	o[0] = '\0';
+	for (int i = 0; i < n && i < 64; i++) sprintf(o + strlen(o), "%s%s", i ? " " : "", q[i].id);
+	return o;
+}
+
+/* ---- a season at once ---- */
+
+static bool season(vsrv *v, const char *id, vid_season *s)
+{
+	vid_item it = { .kind = VK_SEASON };
+	int st;
+
+	snprintf(it.id, sizeof it.id, "%s", id);
+	vsrv_season_ask(v, &it);
+	(void)SOON((st = vsrv_season_poll(v, s)) != 0);
+	return st == 1;
+}
+
+#define LONG(n, t) "Videos/TV Shows/Long/Season 1/Long - S01E0" #n " - " t ".mkv"
+
+/* First: it forks. */
+static void seasons(const char *dir)
+{
+	static const char *const IDS[] = { "l1", "l2", "l3", "l4", "l5", "l6" };
+	const vid_item *r;
+	vid_season s;
+	unsigned g;
+	pid_t pid;
+	int pct, n, i, here = 0, full = 0;
+
+	snprintf(g_card, sizeof g_card, "%s", dir);
+	snprintf(g_sh, sizeof g_sh, "%s/shared", dir);
+	if (!(pid = fork())) {                       /* the launcher ends in the second episode */
+		V0 = vsrv_new(&OPS0, g_card, g_sh);
+		if (season(V0, "Long", &s)) vsrv_season_add(V0, true);
+		sleep(30);
+		_exit(0);
+	}
+	OK(SOON(there(LONG(1, "One")) > 0), "the first episode came");
+	usleep(300000);
+	kill(pid, SIGKILL);
+	waitpid(pid, NULL, 0);
+	V0 = vsrv_new(&OPS0, g_card, g_sh);
+	OK(!strcmp(coming(V0, &pct), "l2 l3 l4 l5 l6"), "the rest is known after it, in order: %s", coming(V0, &pct));
+	vsrv_tick(V0);
+	OK(season(V0, "Long", &s) && s.n == 6 && s.here == 1 && s.going == 5 && !s.todo, "%d: %d here, %d going, %d to do", s.n, s.here, s.going, s.todo);
+	OK(vsrv_season_add(V0, true) == 0, "nothing is asked for twice");
+	vsrv_dl_cancel(V0, &(vid_item){ .id = "l5" });
+	OK(SOON(!coming(V0, &pct)[0]), "it goes on by itself: %s", coming(V0, &pct));
+	OK(is(LONG(2, "Two"), "s1", "l2") && is(LONG(6, "Six"), "s1", "l6") && there(LONG(5, "Five")) < 0, "all but the one cancelled");
+	OK(season(V0, "Long", &s) && s.here == 5 && s.todo == 1 && s.orig == 30000 && !s.heavy && !s.never, "%d here, %d to do", s.here, s.todo);
+
+	OK(vsrv_del(V0, &(vid_item){ .id = "l2" }) && SOON(there(LONG(2, "Two")) < 0), "one deleted");
+	season(V0, "Long", &s);
+	OK(vsrv_season_add(V0, true) == 2, "only what is not here");
+	OK(!strcmp(coming(V0, &pct), "l2 l5"), "%s", coming(V0, &pct));
+	usleep(200000);
+	OK(vsrv_season_cancel(V0) == 2 && !coming(V0, &pct)[0], "the season cancelled");
+	OK(SOON(parts() == 0), "with what had come of it");
+	OK(season(V0, "Long", &s) && s.here == 4 && s.todo == 2, "the rest stays: %d", s.here);
+
+	/* Taken away in Local or on a computer, the folder too: to do again. */
+	{
+		char cmd[300], off[200], on[200];
+
+		snprintf(on, sizeof on, "%s/Videos", g_card);
+		snprintf(off, sizeof off, "%s/no-card", g_card);
+		OK(!rename(on, off) && season(V0, "Long", &s) && s.here == 4, "no card in: nothing is forgotten: %d", s.here);
+		OK(!rename(off, on), "the card back");
+		snprintf(cmd, sizeof cmd, "rm -rf '%s/TV Shows/Long'", on);
+		OK(!system(cmd) && season(V0, "Long", &s) && s.here == 0 && s.todo == 6, "taken away: %d here, %d to do", s.here, s.todo);
+		vsrv_end(V0);
+		V0 = vsrv_new(&OPS0, g_card, g_sh);
+		OK(season(V0, "Long", &s) && vsrv_season_add(V0, true) == 6 && SOON(!coming(V0, &pct)[0]) &&
+		   is(LONG(1, "One"), "s1", "l1") && is(LONG(6, "Six"), "s1", "l6"), "and fetched again");
+	}
+
+	/* A card with room for some of them. */
+	for (i = 0; i < 6; i++) vsrv_del(V0, &(vid_item){ .kind = VK_EPISODE, .id = { IDS[i][0], IDS[i][1] } });
+	OK(SOON(on_card(g_card) >= 0 && there(LONG(6, "Six")) < 0), "deleted");
+	usleep(100000);
+	card_has(ROOM + 100000);
+	OK(season(V0, "Long", &s) && s.todo == 6 && s.room >= 90000 && s.room <= 100000 && s.orig == 1350000, "%lld of %lld", s.orig, s.room);
+	OK(vsrv_season_add(V0, true) == 6 && SOON(!coming(V0, &pct)[0]), "all six are tried");
+	vsrv_ask(V0, VL_DOWNLOADS, NULL, false);
+	vsrv_poll(V0, &r, &n, &g);
+	for (i = 0; i < n; i++) { here += r[i].dl == 1; full += r[i].dl == -1 && strstr(vsrv_dl_why(V0, &r[i]), "space") != NULL; }
+	vsrv_check_free(g_card);
+	OK(here == 3 && full == 3 && g_least >= ROOM, "%d came, %d say there is no room, %lld KB free", here, full, g_least >> 10);
+	g_size = 1LL << 40;
+	season(V0, "Long", &s);
+	OK(vsrv_season_add(V0, true) == 3 && !strcmp(coming(V0, &pct), "l2 l5 l6"), "tried again in order: %s", coming(V0, &pct));
+	OK(vsrv_season_cancel(V0) == 3, "cancelled");
+	for (i = 0; i < 6; i++) vsrv_del(V0, &(vid_item){ .kind = VK_EPISODE, .id = { IDS[i][0], IDS[i][1] } });
+	OK(SOON(there(LONG(1, "One")) < 0 && parts() == 0), "cleared up");
+	g_nodl = true;
+	OK(!season(V0, "Long", &s) && strstr(vsrv_why(V0), "not allow"), "forbidden: %s", vsrv_why(V0));
+	g_nodl = false;
+	mute(true);
+	OK(!season(V0, "Long", &s) && vsrv_why(V0)[0], "no answer: %s", vsrv_why(V0));
+	mute(false);
+	g_least = 1LL << 40;
 }
 
 /* ---- a power cut ---- */
@@ -835,6 +990,206 @@ static void addresses(void)
 	pthread_mutex_lock(&g_mx); g_badurl = false; pthread_mutex_unlock(&g_mx);
 }
 
+/* A list to its end, its ids in a row. */
+static const char *ids(vsrv *v, vid_list_kind k)
+{
+	static char s[200];
+	const vid_item *r;
+	unsigned g;
+	int n = 0;
+
+	vsrv_ask(v, k, NULL, true);
+	(void)SOON(vsrv_poll(v, &r, &n, &g) >= VS_DONE);
+	s[0] = '\0';
+	for (int i = 0; i < n; i++) snprintf(s + strlen(s), sizeof s - strlen(s), "%s ", r[i].id);
+	return s;
+}
+#define IDS(v, k, want) do { const char *s_ = ids(v, k); OK(!strcmp(s_, want), "[%s] not [%s]", s_, want); } while (0)
+
+/* downloads.tsv as 2.0.3's first builds wrote it: no date in its rows. */
+static void undated(const char *file)
+{
+	char *t = NULL, line[2600];
+	size_t n;
+	FILE *f = fopen(file, "r"), *o = open_memstream(&t, &n);
+
+	OK(f && o, "%s", file);
+	while (f && fgets(line, sizeof line, f)) {
+		char *dot = strstr(line, "\t.\n"), *tab;
+
+		if (!dot) continue;
+		*dot = '\0';
+		if ((tab = strrchr(line, '\t'))) *tab = '\0';
+		fprintf(o, "%s\t.\n", line);
+	}
+	if (f) fclose(f);
+	fclose(o);
+	if ((f = fopen(file, "w"))) { fputs(t, f); fclose(f); }
+	free(t);
+}
+
+/* On the Watchlist (item 1 alone is), queued, on the card, deleted: the mark
+ * stays, the row says which, and Local is told that files came or went. */
+static void marked_and_here(void)
+{
+	vid_item a = want(V0, "1");
+	const vid_item *r;
+	char p[300];
+	unsigned g;
+	int n, f, s, was, now;
+
+#define LISTED(want_) (vsrv_poll(V0, &r, &n, &g), n == 1 && r[0].dl == (want_))
+	vsrv_count(V0, &f, &s, &was);
+	IDS(V0, VL_WATCHLIST, "1 ");
+	OK(LISTED(0), "not here yet: %d", r[0].dl);
+	vsrv_dl_add(V0, &a, true);
+	OK(SOON(LISTED(1)), "it came while the list was up");
+	vsrv_count(V0, &f, &s, &now);
+	OK(now == was + 1, "one came: %d, %d", was, now);
+	snprintf(p, sizeof p, "%s/srva/video/downloads.tsv", g_sh);
+	undated(p);
+	restart();
+	OK(state(V0, &a) == 1, "a record without dates");
+	IDS(V0, VL_WATCHLIST, "1 ");
+	OK(LISTED(1), "after a restart: %d", r[0].dl);
+	vsrv_count(V0, &f, &s, &was);
+	OK(vsrv_del(V0, &a) && LISTED(0), "deleted, and still listed");
+	OK(SOON((vsrv_count(V0, &f, &s, &now), now == was + 1)), "one went: %d, %d", was, now);
+	OK(vmk_is("srva", &a, VMK_WATCH), "marked still");
+}
+
+/* A copy watched on after its lists were read: with no server after a restart
+ * it starts where it was left, from Favorites and from Movies. */
+static void marked_and_played(void)
+{
+	vid_item a = want(V0, "5"), m = { 0 };
+	const vid_item *r;
+	vid_play p;
+	unsigned g;
+	long was;
+	int n;
+
+	vmk_set("srva", &a, VMK_FAV, true);
+	IDS(V0, VL_FAV_MOVIES, "5 ");
+	OK(get(V0, &a) == 1, "a copy");
+	a = want(V0, "5");
+	was = a.at_ms;
+	OK(play(V0, &a, a.at_ms, &p) && p.url[0] == '/', "played from the list of films");
+	vsrv_stopped(V0, &a, &p, 40 * MIN, 100 * MIN, false);
+	OK(SOON(at_of("s1", "5") == 40 * MIN), "told");
+	mute(true);
+	restart();
+	IDS(V0, VL_FAV_MOVIES, "5 ");
+	vsrv_poll(V0, &r, &n, &g);
+	if (n == 1) m = r[0];
+	OK(m.at_ms == 40 * MIN, "the favorite's place: %ld", m.at_ms / MIN);
+	OK(play(V0, &m, m.at_ms, &p) && p.url[0] == '/' && p.start_ms == 40 * MIN, "and it starts at %ld", p.start_ms / MIN);
+	vsrv_play_cancel(V0);
+	OK(row(V0, VL_MOVIES, "5", &m) && m.at_ms == 40 * MIN, "in the kept list of films: %ld", m.at_ms / MIN);
+	mute(false);
+	/* Put back on the server to what the kept list had: that counts. */
+	at_set("s1", "5", was);
+	OK(row(V0, VL_MOVIES, "5", &m) && m.at_ms == was, "as the server has it now: %ld", m.at_ms / MIN);
+	OK(row(V0, VL_DOWNLOADS, "5", &m) && m.at_ms == was, "and its copy: %ld", m.at_ms / MIN);
+	/* The same with a list read in this run, and the copy told by another one. */
+	usleep(1100000);                             /* a cache knows its age in seconds */
+	want(V0, "5");
+	at_set("s1", "5", 50 * MIN);
+	IDS(V0, VL_FAV_MOVIES, "5 ");
+	at_set("s1", "5", was);
+	OK(row(V0, VL_MOVIES, "5", &m) && m.at_ms == was, "again: %ld", m.at_ms / MIN);
+	vmk_set("srva", &a, VMK_FAV, false);
+	drop(V0, &a, "Videos/Movies/Film (2).mkv");
+	at_set("s1", "5", 0);
+}
+
+/* Sort By, and what the player marked. */
+static void lists(void)
+{
+	vid_item a, gone = { .kind = VK_MOVIE, .id = "99", .title = "Gone" };
+	const vid_item *r;
+	char p[3][200];
+	unsigned g;
+	int n, f, s, c;
+
+	for (n = 0; n < 3; n++) snprintf(p[n], sizeof p[n], "%s/check%d.db", g_sh, n);
+	if (!db_init(p[0], p[1], p[2])) { OK(false, "no database"); return; }
+	vsrv_count(V0, &f, &s, &c);
+	IDS(V0, VL_MOVIES, "1 2 3 4 5 6 ");
+	IDS(V0, VL_SHOWS, "e1 e2 o1 o2 l1 l2 l3 l4 l5 l6 ");
+	vsrv_count(V0, &f, &s, &c);
+	OK(f == 6 && s == 10, "how many: %d %d", f, s);
+	mute(true);
+	restart();
+	(void)SOON((vsrv_count(V0, &f, &s, &c), f >= 0 && s >= 0));
+	OK(f == 6 && s == 10, "after a restart, no server: %d %d", f, s);
+	sign(0, "s2");
+	vsrv_count(V0, &f, &s, &c);
+	OK(f != 6, "not another server's: %d", f);
+	sign(0, "s1");
+	mute(false);
+	vsrv_sort(V0, VSO_ADDED);
+	IDS(V0, VL_MOVIES, "6 5 4 3 2 1 ");
+	mute(true);
+	IDS(V0, VL_MOVIES, "6 5 4 3 2 1 ");
+	vsrv_sort(V0, VSO_NAME);
+	IDS(V0, VL_MOVIES, "1 2 3 4 5 6 ");
+	vsrv_sort(V0, VSO_YEAR);                        /* never read, and none is known: by name */
+	IDS(V0, VL_MOVIES, "1 5 4 6 2 3 ");
+	mute(false);
+	vsrv_sort(V0, VSO_NAME);
+
+	at_set("s1", "1", 10 * MIN);
+	a = want(V0, "1");
+	gone.srv = a.srv;
+	OK(vmk_set("srva", &gone, VMK_WATCH, true) && vmk_set("srva", &a, VMK_WATCH, true), "marked");
+	a = want(V0, "e1");
+	vmk_set("srva", &a, VMK_FAV, true);
+	at_set("s1", "1", 30 * MIN);
+	IDS(V0, VL_WATCHLIST, "1 99 ");
+	vsrv_poll(V0, &r, &n, &g);
+	OK(n == 2 && r[0].at_ms == 30 * MIN && !strcmp(r[1].title, "Gone"), "as the server has it now, and what it no longer has");
+	IDS(V0, VL_FAV_SHOWS, "e1 ");
+	IDS(V0, VL_FAV_MOVIES, "");
+	mute(true);
+	restart();
+	IDS(V0, VL_WATCHLIST, "1 99 ");
+	vsrv_poll(V0, &r, &n, &g);
+	OK(n == 2 && r[0].at_ms == 30 * MIN && r[0].thumb[0], "no answer: as it was last seen");
+	sign(0, "s2");
+	IDS(V0, VL_WATCHLIST, "");
+	sign(0, "s1");
+	mute(false);
+	vmk_set("srva", &gone, VMK_WATCH, false);
+	IDS(V0, VL_WATCHLIST, "1 ");
+	marked_and_here();
+	marked_and_played();
+	db_shutdown();
+	at_set("s1", "1", 0);
+}
+
+/* Download Queue: the one on its way, then the rest as they will be fetched. */
+static void queue(void)
+{
+	vid_item a = want(V0, "1"), slow = want(V0, "3"), e = want(V0, "o1");
+	int pct = 0;
+
+	OK(!coming(V0, &pct)[0] && pct == -1, "nothing on its way: %s", coming(V0, &pct));
+	vsrv_dl_add(V0, &slow, true);
+	OK(SOON((coming(V0, &pct), pct > 0)), "its percent: %d", pct);
+	vsrv_dl_add(V0, &e, true);
+	vsrv_dl_add(V0, &a, true);
+	OK(!strcmp(coming(V0, &pct), "3 o1 1"), "in order: %s", coming(V0, &pct));
+	OK(vsrv_dl_queue(V0, NULL, 0, &pct) == 3, "counted alone");
+	vsrv_dl_cancel(V0, &e);
+	OK(!strcmp(coming(V0, &pct), "3 1"), "one cancelled: %s", coming(V0, &pct));
+	vsrv_dl_cancel(V0, &slow);
+	OK(!strcmp(coming(V0, &pct), "1") || !coming(V0, &pct)[0], "the one on its way: %s", coming(V0, &pct));
+	OK(SOON(state(V0, &a) == 1) && !coming(V0, &pct)[0], "the last came");
+	OK(vsrv_del(V0, &a) && SOON(parts() == 0), "cleared up");
+	usleep(200000);
+}
+
 static void settings(void)
 {
 	char *now;
@@ -843,6 +1198,8 @@ static void settings(void)
 	old_list();
 	same_list();
 	addresses();
+	lists();
+	queue();
 	usleep(200000);
 	now = tree();
 	OK(!strcmp(now, g_before), "in the end the card was\n%s and is\n%s", g_before, now);

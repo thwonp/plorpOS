@@ -577,9 +577,8 @@ Any USB audio device the kernel knows: dongle DAC, USB headset, desktop DAC.
 - Unplugged, sound falls back to the jack or speaker; Muse+ pauses first.
 - Which port: your install guide (Brick: the top port; Zero 28 / Zero 40: the
   OTG port with USB Debugging off).
-- **Known issue, Zero 40:** a DAC plugged in or out with a charger connected
-  can slow charging to a trickle. Re-plug the charger. Fixed on the Zero 28
-  image; the Zero 40 fix comes with a new image.
+- Zero 40, Zero 28: a DAC plugged in or out with a charger connected can slow
+  charging for up to 40 s. It then recovers by itself.
 
 ### Bluetooth
 
@@ -716,8 +715,7 @@ and the Source.
 
 On a touch screen:
 
-- Tap the middle of the cover: pause / play. Its left edge and the space left
-  of it: previous. Its right edge and the space right of it: next.
+- Tap the middle of the cover: pause / play.
 - Tap or drag the time bar to seek. It jumps there when you let go.
 - Tap the pause, mode or **More** label at the bottom. Holding a finger still
   changes the mode too, and a two-finger tap opens **More**.
@@ -936,11 +934,24 @@ capture's. The GKD and the RG Rotate show all 60.
 | Button | Does |
 |---|---|
 | **A** | plays, from where you left it; opens a show or season |
-| **X** | the item's menu: Play from Start, Mark Watched, Download, Delete |
+| **X** | the item's menu: Play from Start, Mark Watched, Watchlist, Download, Delete |
+| **Y** | marks a favorite, or unmarks it; held, only the favorites, and again for all |
 | **B** | up a level, then out |
-| **L2 / R2** | tabs: Continue Watching, Movies, TV Shows, Downloads (servers only) |
+| **L2 / R2** | tabs: Continue Watching, Watchlist, Movies, TV Shows, Downloads (servers only) |
 | **L1 / R1** | a screen up or down |
-| **MENU** | Source, Subtitles, Audio, Autoplay Next, Sleep When Paused, Sign In; on a server, the two rows below too |
+| **MENU** | Source, Sort By, Subtitles, Audio, Autoplay Next, Sleep When Paused, Sign In; on a server, the two rows below too |
+
+**Sort By** orders Movies and TV Shows: `Name` (default), `Year` or `Recently
+Added`, both newest first. Each source keeps its own.
+
+**Favorites** are movies, shows and single episodes. Hold **Y** in Movies or TV
+Shows to see only them; favorite episodes come after the shows.
+
+**Watchlist** holds the movies and shows you mean to see: **X**, `Add to
+Watchlist`. Each stays, watched or not, until you remove it there.
+
+Favorites and the Watchlist are kept on the card, apart for each source and
+account, and show without Wi-Fi. Plex and Jellyfin are not told of them.
 
 While a video plays:
 
@@ -969,7 +980,7 @@ Plex and Jellyfin can convert a video while it plays.
 | Row | Does |
 |---|---|
 | **Convert Videos** | `When Needed` (default): only what is more than the device plays smoothly. `Always`: every video, for a slow connection. `Never`: the original; one that may stutter asks first. What the player cannot open is still converted |
-| **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download for This Device** uses it too |
+| **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download Converted** uses it too |
 
 A converted video starts again at the same place, after a few seconds, when you
 change its audio or subtitles. On Plex the change is saved for that video, as in
@@ -977,7 +988,16 @@ Plex's own apps, and they show it too. Jellyfin keeps its own choice.
 
 **Download Original** always takes the file as it is, whatever Convert Videos
 says. One that may stutter asks first; one the player cannot open can only be
-downloaded with **Download for This Device**.
+downloaded with **Download Converted** (**Converted Copy** on the Zero 40), which
+shows the quality it will have.
+
+**X on a season** downloads all of it, original or converted: what is on the card
+or on its way is skipped. It asks once at most: when some of it may stutter, or
+the card has too little room. **Cancel Download** there cancels the season.
+
+**MENU > Download Queue** is there while downloads run: what is on its way, then
+the rest in order. **X** cancels one. Those that end while it is open stay listed as
+done, failed or cancelled. Failed ones are in the Downloads tab.
 
 A download never replaces a file: with a `Film.mkv` there already it is saved as
 `Film (2).mkv`, and deleting it leaves your own files alone.

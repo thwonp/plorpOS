@@ -13,6 +13,7 @@
  *     mark <id> <kind> <on|off>
  *     next <id>
  *     dl <id> <kind> <orig|conv> <seconds, 0 to the end>
+ *     season <id> [orig|conv|cancel]  what it comes to; queued or cancelled, idle goes on with it
  *     idle <seconds>                     only the tick: what a last run left
  *     cancel|del <id>
  * Titles are shown only with VID_TITLES=1; addresses and tokens never. */
@@ -39,10 +40,10 @@ static const char *T(const char *s) { return getenv("VID_TITLES") ? s : s[0] ? "
 
 static vid_list_kind kind_of(const char *s)
 {
-	static const char *const K[] = { "continue", "movies", "shows", "seasons", "episodes", "downloads" };
+	static const char *const K[] = { "continue", "movies", "shows", "seasons", "episodes", "downloads", "watchlist", "favmovies", "favshows" };
 	int i;
 
-	for (i = 0; i < 6; i++) if (!strcmp(s, K[i])) return (vid_list_kind)i;
+	for (i = 0; i < VL_COUNT; i++) if (!strcmp(s, K[i])) return (vid_list_kind)i;
 	exit(2);
 }
 
@@ -62,6 +63,7 @@ static int list(const char *k, const char *parent, bool refresh, const vid_item 
 	vid_state st;
 
 	t0 = msrv_now_ms();
+	S->sort((vid_sort)atoi(getenv("VID_SORT") ? getenv("VID_SORT") : "0"));
 	S->ask(kind_of(k), parent, refresh);
 	for (;;) {
 		st = S->poll(rows, &n, &g);
@@ -205,6 +207,20 @@ int main(int argc, char **argv)
 		}
 		printf("%.1f s: idle %d; why: %s\n", since(), !S->dl_status(st, sizeof st), S->why());
 		if (s && getenv("VID_CRASH")) _exit(9);
+		run(1);
+	} else if (!strcmp(cmd, "season")) {
+		vid_item it = { .kind = VK_SEASON };
+		vid_season o;
+		int st;
+
+		snprintf(it.id, sizeof it.id, "%s", a[0]);
+		t0 = msrv_now_ms();
+		S->season_ask(&it);
+		while (!(st = S->season_poll(&o))) usleep(5000);
+		printf("season %d at %.2f s: %d episodes, %d here, %d going, %d to do (%d heavy, %d never), %lld MB, converted %lld MB at most, %lld MB free; why: %s\n",
+		       st, since(), o.n, o.here, o.going, o.todo, o.heavy, o.never, o.orig >> 20, o.conv >> 20, o.room >> 20, S->why());
+		if (a[1] && !strcmp(a[1], "cancel")) printf("%d cancelled\n", S->season_cancel());
+		else if (a[1]) printf("%d added\n", S->season_add(!strcmp(a[1], "orig")));
 		run(1);
 	} else if (!strcmp(cmd, "idle")) {
 		double s = atof(a[0]);

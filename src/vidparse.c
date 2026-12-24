@@ -72,6 +72,7 @@ bool vp_plex_item(jsv o, bool mixed, vid_item *it)
 	it->dur_ms = (long)num(o, "duration");
 	it->at_ms = (long)num(o, "viewOffset");
 	it->watched = num(o, "viewCount") > 0;
+	it->added = (long)num(o, "addedAt");
 	switch (it->kind) {
 	case VK_EPISODE:
 		str(o, "grandparentTitle", it->show, sizeof it->show);
@@ -120,6 +121,9 @@ bool vp_jf_item(jsv o, bool mixed, vid_item *it)
 	if (!strcmp(loc, "Virtual") && (it->kind != VK_SEASON || num(o, "ChildCount") <= 0)) return false;
 	str(o, "Name", it->title, sizeof it->title);
 	it->year = (int)num(o, "ProductionYear");
+	str(o, "DateCreated", tag, sizeof tag);
+	it->added = vp_iso(tag);
+	tag[0] = '\0';
 	it->dur_ms = (long)(num(o, "RunTimeTicks") / 10000);
 	if (js_member(o, "ImageTags", &v)) str(v, "Primary", tag, sizeof tag);
 	jf_thumb(it->id, tag, it->thumb, sizeof it->thumb);
@@ -148,8 +152,8 @@ bool vp_jf_item(jsv o, bool mixed, vid_item *it)
 
 void vp_row_write(FILE *f, const vid_item *it)
 {
-	fprintf(f, "%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%ld\t%ld\t%d\t.\n", (int)it->kind, it->id, it->title,
-	        it->show, it->thumb, it->year, it->season, it->episode, it->count, it->dur_ms, it->at_ms, it->watched);
+	fprintf(f, "%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%ld\t%ld\t%d\t%ld\t.\n", (int)it->kind, it->id, it->title,
+	        it->show, it->thumb, it->year, it->season, it->episode, it->count, it->dur_ms, it->at_ms, it->watched, it->added);
 }
 
 bool vp_row_read(char *line, vid_item *it)
@@ -161,7 +165,7 @@ bool vp_row_read(char *line, vid_item *it)
 	line[strcspn(line, "\r\n")] = '\0';
 	for (f[n++] = line; n < VP_ROW_FIELDS && (line = strchr(line, '\t')); f[n++] = line) *line++ = '\0';
 	/* The last field is a mark: a line cut short by a power-off has none. */
-	if (n < VP_ROW_FIELDS || strcmp(f[VP_ROW_FIELDS - 1], ".") || !f[1][0]) return false;
+	if (n < VP_ROW_FIELDS - 1 || strcmp(f[n - 1], ".") || !f[1][0]) return false;
 	it->kind = (vid_kind)atoi(f[0]);
 	if ((int)it->kind < VK_MOVIE || it->kind > VK_EPISODE) return false;
 	snprintf(it->id, sizeof it->id, "%s", f[1]);
@@ -175,6 +179,7 @@ bool vp_row_read(char *line, vid_item *it)
 	it->dur_ms = atol(f[9]);
 	it->at_ms = atol(f[10]);
 	it->watched = atoi(f[11]) != 0;
+	if (n == VP_ROW_FIELDS) it->added = atol(f[12]);
 	return true;
 }
 
@@ -235,7 +240,7 @@ int vp_plex_media(jsv item, vp_media *out, int max)
 	while (n < max && js_next(media, &mi, &me)) {
 		vp_media *m = &out[n];
 		jsv parts, pi = { 0 }, p, part = { 0 }, st, si = { 0 }, s;
-		char cont[64];
+		char cont[64], prof[24];
 
 		memset(m, 0, sizeof *m);
 		str(me, "container", cont, sizeof cont);
@@ -245,7 +250,11 @@ int vp_plex_media(jsv item, vp_media *out, int max)
 		m->h = (int)num(me, "height");
 		m->kbps = (int)num(me, "bitrate");
 		m->dur_ms = (long)num(me, "duration");
-		m->depth = 8;
+		/* A listing has no Streams, which know better: "main 10", "60p". */
+		str(me, "videoProfile", prof, sizeof prof);
+		m->depth = strstr(prof, "10") ? 10 : 8;
+		str(me, "videoFrameRate", prof, sizeof prof);
+		m->fps = atoi(prof);
 		if (!js_member(me, "Part", &parts)) continue;
 		while (js_next(parts, &pi, &p)) if (!m->parts++) part = p;
 		if (!m->parts) continue;
@@ -259,7 +268,7 @@ int vp_plex_media(jsv item, vp_media *out, int max)
 				if (type == 1) {
 					char trc[24], scan[16];
 
-					if (num(s, "bitDepth") > 0) m->depth = (int)num(s, "bitDepth");
+					m->depth = num(s, "bitDepth") > 0 ? (int)num(s, "bitDepth") : 8;
 					m->fps = num(s, "frameRate");
 					str(s, "colorTrc", trc, sizeof trc);
 					str(s, "scanType", scan, sizeof scan);

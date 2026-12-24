@@ -552,6 +552,14 @@ GPL core is that tarball plus the patches named there), by
 - `res/ssl/cacert.pem` - Mozilla's root CA list as published by the curl
   project; **MPL-2.0**. Source and checksum in `res/ssl/README.md`.
 
+## Video's card in the fancy set (`res/cards/fancy/VIDEO.png`)
+
+- **Origin:** "Sony Sports Watchman" by Austin Calhoon (http://austincalhoon.com),
+  https://commons.wikimedia.org/wiki/File:Sony_Sports_Watchman_-_Austin_Calhoon_Photograph.jpg
+- **License:** **CC BY-SA 3.0**, https://creativecommons.org/licenses/by-sa/3.0/
+- **Changes:** background removed, rotated and scaled. The changed picture is
+  under the same license.
+
 ## Fonts
 
 All six are under the SIL Open Font License 1.1; each family's copyright notice

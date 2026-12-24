@@ -66,7 +66,7 @@ static void jf_items(void)
 static void rows(void)
 {
 	vid_item a = { .kind = VK_EPISODE, .id = "77", .title = "T", .show = "", .thumb = "/t", .year = 1, .season = 2,
-	               .episode = 3, .count = 4, .dur_ms = 5, .at_ms = 6, .watched = true }, b;
+	               .episode = 3, .count = 4, .dur_ms = 5, .at_ms = 6, .added = 7, .watched = true }, b;
 	char buf[600];
 	FILE *f = fmemopen(buf, sizeof buf, "w");
 
@@ -78,11 +78,28 @@ static void rows(void)
 	fclose(f);
 	buf[strlen(buf) - 3] = '\0';
 	CHECK(!vp_row_read(buf, &b), "a line cut short");
+	snprintf(buf, sizeof buf, "0\t9\tOld\t\t/t\t1999\t0\t0\t0\t5\t6\t1\t.\n");
+	CHECK(vp_row_read(buf, &b) && b.watched && !b.added && b.year == 1999, "a line from before there was a date");
 	CHECK(vp_iso("2026-12-21T17:04:00.1234567Z") == 1797872640, "date %ld", vp_iso("2026-12-21T17:04:00.1234567Z"));
 	CHECK(vp_iso("") == 0, "no date");
 }
 
 static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0, 0, 0, 0 };
+
+/* A season's listing: no Stream in it. */
+static void listed(void)
+{
+	static vp_media m[VP_MEDIA];
+	bool heavy;
+	int n = vp_plex_media(J("{\"Media\":[{\"width\":1920,\"height\":1080,\"videoCodec\":\"hevc\",\"videoProfile\":\"main 10\",\"videoFrameRate\":\"24p\","
+	                        "\"container\":\"mkv\",\"bitrate\":4000,\"Part\":[{\"key\":\"/p\",\"size\":7000000000}]}]}"), m, VP_MEDIA);
+
+	CHECK(n == 1 && m[0].depth == 10 && m[0].fps == 24 && m[0].size == 7000000000LL, "%d: %d bits, %g fps", n, m[0].depth, m[0].fps);
+	CHECK(vp_original(m, n, &CAPS, &heavy) == 0 && heavy, "over the limits");
+	n = vp_plex_media(J("{\"Media\":[{\"width\":1280,\"height\":720,\"videoCodec\":\"h264\",\"videoProfile\":\"high\",\"videoFrameRate\":\"PAL\","
+	                    "\"container\":\"mkv\",\"bitrate\":3000,\"Part\":[{\"key\":\"/p\",\"size\":5}]}]}"), m, VP_MEDIA);
+	CHECK(vp_original(m, n, &CAPS, &heavy) == 0 && !heavy && m[0].depth == 8, "within them");
+}
 
 static void media(void)
 {
@@ -254,6 +271,7 @@ int main(void)
 	jf_items();
 	rows();
 	media();
+	listed();
 	decision();
 	original();
 	hls();

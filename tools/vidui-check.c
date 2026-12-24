@@ -53,11 +53,27 @@ static void items(void)
 	OK(!strcmp(t, "S2 E5 - Halloween"), "%s", t);
 
 	n = vm_item_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Play|Mark Watched|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
-	u.it = &e; u.can_del = false; u.can_dl = u.can_subs = true;
+	OK(!strcmp(labels(r, n), "Play|Mark Watched|Add to Watchlist|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
+	u.listed = true;
 	n = vm_item_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Resume|Play from Start|Play with Subtitles|Mark Watched|Download Original|Download for This Device"),
-	   "server: %s", labels(r, n));
+	OK(!strcmp(r[2].label, "Remove from Watchlist") && id[2] == VMI_WATCHLIST, "on it: %s", labels(r, n));
+	u.listed = false; u.it = &s;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(labels(r, n), "Add to Watchlist") && !strcmp(h, "The Office"), "a show: %s", labels(r, n));
+	vm_row(&e, VL_FAV_SHOWS, t, sizeof t, v, sizeof v);
+	OK(!strcmp(t, "The Office") && !strcmp(v, "S2 E5"), "a favorite episode: %s / %s", t, v);
+	n = vm_under(&e, VL_FAV_SHOWS, un, 3);
+	OK(n == 3 && !strcmp(un[0], "Halloween"), "and its name: %s", un[0]);
+	u.it = &e; u.can_del = false; u.can_dl = u.can_subs = true; u.conv = vm_conv(VCQ_SCREEN, 480);
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(labels(r, n), "Resume|Play from Start|Play with Subtitles|Mark Watched|Download Original|Download Converted") &&
+	   !strcmp(r[5].value, "480p"), "server: %s", labels(r, n));
+	u.narrow = true;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[5].label, "Converted Copy") && id[5] == VMI_DL_CONV, "upright: %s", labels(r, n));
+	u.narrow = false;
+	OK(!strcmp(vm_conv(VCQ_SCREEN, 768), "768p") && !strcmp(vm_conv(VCQ_720, 480), "720p") && !strcmp(vm_conv(VCQ_LOW, 480), "Low Data"),
+	   "the value the Converted Quality row chose");
 	OK(!strcmp(r[0].value, "10:00") && !strcmp(h, "The Office\nS2 E5 - Halloween"), "%s", h);
 	e.dl = 2; u.can_del = true;
 	n = vm_item_build(&u, r, id, 16, &h);
@@ -86,12 +102,37 @@ static void settings(void)
 
 	OK(!strcmp(labels(r, n), "Rescan Folder|Subtitles|Audio|Autoplay Next|Sleep When Paused"), "no servers: %s", labels(r, n));
 	u.servers = true; u.src = VSRC_PLEX; u.slang = "off"; u.alang = "ja";
-	strcpy(u.dl, "1 of 2, 40%");
+	u.queue = 12;
 	n = vm_set_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Source|Refresh|Convert Videos|Converted Quality|Subtitles|Audio|Autoplay Next|Sleep When Paused|Sign In|-|1 of 2, 40%"),
-	   "Plex: %s", labels(r, n));
+	OK(!strcmp(labels(r, n), "Source|Refresh|Download Queue|Convert Videos|Converted Quality|Subtitles|Audio|Autoplay Next|Sleep When Paused|Sign In") &&
+	   !strcmp(r[2].value, "12"), "Plex: %s", labels(r, n));
+	u.queue = 0;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(id[2] == VMS_QUEUE && !strcmp(r[2].value, "0"), "the last came while the menu is up: the rows below stay: %s", labels(r, n));
+	u.queued = false;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strstr(labels(r, n), "Queue"), "nothing on its way: no row");
 	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "When Needed") && !strcmp(r[3].value, "Match Screen") &&
 	   !strcmp(r[4].value, "Off") && !strcmp(r[5].value, "Japanese"), "%s %s", r[4].value, r[5].value);
+	u.sorts = true;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strncmp(labels(r, n), "Source|Sort By|Refresh|", 23) && !strcmp(r[1].value, "Name"), "films or shows: %s", labels(r, n));
+	u.sort = VSO_ADDED;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[1].value, "Recently Added") && !strcmp(vm_sort(VSO_YEAR), "Year"), "%s", r[1].value);
+	u.sorts = false;
+	{
+		static const struct { int f, s; const char *want; } C[] = {
+			{ 12, 3, "12 movies, 3 shows" }, { 1, 1, "1 movie, 1 show" }, { 5, 0, "5 movies" }, { 0, 2, "2 shows" }, { 7, -1, "7 movies" },
+			{ 0, 0, "no movies or shows" }, { -1, -1, "Movies and TV shows" }, { 0, -1, "Movies and TV shows" } };
+
+		for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
+			char l[64];
+
+			vm_shelf(C[i].f, C[i].s, l, sizeof l);
+			OK(!strcmp(l, C[i].want), "the shelf: %s", l);
+		}
+	}
 	u.narrow = true;
 	n = vm_set_build(&u, r, id, 16, &h);
 	OK(!strncmp(labels(r, n), "Source|Refresh|Convert|Quality|", 31), "upright: %s", labels(r, n));
@@ -109,6 +150,85 @@ static void settings(void)
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, "No answer."), "sign in") &&
 	   strstr(vm_empty(VSRC_LOCAL, VL_MOVIES, false, false, ""), "Videos/Movies/") &&
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
+	OK(strstr(vm_empty(VSRC_LOCAL, VL_WATCHLIST, true, false, ""), "Press X") && strstr(vm_empty(VSRC_PLEX, VL_FAV_SHOWS, true, false, ""), "Hold Y"),
+	   "how a mark is made, and how the favorites are left");
+}
+
+static void season(void)
+{
+	vid_item it = { .kind = VK_SEASON, .show = "The Office", .title = "Season 2", .season = 2 };
+	vm_season_ui u = { .it = &it, .conv = "480p", .s = { .n = 12, .todo = 12, .room = 5LL << 30, .orig = 4LL << 30, .conv = 6LL << 30 } };
+	menu_row r[8];
+	vm_season_row id[8];
+	const char *h;
+	char q[160];
+	int n = vm_season_build(&u, r, id, VMN_COUNT + 2, &h);
+
+	OK(!strcmp(labels(r, n), "Download Original|Download Converted") && !strcmp(r[1].value, "480p"), "season: %s", labels(r, n));
+	OK(!strcmp(h, "The Office\nSeason 2, all 12 episodes"), "%s", h);
+	OK(!vm_season_ask(&u.s, true, q, sizeof q), "nothing to ask: %s", q);
+	OK(vm_season_ask(&u.s, false, q, sizeof q) && !strncmp(q, "May need 6.0 GB, and 5.0 GB is free.", 36), "%s", q);
+	u.s.heavy = 3;
+	OK(vm_season_ask(&u.s, true, q, sizeof q) && !strncmp(q, "3 episodes are more", 19), "%s", q);
+	u.s.orig = 14LL << 30;
+	OK(vm_season_ask(&u.s, true, q, sizeof q) && !strcmp(q, "Needs 14 GB, and 5.0 GB is free. 3 may also stutter here."), "one question: %s", q);
+	u.s.room = -1; u.s.heavy = 0;
+	OK(!vm_season_ask(&u.s, true, q, sizeof q), "free space not known: %s", q);
+	u.s.todo = 7; u.s.here = 2; u.s.going = 3;
+	n = vm_season_build(&u, r, id, VMN_COUNT + 2, &h);
+	OK(!strcmp(labels(r, n), "Download Original|Download Converted|Cancel Download|-|2 on the card, 3 on the way") && id[2] == VMN_CANCEL,
+	   "partly: %s", labels(r, n));
+	OK(strstr(h, "Season 2, 7 more episodes"), "%s", h);
+	u.s.todo = u.s.here = 0; u.s.going = 12;
+	n = vm_season_build(&u, r, id, VMN_COUNT + 2, &h);
+	OK(!strcmp(labels(r, n), "Cancel Download|-|12 on the way"), "all of it: %s", labels(r, n));
+}
+
+static void queue(void)
+{
+	static vm_queue_ui u;
+	static vid_item q[VMQ_MAX];
+	menu_row r[VMQ_MAX + 8];
+	const char *h;
+	int n;
+
+	OK(vm_queue_build(&u, r, VMQ_MAX + 8, &h) == 0, "empty: it closes");
+	q[0] = (vid_item){ .kind = VK_EPISODE, .id = "1", .show = "The Office", .title = "Halloween", .season = 2, .episode = 5 };
+	q[1] = (vid_item){ .kind = VK_MOVIE, .id = "2", .title = "The Matrix" };
+	q[2] = (vid_item){ .kind = VK_EPISODE, .id = "3", .show = "The Office", .title = "The Fight", .season = 2, .episode = 6 };
+	vm_queue_take(&u, q, 3);
+	u.pct = 40;
+	strcpy(u.foot, "1 of 3, 40%");
+	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(!strcmp(labels(r, n), "The Office|The Matrix|The Office|-|1 of 3, 40%|X: cancel this download"), "queue: %s", labels(r, n));
+	OK(!strcmp(r[0].value, "S2 E5, 40%") && !r[1].value && !strcmp(r[2].value, "S2 E6"), "%s", r[0].value);
+	u.pct = -1;
+	vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(!strcmp(r[0].value, "S2 E5, waiting"), "%s", r[0].value);
+
+	/* The first ends under the cursor: its row is still its own. */
+	vm_queue_take(&u, q + 1, 2);
+	OK(u.rows == 3 && !strcmp(u.it[0].id, "1") && u.over[0] && !u.over[1] && !u.over[2], "no row moves up");
+	u.over[0] = "done";
+	u.pct = 7;
+	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(!strcmp(r[0].value, "S2 E5, done") && r[0].live && !strcmp(r[1].value, "7%") && n == 6, "%s, %s", r[0].value, r[1].value);
+	u.over[1] = "cancelled";
+	vm_queue_take(&u, q + 2, 1);
+	OK(u.rows == 3 && !strcmp(u.over[0], "done") && !strcmp(u.over[1], "cancelled") && u.now == 2, "what is said of them stays");
+	vm_queue_take(&u, q, 0);
+	OK(vm_queue_build(&u, r, VMQ_MAX + 8, &h) == 0, "nothing to come: it closes");
+
+	u.rows = 0;
+	for (int i = 0; i < VMQ_MAX; i++) { q[i] = q[2]; snprintf(q[i].id, sizeof q[i].id, "%d", i); }
+	vm_queue_take(&u, q, VMQ_MAX + 12);
+	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(n == VMQ_MAX + 4 && !strcmp(r[VMQ_MAX + 1].label, "and 12 more"), "a long one: %d rows", n);
+	memmove(q, q + 1, sizeof *q * (VMQ_MAX - 1));
+	strcpy(q[VMQ_MAX - 1].id, "next");
+	vm_queue_take(&u, q, VMQ_MAX + 11);
+	n = vm_queue_build(&u, r, VMQ_MAX + 8, &h);
+	OK(n == VMQ_MAX + 4 && !strcmp(r[VMQ_MAX + 1].label, "and 12 more"), "one of it ended, 12 are still not shown: %s", r[VMQ_MAX + 1].label);
 }
 
 int plat_panel_w = 1024, plat_panel_h = 768;
@@ -183,6 +303,8 @@ int main(void)
 {
 	items();
 	settings();
+	queue();
+	season();
 	caps();
 	files();
 	if (fails) { printf("vidui-check: %d of %d FAILED\n", fails, runs); return 1; }

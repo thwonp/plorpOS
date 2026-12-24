@@ -89,11 +89,12 @@ static int whole(bool shows, char *out, size_t n)
 	return code;
 }
 
-static int page(vid_list_kind k, const char *parent, int start, int n, vid_item **rows, int *made, int *got, int *total)
+static int page(vid_list_kind k, const char *parent, vid_sort by, int start, int n, vid_item **rows, int *made, int *got, int *total)
 {
 	/* Which listing, kept from a list's first page to its last: by the thread
 	 * reading it, as two lists can be on their way at once. */
 	static _Thread_local char from[80];
+	static const char *const BY[VSO_COUNT] = { "titleSort", "year:desc,titleSort", "addedAt:desc,titleSort" };
 	char path[500], what[140];
 	int code;
 
@@ -101,13 +102,24 @@ static int page(vid_list_kind k, const char *parent, int start, int n, vid_item 
 	case VL_MOVIES: case VL_SHOWS:
 		if (!start && (code = whole(k == VL_SHOWS, from, sizeof from)) != 200) return code;
 		if (!from[0]) return 200;                  /* no such library: an empty list */
-		snprintf(what, sizeof what, "%s?type=%d&sort=titleSort&", from, k == VL_MOVIES ? 1 : 2);
+		snprintf(what, sizeof what, "%s?type=%d&sort=%s&", from, k == VL_MOVIES ? 1 : 2, BY[by]);
 		break;
 	case VL_CONTINUE: snprintf(what, sizeof what, "/hubs/home/continueWatching?"); break;
 	default:          snprintf(what, sizeof what, "/library/metadata/%ld/children?", key(parent)); break;
 	}
 	snprintf(path, sizeof path, "%s" SLIM "&X-Plex-Container-Start=%d&X-Plex-Container-Size=%d", what, start, n);
 	return listing(path, k == VL_CONTINUE, rows, made, got, total);
+}
+
+static int items(const vid_item *want, int n, vid_item **rows, int *made)
+{
+	char path[2000];
+	int i, got = 0, total = 0;
+	size_t o = (size_t)snprintf(path, sizeof path, "/library/metadata/");
+
+	for (i = 0; i < n && o < 1500; i++) o += (size_t)snprintf(path + o, sizeof path - o, "%s%ld", i ? "," : "", key(want[i].id));
+	snprintf(path + o, sizeof path - o, "?" SLIM);
+	return listing(path, true, rows, made, &got, &total);
 }
 
 /* /library/metadata/<id>, its one element. */
@@ -139,6 +151,25 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 			if (js_member(e, "grandparentThumb", &v)) js_str(v, show, sn);
 			*nm = vp_plex_media(e, m, max);
 		}
+	}
+	free(b);
+	return code;
+}
+
+/* With Media, unlike a listing for the screen: its sizes are why this is asked. */
+static int season(const char *id, vsrv_each_fn each, void *arg)
+{
+	char path[200], *b;
+	size_t len;
+	jsv mc, md;
+	int code;
+
+	snprintf(path, sizeof path, "/library/metadata/%ld/children?excludeElements=Genre,Country,Director,Writer,Role,Image,"
+	         "UltraBlurColors&excludeFields=summary,tagline", key(id));
+	code = plex_call(path, &b, &len, 40);
+	if (code == 200) {
+		if (!b || !container(b, len, &mc)) code = -1;
+		else if (js_member(mc, "Metadata", &md)) vsrv_each(md, vp_plex_item, vp_plex_media, each, arg);
 	}
 	free(b);
 	return code;
@@ -377,9 +408,9 @@ static bool poster_cb(const char *thumb, const char *base) { return vsrv_poster_
 
 static const vsrv_ops OPS = {
 	.name = "Plex", .tag = "plex", .dir = "plex", .muse = plex_src, .ready = plex_has_server, .identity = plex_identity,
-	.poster_cb = poster_cb, .page = page, .item = item, .poster = poster, .direct = direct, .file = file, .slow = slow,
+	.poster_cb = poster_cb, .page = page, .items = items, .item = item, .poster = poster, .direct = direct, .file = file, .slow = slow,
 	.choose = choose, .open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr, .no_answer = plex_no_answer, .downloads = downloads,
-	.report = report, .watched = watched, .late = late, .next = next,
+	.report = report, .watched = watched, .late = late, .next = next, .season = season,
 };
 
 VSRV_SRC(V, "Plex");

@@ -178,6 +178,5 @@ else is left alone.
 
 ### Charging slowed to a trickle after I used a DAC
 
-The image has the fix. On an older oakMOSS (the zip route), plugging a DAC in or
-out with a charger connected can do this. Re-plug the charger
-([guide](guide.md#usb-dac)).
+It should recover by itself within 40 s. Before plorpOS 2.0.3, on an older
+oakMOSS (the zip route), it did not: update, or re-plug the charger.
