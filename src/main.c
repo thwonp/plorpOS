@@ -60,6 +60,7 @@
 #include "textwrap.h"
 #include "playlist.h"
 #include "touch.h"
+#include "edge.h"
 #include "ss.h"
 #include "ssrun.h"
 #include "sys_menu.h"
@@ -4202,6 +4203,9 @@ static int  g_sc_select = SC_MUSE;
 /* Menu Hold (plorpos-bn9.13): what MENU held - a swipe up on the Rotate -
  * opens, db "shortcut.hold". */
 static int  g_sc_hold = SC_SWITCHER;
+#if defined(PLATFORM_RGDS)
+static bool g_right_videos = true;      /* Right Swipe (plorpos-b94k.40) */
+#endif
 
 /* Volume Limiter (plorpos-bn9.9): db keys by aout_dest; the speaker has none. */
 static const char *const VLIM_KEY[AOUT_USB + 1] =
@@ -9489,6 +9493,9 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		for (int d = AOUT_SPK; d <= AOUT_USB; d++) u.vlim[d] = aout_limit_pct((aout_dest)d);
 		u.sc_select = g_sc_select;
 		u.sc_hold = g_sc_hold;
+#if defined(PLATFORM_RGDS)
+		u.right_videos = g_right_videos;
+#endif
 		u.ab_swap = ab_swapped();
 
 		/* The connected headset's name.
@@ -15991,6 +15998,13 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		shortcut_told();
 		return MENU_STAY;
 	}
+#if defined(PLATFORM_RGDS)
+	if (sel == ST_RIGHT && (d || key == IN_ACCEPT)) {
+		g_right_videos = !g_right_videos;
+		db_set_int(db_dev(), "swipe.right", g_right_videos);
+		return MENU_STAY;
+	}
+#endif
 	/* Swap A and B in Menus (plorpos-ip8t): from the next press (abswap.h). */
 	if (sel == ST_ABSWAP && (d || key == IN_ACCEPT)) {
 		ab_swap_set(!ab_swapped());
@@ -29651,6 +29665,8 @@ static void muse_panel_tick(bool fresh, bool busy, bool slide)
 static void muse_on_secondary(app *a, void (*tick)(void));
 
 static void switcher_on_secondary(app *a, void (*tick)(void));
+static void vid_on_secondary(app *a, void (*tick)(void));
+static void details_tick(app *a);
 static void qs_on_secondary(app *a, void (*tick)(void));
 static void qs_rest_draw(app *a);
 static void qs_disc_take(void);
@@ -29661,12 +29677,30 @@ static bool g_details_stale;
 static void details_redraw(void) { g_details_stale = true; }
 
 /* An edge swipe on the secondary (plorpos-rgds.33.4): down from the top turns
- * Muse+ on or off there, up from the bottom opens the recent games there.
- * Returns the swipe, done: +1, -1 or 0. */
+ * Muse+ on or off there, up from the bottom opens the recent games there, in
+ * from the right Video's screens (plorpos-b94k.40). Returns the swipe, done:
+ * edge.h's, 0 none. With a video on there, which hides what rests under it, down
+ * opens Muse+ itself over it, and the same swipe again puts it away. */
 static int sec_edge(app *a, void (*tick)(void))
 {
 	int e = plat_bottom_edge();
 
+	/* Not beside Video itself on the primary: its lists are one set. */
+	plat_bottom_right(g_right_videos && a && !a->in_video);
+	if (e == EDGE_RIGHT) {
+		if (!g_right_videos || !a || a->in_video) return 0;
+		vid_on_secondary(a, tick);
+		return e;
+	}
+	if (e == EDGE_TOP && a && vpb_is() == VPB_ON) {
+		int then;
+
+		g_dual_muse = true;
+		muse_on_secondary(a, tick);
+		if ((then = plat_bottom_edge()) == EDGE_TOP) { g_dual_muse = false; sec_place_drop(); }
+		else if (then) plat_bottom_edge_give(then);
+		return e;
+	}
 	if (e > 0) {
 		g_dual_muse = !g_dual_muse;
 		sec_place_drop();
@@ -29747,7 +29781,7 @@ static void muse_queue_tick(void)
 	gl_geom g;
 	SDL_Renderer *r;
 
-	if (!a || !mn || !g_dual_muse || g_muse_sec) return;
+	if (!a || !mn || !g_dual_muse || g_muse_sec || g_sec_busy) return;
 	plat_bottom_queue(true);
 	g_panel_fresh = true;                 /* the resting page, after Muse */
 	if (now - last > 500) shown[0] = '\0', dragged = false;  /* Muse just opened */
@@ -29851,6 +29885,7 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	 * keeps its map for the finger that comes back (.18.3.8). */
 	ui_hit_set(1);
 	plat_bottom_session(true, tick != NULL);
+	plat_bottom_over(true);
 	if (tick) {
 		/* Beside a game the GPU is the game's: lines too long rest rather
 		 * than slide, and Muse draws only when something changes. The
@@ -29892,6 +29927,7 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	/* Last: it hands the primary the finger (or the button) that ended the
 	 * session, so no flush after it. */
 	plat_bottom_session(false, tick != NULL);
+	plat_bottom_over(false);
 	fprintf(stderr, "muse: back from the secondary\n");
 }
 
@@ -29905,7 +29941,10 @@ static void sec_session_poll(void)
 	 * screens off (or slept) mid-play. Diatom keeps the game's own. */
 	if (g_rgds_app) g_rgds_app->idle.since_ms = plat_now_ms();
 	sec_tick_run();
-	if (g_sec_tick != on_game_tick) return;
+	if (g_sec_tick != on_game_tick) {
+		if (plat_run_gone()) plat_bottom_end_session();    /* the port ended */
+		return;
+	}
 	plat_resident_levels();            /* a level set in the game: its bar here (rgds.28) */
 	qs_disc_take();                    /* and a disc answer (rgds.33.5) */
 	if (plat_resident_ending()) plat_bottom_end_session();
@@ -29930,6 +29969,7 @@ static bool sec_begin(app *a, void (*tick)(void), sec_sess *ss)
 	ui_hit_set(1);
 	plat_bottom_close_key(IN_MENU);   /* not SELECT: in these screens that is Muse */
 	plat_bottom_session(true, tick != NULL);
+	plat_bottom_over(true);
 	g_sec_busy = true;
 	/* Beside a game its tick runs from every screen's poll while this is up
 	 * - the menus, Achievements, the slots - not only from Muse's. */
@@ -29956,8 +29996,9 @@ static void sec_end(app *a, void (*tick)(void), sec_sess *ss)
 	ui_redraw_now();
 	memset(&a->in, 0, sizeof a->in);
 	plat_bottom_session(false, tick != NULL);
+	plat_bottom_over(false);
 	/* The swipe that closed it is not one to open it again. */
-	if (plat_bottom_edge() > 0) g_dual_muse = !g_dual_muse, sec_place_drop();
+	if (plat_bottom_edge() == EDGE_TOP) g_dual_muse = !g_dual_muse, sec_place_drop();
 }
 
 /* The recent games there (plorpos-rgds.33.4). A pick launches from the
@@ -29985,6 +30026,32 @@ static void switcher_on_secondary(app *a, void (*tick)(void))
 		snprintf(g_switch_file, sizeof g_switch_file, "%s", file);
 		plat_resident_line("STOP");
 	} else if (picked) switcher_launch(a, &pk);
+}
+
+/* Video's screens there (plorpos-b94k.40), beside a Diatom game or a port too,
+ * which plays on. A title picked in them plays there, never on the primary
+ * (vid2_pick). Whatever asks for another game or for the shelf in there ends
+ * this and no more: nothing after vid_screen acts on it. */
+static void vid_on_secondary(app *a, void (*tick)(void))
+{
+	void (*was_under)(app *a, void *ctx) = g_shelf_under;
+	void *was_ctx = g_shelf_under_ctx;
+	sec_sess ss;
+
+	if (!sec_begin(a, tick, &ss)) return;
+	fprintf(stderr, "video: lists on the secondary%s\n", tick ? " beside a game" : "");
+	g_vid_sec = true;
+	g_vid_sec_over = false;
+	g_shelf_under = vid_draw;
+	g_shelf_under_ctx = NULL;
+	vid_screen(a);
+	g_shelf_under = was_under;
+	g_shelf_under_ctx = was_ctx;
+	vid_textures_forget();
+	g_vid_sec = false;
+	sec_end(a, tick, &ss);
+	/* A port's Details are drawn once, on the shelf: over the lists now. */
+	if (tick && tick != on_game_tick && !g_dual_muse) details_tick(a);
 }
 
 /* Quick Settings (plorpos-rgds.33.3): the in-game menu's rows on the
@@ -30204,7 +30271,11 @@ static void details_tick(app *a)
 	}
 	g_qs_dirty = true;                   /* the shelf has the panel */
 	g_qs_disc_for[0] = '\0';             /* the next game's discs asked anew */
-	if (sec_edge(a, NULL) < 0) return;   /* the switcher had the panel, may have launched */
+	{
+		int e = sec_edge(a, NULL);
+
+		if (e < 0 || e == EDGE_RIGHT) return;   /* the switcher, which may have launched, or Videos had the panel */
+	}
 	if (g_details_stale) { g_details_stale = false; on = false; }
 	if (epoch != plat_bottom_epoch() || !on || was_muse != g_dual_muse || face_seen != g_face_gen) {
 		epoch = plat_bottom_epoch();
@@ -30782,6 +30853,9 @@ int main(int argc, char *argv[])
 		g_sc_hold = db_get_int(db_dev(), "shortcut.hold", SC_SWITCHER);
 		if (g_sc_hold < 0 || g_sc_hold >= SC_COUNT) g_sc_hold = SC_SWITCHER;
 		plat_menu_hold(g_sc_hold != SC_OFF);      /* plorpos-bn9.21 */
+#if defined(PLATFORM_RGDS)
+		g_right_videos = db_get_int(db_dev(), "swipe.right", 1) != 0;
+#endif
 		ab_swap_set(db_get_int(db_dev(), "menu.abswap", 0) != 0);
 		shortcut_told();
 

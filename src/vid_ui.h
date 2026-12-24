@@ -942,6 +942,9 @@ static bool vid_leaving(const app *a)
 	 * (SW_GO_GAME on) are taken where it was paused, or are over. */
 	go = go || (g_sw_go && g_sw_go < SW_GO_GAME);
 #endif
+#if defined(PLATFORM_RGDS)
+	go = go || (g_vid_sec && (g_vid_sec_over || plat_bottom_ended()));
+#endif
 	return go;
 }
 
@@ -961,6 +964,9 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 	void (*const under)(app *a, void *ctx) = g_shelf_under;
 	int has = -1;
 
+#if defined(PLATFORM_RGDS)
+	if (g_vid_sec) { vid2_pick(a, first, start_ms, sub); return; }
+#endif
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
 	if (access(elf, X_OK) != 0) { vid_say(a, NO_PLAYER); return; }
 	if (first->heavy && !vid_heavy_ok(a, "Play Anyway")) return;
@@ -1048,7 +1054,13 @@ static void vid_play_subs(app *a, const vid_item *it)
 	memset(&p, 0, sizeof p);
 	if (r < 0) vid_say(a, s->why()[0] ? s->why() : "The video could not be opened");
 	if (r <= 0) return;
-	if (n <= 0) { vid_say(a, "Nothing to choose here. The player's menu has the subtitles in the file."); return; }
+	if (n <= 0) {
+#if defined(PLATFORM_RGDS)
+		if (g_vid_sec) { vid_say(a, "Nothing to choose here."); return; }    /* no menu in the player there */
+#endif
+		vid_say(a, "Nothing to choose here. The player's menu has the subtitles in the file.");
+		return;
+	}
 	for (int i = 0; i < n; i++) {        /* "Off" is the first of them */
 		labels[i] = t[i].label;
 		if (t[i].on) at = i;
@@ -1111,7 +1123,7 @@ static void vid_item_menu(app *a, const vid_item *row)
 	c.u.can_subs = s->subs != NULL;
 	c.u.can_dl = s->dl_add != NULL;
 #if defined(PLATFORM_RGDS)
-	c.u.second = vpb_has(s, &it) ? VM2_STOP : VM2_PLAY;
+	c.u.second = vpb_has(s, &it) ? VM2_STOP : g_vid_sec ? VM2_NONE : VM2_PLAY;   /* there Play is that */
 #endif
 	c.u.why = it.dl < 0 && s->dl_why ? s->dl_why(&it) : NULL;
 	c.u.can_del = s->del && (V.src == VSRC_LOCAL || it.dl == 1 || it.dl < 0);
@@ -1124,7 +1136,8 @@ static void vid_item_menu(app *a, const vid_item *row)
 	case VMI_SUBS:      vid_play_subs(a, &it); break;
 #if defined(PLATFORM_RGDS)
 	case VMI_SECOND:                     /* the same one again: stopped, if it is still on */
-		if (c.u.second == VM2_PLAY) vid2_play(a, &it);
+		if (c.u.second == VM2_PLAY && vid2_play(a, &it, it.at_ms, NULL))
+			muse_toast("Starting on the second screen");      /* a server takes seconds */
 		else if (vpb_has(s, &it)) vid2_stop();
 		break;
 #endif
@@ -1231,6 +1244,9 @@ static void vid_screen(app *a)
 		vid_poll();
 		n = V.n;
 		gl_poll(a, &gs, true);
+#if defined(PLATFORM_RGDS)
+		if (g_vid_sec && vid_leaving(a)) break;  /* its end is a MENU too, and not for the menu */
+#endif
 		if (in->quit_requested) { a->running = false; break; }
 		if (power_check(a) == PWR_POWEROFF) { power_off(a); break; }
 		vol_keys(in);

@@ -14,6 +14,7 @@
 #include "ui.h"
 #include "touch.h"
 #include "fingers.h"
+#include "edge.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -455,41 +456,53 @@ void plat_bottom_close_key(in_button b) { b_close_key = b; }
 static void (*b_poll_fn)(void);
 void plat_bottom_poll_hook(void (*fn)(void)) { b_poll_fn = fn; }
 void plat_bottom_end_session(void) { if (b_session) b_primary_tap = true; }
+static bool b_ended;                      /* the session's end was pressed */
+bool plat_bottom_ended(void) { return b_ended; }
 
 /* Edge swipes on the secondary (plorpos-rgds.33.4), whatever it shows: down
  * from its top edge is Muse+ on or off, up from its bottom edge the recent
  * games. A finger landing in either band is the swipe's - not the page's,
- * nor Muse's - and it fires once it has come far enough in. */
-#define EDGE_BAND_PX GESTURE_BAND_PX   /* as the primary's: the footers' hints stay tappable */
-#define EDGE_IN_PX   60
-static int e_dir;          /* the finger down started in a band: +1 top, -1 bottom */
-static bool e_fired;
-static float e_y0;
+ * nor Muse's - and it fires once it has come far enough in (edge.h). In from
+ * the right (plorpos-b94k.40) only where the launcher asks for it, and never in
+ * a session: there a swipe from either side is Back (touch.c). */
+_Static_assert(EDGE_BAND_PX == GESTURE_BAND_PX, "edge.h and platform.h disagree");
+#define EDGE_FRESH_MS 500
+static edge_finger e_f;
 static int b_edge;         /* fired, for plat_bottom_edge */
+static bool b_right;       /* the right edge is one too */
+static bool b_edge_brief;  /* not kept for whoever asks much later */
+static Uint32 b_edge_at;
+
+void plat_bottom_right(bool on) { b_right = on; }
+
+void plat_bottom_edge_give(int e)
+{
+	if (b_session) return;
+	b_edge = e;
+	b_edge_brief = true;
+	b_edge_at = SDL_GetTicks();
+}
 
 static bool edge_watch(const SDL_Event *e)
 {
-	float y = e->tfinger.y * bh;
+	float x = e->tfinger.x * bw, y = e->tfinger.y * bh;
+	int from;
 
-	if (e->type == SDL_FINGERDOWN) {
-		e_dir = y < EDGE_BAND_PX ? 1 : y > bh - EDGE_BAND_PX ? -1 : 0;
-		e_y0 = y;
-		e_fired = false;
-		return e_dir != 0;
-	}
-	if (!e_dir) return false;
-	if (!e_fired && (y - e_y0) * e_dir >= EDGE_IN_PX) {
-		e_fired = true;
-		b_edge = e_dir;
+	if (e->type == SDL_FINGERDOWN) return edge_down(&e_f, x, y, bw, bh, b_right && !b_session && !b_queue);
+	if (!e_f.from) return false;
+	if ((from = edge_moved(&e_f, x, y)) == EDGE_RIGHT) plat_bottom_edge_give(from);
+	else if (from) {
+		b_edge = from;
+		b_edge_brief = false;
 		if (b_session) b_primary_tap = true;   /* ends Muse or the switcher there */
 	}
-	if (e->type == SDL_FINGERUP) e_dir = 0;
+	if (e->type == SDL_FINGERUP) e_f.from = EDGE_NONE;
 	return true;
 }
 
 int plat_bottom_edge(void)
 {
-	int d = b_edge;
+	int d = b_edge_brief && SDL_GetTicks() - b_edge_at > EDGE_FRESH_MS ? 0 : b_edge;
 
 	b_edge = 0;
 	return d;
@@ -589,6 +602,7 @@ bool plat_bottom_want(void)
 void plat_bottom_session(bool on, bool game)
 {
 	b_session = on;
+	b_ended = false;
 	b_game = on && game;
 	if (on) b_snap_state = 0, b_snap_want = false;
 	b_session_t0 = on ? SDL_GetTicks() : 0;
@@ -725,6 +739,16 @@ void rgds_beside_rules(void)
 	if (now[0] && (f = fopen(BESIDE_MARK, "we"))) { fputs(now, f); fclose(f); }
 }
 
+static bool b_over;                       /* ours lies over it for now: plat_bottom_over */
+
+static void bottom_full(void)
+{
+	char c[200];
+
+	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\" workspace=\"^plorpos-secondary$\"] fullscreen enable", (int)getpid());
+	sway_cmd(c);
+}
+
 bool rgds_beside_place(void)
 {
 	pid_t pid = plat_beside_pid();
@@ -732,18 +756,27 @@ bool rgds_beside_place(void)
 
 	if (pid <= 0) return false;
 	if (!b_shown) sec_ws_show();           /* nothing of ours has put it up */
-	snprintf(c, sizeof c, "[pid=%d " BESIDE_TITLE "] move container to workspace plorpos-secondary, fullscreen enable", (int)pid);
-	return sway_cmd(c);
+	snprintf(c, sizeof c, "[pid=%d " BESIDE_TITLE "] move container to workspace plorpos-secondary%s", (int)pid,
+	         b_over ? "" : ", fullscreen enable");
+	if (!sway_cmd(c)) return false;
+	if (b_over) bottom_full();
+	return true;
 }
 
 /* Ours is there again as it was, and the focus where the next game opens. */
 void rgds_beside_gone(void)
 {
-	char c[200];
-
-	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\" workspace=\"^plorpos-secondary$\"] fullscreen enable", (int)getpid());
-	sway_cmd(c);
+	bottom_full();
 	plat_beside_refocus();
+}
+
+void plat_bottom_over(bool on)
+{
+	b_over = on;
+	if (plat_beside_pid() <= 0) return;
+	if (on) { bottom_full(); return; }
+	rgds_beside_place();                   /* not mapped yet: plat_beside_poll goes on trying */
+	plat_beside_refocus();                 /* a finger was on ours */
 }
 
 void plat_beside_refocus(void) { sway_cmd("workspace 1"); }
@@ -1867,7 +1900,7 @@ void plat_input_poll(in_state *st)
 	menu_filter(st);
 #ifdef PLATFORM_RGDS
 	/* After the filter, which takes a MENU on its press away. */
-	if (end) st->pressed[b_close_key] = true;
+	if (end) st->pressed[b_close_key] = b_ended = true;
 #endif
 	plat_sink_follow(false);
 }
