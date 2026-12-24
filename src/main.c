@@ -4931,7 +4931,7 @@ static double muse_scrub_target(const mu_now *mn, double lead)
  * when it lifts; till the seek has landed it stays shown. `rec`: this np_draw
  * is the screen a finger drives, not a page at rest or behind a menu. */
 static struct { SDL_Rect r; int x, w; bool rec, on; double at; Uint32 until; } g_npbar;
-enum { NP_HIT_BAR = 100, NP_HIT_PREV, NP_HIT_NEXT };   /* past the buttons' ids */
+enum { NP_HIT_BAR = 100 };   /* past the buttons' ids */
 #endif
 
 /* Where Now Playing says it is: what plays, or where a scrub has it. */
@@ -18787,14 +18787,12 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 	}
 
 #ifdef UI_VSCROLL
-	/* By touch: the cover is play or pause, its left edge and what is left of
-	 * it the track before, the right the next; the bar is where in the track.
-	 * The last one recorded lies on top. */
+	/* By touch: the middle of the cover is play or pause, the bar is where in
+	 * the track. The sides do nothing: as previous and next they were hit by
+	 * accident (owner). */
 	if (g_npbar.rec) {
 		int q = cov.w / 4;
 
-		ui_hit_id(&(SDL_Rect){ 0, cov.y, cov.x + q, cov.h }, NP_HIT_PREV);
-		ui_hit_id(&(SDL_Rect){ cov.x + cov.w - q, cov.y, TORTOS_SCREEN_W - cov.x - cov.w + q, cov.h }, NP_HIT_NEXT);
 		ui_hit_id(&(SDL_Rect){ cov.x + q, cov.y, cov.w - 2 * q, cov.h }, IN_ACCEPT);
 		g_npbar.r = (SDL_Rect){ cx - 16, bar - 32, cw + 32, UI_BAR_H + 48 + ui_font_line(UI_F_META) };
 		g_npbar.x = cx;
@@ -19927,8 +19925,8 @@ static bool np_touch(in_state *in, const mu_now *mn)
 	if (mn->len <= 0) g_npbar.on = tap = false;
 	if (id >= 0 && id < IN_COUNT) in->pressed[id] = true;
 	for (b = 0; b < IN_COUNT && !in->pressed[b]; b++) { }
-	/* A button or a track change may move the place: it counts from now. */
-	if (b < IN_COUNT || id == NP_HIT_PREV || id == NP_HIT_NEXT) g_npbar.until = SDL_GetTicks();
+	/* A button may move the place: it counts from now. */
+	if (b < IN_COUNT) g_npbar.until = SDL_GetTicks();
 	if (g_npbar.on || tap) {
 		double k = g_npbar.w > 0 ? (double)(x - g_npbar.x) / g_npbar.w : 0;
 
@@ -19937,8 +19935,7 @@ static bool np_touch(in_state *in, const mu_now *mn)
 			g_npbar.on = false;
 			if (st == 0) { musec_seek_by(g_npbar.at - mn->at); g_npbar.until = SDL_GetTicks() + 1500; }
 		}
-	} else if (id == NP_HIT_PREV) musec_prev();
-	else if (id == NP_HIT_NEXT) musec_next();
+	}
 	return was || g_npbar.on || tap;
 }
 #endif

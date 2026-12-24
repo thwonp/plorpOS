@@ -716,8 +716,7 @@ and the Source.
 
 On a touch screen:
 
-- Tap the middle of the cover: pause / play. Its left edge and the space left
-  of it: previous. Its right edge and the space right of it: next.
+- Tap the middle of the cover: pause / play.
 - Tap or drag the time bar to seek. It jumps there when you let go.
 - Tap the pause, mode or **More** label at the bottom. Holding a finger still
   changes the mode too, and a two-finger tap opens **More**.
