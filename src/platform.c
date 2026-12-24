@@ -1415,7 +1415,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			term_at = 0;
 		}
 	}
-	if (dark) plat_screen(true);
+	if (dark) { plat_screen(true); plat_beside_freeze(false); }   /* it died in the dark: a video beside it is still there */
 	kill(-pid, SIGKILL);   /* anything of it the script left behind */
 #else
 	(void)on_menu; (void)on_tick; (void)ctx;
