@@ -56,6 +56,12 @@ static bool plat_beside_start(char *const argv[], const char *const *env, const 
 static void plat_bottom_edge_give(int e) { (void)e; }
 static bool plat_bottom_ended(void) { return g_closed; }
 static void muse_toast(const char *m) { (void)m; }
+typedef struct SDL_Renderer SDL_Renderer;
+#define VIDEO_ACCENT 0u
+static float plat_scale(void) { return 1; }
+static void SDL_RenderSetScale(SDL_Renderer *r, float x, float y) { (void)r; (void)x; (void)y; }
+static void toast_draw_r(SDL_Renderer *r, const char *m, unsigned accent) { (void)r; (void)m; (void)accent; }
+static void plat_bottom_note(void (*fn)(SDL_Renderer *r), unsigned ms) { (void)fn; (void)ms; }
 static void ui_redraw_now(void) { }
 static void vid_tick_all(void) { }
 static void vid_settings_load(void) { }

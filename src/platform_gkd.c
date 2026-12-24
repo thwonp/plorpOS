@@ -183,6 +183,7 @@ static bool b_move;             /* Primary Bottom: the secondary over to DSI-2 o
 static int move_tries;
 static bool bottom_over(void);
 static void osd2_draw(void);
+static void note_draw(void);
 #endif
 static void resident_place(bool on_screen);
 static bool helper(char *const argv[]);
@@ -213,6 +214,7 @@ void plat_present(SDL_Renderer *r)
 		SDL_RenderSetScale(r, 1.0f, 1.0f);
 		if (b_snap_state == 1) { snap_read(r); b_snap_state = 2; }
 		osd2_draw();
+		note_draw();
 		SDL_RenderSetScale(r, sx, sy);
 	}
 #endif
@@ -648,6 +650,7 @@ void plat_bottom_end(void)
 {
 	if (!bren || !b_shown) return;
 	osd2_draw();
+	note_draw();
 	SDL_RenderPresent(bren);
 }
 
@@ -2129,9 +2132,32 @@ static void osd2_draw(void)
 	SDL_RenderFillRect(bren, &(SDL_Rect){ 0, pad, bw * osd2_val / BRIGHT_MAX, h });
 }
 
-/* One more draw of the secondary once the bar's time is up, to take it off. */
+/* The launcher's word on the secondary, over whatever it shows (plat_bottom_note). */
+static void (*note_fn)(SDL_Renderer *r);
+static Uint32 note_until;
+
+void plat_bottom_note(void (*fn)(SDL_Renderer *r), unsigned ms)
+{
+	note_fn = fn;
+	note_until = SDL_GetTicks() + ms;
+	b_epoch++;
+	if (b_session) ui_redraw_now();
+}
+
+static void note_draw(void)
+{
+	if (note_until && bren && (Sint32)(SDL_GetTicks() - note_until) <= 0) note_fn(bren);
+}
+
+/* One more draw of the secondary once the bar's time is up, to take it off;
+ * the note's likewise. */
 static void osd2_tick(void)
 {
+	if (note_until && (Sint32)(SDL_GetTicks() - note_until) > 0) {
+		note_until = 0;
+		b_epoch++;
+		if (b_session) ui_redraw_now();
+	}
 	if (osd2_until && (Sint32)(SDL_GetTicks() - osd2_until) > 0) {
 		osd2_until = 0;
 		b_epoch++;

@@ -62,12 +62,26 @@ static bool vid2_player_over(int *rc)
 }
 
 static void vid2_player_stop(void) { plat_beside_stop(true); }
+/* What became of it is said where it was, on the second screen, over what is
+ * there now: a game or a shelf on the primary shows no such word. */
+static char g_sec_note[200];
+static void sec_note_draw(SDL_Renderer *r)
+{
+	SDL_RenderSetScale(r, plat_scale(), plat_scale());
+	toast_draw_r(r, g_sec_note, VIDEO_ACCENT);
+	SDL_RenderSetScale(r, 1.0f, 1.0f);
+}
+static void sec_note(const char *msg)
+{
+	snprintf(g_sec_note, sizeof g_sec_note, "%s", msg);
+	plat_bottom_note(sec_note_draw, 5000);
+}
 static bool g_vid2_picking;          /* vid2_pick waits, and says it itself */
 static char g_vid2_why[200];
 static void vid2_say(const char *msg)
 {
 	if (g_vid2_picking) snprintf(g_vid2_why, sizeof g_vid2_why, "%s", msg);
-	else muse_toast(msg);
+	else { muse_toast(msg); sec_note(msg); }
 }
 static bool vid2_autonext(void) { return V.autonext; }
 
