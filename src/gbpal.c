@@ -71,3 +71,89 @@ int gbpal_opts(int i, int gambatte, char *preset, size_t pcap, char *colors, siz
 	}
 	return a > 0 && (size_t)a < pcap && b > 0 && (size_t)b < ccap;
 }
+
+/* The values are the ones FCEUmm declares for fceumm_palette. The Flip's build
+ * (libretro-fceumm e0f3086) and the prebuilt core the other ports ship declare
+ * the same ones. The labels are the core's own, shortened to fit the menu. The
+ * core reads the option as the game runs, so a choice shows on Continue. */
+static const struct { const char *label, *value; } NES[NESPAL_COUNT] = {
+	{ "Default",              "default" },
+	{ "ASQ Real",             "asqrealc" },
+	{ "Restored Wii VC",      "restored-wii-vc" },
+	{ "Wii VC",               "wii-vc" },
+	{ "Nintendo RGB",         "rgb" },
+	{ "FBX YUV-V3",           "yuv-v3" },
+	{ "FBX Unsaturated",      "unsaturated-final" },
+	{ "Sony CXA2025AS",       "sony-cxa2025as-us" },
+	{ "PAL",                  "pal" },
+	{ "BMF Final 2",          "bmf-final2" },
+	{ "BMF Final 3",          "bmf-final3" },
+	{ "FBX Smooth",           "smooth-fbx" },
+	{ "FBX Composite Direct", "composite-direct-fbx" },
+	{ "FBX PVM D93",          "pvm-style-d93-fbx" },
+	{ "FBX NTSC Hardware",    "ntsc-hardware-fbx" },
+	{ "FBX NES Classic FS",   "nes-classic-fbx-fs" },
+	{ "NESCAP",               "nescap" },
+	{ "Wavebeam",             "wavebeam" },
+	{ "FBX Digital Prime",    "digital-prime-fbx" },
+	{ "FBX Magnum",           "magnum-fbx" },
+	{ "FBX Smooth V2",        "smooth-v2-fbx" },
+	{ "FBX NES Classic",      "nes-classic-fbx" },
+	{ "Royaltea",             "royaltea" },
+	{ "Mugicha",              "mugicha" },
+};
+
+const char *nespal_label(int i)
+{
+	return i >= 0 && i < NESPAL_COUNT ? NES[i].label : NES[0].label;
+}
+
+int nespal_find(const char *label)
+{
+	int i;
+
+	if (!label) return 0;
+	for (i = 0; i < NESPAL_COUNT; i++)
+		if (!strcmp(NES[i].label, label)) return i;
+	return 0;
+}
+
+int nespal_value(const char *value)
+{
+	int i;
+
+	for (i = 0; value && i < NESPAL_COUNT; i++)
+		if (!strcmp(NES[i].value, value)) return i;
+	return 0;
+}
+
+int nespal_opt(int i, char *opt, size_t cap)
+{
+	int a;
+
+	if (i < 0 || i >= NESPAL_COUNT) i = 0;
+	a = snprintf(opt, cap, "fceumm_palette=%s", NES[i].value);
+	return a > 0 && (size_t)a < cap;
+}
+
+/* Each core's color correction option, off and on, as the cores that ship declare it (2.0.3: Gambatte 77f2567, the
+ * Flip's gpSP, mGBA 0.11, arqGBA 2.4 under its core name armgba, PokeDaisy on arqGBA). mGBA's Auto corrects for the
+ * console the game runs on. Off is each core's own default but Gambatte's (db.c seeds it off). pokedaisy_gbc has none:
+ * it carries mGBA's key but does not declare it. arqGBA's arq_gba_gb_color_correction is for Game Boy games, which no
+ * shelf plays on it. */
+static const struct { const char *core, *off, *on; } CC[] = {
+	{ "gambatte",      "gambatte_gbc_color_correction=disabled", "gambatte_gbc_color_correction=GBC only" },
+	{ "gpsp",          "gpsp_color_correction=disabled",         "gpsp_color_correction=enabled" },
+	{ "armgba",        "arq_gba_color_correction=disabled",      "arq_gba_color_correction=enabled" },
+	{ "pokedaisy_gba", "arq_gba_color_correction=disabled",      "arq_gba_color_correction=enabled" },
+	{ "mgba",          "mgba_color_correction=OFF",              "mgba_color_correction=Auto" },
+};
+
+const char *colorcorr_opt(const char *core, int on)
+{
+	size_t k;
+
+	for (k = 0; k < sizeof CC / sizeof CC[0]; k++)
+		if (!strcmp(CC[k].core, core)) return on ? CC[k].on : CC[k].off;
+	return NULL;
+}

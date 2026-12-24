@@ -867,28 +867,76 @@ static void game_fill_save(app *a, int sys, const game_entry *g, int v)
  * per system (plorpos-gkd.76), so it travels with the card the way favorites
  * do. Keyed on the file name, as save states are, so renaming a ROM loses it.
  * -1 for a game that has no palette to pick; no row is the shelf's Default
- * Palette (palettedef.<TAG>), or Auto where there is none. A game
+ * Palette (palettedef.<TAG>), or Auto (NES: Default) where there is none. A game
  * that has a row keeps it however the default changes later. */
 static bool gb_palette_tag(const char *tag)
 {
 	return !strcmp(tag, "GB") || !strcmp(tag, "GBC");
 }
 
-/* A Game Boy Color game colors itself: byte 0x143 of a plain ROM is 0x80 or 0xC0. Only a game that
- * has none has a palette to pick (a zipped ROM is taken to be one that has). */
-static bool rom_is_cgb(const char *path)
+/* The NES shelf has a Palette row too. Its list is FCEUmm's (gbpal.h). */
+static bool nes_palette_tag(const char *tag) { return !strcmp(tag, "NES"); }
+static bool palette_tag(const char *tag) { return gb_palette_tag(tag) || nes_palette_tag(tag); }
+
+/* Each of these reads the list of the shelf that `tag` names. */
+static int pal_count(const char *tag) { return nes_palette_tag(tag) ? NESPAL_COUNT : GBPAL_COUNT; }
+static const char *pal_label(const char *tag, int i) { return nes_palette_tag(tag) ? nespal_label(i) : gbpal_label(i); }
+static int pal_find(const char *tag, const char *name) { return nes_palette_tag(tag) ? nespal_find(name) : gbpal_find(name); }
+static int pal_opts(const char *tag, int i, int gambatte, char *p, size_t pcap, char *col, size_t ccap)
+{
+	if (nes_palette_tag(tag)) { col[0] = '\0'; return nespal_opt(i, p, pcap); }
+	return gbpal_opts(i, gambatte, p, pcap, col, ccap);
+}
+
+/* A Game Boy Color game colors itself: byte 0x143 of its ROM is 0x80 or 0xC0. */
+typedef enum { CGB_NO, CGB_PLAIN, CGB_ZIP } cgb_kind;
+
+static cgb_kind rom_cgb(const char *path)
 {
 	size_t n = strlen(path);
-	unsigned char b = 0;
+	unsigned char h[0x144] = { 0 };
+	bool zip = n > 4 && !strcasecmp(path + n - 4, ".zip"), ok;
 	FILE *f;
 
-	if (n < 4 || (strcasecmp(path + n - 3, ".gb") && strcasecmp(path + n - 4, ".gbc") &&
-	              strcasecmp(path + n - 4, ".cgb") && strcasecmp(path + n - 4, ".dmg")))
-		return false;
-	if (!(f = fopen(path, "rb"))) return false;
-	if (fseek(f, 0x143, SEEK_SET) != 0 || fread(&b, 1, 1, f) != 1) b = 0;
-	fclose(f);
-	return b == 0x80 || b == 0xC0;
+	if (zip) ok = ra_zip_head(path, h, sizeof h);
+	else {
+		if (n < 4 || (strcasecmp(path + n - 3, ".gb") && strcasecmp(path + n - 4, ".gbc") &&
+		              strcasecmp(path + n - 4, ".cgb") && strcasecmp(path + n - 4, ".dmg")))
+			return CGB_NO;
+		if (!(f = fopen(path, "rb"))) return CGB_NO;
+		ok = fread(h, 1, sizeof h, f) == sizeof h;
+		fclose(f);
+	}
+	return !ok || (h[0x143] != 0x80 && h[0x143] != 0xC0) ? CGB_NO : zip ? CGB_ZIP : CGB_PLAIN;
+}
+
+/* The last game's answer is kept: the in-game menu asks on every frame, and each answer reads the card. */
+static cgb_kind game_cgb(const app *a, int sys, const game_entry *g)
+{
+	static char seen[LIB_PATH * 2];
+	static cgb_kind kind;
+	char rom[LIB_PATH * 2];
+
+	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[sys].folder, g->file);
+	if (strcmp(rom, seen)) {
+		kind = rom_cgb(rom);
+		snprintf(seen, sizeof seen, "%s", rom);
+	}
+	return kind;
+}
+
+/* The value the coreopt.* rows give core option `opt` ("key" or "key=...") on this shelf, NULL for none: the last one a
+ * launch sends, so the shelf's own row over a global one. */
+static const char *coreopt_value(const char *tag, const char *opt)
+{
+	size_t len = strcspn(opt, "=");
+
+	for (int i = plat_coreopt_count(tag) - 1; i >= 0; i--) {
+		const char *kv = plat_coreopt(tag, i);
+
+		if (!strncmp(kv, opt, len) && kv[len] == '=') return kv + len + 1;
+	}
+	return NULL;
 }
 
 static int palette_default_of(const char *tag)
@@ -896,7 +944,21 @@ static int palette_default_of(const char *tag)
 	char key[40], name[CFG_STR];
 
 	snprintf(key, sizeof key, "palettedef.%s", tag);
-	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? gbpal_find(name) : 0;
+	if (db_get_str(db_lib(), key, name, sizeof name, NULL)) return pal_find(tag, name);
+	/* Nothing chosen: what a coreopt row somebody added by hand has the core draw (launch_one leaves it alone). */
+	return nes_palette_tag(tag) ? nespal_value(coreopt_value(tag, "fceumm_palette")) : 0;
+}
+
+/* Whether game `g` or its shelf has a `kind` row ("palette": palette.<TAG>.<file>, palettedef.<TAG>). */
+static bool shelf_or_game_has(const char *kind, const char *tag, const game_entry *g)
+{
+	char key[LIB_PATH + 32];
+	const char *base = strrchr(g->file, '/');
+
+	snprintf(key, sizeof key, "%s.%s.%s", kind, tag, base ? base + 1 : g->file);
+	if (db_has(db_lib(), key)) return true;
+	snprintf(key, sizeof key, "%sdef.%s", kind, tag);
+	return db_has(db_lib(), key);
 }
 
 static void palette_default_save(const char *tag, int i)
@@ -904,7 +966,7 @@ static void palette_default_save(const char *tag, int i)
 	char key[40];
 
 	snprintf(key, sizeof key, "palettedef.%s", tag);
-	db_set_str(db_lib(), key, gbpal_label(i));
+	db_set_str(db_lib(), key, pal_label(tag, i));
 }
 
 /* A system's core setting (game_menu.h core_setting): the core option's row in the library database, read by the core
@@ -940,16 +1002,12 @@ static int palette_of(app *a, int sys, const game_entry *g)
 	char key[LIB_PATH + 32], name[CFG_STR];
 	const char *base, *tag = a->sys.systems[sys].tag;
 
-	if (!gb_palette_tag(tag)) return -1;
-	{
-		char rom[LIB_PATH * 2];
-
-		snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[sys].folder, g->file);
-		if (rom_is_cgb(rom)) return -1;
-	}
+	if (!palette_tag(tag)) return -1;
+	/* Only a game with no colors of its own has a palette to pick (a zipped ROM is taken to be one). */
+	if (gb_palette_tag(tag) && game_cgb(a, sys, g) == CGB_PLAIN) return -1;
 	base = strrchr(g->file, '/');
 	snprintf(key, sizeof key, "palette.%s.%s", tag, base ? base + 1 : g->file);
-	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? gbpal_find(name) : palette_default_of(tag);
+	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? pal_find(tag, name) : palette_default_of(tag);
 }
 
 static void palette_save(const char *tag, const game_entry *g, int i)
@@ -958,7 +1016,7 @@ static void palette_save(const char *tag, const game_entry *g, int i)
 	const char *base = strrchr(g->file, '/');
 
 	snprintf(key, sizeof key, "palette.%s.%s", tag, base ? base + 1 : g->file);
-	db_set_str(db_lib(), key, gbpal_label(i));
+	db_set_str(db_lib(), key, pal_label(tag, i));
 }
 
 /* disc.<TAG>.<file>, the disc an .m3u game was last on (plorpos-gkd.47),
@@ -1201,6 +1259,55 @@ static const char *shelf_core(app *a, int sys, const char *file)
 		}
 	}
 	return alt_core_name(k, a->view[sys].alt);
+}
+
+/* Color Correction (plorpos-imbk), off or on, for Game Boy Color and Advance games: the game's own colorcorr.<TAG>.<file>,
+ * else the shelf's colorcorrdef.<TAG>, else off. All in the library database, as palettes are. A choice is sent at launch
+ * after the coreopt.* rows and wins over them. With none nothing is sent, so an option somebody stored by hand still
+ * decides, and the row reads what it does. */
+static const char *colorcorr_label(int on) { return on < 0 ? NULL : on ? "On" : "Off"; }
+
+static void colorcorr_key(char *out, size_t n, const char *tag, const game_entry *g)
+{
+	const char *base = strrchr(g->file, '/');
+
+	snprintf(out, n, "colorcorr.%s.%s", tag, base ? base + 1 : g->file);
+}
+
+/* 0 or 1; -1 for a core with no such option, or where it can do nothing: mGBA told to be an original Game Boy, as it is
+ * on the Game Boy shelf (db.c's mgba_gb_model), runs even a Color game as one. */
+static int colorcorr_default_of(const char *tag, const char *core)
+{
+	const char *off = colorcorr_opt(core, 0), *v;
+	char key[40];
+	int on;
+
+	if (!off) return -1;
+	if (!strcmp(core, "mgba") && (v = coreopt_value(tag, "mgba_gb_model")) && !strcmp(v, "Game Boy")) return -1;
+	snprintf(key, sizeof key, "colorcorrdef.%s", tag);
+	if ((on = db_get_int(db_lib(), key, -1)) >= 0) return on != 0;
+	v = coreopt_value(tag, off);
+	return v && strcmp(v, strchr(off, '=') + 1);
+}
+
+static void colorcorr_default_step(const char *tag, const char *core)
+{
+	char key[40];
+
+	snprintf(key, sizeof key, "colorcorrdef.%s", tag);
+	db_set_int(db_lib(), key, !colorcorr_default_of(tag, core));
+}
+
+/* As colorcorr_default_of, for one game: an original Game Boy game has none. */
+static int colorcorr_of(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 32];
+	const char *tag = a->sys.systems[sys].tag;
+	int def = colorcorr_default_of(tag, shelf_core(a, sys, g->file));
+
+	if (def < 0 || (gb_palette_tag(tag) && game_cgb(a, sys, g) == CGB_NO)) return -1;
+	colorcorr_key(key, sizeof key, tag, g);
+	return db_get_int(db_lib(), key, def) != 0;
 }
 
 /* engine.<TAG>, beside display.<TAG>: PICO-8's engine, or the default core
@@ -9430,7 +9537,8 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.dmode      = DMODES[a->view[sys].dmode].label;
 		u.nds        = is_nds_tag(sc->tag);
 		u.fill       = ds_fill_shown(sc->tag) ? ds_fill_label() : NULL;
-		u.palette    = gb_palette_tag(sc->tag) ? gbpal_label(palette_default_of(sc->tag)) : NULL;
+		u.palette    = palette_tag(sc->tag) ? pal_label(sc->tag, palette_default_of(sc->tag)) : NULL;
+		u.color      = colorcorr_label(colorcorr_default_of(sc->tag, shelf_core(a, sys, NULL)));
 		{
 			const core_setting *res = core_setting_res(sc->tag), *edge = core_setting_other(sc->tag);
 
@@ -9670,6 +9778,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_PALETTE] = { { "palette" }, '.', true },
 	[SR_TURBO]   = { { "turbomap" }, '/', true },
 	[SR_RES]     = { { "res", "edge" }, '.', false },
+	[SR_COLOR]   = { { "colorcorr" }, '.', true },
 };
 
 /* The file names a kind's rows are for, collected by db_each_prefix. */
@@ -11766,8 +11875,8 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, res, edge, fill, shader, gov, pal;
-	bool hotkeys, turbo, pal_shown;
+	int core, dmode, res, edge, fill, shader, gov, pal, color;
+	bool hotkeys, turbo, pal_shown, color_shown;
 	go_row ids[GO_ROWS];
 } go_ctx;
 
@@ -11810,6 +11919,10 @@ static void go_refresh(go_ctx *c)
 	c->pal_shown = c->pal >= 0;
 	snprintf(key, sizeof key, "palette.%s.%s", s->tag, b ? b + 1 : g->file);
 	if (!db_has(db_lib(), key)) c->pal = -1;
+	c->color = colorcorr_of(a, c->owner, g);
+	c->color_shown = c->color >= 0;
+	colorcorr_key(key, sizeof key, s->tag, g);
+	if (!db_has(db_lib(), key)) c->color = -1;
 	c->hotkeys = plat_game_keys(s->tag, g->file, hk, sizeof hk, bm, sizeof bm);
 	snprintf(key, sizeof key, "turbomap.%s/%s", s->tag, b ? b + 1 : g->file);
 	c->turbo = db_has(db_lib(), key);
@@ -11847,7 +11960,9 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	/* Not played in diatom (Ports, Splore, native PICO-8): the governor is all there is. */
 	u.gov_only = is_ports(s) || is_splore(s, c->g->file) || (is_pico8(s) && a->view[c->owner].native);
 	u.palette_shown = c->pal_shown;
-	u.palette = c->pal >= 0 ? gbpal_label(c->pal) : NULL;
+	u.palette = c->pal >= 0 ? pal_label(s->tag, c->pal) : NULL;
+	u.color_shown = c->color_shown;
+	u.color = colorcorr_label(c->color);
 	u.hotkeys = c->hotkeys;
 	u.turbo = c->turbo;
 	return go_rows(&u, rows, c->ids);
@@ -11869,7 +11984,7 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 	const system_cfg *s = &a->sys.systems[c->owner];
 	const game_entry *g = c->g;
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : key == IN_ACCEPT ? 1 : 0;
-	int opts[DMODE_COUNT + GBPAL_COUNT + SL_MAX], n = 0, v, k;
+	int opts[DMODE_COUNT + NESPAL_COUNT + SL_MAX], n = 0, v, k;
 	char key_[LIB_PATH + 48];
 
 	if (!d || sel < 0 || sel >= GO_ROWS) return MENU_STAY;
@@ -11935,8 +12050,9 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	case GO_PALETTE: {
 		const char *b = strrchr(g->file, '/');
+		int pc = pal_count(s->tag);
 
-		for (n = 0; n < GBPAL_COUNT; n++) opts[n] = n;
+		for (n = 0; n < pc; n++) opts[n] = n;
 		v = go_step(opts, n, c->pal, d);
 		if (v >= 0) palette_save(s->tag, g, v);
 		else {
@@ -11945,6 +12061,13 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		}
 		break;
 	}
+	case GO_COLOR:
+		for (n = 0; n < 2; n++) opts[n] = n;
+		v = go_step(opts, n, c->color, d);
+		colorcorr_key(key_, sizeof key_, s->tag, g);
+		if (v >= 0) db_set_int(db_lib(), key_, v);
+		else db_del(db_lib(), key_);
+		break;
 	case GO_HOTKEYS:
 		if (key == IN_ACCEPT) hotkeys_screen(a, NULL, s->tag, g->file, HK_GAME, s->accent);
 		break;
@@ -12934,7 +13057,8 @@ static int menu_shelf_width(app *a)
 			for (j = 0; j < dn; j++) {
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
 				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
-				      : ids[j] == SD_PALETTE ? GBPAL_COUNT : ids[j] == SD_FILL ? 3
+				      : ids[j] == SD_PALETTE ? pal_count(a->sys.systems[i].tag) : ids[j] == SD_FILL ? 3
+				      : ids[j] == SD_COLOR ? 2
 				      : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_CORE ? (c >= 0 ? alt_n(c) : is_pico8(&a->sys.systems[i]) ? 2 : 0) : 0;
@@ -12944,8 +13068,9 @@ static int menu_shelf_width(app *a)
 					d[j].value = ids[j] == SD_DISPLAY ? DMODES[k].label
 					           : ids[j] == SD_SHADER ? a->shaders.e[k].name
 					           : ids[j] == SD_GOVERNOR ? GOV_NAME[k]
-					           : ids[j] == SD_PALETTE ? gbpal_label(k)
+					           : ids[j] == SD_PALETTE ? pal_label(a->sys.systems[i].tag, k)
 					           : ids[j] == SD_FILL ? FILL_LABEL[k]
+					           : ids[j] == SD_COLOR ? colorcorr_label(k)
 					           : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->name[k]
 					           : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->name[k]
 					           : c >= 0 ? alt_core_label(c, k) : ENGINE_LABEL(k);
@@ -16552,8 +16677,13 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 	}
 	case SD_PALETTE:
 		/* Left and right step the list, A opens it. */
-		if (d) palette_default_save(sc->tag, (palette_default_of(sc->tag) + d + GBPAL_COUNT) % GBPAL_COUNT);
-		else default_palette_screen(a, sys);
+		if (d) {
+			int pc = pal_count(sc->tag);
+			palette_default_save(sc->tag, (palette_default_of(sc->tag) + d + pc) % pc);
+		} else default_palette_screen(a, sys);
+		break;
+	case SD_COLOR:
+		colorcorr_default_step(sc->tag, shelf_core(a, sys, NULL));
 		break;
 	case SD_RES:
 	case SD_EDGE: {
@@ -17596,7 +17726,7 @@ static void game_switch(app *a)
 /* What the in-game menu changed in this session but did not keep, with Save
  * Per-Game Overrides off (plorpos-bn9.4): -1 = nothing, the saved one shows.
  * Emptied at every launch. The display mode needs no slot: diatom says it. */
-static struct { int fill, shader, pal; } g_sess = { -1, -1, -1 };
+static struct { int fill, shader, pal, color; } g_sess = { -1, -1, -1, -1 };
 
 /* Change the mode, keep it, tell the running game, and take back the rect so
  * the backdrop behind the menu redraws where the game is about to be. */
@@ -17645,6 +17775,30 @@ static void gm_fill_step(app *a, int d)
 	plat_resident_sync_rect(150);
 }
 
+/* The paused game's Color Correction, -1 for a game that has none. */
+static int gm_color_now(app *a, int sys, const game_entry *g)
+{
+	int on = colorcorr_of(a, sys, g);
+
+	return on >= 0 && g_sess.color >= 0 ? g_sess.color : on;
+}
+
+/* Turned over for this game alone and sent to it at once: every core reads the option as the game runs. */
+static void gm_color_step(app *a)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+	int on = !gm_color_now(a, sys, g);
+	const char *opt = colorcorr_opt(shelf_core(a, sys, g->file), on), *eq = strchr(opt, '=');
+	char key[LIB_PATH + 32];
+
+	plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - opt), opt, eq + 1);
+	if (plat_save_overrides()) {
+		colorcorr_key(key, sizeof key, a->sys.systems[sys].tag, g);
+		db_set_int(db_lib(), key, on);
+	} else g_sess.color = on;
+}
+
 /* What the in-game menu needs from the app, handed to gm_rows to become rows.
  * Same split as everywhere else - see ADR-0001. */
 static int gm_build(app *a, menu_row *out, gm_bufs *b)
@@ -17663,6 +17817,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
 		           ? FILL_LABEL[g_sess.fill >= 0 ? g_sess.fill : game_fill(a, sys, g)] : NULL;
 		u.shader = a->shaders.e[g_sess.shader >= 0 ? g_sess.shader : game_shader(a, sys, g)].name;
+		u.color  = colorcorr_label(gm_color_now(a, sys, g));
 	}
 	u.shaders = a->shaders.count > 1;
 	{
@@ -17670,7 +17825,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		int o = shelf_owner(a, a->sys_cursor, sv->cursor);
 		int pal = palette_of(a, o, &sv->list.items[sv->cursor]);
 		if (pal >= 0 && g_sess.pal >= 0) pal = g_sess.pal;
-		u.palette = pal < 0 ? NULL : gbpal_label(pal);
+		u.palette = pal < 0 ? NULL : pal_label(a->sys.systems[o].tag, pal);
 	}
 	u.stylus = NULL;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_ROTATE)
@@ -24751,9 +24906,21 @@ static int gm_width(app *a)
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
-	for (k = 0; k < GBPAL_COUNT && rows[GM_PALETTE].live; k++) {
+	{
+		int sys;
+		const char *tag = (playing(a, &sys), a->sys.systems[sys].tag);
+		int pc = pal_count(tag);
+
+		for (k = 0; k < pc && rows[GM_PALETTE].live; k++) {
+			int mw;
+			rows[GM_PALETTE].value = pal_label(tag, k);
+			mw = gm_measure(rows);
+			if (mw > w) w = mw;
+		}
+	}
+	for (k = 0; k < 2 && rows[GM_COLOR].live; k++) {
 		int mw;
-		rows[GM_PALETTE].value = gbpal_label(k);
+		rows[GM_COLOR].value = colorcorr_label(k);
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
@@ -25235,10 +25402,10 @@ typedef struct {
 static int pal_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	pal_ctx *c = ctx;
-	int i, n = GBPAL_COUNT < max ? GBPAL_COUNT : max;
+	int i, pc = pal_count(c->tag), n = pc < max ? pc : max;
 
 	for (i = 0; i < n; i++)
-		rows[i] = (menu_row){ gbpal_label(i), i == c->cur ? "Current" : NULL, true };
+		rows[i] = (menu_row){ pal_label(c->tag, i), i == c->cur ? "Current" : NULL, true };
 	*heading = "Palette";
 	return n;
 }
@@ -25256,10 +25423,10 @@ static menu_result pal_key(app *a, void *ctx, in_button key, int sel)
 	(void)a;
 	if (key != IN_ACCEPT) return MENU_STAY;
 	/* Kept even when it is the one showing: a game that has chosen keeps it when the shelf's default changes. */
-	if (sel != c->cur && gbpal_opts(sel, c->gambatte, p, sizeof p, col, sizeof col)) {
+	if (sel != c->cur && pal_opts(c->tag, sel, c->gambatte, p, sizeof p, col, sizeof col)) {
 		char *eq;
 		eq = strchr(p, '=');   plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - p), p, eq + 1);
-		eq = strchr(col, '='); plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - col), col, eq + 1);
+		if (col[0]) { eq = strchr(col, '='); plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - col), col, eq + 1); }
 	}
 	if (plat_save_overrides()) palette_save(c->tag, c->g, sel);
 	else g_sess.pal = sel;
@@ -25295,10 +25462,11 @@ typedef struct { app *a; int sys; } dp_ctx;
 static int dp_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	dp_ctx *c = ctx;
-	int i, cur = palette_default_of(c->a->sys.systems[c->sys].tag), n = GBPAL_COUNT < max ? GBPAL_COUNT : max;
+	const char *tag = c->a->sys.systems[c->sys].tag;
+	int i, cur = palette_default_of(tag), pc = pal_count(tag), n = pc < max ? pc : max;
 
 	for (i = 0; i < n; i++)
-		rows[i] = (menu_row){ gbpal_label(i), i == cur ? "Current" : NULL, true };
+		rows[i] = (menu_row){ pal_label(tag, i), i == cur ? "Current" : NULL, true };
 	*heading = "Default Palette";
 	return n;
 }
@@ -25433,6 +25601,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * Layout is, so it is judged against the game it is for. */
 	if (sel == GM_FILL && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		gm_fill_step(a, key == IN_LEFT ? -1 : 1);
+		return MENU_STAY;
+	}
+	if (sel == GM_COLOR && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		gm_color_step(a);
 		return MENU_STAY;
 	}
 	/* Which stick is the stylus (plorpos-reo.21.7): saved and sent now, so the
@@ -26978,8 +27150,9 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[22 + 2 * PLAT_COREOPT_MAX + 10];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
-	                                * and --disc (plorpos-gkd.47) */
+	char *argv[22 + 2 * PLAT_COREOPT_MAX + 12];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	                                * Color Correction and --disc (plorpos-gkd.47) */
+	const char *ccp = NULL;   /* the game's Color Correction */
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
@@ -26990,7 +27163,7 @@ static void launch_one(app *a)
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
 	if (v->list.count == 0) return;
-	g_sess.fill = g_sess.shader = g_sess.pal = -1;   /* a new session (plorpos-bn9.4) */
+	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.color = -1;   /* a new session (plorpos-bn9.4) */
 #if defined(PLAT_STILL)
 	g_still_up = false;                  /* a video's, long drawn over */
 #endif
@@ -27004,11 +27177,16 @@ static void launch_one(app *a)
 
 	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, s->folder, romfile);
 	/* A Game Boy game always says its palette, Auto included, so a value an
-	 * older card stored for the whole system cannot decide it. */
+	 * older card stored for the whole system cannot decide it. A NES game says one only once
+	 * it or its shelf has chosen: until then the core draws as it always has. */
 	{
-		int pal = palette_of(a, o, &v->list.items[v->cursor]);
-		if (pal >= 0) gbpal_opts(pal, !strcmp(shelf_core(a, o, romfile), "gambatte"),
-		                         palp, sizeof palp, palc, sizeof palc);
+		const game_entry *g = &v->list.items[v->cursor];
+		int pal = palette_of(a, o, g);
+		if (pal >= 0 && (!nes_palette_tag(s->tag) || shelf_or_game_has("palette", s->tag, g)))
+			pal_opts(s->tag, pal, !strcmp(shelf_core(a, o, romfile), "gambatte"),
+			         palp, sizeof palp, palc, sizeof palc);
+		pal = colorcorr_of(a, o, g);
+		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = colorcorr_opt(shelf_core(a, o, romfile), pal);
 	}
 	{
 		const core_setting *cs = core_setting_res(s->tag);
@@ -27235,7 +27413,7 @@ static void launch_one(app *a)
 			.resume = gs_auto_resume() ? st : NULL, .older = older, .exit_state = st,
 			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
-			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL },
+			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL, ccp },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
 			/* The mode is Diatom's own global and survives from the last
@@ -27562,15 +27740,18 @@ static void launch_one(app *a)
 		 * the same whether the resident was up or the fallback ran it. */
 		{
 			int ci;
-			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 9; ci++) {   /* room for the palette's two pairs, the Resolution and NULL */
+			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 12; ci++) {   /* room for the five pairs below and NULL, whichever way n falls */
 				argv[n++] = (char *)"--core-option";
 				argv[n++] = (char *)plat_coreopt(s->tag, ci);
 			}
 		}
 		if (palp[0]) {
 			argv[n++] = (char *)"--core-option"; argv[n++] = palp;
+		}
+		if (palc[0]) {
 			argv[n++] = (char *)"--core-option"; argv[n++] = palc;
 		}
+		if (ccp) { argv[n++] = (char *)"--core-option"; argv[n++] = (char *)ccp; }
 		if (resp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = resp; }
 		if (edgp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = edgp; }   /* after the shelf's: the game's own wins */
 		argv[n] = NULL;

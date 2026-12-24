@@ -299,7 +299,8 @@ On Favorites the menu is only Sort By.
 | **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
-| **Palette** | Game Boy / Game Boy Color: the starting palette |
+| **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list |
+| **Color Correction** | Game Boy Color and Game Boy Advance games, on cores that have it (PokeDaisy's Game Boy core does not): `On` draws the softer colors of the console's own screen. `Off` by default |
 | **Resolution**, **Edge Coverage** | under Display Mode: Dreamcast, PSP, Nintendo 64 and, on the RG DS and GKD, PlayStation (Edge Coverage: N64 only) - [below](#render-settings) |
 
 Changes save at once. A game with its own value keeps it whatever the default
@@ -320,7 +321,8 @@ X on a game:
 
 **Game Overrides** lists Core, Display Mode (Layout and Display on the DS),
 Resolution and Edge Coverage (below Display Mode, where the system has them -
-[below](#render-settings)), Shader, Governor, Hotkeys and Palette.
+[below](#render-settings)), Shader, Governor, Hotkeys, Palette
+and Color Correction.
 
 - Each reads **Shelf Default** until the game has its own. Left/Right/A cycle;
   picking Shelf Default drops the game's own.
@@ -329,7 +331,8 @@ Resolution and Edge Coverage (below Display Mode, where the system has them -
   or turbo.
 - From Favorites or Recents it works on the game's own console.
 
-Changes made in a game (Display Mode, Layout, Shader, Palette, Hotkeys,
+Changes made in a game (Display Mode, Layout, Shader, Palette, Color
+Correction, Hotkeys,
 Button Mapping, turbo, a DS game's swapped screens) are saved as the game's own
 while **Save Per-Game Overrides** is on. In-game changes never touch the shelf's
 defaults.
@@ -370,7 +373,8 @@ MENU in a game:
 | **Save**, **Load** | save state slots. Load opens on the newest one |
 | **Display Mode** | Stretch, Aspect, Integer... DS: **Layout** and **Display** |
 | **Shader** | the game's shader |
-| **Palette** | Game Boy |
+| **Palette** | Game Boy, NES |
+| **Color Correction** | Game Boy Color, Game Boy Advance |
 | **Disc** | multi-disc games |
 | **Achievements** | the game's list |
 | **Hotkeys** | below |

@@ -172,10 +172,10 @@ static inline sm_row sm_row_at(bool reset, int i) { return (sm_row)(!reset && i 
 
 /* <Shelf> Defaults (plorpos-bn9.3): what a game on this shelf plays with until
  * it has its own. Fill is the DS's Display, shown where the panel has more
- * than one; Palette a Game Boy shelf's; Hotkeys (Turbo Assignments inside it,
+ * than one; Palette a Game Boy or NES shelf's, Color a Game Boy or Advance one's; Hotkeys (Turbo Assignments inside it,
  * plorpos-5tm.26) only where diatom plays. sys_menu_defaults_build says which
  * rows are there. */
-typedef enum { SD_CORE, SD_DISPLAY, SD_RES, SD_EDGE, SD_FILL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE,
+typedef enum { SD_CORE, SD_DISPLAY, SD_RES, SD_EDGE, SD_FILL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE, SD_COLOR,
                SD_ROWS } sd_row;
 
 /* The CPU governor a game plays at (plorpos-6u0z): the H700 family pinned
@@ -193,7 +193,7 @@ int     gov_find(const char *name);   /* -1 for a name not in GOV_NAME */
 /* Reset Overrides (plorpos-bn9.3): one row per kind of per-game setting,
  * each with how many games on the shelf have one. Display covers the DS's
  * fill and swap too, Hotkeys the Button Mapping. */
-typedef enum { SR_CORE, SR_DISPLAY, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES,
+typedef enum { SR_CORE, SR_DISPLAY, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES, SR_COLOR,
                SR_ROWS,
                SR_ALL = SR_ROWS   /* Reset All, the top row (plorpos-bn9.24): every kind at once */
 } sr_row;
@@ -356,7 +356,8 @@ typedef struct {
 	 * value - "Aspect", "Stretch" or "Integer" - or NULL where they all draw
 	 * the same, as on the Brick (plorpos-6ei.13, .17). */
 	bool        nds;
-	const char *palette;     /* a Game Boy shelf's Default Palette; NULL elsewhere */
+	const char *palette;     /* a Game Boy or NES shelf's Default Palette; NULL elsewhere */
+	const char *color;       /* a Game Boy, Color or Advance shelf's Color Correction, "Off"|"On"; NULL elsewhere */
 	const char *res;         /* the shelf's Resolution (game_menu.h core_setting_res); NULL elsewhere */
 	const char *edge;        /* N64's Edge Coverage (core_setting_other); NULL elsewhere */
 	bool        overrides;   /* diatom plays this shelf: Reset Overrides, Hotkeys and Turbo are listed */

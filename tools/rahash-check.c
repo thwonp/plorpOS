@@ -3,12 +3,14 @@
  * against the same rules written in Python.
  *
  *     tools/rahash-check.c  <tag> <rom>...   ->  <hash>\t<rom>
+ *     tools/rahash-check.c  -head <zip>...   ->  <hex of its game's first 0x144 bytes>\t<zip>
  *
  * Driven by `make check-rahash`, which runs both over the whole test library
  * and requires every one of them to agree. Two implementations of someone
  * else's spec is a duplication; this is what keeps it from being a drift.
  */
 #include <stdio.h>
+#include <string.h>
 #include "../src/rahash.h"
 
 int main(int argc, char **argv)
@@ -18,6 +20,14 @@ int main(int argc, char **argv)
 	if (argc < 3) { fprintf(stderr, "usage: rahash-check <tag> <rom>...\n"); return 2; }
 	for (i = 2; i < argc; i++) {
 		char h[33];
+		unsigned char d[0x144];
+
+		if (!strcmp(argv[1], "-head")) {
+			if (!ra_zip_head(argv[i], d, sizeof d)) { printf("FAILED\t%s\n", argv[i]); continue; }
+			for (size_t k = 0; k < sizeof d; k++) printf("%02x", d[k]);
+			printf("\t%s\n", argv[i]);
+			continue;
+		}
 		if (ra_hash_rom(argv[i], argv[1], h)) printf("%s\t%s\n", h, argv[i]);
 		else { printf("FAILED\t%s\n", argv[i]); bad++; }
 	}
