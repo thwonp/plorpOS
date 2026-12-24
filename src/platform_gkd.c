@@ -1159,6 +1159,11 @@ void plat_input_flush(void)
 	}
 	drain(fd_pad);
 	drain(fd_keys);
+#ifdef PLATFORM_RGDS
+	/* A session beside a game leaves POWER for the game's loop, which sleeps:
+	 * plat_input_poll ends it for that, and it flushes on its way out. */
+	if (!(b_session && b_game))
+#endif
 	drain(fd_power);
 #ifdef PLATFORM_RGDS
 	drain(fd_home);
