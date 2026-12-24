@@ -35,6 +35,10 @@ int gbpal_opts(int i, int gambatte, char *preset, size_t pcap, char *colors, siz
 const char *nespal_label(int i);
 int nespal_find(const char *label);
 
+/* The entry with fceumm_palette's `value`; 0 (Default) for NULL or one not
+ * listed. */
+int nespal_value(const char *value);
+
 /* Writes the core option for entry i, "fceumm_palette=<value>". False if it
  * does not fit. */
 int nespal_opt(int i, char *opt, size_t cap);

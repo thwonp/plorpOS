@@ -847,7 +847,7 @@ static void game_fill_save(app *a, int sys, const game_entry *g, int v)
  * per system (plorpos-gkd.76), so it travels with the card the way favorites
  * do. Keyed on the file name, as save states are, so renaming a ROM loses it.
  * -1 for a game that has no palette to pick; no row is the shelf's Default
- * Palette (palettedef.<TAG>), or Auto where there is none. A game
+ * Palette (palettedef.<TAG>), or Auto (NES: Default) where there is none. A game
  * that has a row keeps it however the default changes later. */
 static bool gb_palette_tag(const char *tag)
 {
@@ -885,12 +885,40 @@ static bool rom_is_cgb(const char *path)
 	return b == 0x80 || b == 0xC0;
 }
 
+/* The value the coreopt.* rows give core option `opt` on this shelf, NULL for none: the last one a launch sends, so the
+ * shelf's own row over a global one. */
+static const char *coreopt_value(const char *tag, const char *opt)
+{
+	size_t len = strlen(opt);
+
+	for (int i = plat_coreopt_count(tag) - 1; i >= 0; i--) {
+		const char *kv = plat_coreopt(tag, i);
+
+		if (!strncmp(kv, opt, len) && kv[len] == '=') return kv + len + 1;
+	}
+	return NULL;
+}
+
 static int palette_default_of(const char *tag)
 {
 	char key[40], name[CFG_STR];
 
 	snprintf(key, sizeof key, "palettedef.%s", tag);
-	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? pal_find(tag, name) : 0;
+	if (db_get_str(db_lib(), key, name, sizeof name, NULL)) return pal_find(tag, name);
+	/* Nothing chosen: what a coreopt row somebody added by hand has the core draw (launch_one leaves it alone). */
+	return nes_palette_tag(tag) ? nespal_value(coreopt_value(tag, "fceumm_palette")) : 0;
+}
+
+/* Whether game `g` or its shelf has a `kind` row ("palette": palette.<TAG>.<file>, palettedef.<TAG>). */
+static bool shelf_or_game_has(const char *kind, const char *tag, const game_entry *g)
+{
+	char key[LIB_PATH + 32];
+	const char *base = strrchr(g->file, '/');
+
+	snprintf(key, sizeof key, "%s.%s.%s", kind, tag, base ? base + 1 : g->file);
+	if (db_has(db_lib(), key)) return true;
+	snprintf(key, sizeof key, "%sdef.%s", kind, tag);
+	return db_has(db_lib(), key);
 }
 
 static void palette_default_save(const char *tag, int i)
@@ -26991,11 +27019,14 @@ static void launch_one(app *a)
 
 	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, s->folder, romfile);
 	/* A Game Boy game always says its palette, Auto included, so a value an
-	 * older card stored for the whole system cannot decide it. A NES game sends its palette at every launch too. */
+	 * older card stored for the whole system cannot decide it. A NES game says one only once
+	 * it or its shelf has chosen: until then the core draws as it always has. */
 	{
-		int pal = palette_of(a, o, &v->list.items[v->cursor]);
-		if (pal >= 0) pal_opts(a->sys.systems[o].tag, pal, !strcmp(shelf_core(a, o, romfile), "gambatte"),
-		                       palp, sizeof palp, palc, sizeof palc);
+		const game_entry *g = &v->list.items[v->cursor];
+		int pal = palette_of(a, o, g);
+		if (pal >= 0 && (!nes_palette_tag(s->tag) || shelf_or_game_has("palette", s->tag, g)))
+			pal_opts(s->tag, pal, !strcmp(shelf_core(a, o, romfile), "gambatte"),
+			         palp, sizeof palp, palc, sizeof palc);
 	}
 	{
 		const core_setting *cs = core_setting_res(s->tag);

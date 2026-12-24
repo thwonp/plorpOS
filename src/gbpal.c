@@ -118,6 +118,15 @@ int nespal_find(const char *label)
 	return 0;
 }
 
+int nespal_value(const char *value)
+{
+	int i;
+
+	for (i = 0; value && i < NESPAL_COUNT; i++)
+		if (!strcmp(NES[i].value, value)) return i;
+	return 0;
+}
+
 int nespal_opt(int i, char *opt, size_t cap)
 {
 	int a;

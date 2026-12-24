@@ -95,6 +95,8 @@ int main(void)
 	   "nothing, or a label not listed, is Default");
 	ck(nespal_opt(0, p, sizeof p) && !strcmp(p, "fceumm_palette=default"), "Default is the core's own");
 	ck(!nespal_opt(1, p, 8), "too small does not fit");
+	ck(nespal_value("pal") == nespal_find("PAL") && nespal_value("raw") == 0 && nespal_value(NULL) == 0,
+	   "a core value reads back as its entry; one not listed, or none, is Default");
 	for (i = 0, dup = 0; i < NESPAL_COUNT; i++) {
 		size_t k, hit = 0;
 
