@@ -14,6 +14,8 @@
 #include "platform.h"
 #include "ui.h"
 #include "vid.h"
+#include "vidmark.h"
+#include "vidname.h"
 
 #include <SDL_image.h>
 
@@ -32,6 +34,7 @@ static vid_item g_mov[NMOV], g_ep[NEP], g_rows[NMOV + NEP];
 static int g_n;
 static unsigned g_gen, g_due, g_play_due;
 static vid_list_kind g_kind;
+static vid_sort g_sort;
 static char g_parent[64];
 static vid_item g_next;
 static int g_next_st, g_play;
@@ -107,6 +110,15 @@ static void fill(void)
 	g_n = 0;
 	g_gen++;
 	if (mode("empty")) return;
+	if (vid_list_marks(g_kind)) {
+		vid_item *m;
+
+		g_n = vmk_rows("Plex", 0, g_kind, &m);
+		if (g_n) memcpy(g_rows, m, sizeof *m * (size_t)g_n);
+		free(m);
+		if (g_kind != VL_WATCHLIST) vn_sort(g_rows, g_n, g_sort);
+		return;
+	}
 	for (int i = 0; i < NMOV; i++)
 		if (g_kind == VL_MOVIES || (g_kind == VL_CONTINUE && g_mov[i].at_ms) || (g_kind == VL_DOWNLOADS && g_mov[i].dl))
 			{ g_rows[g_n] = g_mov[i]; if (g_kind != VL_DOWNLOADS && g_mov[i].dl < 0) g_rows[g_n].dl = 0; g_n++; }
@@ -133,10 +145,14 @@ static void fill(void)
 			o->count = 8;
 		}
 	}
+	if (g_kind == VL_MOVIES || g_kind == VL_SHOWS) vn_sort(g_rows, g_n, g_sort);
 }
 
 static bool f_ready(void) { return !mode("signin"); }
 static const char *f_why(void) { return mode("fail") ? "The server did not answer." : ""; }
+
+static void f_sort(vid_sort by) { g_sort = by; }
+static void f_count(int *f, int *s, int *c) { *f = mode("empty") ? 0 : NMOV; *s = mode("empty") ? 0 : NSHOW; *c = 0; }
 
 static void f_ask(vid_list_kind k, const char *p, bool refresh)
 {
@@ -275,7 +291,7 @@ static bool f_dl_status(char *o, size_t n)
 }
 static void f_tick(void) { }
 
-#define FAKE(NAME) { .name = NAME, .ready = f_ready, .why = f_why, .ask = f_ask, .poll = f_poll, .poster = f_poster, \
+#define FAKE(NAME) { .name = NAME, .ready = f_ready, .why = f_why, .ask = f_ask, .poll = f_poll, .sort = f_sort, .count = f_count, .poster = f_poster, \
 	.play_ask = f_play_ask, .play_poll = f_play_poll, .play_cancel = f_play_cancel, .subs = f_subs, .report = f_report, \
 	.stopped = f_stopped, .set_watched = f_watched, .next_ask = f_next_ask, .next_poll = f_next_poll, \
 	.dl_ask = f_dl_ask, .dl_poll = f_dl_poll, .dl_add = f_dl_add, \
@@ -284,10 +300,10 @@ static void f_tick(void) { }
 /* ---- keys from a script ----------------------------------------------------
  *
  * TORTOS_KEYS drives the real screens: button names, "wait:MS", "shot:NAME"
- * (the next frame, to $TORTOS_SHOTS/NAME.png), one each 120 ms; at the end the
+ * (the next frame, to $TORTOS_SHOTS/NAME.png), "yhold" (Y for 700 ms), one each 120 ms; at the end the
  * launcher quits. TORTOS_GAPS=MS: says when the loop went that long without
  * looking at the buttons. */
-static struct { const char *at; char shot[64], last[64]; unsigned next, seen; } K;
+static struct { const char *at; char shot[64], last[64]; unsigned next, seen, yup; } K;
 
 void vidstub_poll(in_state *st)
 {
@@ -306,6 +322,10 @@ void vidstub_poll(in_state *st)
 		K.seen = now_ms();
 	}
 	if (!K.at) { K.at = getenv("TORTOS_KEYS"); K.next = now_ms() + 1500; }
+	if (K.yup) {
+		st->down[IN_Y] = (int)(now_ms() - K.yup) < 0;
+		if (!st->down[IN_Y]) K.yup = 0;
+	}
 	if (!K.at || K.shot[0] || (int)(now_ms() - K.next) < 0) return;
 	K.at += strspn(K.at, " ");
 	n = strcspn(K.at, " ");
@@ -316,6 +336,13 @@ void vidstub_poll(in_state *st)
 	if (strncmp(w, "wait:", 5)) snprintf(K.last, sizeof K.last, "%s", w);
 	if (!strncmp(w, "wait:", 5)) { K.next = now_ms() + (unsigned)atoi(w + 5); return; }
 	if (!strncmp(w, "shot:", 5)) { snprintf(K.shot, sizeof K.shot, "%s", w + 5); ui_redraw_now(); return; }
+	if (!strcmp(w, "yhold")) {
+		st->pressed[IN_Y] = st->down[IN_Y] = true;
+		st->down_since[IN_Y] = SDL_GetTicks();
+		K.yup = now_ms() + 700;
+		K.next = K.yup + 120;
+		return;
+	}
 	for (size_t i = 0; i < sizeof N / sizeof *N; i++)
 		if (!strcmp(w, N[i].n)) { st->pressed[N[i].b] = true; ui_redraw_now(); return; }
 	fprintf(stderr, "keys: no button \"%s\"\n", w);

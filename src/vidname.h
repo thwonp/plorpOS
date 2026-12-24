@@ -37,6 +37,9 @@ int vn_season(const char *folder);
 
 /* A to Z as a person sorts: numbers by value, case and a leading The/A/An aside. */
 int vn_cmp(const char *a, const char *b);
+/* Films or shows in the order asked for, by what is known of them. Episodes
+ * among them come after, by show and number. */
+void vn_sort(vid_item *rows, int n, vid_sort by);
 
 typedef enum { VC_UNKNOWN, VC_H264, VC_HEVC, VC_VP9, VC_AV1, VC_OTHER } vn_codec;
 typedef struct {

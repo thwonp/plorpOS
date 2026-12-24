@@ -76,6 +76,7 @@
 #include "ui.h"
 #include "wifi_menu.h"
 #include "usbkeys.h"
+#include "vidmark.h"
 #include "vidmenu.h"
 #include "vidrun.h"
 #include "replace.h"
@@ -510,10 +511,13 @@ static void muse_refresh(app *a);
 #define vid_open(a) ((void)(a))
 #define vid_textures_forget() ((void)0)
 #define VID_UNDER NULL
+#define vid_shelf_line() ""
 #else
 #define HAVE_VIDEO 1
 static bool is_video(const system_cfg *s);
 static void vid_tick_all(void);
+static const char *vid_shelf_line(void);
+static void vid_shelf_poll(void);
 static void vid_draw(app *a, void *ctx);
 #define VID_UNDER vid_draw       /* g_shelf_under while Video is up */
 static void vid_open(app *a);
@@ -6374,9 +6378,7 @@ static void draw_systems(app *a)
 		snprintf(line, sizeof line, "%s%s%s", al, al[0] && bk[0] ? ", " : "", bk);
 		if (!line[0]) snprintf(line, sizeof line, "no music or books");   /* the empty card (bn9.10) */
 	} else if (is_video(label)) {
-		/* Not counted: that would read the card, or ask a server, for a shelf
-		 * nobody has opened. */
-		snprintf(line, sizeof line, "Movies and TV shows");
+		snprintf(line, sizeof line, "%s", vid_shelf_line());
 	} else {
 		int gc = a->view[(int)(label - a->sys.systems)].list.count;
 
@@ -30200,7 +30202,8 @@ static void details_tick(app *a)
 	while (plat_bottom_tap(&tx, &ty)) { }          /* Details takes swipes only */
 	game = a->screen == SCREEN_GAMES && v->list.count > 0;
 	if (game) snprintf(key, sizeof key, "%d/%s", a->sys_cursor, v->list.items[v->cursor].file);
-	else      snprintf(key, sizeof key, "sys/%d", a->sys_cursor);
+	else      snprintf(key, sizeof key, "sys/%d%s", a->sys_cursor,
+	                   is_video(&a->sys.systems[a->sys_cursor]) ? vid_shelf_line() : "");
 	if (strcmp(key, shown)) {
 		/* Into a shelf from the carousel: at once. Along a list: once the
 		 * cursor rests, so scrolling does not draw every step. */
@@ -30222,7 +30225,7 @@ static void details_tick(app *a)
 		int gc = v->list.count;
 
 		if (is_muse(s)) snprintf(line, sizeof line, "Music and audiobooks");
-		else if (is_video(s)) snprintf(line, sizeof line, "Movies and TV shows");
+		else if (is_video(s)) snprintf(line, sizeof line, "%s", vid_shelf_line());
 		else snprintf(line, sizeof line, "%d game%s", gc, gc == 1 ? "" : "s");
 		details_draw_system(r, w, h, s->name, s->accent, line);
 	}
@@ -31136,6 +31139,7 @@ int main(int argc, char *argv[])
 		pod_main_poll();
 #if defined(HAVE_VIDEO)
 		vid_tick_all();
+		vid_shelf_poll();
 #endif
 		if (cover_answers()) ui_redraw_now();
 		year_fill();

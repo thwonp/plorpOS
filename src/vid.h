@@ -28,6 +28,7 @@ typedef struct {
 	int  season, episode;   /* 0 unknown; season 0 of a known episode is Specials */
 	int  count;          /* a show's or season's episodes, 0 unknown */
 	long dur_ms, at_ms;  /* 0 unknown; where it was left, 0 at the start */
+	long added;          /* to the library or the card, in epoch seconds, 0 unknown */
 	bool watched;
 	signed char dl;      /* on the card: 0 no, 1 yes, 2 queued or being fetched. In VL_DOWNLOADS alone, given
 	                      * up: -1 the original, -2 a converted one (dl_add again, or dl_cancel to drop it) */
@@ -39,8 +40,16 @@ typedef enum {
 	VL_MOVIES, VL_SHOWS,
 	VL_SEASONS,          /* parent: a show's id */
 	VL_EPISODES,         /* parent: a season's id */
-	VL_DOWNLOADS         /* this source's copies on the card */
+	VL_DOWNLOADS,        /* this source's copies on the card */
+	/* What the player marked (vidmark.h), whether or not the server answers. */
+	VL_WATCHLIST,        /* newest first */
+	VL_FAV_MOVIES,
+	VL_FAV_SHOWS,        /* the shows, then single episodes */
+	VL_COUNT
 } vid_list_kind;
+
+/* Sort By: the years and the additions newest first. */
+typedef enum { VSO_NAME, VSO_YEAR, VSO_ADDED, VSO_COUNT } vid_sort;
 
 typedef enum { VS_WAIT, VS_MORE, VS_DONE, VS_FAILED } vid_state;   /* MORE: some rows, still reading */
 
@@ -98,6 +107,13 @@ typedef struct vid_src {
 	 * until the next poll or ask; `gen` changes when its rows do. */
 	void (*ask)(vid_list_kind k, const char *parent, bool refresh);
 	vid_state (*poll)(const vid_item **rows, int *n, unsigned *gen);
+	/* The order of the films and shows, all or the favorites, from the next ask on. */
+	void (*sort)(vid_sort by);
+
+	/* The films and shows in it, by its last complete lists: -1 not known (yet).
+	 * `card`: how many files a server's downloads have on the card. At once,
+	 * from memory; what is kept on the card is read in the background. */
+	void (*count)(int *films, int *shows, int *card);
 
 	/* A poster as a file on the card: true with its path when it is there,
 	 * else it is fetched and a later call finds it. */
@@ -142,6 +158,7 @@ typedef struct vid_src {
 } vid_src;
 
 const vid_src *vid_local(void);
+void vid_local_rescan(void);     /* files came or went that it did not move itself */
 /* A card file has subtitles, pictures or a .nfo named after it, which its
  * del() removes too. */
 bool vid_local_sides(const vid_item *it);

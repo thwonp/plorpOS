@@ -52,10 +52,13 @@ typedef struct {
 	/* Everything below runs on a worker and answers with the HTTP status, 0
 	 * for no answer. */
 
-	/* Up to `n` rows from `start` into *rows (malloc'd): how many it made,
+	/* Up to `n` rows from `start` into *rows (malloc'd), films and shows in
+	 * the order `by`: how many it made,
 	 * how many the reply had (*got: 0 ends the list) and the list's length
 	 * (*total, 0 unknown). */
-	int  (*page)(vid_list_kind k, const char *parent, int start, int n, vid_item **rows, int *made, int *got, int *total);
+	int  (*page)(vid_list_kind k, const char *parent, vid_sort by, int start, int n, vid_item **rows, int *made, int *got, int *total);
+	/* These items as they are now, in any order; one it no longer has is left out. */
+	int  (*items)(const vid_item *want, int n, vid_item **rows, int *made);
 	/* The item itself, its show's poster, and its versions. */
 	int  (*item)(const char *id, vid_item *it, char *show_thumb, size_t stn, vp_media *m, int max, int *nm);
 	int  (*poster)(const char *thumb, const char *dest);
@@ -107,6 +110,8 @@ bool vsrv_ready(vsrv *v);
 const char *vsrv_why(vsrv *v);
 void vsrv_ask(vsrv *v, vid_list_kind k, const char *parent, bool refresh);
 vid_state vsrv_poll(vsrv *v, const vid_item **rows, int *n, unsigned *gen);
+void vsrv_sort(vsrv *v, vid_sort by);
+void vsrv_count(vsrv *v, int *films, int *shows, int *card);
 bool vsrv_poster(vsrv *v, const vid_item *it, char *path, size_t n);
 void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub);
 int  vsrv_play_poll(vsrv *v, vid_play *out);
@@ -133,6 +138,8 @@ void vsrv_tick(vsrv *v);
 	static const char *s_why(void) { return vsrv_why(V); } \
 	static void s_ask(vid_list_kind k, const char *p, bool r) { vsrv_ask(V, k, p, r); } \
 	static vid_state s_poll(const vid_item **r, int *n, unsigned *g) { return vsrv_poll(V, r, n, g); } \
+	static void s_sort(vid_sort by) { vsrv_sort(V, by); } \
+	static void s_count(int *f, int *s, int *c) { vsrv_count(V, f, s, c); } \
 	static bool s_poster(const vid_item *it, char *p, size_t n) { return vsrv_poster(V, it, p, n); } \
 	static void s_play_ask(const vid_item *it, long ms, const char *sub) { vsrv_play_ask(V, it, ms, sub); } \
 	static int s_play_poll(vid_play *o) { return vsrv_play_poll(V, o); } \
@@ -153,7 +160,7 @@ void vsrv_tick(vsrv *v);
 	static bool s_dl_status(char *o, size_t n) { return vsrv_dl_status(V, o, n); } \
 	static void s_tick(void) { vsrv_tick(V); } \
 	static const vid_src SRC = { \
-		.name = NAME, .ready = s_ready, .why = s_why, .ask = s_ask, .poll = s_poll, .poster = s_poster, \
+		.name = NAME, .ready = s_ready, .why = s_why, .ask = s_ask, .poll = s_poll, .sort = s_sort, .count = s_count, .poster = s_poster, \
 		.play_ask = s_play_ask, .play_poll = s_play_poll, .play_cancel = s_play_cancel, .subs = s_subs, \
 		.report = s_report, .stopped = s_stopped, .set_watched = s_set_watched, \
 		.next_ask = s_next_ask, .next_poll = s_next_poll, .end = s_end, .dl_ask = s_dl_ask, .dl_poll = s_dl_poll, .dl_add = s_dl_add, .dl_cancel = s_dl_cancel, .dl_why = s_dl_why, \

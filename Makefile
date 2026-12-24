@@ -558,16 +558,16 @@ build-native/vid-check: tools/vid-check.c src/vidparse.c src/vidname.c src/rajso
 # The same sources against a real server, by hand: see tools/vid-live.c.
 VID_LIVE_SRC := src/vidsrv.c src/vid_plex.c src/vid_jellyfin.c src/vidparse.c src/vidname.c src/plex.c src/plexparse.c \
 	src/jellyfin.c src/jfparse.c src/msrv.c src/net.c src/urlenc.c src/rajson.c src/coverq.c src/atomic.c \
-	src/tailscale.c src/muselib.c src/playlist.c
+	src/tailscale.c src/muselib.c src/playlist.c src/vidmark.c src/db.c
 build-native/vidsrv-check: tools/vidsrv-check.c $(VID_LIVE_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_GNU_SOURCE -DTORTOS_VERSION='"check"' \
-	      -DVIDSRV_CHECK -DFLUSH=262144 -O1 -g $(VIDSRV_CHECK_FLAGS) -o $@ tools/vidsrv-check.c $(VID_LIVE_SRC) -lpthread -lm
+	      -DVIDSRV_CHECK -DFLUSH=262144 -O1 -g $(VIDSRV_CHECK_FLAGS) -o $@ tools/vidsrv-check.c $(VID_LIVE_SRC) -lpthread -lm -ldl
 
 build-native/vid-live: tools/vid-live.c $(VID_LIVE_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_GNU_SOURCE -DTORTOS_VERSION='"check"' \
-	      -O1 -g $(VID_LIVE_CFLAGS) -o $@ tools/vid-live.c $(VID_LIVE_SRC) -lpthread -lm
+	      -O1 -g $(VID_LIVE_CFLAGS) -o $@ tools/vid-live.c $(VID_LIVE_SRC) -lpthread -lm -ldl
 
 check-hare: build-native/hare-check
 	@./build-native/hare-check
@@ -1163,10 +1163,10 @@ build-native/vidname-check: tools/vidname-check.c src/vidname.c src/vidname.h FO
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidname-check.c src/vidname.c
 
-build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidname.c src/vid.h src/db.c src/atomic.c FORCE
+build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidmark.c src/vidmark.h src/vidparse.c src/rajson.c src/vidname.c src/vid.h src/db.c src/atomic.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidlocal-check.c src/vidlocal.c \
-	      src/vidname.c src/db.c src/atomic.c -ldl -lpthread
+	      src/vidmark.c src/vidparse.c src/rajson.c src/vidname.c src/db.c src/atomic.c -ldl -lpthread
 
 build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vidcaps.c src/vidname.c src/vid.h src/menu.h FORCE
 	@mkdir -p build-native

@@ -39,7 +39,7 @@ void vm_episode(const vid_item *it, char *out, size_t n)
 
 void vm_row(const vid_item *it, vid_list_kind k, char *title, size_t nt, char *value, size_t nv)
 {
-	bool mixed = k == VL_CONTINUE || k == VL_DOWNLOADS;
+	bool mixed = k == VL_CONTINUE || k == VL_DOWNLOADS || k == VL_FAV_SHOWS;
 
 	value[0] = '\0';
 	switch (it->kind) {
@@ -74,7 +74,7 @@ int vm_under(const vid_item *it, vid_list_kind k, char out[][160], int max)
 			snprintf(out[n++], 160, "%d episode%s%s", it->count, it->count == 1 ? "" : "s", it->watched ? ", watched" : "");
 		return n;
 	}
-	if (it->kind == VK_EPISODE && (k == VL_CONTINUE || k == VL_DOWNLOADS)) {
+	if (it->kind == VK_EPISODE && (k == VL_CONTINUE || k == VL_DOWNLOADS || k == VL_FAV_SHOWS)) {
 		number(it, num, sizeof num);
 		/* the row has the show; its number is there too, so here the name */
 		if (n < max) snprintf(out[n++], 160, "%.159s", it->title);
@@ -114,6 +114,9 @@ const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const 
 	switch (k) {
 	case VL_CONTINUE:  return "Nothing started yet.\nWhat you watch waits here";
 	case VL_DOWNLOADS: return "No downloads.\nPress X on a movie or episode\nto download it";
+	case VL_WATCHLIST: return "Your watchlist is empty.\nPress X on a movie or show\nto add it";
+	case VL_FAV_MOVIES: return "No favorite movies.\nY on a movie marks it.\nHold Y to see all movies";
+	case VL_FAV_SHOWS: return "No favorite TV shows.\nY on a show or episode marks it.\nHold Y to see all shows";
 	case VL_SEASONS:
 	case VL_EPISODES:  return "No episodes here.";
 	case VL_SHOWS:
@@ -136,6 +139,10 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	if (it->kind == VK_EPISODE && it->show[0]) snprintf(u->head, sizeof u->head, "%s\n%s", it->show, ep);
 	else snprintf(u->head, sizeof u->head, "%s", it->title);
 	*heading = u->head;
+	if (it->kind == VK_SHOW) {
+		ROW(VMI_WATCHLIST, u->listed ? "Remove from Watchlist" : "Add to Watchlist", NULL, true);
+		return n;
+	}
 	if (it->at_ms > 0) {
 		long s = it->at_ms / 1000;
 
@@ -146,6 +153,7 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	} else ROW(VMI_START, "Play", NULL, true);
 	if (u->can_subs) ROW(VMI_SUBS, "Play with Subtitles", NULL, true);
 	ROW(VMI_WATCHED, it->watched && !it->at_ms ? "Mark Unwatched" : "Mark Watched", NULL, true);
+	if (it->kind == VK_MOVIE) ROW(VMI_WATCHLIST, u->listed ? "Remove from Watchlist" : "Add to Watchlist", NULL, true);
 	if (it->dl == 2) ROW(VMI_DL_CANCEL, "Cancel Download", NULL, true);
 	else if (u->can_dl && it->dl < 0) ROW(VMI_DL_AGAIN, "Try Again", NULL, true);
 	else if (u->can_dl && !it->dl) {
@@ -159,6 +167,23 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	}
 #undef ROW
 	return n;
+}
+
+void vm_shelf(int films, int shows, char *out, size_t n)
+{
+	char f[32] = "", s[32] = "";
+
+	if (films > 0) snprintf(f, sizeof f, "%d movie%s", films, films == 1 ? "" : "s");
+	if (shows > 0) snprintf(s, sizeof s, "%d show%s", shows, shows == 1 ? "" : "s");
+	if (f[0] || s[0]) snprintf(out, n, "%s%s%s", f, f[0] && s[0] ? ", " : "", s);
+	else snprintf(out, n, films == 0 && shows == 0 ? "no movies or shows" : "Movies and TV shows");
+}
+
+const char *vm_sort(int s)
+{
+	static const char *const S[VSO_COUNT] = { "Name", "Year", "Recently Added" };
+
+	return S[s < 0 || s >= VSO_COUNT ? 0 : s];
 }
 
 const char *vm_convert(int c)
@@ -183,6 +208,7 @@ int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const c
 #define ROW(id, l, v) do { if (n < max) { ids[n] = (id); rows[n++] = (menu_row){ l, v, true }; } } while (0)
 	*heading = "Video";
 	if (u->servers) ROW(VMS_SOURCE, "Source", vm_src_name(u->src));
+	if (u->sorts) ROW(VMS_SORT, "Sort By", vm_sort(u->sort));
 	ROW(VMS_REFRESH, server ? "Refresh" : "Rescan Folder", NULL);
 	if (server) {
 		ROW(VMS_CONVERT, u->narrow ? "Convert" : "Convert Videos", vm_convert(u->convert));

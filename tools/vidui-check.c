@@ -53,7 +53,17 @@ static void items(void)
 	OK(!strcmp(t, "S2 E5 - Halloween"), "%s", t);
 
 	n = vm_item_build(&u, r, id, 16, &h);
-	OK(!strcmp(labels(r, n), "Play|Mark Watched|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
+	OK(!strcmp(labels(r, n), "Play|Mark Watched|Add to Watchlist|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
+	u.listed = true;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[2].label, "Remove from Watchlist") && id[2] == VMI_WATCHLIST, "on it: %s", labels(r, n));
+	u.listed = false; u.it = &s;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(labels(r, n), "Add to Watchlist") && !strcmp(h, "The Office"), "a show: %s", labels(r, n));
+	vm_row(&e, VL_FAV_SHOWS, t, sizeof t, v, sizeof v);
+	OK(!strcmp(t, "The Office") && !strcmp(v, "S2 E5"), "a favorite episode: %s / %s", t, v);
+	n = vm_under(&e, VL_FAV_SHOWS, un, 3);
+	OK(n == 3 && !strcmp(un[0], "Halloween"), "and its name: %s", un[0]);
 	u.it = &e; u.can_del = false; u.can_dl = u.can_subs = true;
 	n = vm_item_build(&u, r, id, 16, &h);
 	OK(!strcmp(labels(r, n), "Resume|Play from Start|Play with Subtitles|Mark Watched|Download Original|Download for This Device"),
@@ -92,6 +102,25 @@ static void settings(void)
 	   "Plex: %s", labels(r, n));
 	OK(!strcmp(r[0].value, "Plex") && !strcmp(r[2].value, "When Needed") && !strcmp(r[3].value, "Match Screen") &&
 	   !strcmp(r[4].value, "Off") && !strcmp(r[5].value, "Japanese"), "%s %s", r[4].value, r[5].value);
+	u.sorts = true;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strncmp(labels(r, n), "Source|Sort By|Refresh|", 23) && !strcmp(r[1].value, "Name"), "films or shows: %s", labels(r, n));
+	u.sort = VSO_ADDED;
+	n = vm_set_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[1].value, "Recently Added") && !strcmp(vm_sort(VSO_YEAR), "Year"), "%s", r[1].value);
+	u.sorts = false;
+	{
+		static const struct { int f, s; const char *want; } C[] = {
+			{ 12, 3, "12 movies, 3 shows" }, { 1, 1, "1 movie, 1 show" }, { 5, 0, "5 movies" }, { 0, 2, "2 shows" }, { 7, -1, "7 movies" },
+			{ 0, 0, "no movies or shows" }, { -1, -1, "Movies and TV shows" }, { 0, -1, "Movies and TV shows" } };
+
+		for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
+			char l[64];
+
+			vm_shelf(C[i].f, C[i].s, l, sizeof l);
+			OK(!strcmp(l, C[i].want), "the shelf: %s", l);
+		}
+	}
 	u.narrow = true;
 	n = vm_set_build(&u, r, id, 16, &h);
 	OK(!strncmp(labels(r, n), "Source|Refresh|Convert|Quality|", 31), "upright: %s", labels(r, n));
@@ -109,6 +138,8 @@ static void settings(void)
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, "No answer."), "sign in") &&
 	   strstr(vm_empty(VSRC_LOCAL, VL_MOVIES, false, false, ""), "Videos/Movies/") &&
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
+	OK(strstr(vm_empty(VSRC_LOCAL, VL_WATCHLIST, true, false, ""), "Press X") && strstr(vm_empty(VSRC_PLEX, VL_FAV_SHOWS, true, false, ""), "Hold Y"),
+	   "how a mark is made, and how the favorites are left");
 }
 
 int plat_panel_w = 1024, plat_panel_h = 768;
