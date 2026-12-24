@@ -13,6 +13,7 @@
  *     mark <id> <kind> <on|off>
  *     next <id>
  *     dl <id> <kind> <orig|conv> <seconds, 0 to the end>
+ *     season <id> [orig|conv|cancel]  what it comes to; queued or cancelled, idle goes on with it
  *     idle <seconds>                     only the tick: what a last run left
  *     cancel|del <id>
  * Titles are shown only with VID_TITLES=1; addresses and tokens never. */
@@ -197,6 +198,20 @@ int main(int argc, char **argv)
 		}
 		printf("%.1f s: idle %d; why: %s\n", since(), !S->dl_status(st, sizeof st), S->why());
 		if (s && getenv("VID_CRASH")) _exit(9);
+		run(1);
+	} else if (!strcmp(cmd, "season")) {
+		vid_item it = { .kind = VK_SEASON };
+		vid_season o;
+		int st;
+
+		snprintf(it.id, sizeof it.id, "%s", a[0]);
+		t0 = msrv_now_ms();
+		S->season_ask(&it);
+		while (!(st = S->season_poll(&o))) usleep(5000);
+		printf("season %d at %.2f s: %d episodes, %d here, %d going, %d to do (%d heavy, %d never), %lld MB, converted %lld MB at most, %lld MB free; why: %s\n",
+		       st, since(), o.n, o.here, o.going, o.todo, o.heavy, o.never, o.orig >> 20, o.conv >> 20, o.room >> 20, S->why());
+		if (a[1] && !strcmp(a[1], "cancel")) printf("%d cancelled\n", S->season_cancel());
+		else if (a[1]) printf("%d added\n", S->season_add(!strcmp(a[1], "orig")));
 		run(1);
 	} else if (!strcmp(cmd, "idle")) {
 		double s = atof(a[0]);

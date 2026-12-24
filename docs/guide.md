@@ -982,11 +982,19 @@ Plex and Jellyfin can convert a video while it plays.
 | Row | Does |
 |---|---|
 | **Convert Videos** | `When Needed` (default): only what is more than the device plays smoothly. `Always`: every video, for a slow connection. `Never`: the original; one that may stutter asks first. What the player cannot open is still converted |
-| **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download for This Device** uses it too |
+| **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download Converted** uses it too |
 
 **Download Original** always takes the file as it is, whatever Convert Videos
 says. One that may stutter asks first; one the player cannot open can only be
-downloaded with **Download for This Device**.
+downloaded with **Download Converted** (**Converted Copy** on the Zero 40), which
+shows the quality it will have.
+
+**X on a season** downloads all of it, original or converted: what is on the card
+or on its way is skipped. It asks once at most: when some of it may stutter, or
+the card has too little room. **Cancel Download** there cancels the season.
+
+**MENU > Download Queue** is there while downloads run: what is on its way, then
+the rest in order. **X** cancels one. Failed ones are in the Downloads tab.
 
 A download never replaces a file: with a `Film.mkv` there already it is saved as
 `Film (2).mkv`, and deleting it leaves your own files alone.

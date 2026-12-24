@@ -155,6 +155,25 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 	return code;
 }
 
+/* With Media, unlike a listing for the screen: its sizes are why this is asked. */
+static int season(const char *id, vsrv_each_fn each, void *arg)
+{
+	char path[200], *b;
+	size_t len;
+	jsv mc, md;
+	int code;
+
+	snprintf(path, sizeof path, "/library/metadata/%ld/children?excludeElements=Genre,Country,Director,Writer,Role,Image,"
+	         "UltraBlurColors&excludeFields=summary,tagline", key(id));
+	code = plex_call(path, &b, &len, 40);
+	if (code == 200) {
+		if (!b || !container(b, len, &mc)) code = -1;
+		else if (js_member(mc, "Metadata", &md)) vsrv_each(md, vp_plex_item, vp_plex_media, each, arg);
+	}
+	free(b);
+	return code;
+}
+
 /* Where the server is, and a path of its own there. False with no answer. */
 static bool address(const char *path, char *url, size_t n)
 {
@@ -370,7 +389,7 @@ static const vsrv_ops OPS = {
 	.name = "Plex", .tag = "plex", .dir = "plex", .muse = plex_src, .ready = plex_has_server, .identity = plex_identity,
 	.poster_cb = poster_cb, .page = page, .items = items, .item = item, .poster = poster, .direct = direct, .file = file, .slow = slow,
 	.open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr, .no_answer = plex_no_answer, .downloads = downloads,
-	.report = report, .watched = watched, .late = late, .next = next,
+	.report = report, .watched = watched, .late = late, .next = next, .season = season,
 };
 
 VSRV_SRC(V, "Plex");

@@ -41,6 +41,8 @@ typedef struct {
 /* What the server has not heard: a place, or watched on or off. */
 typedef enum { VT_PLACE, VT_WATCHED, VT_UNWATCHED } vsrv_late;
 
+typedef void (*vsrv_each_fn)(void *arg, const vid_item *it, const vp_media *m, int nm);
+
 typedef struct {
 	const char *name, *tag, *dir;        /* "Plex", "plex" (log, scratch files), "plex" */
 	msrv *(*muse)(void);                 /* Muse's side: Offline Mode */
@@ -61,6 +63,8 @@ typedef struct {
 	int  (*items)(const vid_item *want, int n, vid_item **rows, int *made);
 	/* The item itself, its show's poster, and its versions. */
 	int  (*item)(const char *id, vid_item *it, char *show_thumb, size_t stn, vp_media *m, int max, int *nm);
+	/* A season's episodes in order, each with its versions, to `each`. */
+	int  (*season)(const char *id, vsrv_each_fn each, void *arg);
 	int  (*poster)(const char *thumb, const char *dest);
 	/* A file as it is: an address for the player (it may carry the token),
 	 * and one for a download (with `hdr`). */
@@ -92,6 +96,9 @@ void vsrv_new_sid(char *out, size_t n);
 /* Rows of a reply's array through the backend's parser: how many it made. */
 typedef bool (*vsrv_item_fn)(jsv o, bool mixed, vid_item *it);
 int  vsrv_rows(jsv arr, vsrv_item_fn fn, bool mixed, vid_item **rows, int *got);
+/* ... and with their versions, one at a time: vsrv_ops.season's. */
+typedef int (*vsrv_media_fn)(jsv o, vp_media *out, int max);
+void vsrv_each(jsv arr, vsrv_item_fn fn, vsrv_media_fn mf, vsrv_each_fn each, void *arg);
 
 /* vid_init calls these, after Muse's plex_init and jellyfin_init: what a last
  * run left (a conversion, downloads, places) is seen to from vid_src.tick. */
@@ -130,6 +137,11 @@ void vsrv_dl_cancel(vsrv *v, const vid_item *it);
 const char *vsrv_dl_why(vsrv *v, const vid_item *it);
 bool vsrv_del(vsrv *v, const vid_item *it);
 bool vsrv_dl_status(vsrv *v, char *out, size_t n);
+int  vsrv_dl_queue(vsrv *v, vid_item *out, int max, int *pct);
+void vsrv_season_ask(vsrv *v, const vid_item *it);
+int  vsrv_season_poll(vsrv *v, vid_season *out);
+int  vsrv_season_add(vsrv *v, bool original);
+int  vsrv_season_cancel(vsrv *v);
 void vsrv_tick(vsrv *v);
 
 /* vid_src's calls take no source: a set of them bound to `V`. */
@@ -158,13 +170,19 @@ void vsrv_tick(vsrv *v);
 	static const char *s_dl_why(const vid_item *it) { return vsrv_dl_why(V, it); } \
 	static bool s_del(const vid_item *it) { return vsrv_del(V, it); } \
 	static bool s_dl_status(char *o, size_t n) { return vsrv_dl_status(V, o, n); } \
+	static int s_dl_queue(vid_item *o, int max, int *pct) { return vsrv_dl_queue(V, o, max, pct); } \
+	static void s_season_ask(const vid_item *it) { vsrv_season_ask(V, it); } \
+	static int s_season_poll(vid_season *o) { return vsrv_season_poll(V, o); } \
+	static int s_season_add(bool orig) { return vsrv_season_add(V, orig); } \
+	static int s_season_cancel(void) { return vsrv_season_cancel(V); } \
 	static void s_tick(void) { vsrv_tick(V); } \
 	static const vid_src SRC = { \
 		.name = NAME, .ready = s_ready, .why = s_why, .ask = s_ask, .poll = s_poll, .sort = s_sort, .count = s_count, .poster = s_poster, \
 		.play_ask = s_play_ask, .play_poll = s_play_poll, .play_cancel = s_play_cancel, .subs = s_subs, \
 		.report = s_report, .stopped = s_stopped, .set_watched = s_set_watched, \
 		.next_ask = s_next_ask, .next_poll = s_next_poll, .end = s_end, .dl_ask = s_dl_ask, .dl_poll = s_dl_poll, .dl_add = s_dl_add, .dl_cancel = s_dl_cancel, .dl_why = s_dl_why, \
-		.del = s_del, .dl_status = s_dl_status, .tick = s_tick, \
+		.del = s_del, .dl_status = s_dl_status, .dl_queue = s_dl_queue, .tick = s_tick, \
+		.season_ask = s_season_ask, .season_poll = s_season_poll, .season_add = s_season_add, .season_cancel = s_season_cancel, \
 	}
 
 #endif

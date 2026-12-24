@@ -141,6 +141,18 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 	return code;
 }
 
+static int season(const char *id, vsrv_each_fn each, void *arg)
+{
+	char path[300], *b = NULL;
+	jsv root, items;
+	int code;
+
+	snprintf(path, sizeof path, "/Shows/%s/Episodes?userId=%s&seasonId=%s&fields=MediaSources" ART, id, jellyfin_user_id(), id);
+	if (get(path, &b, &root, &code, 60) && js_member(root, "Items", &items)) vsrv_each(items, vp_jf_item, vp_jf_media, each, arg);
+	free(b);
+	return code;
+}
+
 static bool address(const char *path, char *url, size_t n)
 {
 	char base[256];
@@ -358,7 +370,7 @@ static const vsrv_ops OPS = {
 	.identity = identity, .poster_cb = poster_cb, .burns = true, .page = page, .items = items, .item = item, .poster = poster,
 	.direct = direct, .file = file, .slow = slow, .open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr,
 	.no_answer = jellyfin_no_answer, .downloads = downloads, .report = report, .watched = watched, .late = late,
-	.next = next,
+	.next = next, .season = season,
 };
 
 VSRV_SRC(V, "Jellyfin");

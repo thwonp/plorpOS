@@ -98,6 +98,14 @@ typedef struct { char id[48], label[96]; bool on; } vid_track;   /* a subtitle o
  * player can open, VO_FAILED: why() says it. */
 typedef enum { VO_FAILED = -1, VO_WAIT, VO_YES, VO_HEAVY, VO_NEVER } vid_orig;
 
+/* What downloading a whole season would come to: of its n episodes, `here` are
+ * on the card, `going` on their way and `todo` neither; the rest is of those. */
+typedef struct {
+	int n, here, going, todo;
+	int heavy, never;            /* originals: over vid_caps_device(), and nothing the player opens */
+	long long orig, conv, room;  /* bytes: the originals (those known), converted copies at most; free on the card, -1 unknown */
+} vid_season;
+
 typedef struct vid_src {
 	const char *name;    /* "Local", "Plex", "Jellyfin" */
 	bool (*ready)(void);           /* signed in, or something on the card */
@@ -152,6 +160,16 @@ typedef struct vid_src {
 	const char *(*dl_why)(const vid_item *it);   /* why one was given up, "" no longer known */
 	bool (*del)(const vid_item *it);
 	bool (*dl_status)(char *out, size_t n);   /* "2 of 5, 40%"; false when idle */
+	/* What is still to come, in the order it is fetched: how many in all,
+	 * the first `max` of them in out. *pct: the first one's, -1 while it waits. */
+	int (*dl_queue)(vid_item *out, int max, int *pct);
+	/* A season at once: asked for, then polled (0 waiting, 1 there, -1
+	 * failed: why()); then the season last asked for is queued, what is here
+	 * or on its way skipped, or what is on its way cancelled: how many. */
+	void (*season_ask)(const vid_item *it);
+	int  (*season_poll)(vid_season *out);
+	int  (*season_add)(bool original);
+	int  (*season_cancel)(void);
 
 	void (*tick)(void);   /* the main loop's, and the tick while a video plays */
 	void (*end)(void);    /* the launcher is going: a moment to tell the server the rest; NULL on Local */
