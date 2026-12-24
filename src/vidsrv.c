@@ -47,6 +47,7 @@
 #ifndef FLUSH
 #define FLUSH        (8LL << 20)        /* an original is flushed to the card each time this much more is there */
 #endif
+#define CONV_GAP     2000               /* after a converted play: the next one of it may be coming */
 #define PLACE_MS     2000               /* a file on the card waits this long for the server's place */
 #define END_MS       1500               /* the way out waits this long for a server */
 #define FAT_MAX      0xFFFFFFFFLL       /* FAT32's largest file */
@@ -121,7 +122,9 @@ struct vsrv {
 	vid_track auds[VP_AUDS]; int nauds;
 	unsigned place_ms;             /* a file on the card, waiting since then for the server's place; 0 not */
 	volatile int play_off;         /* the play being opened is not wanted any more */
-	bool playing_conv;             /* a conversion is being watched: downloads' wait */
+	bool playing_conv;             /* a conversion is being watched, or asked for: downloads' wait */
+	unsigned conv_end;             /* when the last one ended */
+	unsigned picks;                /* how often tracks were saved on the server */
 	char rp_id[512], rp_sid[64]; bool rp_paused; unsigned rp_ms;   /* the main thread's */
 	unsigned quiet_ms;             /* a report found no server then: none for a while */
 
@@ -1158,6 +1161,10 @@ static bool told(vsrv *v, const vjob *j) { return j->srv == scope(v) && !offline
 
 /* ---- the play --------------------------------------------------------------------------- */
 
+/* A download is to leave the server's converter alone, under the lock. For a
+ * moment after a play too: with other tracks it goes on in a new conversion. */
+static bool conv_busy(const vsrv *v) { return v->playing_conv || (v->conv_end && now_ms() - v->conv_end < CONV_GAP); }
+
 /* The subtitle to use: `want` NULL the server's choice, "" none, else an id.
  * *file: it goes beside the video as a file (`loose`: one that can does),
  * rather than into the picture. */
@@ -1309,11 +1316,14 @@ static void do_play(vsrv *v, vjob *j)
 
 		if (w) snprintf(m[mi].ask_aud, sizeof m[mi].ask_aud, "%s", w->id);
 	}
-	if (!direct && v->o->choose && !ok2(v->o->choose(&m[mi], want))) {
-		fprintf(stderr, "%s: the tracks chosen could not be saved\n", v->o->tag);
-		p.refused = true;
-		m[mi].ask_aud[0] = '\0';
-		want = NULL;
+	if (!direct && v->o->choose) {
+		if (!ok2(v->o->choose(&m[mi], want))) {
+			fprintf(stderr, "%s: the tracks chosen could not be saved\n", v->o->tag);
+			p.refused = true;
+			m[mi].ask_aud[0] = '\0';
+			want = NULL;
+		}
+		LOCK(); v->picks++; UNLOCK();
 	}
 	u = sub_pick(&m[mi], want, direct, direct, &file);
 	nt = sub_tracks(&m[mi], u, direct, t);
@@ -1367,6 +1377,7 @@ out:
 		} else {
 			if (!why[0]) snprintf(why, sizeof why, "%s", why_of(v, code));
 			snprintf(v->why, sizeof v->why, "%s", why);
+			v->playing_conv = false;
 			v->pst = -1;
 		}
 	}
@@ -1447,6 +1458,7 @@ void vsrv_play_as(vsrv *v, const vid_item *it, long start_ms, const vid_track *a
 	j->left = left;
 	if ((j->has_aud = aud != NULL)) j->aud = *aud;
 	if ((j->has_sub = sub != NULL)) j->sub = *sub;
+	LOCK(); v->playing_conv = true; UNLOCK();      /* it may be one: known once the server has answered */
 	push(v, j);
 }
 
@@ -1486,6 +1498,7 @@ static void play_end(vsrv *v, bool close)
 	if (close && v->pst == 1 && v->cur.conv) snprintf(sid, sizeof sid, "%s", v->cur.sid);
 	v->pst = 0;
 	v->place_ms = 0;
+	if (v->playing_conv) v->conv_end = stamp();
 	v->playing_conv = false;
 	memset(&v->pout, 0, sizeof v->pout);
 	memset(&v->cur, 0, sizeof v->cur);
@@ -2352,12 +2365,17 @@ static bool append(int fd, const char *seg, long long *added)
 
 /* The conversion's segments one after another into one .ts. Every few of them
  * the file is flushed and the journal says how far it is good; a later run
- * cuts it back to there and asks a new conversion for that segment on. */
-static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char *sub, const char *part)
+ * cuts it back to there and asks a new conversion for that segment on. Its
+ * first line ends in the sound and the subtitles in the picture: with others
+ * by now, or none named (an older part), what is not whole starts over.
+ * `picks`: v->picks from before `m` was asked for. */
+static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char *sub, const char *part, unsigned picks)
 {
 	char idx[1010], why[160], seg[128], *url = malloc(2400), *uri = malloc(2400), *at = malloc(4096);
 	char *text = NULL, *was;
-	int nseg, next, i, n = 0, fd = -1, code = -1, tries;
+	char trk[120];
+	const char *aud = "";
+	int nseg, next, i, k, n = 0, fd = -1, code = -1, tries;
 	long long len;
 	long start;
 	vsrv_sess s = { 0 };
@@ -2369,9 +2387,22 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 	tmpf(v, "seg", seg, sizeof seg);
 	snprintf(idx, sizeof idx, "%s.idx", part);
 	if (!url || !uri || !at) goto out;
+	for (i = 0; i < m->naud; i++) if (m->aud[i].chosen) aud = m->aud[i].id;
+	snprintf(trk, sizeof trk, " a%s s%s\n", aud, sub);
 	was = msrv_slurp(idx, &sl);
-	if (!was || !vp_journal(was, size_of(part), &nseg, &next, &len, &start)) { nseg = next = 0; len = 0; start = 0; }
-	else sscanf(was, "h %*d %dx%d %d", &c.w, &c.h, &c.kbps);   /* the quality it was begun in */
+	if (was && vp_journal(was, size_of(part), &nseg, &next, &len, &start)) {
+		vid_caps_t b = c;
+
+		k = 0;
+		sscanf(was, "h %*d %dx%d %d%n", &b.w, &b.h, &b.kbps, &k);
+		if (next == nseg || (k && !strncmp(was + k, trk, strlen(trk)))) c = b;   /* the quality it was begun in */
+		else {
+			fprintf(stderr, "%s: a download starts over, for its tracks\n", v->o->tag);
+			unlink(part);
+			unlink(idx);
+			nseg = next = 0; len = 0; start = 0;
+		}
+	} else { nseg = next = 0; len = 0; start = 0; }
 	free(was);
 	if (!room_for(v, (long long)c.kbps * 125 * ((m->dur_ms - start) / 1000 + 1))) {
 		dl_err(v, NO_ROOM);
@@ -2402,7 +2433,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 		goto out;
 	}
 	if (!(j = fopen(idx, next ? "a" : "w"))) { dl_err(v, "The card could not be written"); res = DL_FAIL; goto out; }
-	if (!next) { fprintf(j, "h %d %dx%d %d\n", n, c.w, c.h, c.kbps); fflush(j); }
+	if (!next) { fprintf(j, "h %d %dx%d %d%s", n, c.w, c.h, c.kbps, trk); fflush(j); }
 	for (i = next; i < n; i++) {
 		long long got;
 		int rc = -1;
@@ -2410,7 +2441,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 
 		LOCK();
 		v->dl_pct = (int)(100LL * i / n);
-		yield = v->playing_conv;
+		yield = conv_busy(v) || v->picks != picks;
 		UNLOCK();
 		if (yield) { res = DL_WAIT; break; }
 		vp_hls_segment(text, i, uri, 2400, NULL);
@@ -2466,9 +2497,11 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 	bool direct, file, yield;
 	dl_res res = DL_RETRY;
 	long long before;
+	unsigned picks;
 
 	*moved = false;
 	if (!m || !it) goto out;
+	LOCK(); picks = v->picks; UNLOCK();
 	code = v->o->item(d->it.id, it, show, sizeof show, m, VP_MEDIA, &nm);
 	it->srv = d->it.srv;
 	if (code != 200 || !nm) {
@@ -2486,7 +2519,7 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 		res = DL_FAIL;
 		goto out;
 	}
-	LOCK(); yield = v->playing_conv; UNLOCK();
+	LOCK(); yield = conv_busy(v); UNLOCK();
 	if (!direct && yield) { res = DL_WAIT; goto out; }
 	u = sub_pick(&m[mi], NULL, direct, direct || !v->o->burns, &file);
 	if (direct && !u) {
@@ -2505,7 +2538,7 @@ static dl_res dl_one(vsrv *v, dl_t *d, bool *moved)
 	UNLOCK();
 	before = size_of(part);
 	res = direct ? dl_original(v, d, &m[mi], part)
-	             : dl_convert(v, d, &m[mi], mi, u && !file ? u->id : "", part);
+	             : dl_convert(v, d, &m[mi], mi, u && !file ? u->id : "", part, picks);
 	*moved = size_of(part) > before;
 	if (res == DL_OK) {
 		it->at_ms = d->it.at_ms;

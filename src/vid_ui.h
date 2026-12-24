@@ -1015,6 +1015,8 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		}
 		if (V.src == VSRC_LOCAL) VR.also = vid_server_of(VR.p.url, &VR.also_it);
 		vid_tracks_get(s);
+		/* It came down meanwhile: the file's own tracks, by the language picked. */
+		if (change && !VR.p.converted) vid_want_keep(&want, &was);
 		rc = vid_run(a, has == 1, paused, notice);
 		notice = NULL;
 

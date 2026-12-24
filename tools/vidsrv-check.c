@@ -130,6 +130,10 @@ static void eaten(long long n, long long leave)
 	g_eat_at = g_size - vsrv_check_free(g_card) + n;
 }
 
+/* "hlsm" is as on Plex: the tracks saved are the ones chosen and converted
+ * with, whoever asks. */
+static volatile int g_mixaud = 1, g_mixopen;
+
 static bool yes(void) { return true; }
 static bool no(void) { return false; }
 static bool allowed(void) { return g_allowed; }
@@ -164,7 +168,7 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 			snprintf(a->id, sizeof a->id, "%d", m->naud + 1);
 			snprintf(a->lang, sizeof a->lang, "%s", L[id[3] == '2' ? 2 - m->naud : m->naud]);
 			snprintf(a->label, sizeof a->label, "Sound %s", L[id[3] == '2' ? 2 - m->naud : m->naud]);
-			a->chosen = m->naud == 0;
+			a->chosen = m->naud == (id[3] == 'm' ? g_mixaud - 1 : 0);
 			m->sub[m->naud] = *a;
 		}
 		m->nsub = 3;
@@ -195,6 +199,7 @@ static int open_conv(const char *id, const vp_media *m, int mi, const vid_caps_t
 {
 	(void)mi; (void)c; (void)s;
 	snprintf(g_asked, sizeof g_asked, "a%s s%s", m->ask_aud, sub ? sub : "?");
+	if (!strcmp(id, "hlsm")) { g_mixopen++; snprintf(url, n, "http://127.0.0.1:%d/m%d/hls.m3u8", g_port, g_mixaud); return 200; }
 	if (!strncmp(id, "hls", 3)) { snprintf(url, n, "http://127.0.0.1:%d/hls.m3u8", g_port); return 200; }
 	g_converted++;
 	snprintf(why, wn, "converting");
@@ -256,12 +261,18 @@ static void answer(int c, const char *q)
 			if (write(c, b, (size_t)k) != k) return;
 			usleep(20 * 1000);
 		}
-	} else if (!strncmp(q, "GET /hls.m3u8 ", 14)) {
+	} else if (!strncmp(q, "GET /hls.m3u8 ", 14) || (sscanf(q, "GET /m%d/%15[a-z]", &k, id) == 2 && !strcmp(id, "hls"))) {
 		char t[1000] = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n";
 
 		for (k = 0; k < SEGS; k++) sprintf(t + strlen(t), "#EXTINF:6.0,\n%d.ts\n", k);
 		strcat(t, "#EXT-X-ENDLIST\n");
 		dprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s", strlen(t), t);
+	} else if (sscanf(q, "GET /m%ld/%d.ts ", &size, &k) == 2 && k >= 0 && k < SEGS) {      /* the sound, in every byte */
+		g_srv->seg[k]++;
+		usleep(150 * 1000);
+		dprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", SEG);
+		memset(b, (int)size * 16 + k, sizeof b);
+		for (k = 0; k < SEG; k += (int)sizeof b) if (write(c, b, sizeof b) < 0) return;
 	} else if (sscanf(q, "GET /%d.ts ", &k) == 1 && k >= 0 && k < SEGS) {
 		g_srv->seg[k]++;
 		dprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", SEG);
@@ -489,6 +500,133 @@ static void tracks(vsrv *v)
 	vsrv_play_cancel(v);
 }
 
+/* ---- a converted download, and the tracks changed on the server (plorpos-b94k.44) ---- */
+
+static int g_mixslow;                  /* ms the server takes to save them */
+static int m_choose(const vp_media *m, const char *sub)
+{
+	(void)sub;
+	usleep((unsigned)g_mixslow * 1000);
+	if (m->ask_aud[0]) g_mixaud = atoi(m->ask_aud);
+	return 200;
+}
+static int m_report(const vsrv_report *r) { (void)r; return 200; }
+static int m_watched(const char *id, bool on) { (void)id; (void)on; return 200; }
+
+static void m_play(vsrv *v, vid_item *it, const vid_track *aud, vid_play *p)
+{
+	vsrv_play_as(v, it, 0, aud, NULL);
+	for (int i = 0; !vsrv_play_poll(v, p) && i < 2000; i++) usleep(5000);
+}
+
+/* The sound the copy on the card is in; 0: not whole, or in two of them. */
+static int m_sound(void)
+{
+	char p[300];
+	int c, aud = 0;
+	long i = 0;
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/Videos/Movies/Film hlsm.ts", g_card);
+	if (!(f = fopen(p, "r"))) return -1;
+	for (; (c = getc(f)) != EOF; i++) {
+		if (!i) aud = c / 16;
+		if (c != aud * 16 + i / SEG) aud = 0;
+	}
+	fclose(f);
+	return i == SEGS * SEG ? aud : 0;
+}
+
+/* The film's download begun, then held by a play of the same film. */
+static void m_begin(vsrv *v, vid_item *it, vid_play *p)
+{
+	char o[80];
+	int i;
+
+	g_mixaud = 1;
+	for (i = 0; i < SEGS; i++) g_srv->seg[i] = 0;
+	vsrv_dl_add(v, it, false);
+	for (i = 0; i < 2000 && !g_srv->seg[5]; i++) usleep(5000);
+	m_play(v, it, NULL, p);
+	usleep(500 * 1000);                             /* it lets go after its segment */
+	OK(vsrv_dl_status(v, o, sizeof o) && g_srv->seg[5] == 1 && !g_srv->seg[9], "begun, not done");
+}
+
+static void m_end(vsrv *v)
+{
+	char o[80];
+
+	for (int i = 0; i < 3000 && vsrv_dl_status(v, o, sizeof o); i++) usleep(5000);
+}
+
+static void m_again(vsrv *v, const vid_item *it)
+{
+	char p[300];
+
+	snprintf(p, sizeof p, "%s/Videos/Movies/Film hlsm.ts", g_card);
+	vsrv_del(v, it);
+	for (int i = 0; i < 1000 && access(p, F_OK) == 0; i++) usleep(5000);
+}
+
+static void mixed(const char *dir, const char *sh)
+{
+	vsrv_ops ops = OPS;
+	vid_item it = { .kind = VK_MOVIE, .id = "hlsm" };
+	vid_track spa = { .id = "2", .label = "Sound spa", .lang = "spa" };
+	vid_play p;
+	vsrv *v;
+	char idx[400], line[200], rest[600] = "";
+	int n, a, b, c, d;
+	FILE *f;
+
+	ops.name = ops.tag = ops.dir = "mix";
+	ops.choose = m_choose; ops.report = m_report; ops.watched = m_watched;
+	v = vsrv_new(&ops, dir, sh);
+
+	m_begin(v, &it, &p);                            /* watched, nothing changed: it goes on */
+	vsrv_stopped(v, &it, &p, 30000, 60000, false);
+	m_end(v);
+	OK(m_sound() == 1 && g_srv->seg[0] == 1 && g_srv->seg[3] == 1, "the rest only: sound %d", m_sound());
+	m_again(v, &it);
+
+	/* Other sound picked. The server takes its time to save it, longer than a
+	 * waiting download sleeps: that one still opens nothing in between. */
+	m_begin(v, &it, &p);
+	n = g_mixopen;
+	g_mixslow = 3500;
+	vsrv_stopped(v, &it, &p, 30000, 60000, false);
+	usleep(50 * 1000);
+	m_play(v, &it, &spa, &p);
+	OK(g_mixopen == n + 1, "%d conversions opened for one change", g_mixopen - n);
+	g_mixslow = 0;
+	vsrv_stopped(v, &it, &p, 30000, 60000, false);
+	usleep(700 * 1000);                             /* the same, with nothing asked for yet */
+	OK(g_mixopen == n + 1, "none right after a play");
+	m_end(v);
+	OK(m_sound() == 2, "one sound, the one picked: %d", m_sound());
+	m_again(v, &it);
+
+	/* A journal that names no tracks, and others saved since. */
+	m_begin(v, &it, &p);
+	snprintf(idx, sizeof idx, "%s/%s.idx", dir, part_of("mix-"));
+	if ((f = fopen(idx, "r"))) {
+		if (!fgets(line, sizeof line, f)) line[0] = '\0';
+		rest[fread(rest, 1, sizeof rest - 1, f)] = '\0';
+		fclose(f);
+	}
+	if (sscanf(line, "h %d %dx%d %d", &a, &b, &c, &d) == 4 && (f = fopen(idx, "w"))) {
+		fprintf(f, "h %d %dx%d %d\n%s", a, b, c, d, rest);
+		fclose(f);
+	} else OK(false, "no journal: %s", idx);
+	OK(rest[0] == '4', "it has a part to go on from: %s", rest);
+	g_mixaud = 2;
+	vsrv_stopped(v, &it, &p, 30000, 60000, false);
+	m_end(v);
+	OK(m_sound() == 2, "an older part is not mixed: %d", m_sound());
+	m_again(v, &it);
+	vsrv_end(v);
+}
+
 #include "vidsrv-check-card.h"
 
 int main(void)
@@ -529,6 +667,7 @@ int main(void)
 		OK(fetched(v, "conv", false) == -2 && g_converted == 1, "for this device: converted");
 		full_card(v);
 		tracks(v);
+		mixed(dir, sh);
 	}
 
 	{
