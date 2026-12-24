@@ -31198,6 +31198,9 @@ int main(int argc, char *argv[])
 		while (SDL_GetTicks() < grace_until) { plat_input_poll(&a.in); SDL_Delay(8); }
 		memset(&a.in, 0, sizeof a.in);
 		a.screen = SCREEN_GAMES;
+#if defined(PLATFORM_RGDS)
+		details_once(&a);   /* the second screen's window: none is made during a game, and it stayed dark */
+#endif
 		launch(&a);
 	}
 
