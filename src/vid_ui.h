@@ -1036,8 +1036,11 @@ static void vid_item_menu(app *a, const vid_item *row)
 	vid_item it = *row;
 	vid_item_ctx c = { .chosen = VMI_COUNT };
 
+	if (it.kind == VK_SEASON) { vid_season_menu(a, &it); return; }
 	if (it.kind != VK_MOVIE && it.kind != VK_EPISODE) return;
 	c.u.it = &it;
+	c.u.narrow = UI_PORTRAIT;
+	c.u.conv = vid_conv_now();
 	c.u.can_subs = s->subs != NULL;
 	c.u.can_dl = s->dl_add != NULL;
 	c.u.why = it.dl < 0 && s->dl_why ? s->dl_why(&it) : NULL;

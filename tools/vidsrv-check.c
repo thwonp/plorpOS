@@ -433,6 +433,7 @@ int main(void)
 	mkdir(sh, 0755);
 	snprintf(g_card, sizeof g_card, "%s", dir);
 	plex_init(dir, sh);
+	seasons(dir);
 	power_cut(dir);                                 /* first: it forks */
 	v = vsrv_new(&OPS, dir, sh);
 
@@ -455,7 +456,7 @@ int main(void)
 		OK(!g_converted, "no conversion was asked for");
 		OK(fetched(v, "wmv", true) == -1 && strstr(vsrv_dl_why(v, &w), "converted"), "given up, and why: %s", vsrv_dl_why(v, &w));
 		OK(!g_converted, "nor behind the user's back");
-		OK(fetched(v, "conv", false) == -2 && g_converted == 1, "for this device: converted");
+		OK(fetched(v, "conv", false) == -2 && g_converted == 1, "converted");
 		full_card(v);
 	}
 

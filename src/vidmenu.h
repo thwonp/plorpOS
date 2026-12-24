@@ -27,11 +27,39 @@ typedef enum { VMI_RESUME, VMI_START, VMI_SUBS, VMI_WATCHED, VMI_DL_AGAIN, VMI_D
 typedef struct {
 	const vid_item *it;
 	bool can_subs, can_dl, can_del;    /* what the source offers */
+	bool narrow;                       /* an upright panel: short labels */
 	const char *why;                   /* a download given up: why, or NULL */
+	const char *conv;                  /* what a converted copy is made in: vm_conv */
 	char head[700], time[48];
 } vm_item_ui;
 /* ids[i]: what row i is, VMI_COUNT for one to read. Two more rows than VMI_COUNT may come. */
 int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, const char **heading);
+/* Download Converted's value for a vid_quality; `lines`: the box's, Match Screen's own words here. */
+const char *vm_conv(int q, int lines);
+
+/* Download Queue: row i is it[i], then what is only to read; 0 rows once it is empty. */
+#define VMQ_MAX 48
+typedef struct {
+	vid_item it[VMQ_MAX];              /* vid_src.dl_queue's */
+	int n, pct;                        /* how many in all, which may be more */
+	char foot[96];                     /* vid_src.dl_status */
+	char val[VMQ_MAX][56], more[32];
+} vm_queue_ui;
+int vm_queue_build(vm_queue_ui *u, menu_row *rows, int max, const char **heading);
+
+/* A season's menu (X). */
+typedef enum { VMN_ORIG, VMN_CONV, VMN_CANCEL, VMN_COUNT } vm_season_row;
+typedef struct {
+	const vid_item *it;
+	vid_season s;
+	bool narrow;
+	const char *conv;                  /* as vm_item_ui's */
+	char head[500], note[80];
+} vm_season_ui;
+/* As vm_item_build: two more rows than VMN_COUNT may come. */
+int  vm_season_build(vm_season_ui *u, menu_row *rows, vm_season_row *ids, int max, const char **heading);
+/* The one question before it starts; false: nothing to ask. */
+bool vm_season_ask(const vid_season *s, bool original, char *out, size_t n);
 
 /* Video's own menu (MENU). */
 typedef enum { VMS_SOURCE, VMS_REFRESH, VMS_QUEUE, VMS_CONVERT, VMS_QUALITY, VMS_SUBS, VMS_AUDIO, VMS_AUTONEXT, VMS_SLEEP, VMS_ACCOUNT, VMS_COUNT } vm_set_row;
@@ -48,16 +76,6 @@ typedef struct {
 	char nq[12];
 } vm_set_ui;
 int vm_set_build(vm_set_ui *u, menu_row *rows, vm_set_row *ids, int max, const char **heading);
-
-/* Download Queue: row i is it[i], then what is only to read; 0 rows once it is empty. */
-#define VMQ_MAX 48
-typedef struct {
-	vid_item it[VMQ_MAX];              /* vid_src.dl_queue's */
-	int n, pct;                        /* how many in all, which may be more */
-	char foot[96];                     /* vid_src.dl_status */
-	char val[VMQ_MAX][56], more[32];
-} vm_queue_ui;
-int vm_queue_build(vm_queue_ui *u, menu_row *rows, int max, const char **heading);
 
 const char *vm_convert(int c);
 const char *vm_quality(int q);

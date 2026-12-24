@@ -113,7 +113,7 @@ const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const 
 	if (why && *why) { snprintf(b, sizeof b, "%s\nX: try again", why); return b; }
 	switch (k) {
 	case VL_CONTINUE:  return "Nothing started yet.\nWhat you watch waits here";
-	case VL_DOWNLOADS: return "No downloads.\nPress X on a movie or episode\nto download it";
+	case VL_DOWNLOADS: return "No downloads.\nPress X on a movie, episode\nor season to download it";
 	case VL_SEASONS:
 	case VL_EPISODES:  return "No episodes here.";
 	case VL_SHOWS:
@@ -123,6 +123,71 @@ const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const 
 		if (s == VSRC_LOCAL) return "No movies found.\nPut them in Videos/Movies/\non the card";
 		return "No movies on this server.";
 	}
+}
+
+static const char *conv_label(bool narrow) { return narrow ? "Converted Copy" : "Download Converted"; }
+
+const char *vm_conv(int q, int lines)
+{
+	static char b[16];
+
+	if (q > VCQ_SCREEN && q < VCQ_COUNT) return vm_quality(q);
+	snprintf(b, sizeof b, "%dp", lines);
+	return b;
+}
+
+int vm_season_build(vm_season_ui *u, menu_row *rows, vm_season_row *ids, int max, const char **heading)
+{
+	const vid_season *s = &u->s;
+	char many[48], num[32];
+	int n = 0;
+
+#define ROW(id, l, v) do { if (n < max) { ids[n] = (id); rows[n++] = (menu_row){ l, v, true }; } } while (0)
+	if (s->todo == s->n && s->n > 1) snprintf(many, sizeof many, "all %d episodes", s->n);
+	else if (s->todo && s->n > 1) snprintf(many, sizeof many, "%d more episode%s", s->todo, s->todo == 1 ? "" : "s");
+	else snprintf(many, sizeof many, "%d episode%s", s->n, s->n == 1 ? "" : "s");
+	number(u->it, num, sizeof num);
+	snprintf(u->head, sizeof u->head, "%s%s%s, %s", u->it->show, u->it->show[0] ? "\n" : "",
+	         u->it->title[0] ? u->it->title : num, many);
+	*heading = u->head;
+	if (s->todo) {
+		ROW(VMN_ORIG, "Download Original", NULL);
+		ROW(VMN_CONV, conv_label(u->narrow), u->conv);
+	}
+	if (s->going) ROW(VMN_CANCEL, "Cancel Download", NULL);
+	if (s->here + s->going && n + 2 <= max) {
+		if (s->here && s->going) snprintf(u->note, sizeof u->note, "%d on the card, %d on the way", s->here, s->going);
+		else snprintf(u->note, sizeof u->note, "%d %s", s->here + s->going, s->here ? "on the card" : "on the way");
+		ids[n] = VMN_COUNT; rows[n++] = MENU_RULE;
+		ids[n] = VMN_COUNT; rows[n++] = MENU_NOTE(u->note);
+	}
+#undef ROW
+	return n;
+}
+
+static void gigs(long long b, char *out, size_t n)
+{
+	double g = (double)b / (1LL << 30);
+
+	snprintf(out, n, g < 10 ? "%.1f GB" : "%.0f GB", g);
+}
+
+bool vm_season_ask(const vid_season *s, bool original, char *out, size_t n)
+{
+	long long need = original ? s->orig : s->conv;
+	int heavy = original ? s->heavy : 0;
+	bool full = s->room >= 0 && need > s->room;
+	char a[24], b[24];
+
+	out[0] = '\0';
+	gigs(need, a, sizeof a);
+	gigs(s->room, b, sizeof b);
+	/* A converted copy's size is the most it can be. */
+	if (full && heavy) snprintf(out, n, "Needs %s, and %s is free. %d may also stutter here.", a, b, heavy);
+	else if (full) snprintf(out, n, "%s %s, and %s is free. What does not fit will fail.", original ? "Needs" : "May need", a, b);
+	else if (heavy == 1) snprintf(out, n, "1 episode is more than this device plays smoothly. It may stutter.");
+	else if (heavy) snprintf(out, n, "%d episodes are more than this device plays smoothly. They may stutter.", heavy);
+	return out[0] != '\0';
 }
 
 int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, const char **heading)
@@ -150,7 +215,7 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 	else if (u->can_dl && it->dl < 0) ROW(VMI_DL_AGAIN, "Try Again", NULL, true);
 	else if (u->can_dl && !it->dl) {
 		ROW(VMI_DL_ORIG, "Download Original", NULL, true);
-		ROW(VMI_DL_CONV, "Download for This Device", NULL, true);
+		ROW(VMI_DL_CONV, conv_label(u->narrow), u->conv, true);
 	}
 	if (u->can_del && it->dl != 2) ROW(VMI_DELETE, "Delete", NULL, true);
 	if (it->dl < 0 && u->why && u->why[0] && n + 2 <= max) {

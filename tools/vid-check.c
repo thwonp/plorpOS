@@ -84,6 +84,21 @@ static void rows(void)
 
 static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0, 0, 0, 0 };
 
+/* A season's listing: no Stream in it. */
+static void listed(void)
+{
+	static vp_media m[VP_MEDIA];
+	bool heavy;
+	int n = vp_plex_media(J("{\"Media\":[{\"width\":1920,\"height\":1080,\"videoCodec\":\"hevc\",\"videoProfile\":\"main 10\",\"videoFrameRate\":\"24p\","
+	                        "\"container\":\"mkv\",\"bitrate\":4000,\"Part\":[{\"key\":\"/p\",\"size\":7000000000}]}]}"), m, VP_MEDIA);
+
+	CHECK(n == 1 && m[0].depth == 10 && m[0].fps == 24 && m[0].size == 7000000000LL, "%d: %d bits, %g fps", n, m[0].depth, m[0].fps);
+	CHECK(vp_original(m, n, &CAPS, &heavy) == 0 && heavy, "over the limits");
+	n = vp_plex_media(J("{\"Media\":[{\"width\":1280,\"height\":720,\"videoCodec\":\"h264\",\"videoProfile\":\"high\",\"videoFrameRate\":\"PAL\","
+	                    "\"container\":\"mkv\",\"bitrate\":3000,\"Part\":[{\"key\":\"/p\",\"size\":5}]}]}"), m, VP_MEDIA);
+	CHECK(vp_original(m, n, &CAPS, &heavy) == 0 && !heavy && m[0].depth == 8, "within them");
+}
+
 static void media(void)
 {
 	static vp_media m[VP_MEDIA];
@@ -251,6 +266,7 @@ int main(void)
 	jf_items();
 	rows();
 	media();
+	listed();
 	decision();
 	original();
 	hls();

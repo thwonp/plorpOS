@@ -302,13 +302,54 @@ static int f_dl_queue(vid_item *out, int max, int *pct)
 	if (max > 0) out[0] = *g_dl_it;
 	return 1 + waiting(max > 0 ? out + 1 : NULL, max - 1);
 }
+static int g_season;                 /* its first episode's index */
+static void f_season_ask(const vid_item *it)
+{
+	g_season = atoi(it->id) * 24 + (it->season - 1) * 8;
+	g_due = now_ms() + (mode("slow") ? 1500 : 0);
+}
+static int f_season_poll(vid_season *o)
+{
+	if ((int)(now_ms() - g_due) < 0) return 0;
+	*o = (vid_season){ .n = 8, .room = 9LL << 30 };
+	for (int i = 0; i < 8; i++) {
+		o->here += g_ep[g_season + i].dl == 1;
+		o->going += g_ep[g_season + i].dl == 2;
+	}
+	o->todo = 8 - o->here - o->going;
+	/* the first season: too large; the second: some over the limits; the third: both */
+	o->orig = (long long)o->todo << (g_season / 8 % 3 == 1 ? 28 : 31);
+	o->conv = (long long)o->todo << 29;
+	o->heavy = g_season / 8 % 3 ? o->todo / 2 : 0;
+	return 1;
+}
+static int f_season_add(bool orig)
+{
+	int n = 0;
+
+	(void)orig;
+	for (int i = 0; i < 8; i++) if (!g_ep[g_season + i].dl) { g_ep[g_season + i].dl = 2; n++; }
+	if (!g_dl_it) dl_next();
+	fill();
+	return n;
+}
+static int f_season_cancel(void)
+{
+	int n = 0;
+
+	for (int i = 0; i < 8; i++) if (g_ep[g_season + i].dl == 2) { g_ep[g_season + i].dl = 0; n++; }
+	dl_next();
+	fill();
+	return n;
+}
 static void f_tick(void) { }
 
 #define FAKE(NAME) { .name = NAME, .ready = f_ready, .why = f_why, .ask = f_ask, .poll = f_poll, .poster = f_poster, \
 	.play_ask = f_play_ask, .play_poll = f_play_poll, .play_cancel = f_play_cancel, .subs = f_subs, .report = f_report, \
 	.stopped = f_stopped, .set_watched = f_watched, .next_ask = f_next_ask, .next_poll = f_next_poll, \
 	.dl_ask = f_dl_ask, .dl_poll = f_dl_poll, .dl_add = f_dl_add, \
-	.dl_cancel = f_dl_cancel, .dl_why = f_dl_why, .del = f_del, .dl_status = f_dl_status, .dl_queue = f_dl_queue, .tick = f_tick }
+	.dl_cancel = f_dl_cancel, .dl_why = f_dl_why, .del = f_del, .dl_status = f_dl_status, .dl_queue = f_dl_queue, .tick = f_tick, \
+	.season_ask = f_season_ask, .season_poll = f_season_poll, .season_add = f_season_add, .season_cancel = f_season_cancel }
 
 /* ---- keys from a script ----------------------------------------------------
  *

@@ -216,7 +216,7 @@ int vp_plex_media(jsv item, vp_media *out, int max)
 	while (n < max && js_next(media, &mi, &me)) {
 		vp_media *m = &out[n];
 		jsv parts, pi = { 0 }, p, part = { 0 }, st, si = { 0 }, s;
-		char cont[64];
+		char cont[64], prof[24];
 
 		memset(m, 0, sizeof *m);
 		str(me, "container", cont, sizeof cont);
@@ -226,7 +226,11 @@ int vp_plex_media(jsv item, vp_media *out, int max)
 		m->h = (int)num(me, "height");
 		m->kbps = (int)num(me, "bitrate");
 		m->dur_ms = (long)num(me, "duration");
-		m->depth = 8;
+		/* A listing has no Streams, which know better: "main 10", "60p". */
+		str(me, "videoProfile", prof, sizeof prof);
+		m->depth = strstr(prof, "10") ? 10 : 8;
+		str(me, "videoFrameRate", prof, sizeof prof);
+		m->fps = atoi(prof);
 		if (!js_member(me, "Part", &parts)) continue;
 		while (js_next(parts, &pi, &p)) if (!m->parts++) part = p;
 		if (!m->parts) continue;
@@ -240,7 +244,7 @@ int vp_plex_media(jsv item, vp_media *out, int max)
 				if (type == 1) {
 					char trc[24], scan[16];
 
-					if (num(s, "bitDepth") > 0) m->depth = (int)num(s, "bitDepth");
+					m->depth = num(s, "bitDepth") > 0 ? (int)num(s, "bitDepth") : 8;
 					m->fps = num(s, "frameRate");
 					str(s, "colorTrc", trc, sizeof trc);
 					str(s, "scanType", scan, sizeof scan);
