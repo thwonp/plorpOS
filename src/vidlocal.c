@@ -5,6 +5,7 @@
 
 #include "atomic.h"
 #include "db.h"
+#include "vidmark.h"
 #include "vidname.h"
 
 #include <dirent.h>
@@ -849,6 +850,26 @@ static bool fill_group(vid_item *o, int a, int b, bool byshow)
 	return set_id(o, id);
 }
 
+static int ent_index(const char *rel);
+
+/* What is marked and on the card: a mark stays when its file goes. */
+static void rows_marks(void)
+{
+	vid_item *m;
+	int n = vmk_rows("Local", 0, g_kind, &m);
+
+	for (int i = 0; i < n; i++) {
+		int a = m[i].kind == VK_SHOW ? 0 : ent_index(m[i].id);
+		vid_item *o;
+
+		if (m[i].kind == VK_SHOW) while (a < g_tab->n && (!g_tab->e[a].ep || strcmp(g_tab->e[a].show, m[i].id))) a++;
+		if (a < 0 || a == g_tab->n || !(o = row_add())) continue;
+		if (!(m[i].kind == VK_SHOW ? fill_group(o, a, show_end(a), true) : fill(o, &g_tab->e[a]))) g_nrows--;
+	}
+	free(m);
+	if (g_kind != VL_WATCHLIST) vn_sort(g_rows, g_nrows, g_sort);
+}
+
 static void rows_build(void)
 {
 	char show[640], sea[256] = "";
@@ -858,6 +879,7 @@ static void rows_build(void)
 	g_gen++;
 	if (!g_tab) return;
 	if (g_kind == VL_CONTINUE) { rows_continue(); return; }
+	if (vid_list_marks(g_kind)) { rows_marks(); return; }
 	snprintf(show, sizeof show, "%s", g_parent);
 	if (g_kind == VL_EPISODES && (bar = strchr(show, '|'))) {
 		*bar = '\0';

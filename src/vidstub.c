@@ -14,6 +14,7 @@
 #include "platform.h"
 #include "ui.h"
 #include "vid.h"
+#include "vidmark.h"
 #include "vidname.h"
 
 #include <SDL_image.h>
@@ -109,6 +110,15 @@ static void fill(void)
 	g_n = 0;
 	g_gen++;
 	if (mode("empty")) return;
+	if (vid_list_marks(g_kind)) {
+		vid_item *m;
+
+		g_n = vmk_rows("Plex", 0, g_kind, &m);
+		if (g_n) memcpy(g_rows, m, sizeof *m * (size_t)g_n);
+		free(m);
+		if (g_kind != VL_WATCHLIST) vn_sort(g_rows, g_n, g_sort);
+		return;
+	}
 	for (int i = 0; i < NMOV; i++)
 		if (g_kind == VL_MOVIES || (g_kind == VL_CONTINUE && g_mov[i].at_ms) || (g_kind == VL_DOWNLOADS && g_mov[i].dl))
 			{ g_rows[g_n] = g_mov[i]; if (g_kind != VL_DOWNLOADS && g_mov[i].dl < 0) g_rows[g_n].dl = 0; g_n++; }
@@ -289,10 +299,10 @@ static void f_tick(void) { }
 /* ---- keys from a script ----------------------------------------------------
  *
  * TORTOS_KEYS drives the real screens: button names, "wait:MS", "shot:NAME"
- * (the next frame, to $TORTOS_SHOTS/NAME.png), one each 120 ms; at the end the
+ * (the next frame, to $TORTOS_SHOTS/NAME.png), "yhold" (Y for 700 ms), one each 120 ms; at the end the
  * launcher quits. TORTOS_GAPS=MS: says when the loop went that long without
  * looking at the buttons. */
-static struct { const char *at; char shot[64], last[64]; unsigned next, seen; } K;
+static struct { const char *at; char shot[64], last[64]; unsigned next, seen, yup; } K;
 
 void vidstub_poll(in_state *st)
 {
@@ -311,6 +321,10 @@ void vidstub_poll(in_state *st)
 		K.seen = now_ms();
 	}
 	if (!K.at) { K.at = getenv("TORTOS_KEYS"); K.next = now_ms() + 1500; }
+	if (K.yup) {
+		st->down[IN_Y] = (int)(now_ms() - K.yup) < 0;
+		if (!st->down[IN_Y]) K.yup = 0;
+	}
 	if (!K.at || K.shot[0] || (int)(now_ms() - K.next) < 0) return;
 	K.at += strspn(K.at, " ");
 	n = strcspn(K.at, " ");
@@ -321,6 +335,13 @@ void vidstub_poll(in_state *st)
 	if (strncmp(w, "wait:", 5)) snprintf(K.last, sizeof K.last, "%s", w);
 	if (!strncmp(w, "wait:", 5)) { K.next = now_ms() + (unsigned)atoi(w + 5); return; }
 	if (!strncmp(w, "shot:", 5)) { snprintf(K.shot, sizeof K.shot, "%s", w + 5); ui_redraw_now(); return; }
+	if (!strcmp(w, "yhold")) {
+		st->pressed[IN_Y] = st->down[IN_Y] = true;
+		st->down_since[IN_Y] = SDL_GetTicks();
+		K.yup = now_ms() + 700;
+		K.next = K.yup + 120;
+		return;
+	}
 	for (size_t i = 0; i < sizeof N / sizeof *N; i++)
 		if (!strcmp(w, N[i].n)) { st->pressed[N[i].b] = true; ui_redraw_now(); return; }
 	fprintf(stderr, "keys: no button \"%s\"\n", w);

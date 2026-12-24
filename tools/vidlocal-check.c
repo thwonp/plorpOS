@@ -4,6 +4,7 @@
  * next episode, deleting, and the kept table shown before the walk is done. */
 #include "../src/db.h"
 #include "../src/vid.h"
+#include "../src/vidmark.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,9 +107,12 @@ static void dated(const char *rel, long t)
 	utime(p, &(struct utimbuf){ t, t });
 }
 
-/* Sort By. */
+/* Sort By, and what is marked. */
 static void lists(void)
 {
+	vid_item x, far = { .kind = VK_MOVIE, .id = "77", .srv = 5, .title = "Far", .year = 2000 }, *r;
+	int n;
+
 	dated("Movies/The Matrix (1999).mkv", 3000);
 	dated("Movies/Heat (1995)/heat.1995.1080p.mkv", 1000);
 	dated("Movies/Alien.1979.720p.BluRay.mkv", 2000);
@@ -123,7 +127,49 @@ static void lists(void)
 	get(VL_SHOWS, "", false);
 	OK(N == 3 && !strcmp(R[0].title, "Loose Show"), "the newest episode's show first: [%s]", all());
 
+	get(VL_WATCHLIST, "", false);
+	OK(N == 0, "nothing marked");
+	get(VL_MOVIES, "", false);
+	for (int i = 0; i < 3; i++) { x = R[i]; OK(vmk_set("Local", &x, VMK_WATCH, true), "marked"); }
+	x = row("Heat");
+	vmk_set("Local", &x, VMK_FAV, true);
+	get(VL_SHOWS, "", false);
+	x = row("The Office");
+	vmk_set("Local", &x, VMK_FAV, true);
+	vmk_set("Local", &x, VMK_WATCH, true);
+	get(VL_EPISODES, "TV Shows/Firefly|", false);
+	x = row("The Train Job");
+	vmk_set("Local", &x, VMK_FAV, true);
+	get(VL_WATCHLIST, "", false);
+	IS("The Office|Heat|Alien|The Matrix");
+	OK(R[0].kind == VK_SHOW && R[0].count == 6, "a show, whole");
+	get(VL_FAV_MOVIES, "", false);
+	IS("Heat");
+	get(VL_FAV_SHOWS, "", false);
+	IS("The Office|The Train Job");
 	vid_local()->sort(VSO_NAME);
+
+	/* a file gone, and back */
+	put("Movies/Brief.mkv", "x");
+	get(VL_MOVIES, "", true);
+	x = row("Brief");
+	vmk_set("Local", &x, VMK_WATCH, true);
+	{ char p[512]; snprintf(p, sizeof p, "%s/card/Videos/Movies/Brief.mkv", T); unlink(p); }
+	get(VL_WATCHLIST, "", true);
+	IS("The Office|Heat|Alien|The Matrix");
+	OK(vmk_is("Local", &x, VMK_WATCH), "not listed, not forgotten");
+	vmk_set("Local", &x, VMK_WATCH, false);
+
+	/* another source's, and one mark without the other */
+	OK(vmk_set("Plex", &far, VMK_FAV, true) && vmk_set("Plex", &far, VMK_WATCH, true) && vmk_set("Plex", &far, VMK_FAV, false), "both, then one");
+	OK(!vmk_is("Plex", &far, VMK_FAV) && vmk_is("Plex", &far, VMK_WATCH) && !vmk_is("Jellyfin", &far, VMK_WATCH), "one is left");
+	n = vmk_rows("Plex", 5, VL_WATCHLIST, &r);
+	OK(n == 1 && r[0].srv == 5 && !strcmp(r[0].title, "Far") && r[0].year == 2000, "as it was seen: %d", n);
+	free(r);
+	OK(vmk_rows("Plex", 6, VL_WATCHLIST, &r) == 0, "not another server's");
+	free(r);
+	snprintf(far.title, sizeof far.title, "Farther");
+	vmk_seen("Plex", &far, 1);
 }
 
 /* Another start of the launcher. Its first poll must have the rows already
@@ -146,6 +192,14 @@ static int second(void)
 	IS("Alien|Heat|The Matrix|New One");
 	OK(row("Heat").at_ms == 1000000 && row("Heat").dur_ms == 6000000, "Heat's place: %ld", row("Heat").at_ms);
 	OK(row("Alien").watched, "Alien is seen");
+	{
+		vid_item *r;
+
+		OK(vmk_rows("Plex", 5, VL_WATCHLIST, &r) == 1 && !strcmp(r[0].title, "Farther"), "a mark, kept as last seen");
+		free(r);
+	}
+	get(VL_WATCHLIST, "", false);
+	IS("The Office|Heat|Alien|The Matrix");
 	return fails;
 }
 

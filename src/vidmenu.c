@@ -39,7 +39,7 @@ void vm_episode(const vid_item *it, char *out, size_t n)
 
 void vm_row(const vid_item *it, vid_list_kind k, char *title, size_t nt, char *value, size_t nv)
 {
-	bool mixed = k == VL_CONTINUE || k == VL_DOWNLOADS;
+	bool mixed = k == VL_CONTINUE || k == VL_DOWNLOADS || k == VL_FAV_SHOWS;
 
 	value[0] = '\0';
 	switch (it->kind) {
@@ -74,7 +74,7 @@ int vm_under(const vid_item *it, vid_list_kind k, char out[][160], int max)
 			snprintf(out[n++], 160, "%d episode%s%s", it->count, it->count == 1 ? "" : "s", it->watched ? ", watched" : "");
 		return n;
 	}
-	if (it->kind == VK_EPISODE && (k == VL_CONTINUE || k == VL_DOWNLOADS)) {
+	if (it->kind == VK_EPISODE && (k == VL_CONTINUE || k == VL_DOWNLOADS || k == VL_FAV_SHOWS)) {
 		number(it, num, sizeof num);
 		/* the row has the show; its number is there too, so here the name */
 		if (n < max) snprintf(out[n++], 160, "%.159s", it->title);
@@ -114,6 +114,8 @@ const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const 
 	switch (k) {
 	case VL_CONTINUE:  return "Nothing started yet.\nWhat you watch waits here";
 	case VL_DOWNLOADS: return "No downloads.\nPress X on a movie or episode\nto download it";
+	case VL_FAV_MOVIES: return "No favorite movies.\nY on a movie marks it.\nHold Y to see all movies";
+	case VL_FAV_SHOWS: return "No favorite TV shows.\nY on a show or episode marks it.\nHold Y to see all shows";
 	case VL_SEASONS:
 	case VL_EPISODES:  return "No episodes here.";
 	case VL_SHOWS:

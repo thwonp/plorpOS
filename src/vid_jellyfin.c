@@ -108,6 +108,17 @@ static int page(vid_list_kind k, const char *parent, vid_sort by, int start, int
 	return listing(path, false, rows, made, got, total);
 }
 
+static int items(const vid_item *want, int n, vid_item **rows, int *made)
+{
+	char path[2000];
+	int i, got = 0, total = 0;
+	size_t o = (size_t)snprintf(path, sizeof path, "/Items?userId=%s&fields=DateCreated,ChildCount" ART "&ids=", jellyfin_user_id());
+
+	for (i = 0; i < n && o + sizeof want->id < sizeof path; i++)
+		o += (size_t)snprintf(path + o, sizeof path - o, "%s%s", i ? "," : "", want[i].id);
+	return listing(path, true, rows, made, &got, &total);
+}
+
 static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m, int max, int *nm)
 {
 	char path[200], sid[48], tag[80], *b = NULL;
@@ -344,7 +355,7 @@ static bool poster_cb(const char *thumb, const char *base) { return vsrv_poster_
 
 static const vsrv_ops OPS = {
 	.name = "Jellyfin", .tag = "jellyfin", .dir = "jellyfin", .muse = jellyfin_src, .ready = jellyfin_has_server,
-	.identity = identity, .poster_cb = poster_cb, .burns = true, .page = page, .item = item, .poster = poster,
+	.identity = identity, .poster_cb = poster_cb, .burns = true, .page = page, .items = items, .item = item, .poster = poster,
 	.direct = direct, .file = file, .slow = slow, .open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr,
 	.no_answer = jellyfin_no_answer, .downloads = downloads, .report = report, .watched = watched, .late = late,
 	.next = next,

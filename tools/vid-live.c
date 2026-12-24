@@ -39,7 +39,7 @@ static const char *T(const char *s) { return getenv("VID_TITLES") ? s : s[0] ? "
 
 static vid_list_kind kind_of(const char *s)
 {
-	static const char *const K[] = { "continue", "movies", "shows", "seasons", "episodes", "downloads" };
+	static const char *const K[] = { "continue", "movies", "shows", "seasons", "episodes", "downloads", "watchlist", "favmovies", "favshows" };
 	int i;
 
 	for (i = 0; i < VL_COUNT; i++) if (!strcmp(s, K[i])) return (vid_list_kind)i;

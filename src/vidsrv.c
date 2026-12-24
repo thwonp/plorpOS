@@ -28,12 +28,14 @@
 #include "atomic.h"
 #include "net.h"
 #include "tailscale.h"
+#include "vidmark.h"
 #include "vidname.h"
 
 #define PAGE_FIRST   50        /* a screenful at once ... */
 #define PAGE         500       /* ... then the rest in fewer requests */
 #define FRESH_S      600       /* the libraries' cache is shown without asking again this long */
 #define ASKS_MAX     6
+#define ITEMS        40        /* marked items asked after in one request */
 #define REPORT_MS    10000
 #define RETRY_MS     30000
 #define STACK        (256 * 1024)
@@ -459,6 +461,7 @@ typedef struct {
 	vid_list_kind k; char parent[512];
 	vid_sort by;
 	bool refresh;
+	vid_item *mine; int nmine;     /* a list of marks: its rows */
 } ask_t;
 
 /* What was just watched is told first, so the reply knows it. */
@@ -472,6 +475,43 @@ static void told_first(vsrv *v)
 		if (!more) break;
 		usleep(50 * 1000);
 	}
+}
+
+static dl_t *dl_find(vsrv *v, unsigned long long srv, const char *id);
+
+/* Marked items as the server has them now. One it does not have stays as it
+ * was: only the player takes a mark away. */
+static void marks_read(vsrv *v, ask_t *a)
+{
+	unsigned long long srv = scope(v);
+	bool *got = calloc((size_t)a->nmine, sizeof *got);
+	int i, k, at, code = got ? 200 : 0;
+
+	told_first(v);
+	for (at = 0; code == 200 && at < a->nmine; at += ITEMS) {
+		int n = a->nmine - at < ITEMS ? a->nmine - at : ITEMS, made = 0;
+		vid_item *r = NULL;
+
+		code = v->o->items(a->mine + at, n, &r, &made);
+		if (code == 404) { code = 200; made = 0; }        /* not one of them */
+		if (scope(v) != srv) code = 0;
+		for (i = 0; code == 200 && i < made; i++)
+			for (k = at; k < at + n; k++)
+				if (!strcmp(a->mine[k].id, r[i].id)) { a->mine[k] = r[i]; a->mine[k].srv = srv; got[k] = true; }
+		free(r);
+	}
+	if (code == 200) {
+		LOCK();
+		for (k = 0; k < a->nmine; k++) {
+			const dl_t *d = got[k] ? NULL : dl_find(v, srv, a->mine[k].id);
+
+			if (d) { a->mine[k].at_ms = d->it.at_ms; a->mine[k].watched = d->it.watched; }
+		}
+		UNLOCK();
+		put(v, a->seq, a->mine, a->nmine, a->nmine, true, true, VS_DONE);
+		a->mine = NULL;
+	} else put(v, a->seq, NULL, 0, 0, false, false, VS_DONE);
+	free(got);
 }
 
 static void list_read(vsrv *v, const ask_t *a)
@@ -600,8 +640,10 @@ static void *list_main(void *arg)
 	ask_t *a = arg;
 	vsrv *v = a->v;
 
-	list_read(v, a);
+	if (a->mine) marks_read(v, a);
+	else list_read(v, a);
 	LOCK(); v->asks--; UNLOCK();
+	free(a->mine);
 	free(a);
 	return NULL;
 }
@@ -619,7 +661,12 @@ static void list_start(vsrv *v)
 		*a = (ask_t){ .v = v, .seq = v->seq, .k = v->kind, .refresh = v->ask_refresh };
 		snprintf(a->parent, sizeof a->parent, "%s", v->parent);
 		if (v->kind == VL_MOVIES || v->kind == VL_SHOWS) a->by = v->sort;
-		if (pthread_create(&th, &v->at, list_main, a) == 0) { pthread_detach(th); return; }
+		if (vid_list_marks(v->kind) && (a->mine = malloc(sizeof *a->mine * (size_t)v->n))) {
+			memcpy(a->mine, v->rows, sizeof *a->mine * (size_t)v->n);
+			a->nmine = v->n;
+		}
+		if ((a->mine || !vid_list_marks(v->kind)) && pthread_create(&th, &v->at, list_main, a) == 0) { pthread_detach(th); return; }
+		free(a->mine);
 		free(a);
 	}
 	LOCK(); v->asks--; UNLOCK();
@@ -677,6 +724,27 @@ static void rows_from_downloads(vsrv *v)
 	v->gen++;
 }
 
+static void dress(vsrv *v, int from, bool fresh);
+
+/* The marks of this server and account, as they were last seen. */
+static void rows_from_marks(vsrv *v)
+{
+	int i, k;
+
+	free(v->rows);
+	v->n = v->cap = vmk_rows(v->o->name, scope(v), v->kind, &v->rows);
+	if (v->kind != VL_WATCHLIST) vn_sort(v->rows, v->n, v->sort);
+	LOCK();
+	for (k = 0; k < v->nlocal; k++)
+		for (i = 0; i < v->n; i++)
+			if (v->rows[i].srv == v->local[k].srv && !strcmp(v->rows[i].id, v->local[k].id)) {
+				v->rows[i].at_ms = v->local[k].at;
+				v->rows[i].watched = v->local[k].watched;
+			}
+	UNLOCK();
+	dress(v, 0, false);
+}
+
 void vsrv_sort(vsrv *v, vid_sort by) { v->sort = by; }
 
 void vsrv_ask(vsrv *v, vid_list_kind k, const char *parent, bool refresh)
@@ -695,6 +763,12 @@ void vsrv_ask(vsrv *v, vid_list_kind k, const char *parent, bool refresh)
 	v->ask_refresh = refresh;
 	v->ask_wait = false;
 	if (k == VL_DOWNLOADS) { rows_from_downloads(v); v->st = VS_DONE; return; }
+	if (vid_list_marks(k)) {
+		rows_from_marks(v);
+		v->st = v->n && !offline(v) ? VS_MORE : VS_DONE;
+		if (v->st == VS_MORE) list_start(v);
+		return;
+	}
 	/* A long library's memory goes back when another list is shown. */
 	if (v->cap > 1000) { free(v->rows); v->rows = NULL; v->cap = 0; }
 	list_start(v);
@@ -778,6 +852,7 @@ vid_state vsrv_poll(vsrv *v, const vid_item **rows, int *n, unsigned *gen)
 		}
 		dress(v, from, fresh);
 		v->gen++;
+		if (fresh && vid_list_marks(v->kind)) vmk_seen(v->o->name, v->rows, v->n);
 	} else if (any && fresh) dress(v, 0, true);       /* the cached rows are the server's too */
 	free(r);
 	if (dl) {

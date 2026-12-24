@@ -41,6 +41,10 @@ typedef enum {
 	VL_SEASONS,          /* parent: a show's id */
 	VL_EPISODES,         /* parent: a season's id */
 	VL_DOWNLOADS,        /* this source's copies on the card */
+	/* What the player marked (vidmark.h), whether or not the server answers. */
+	VL_WATCHLIST,        /* newest first */
+	VL_FAV_MOVIES,
+	VL_FAV_SHOWS,        /* the shows, then single episodes */
 	VL_COUNT
 } vid_list_kind;
 
@@ -103,7 +107,7 @@ typedef struct vid_src {
 	 * until the next poll or ask; `gen` changes when its rows do. */
 	void (*ask)(vid_list_kind k, const char *parent, bool refresh);
 	vid_state (*poll)(const vid_item **rows, int *n, unsigned *gen);
-	/* The order of the films and shows, from the next ask on. */
+	/* The order of the films and shows, all or the favorites, from the next ask on. */
 	void (*sort)(vid_sort by);
 
 	/* A poster as a file on the card: true with its path when it is there,

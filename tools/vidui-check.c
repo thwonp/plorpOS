@@ -54,6 +54,10 @@ static void items(void)
 
 	n = vm_item_build(&u, r, id, 16, &h);
 	OK(!strcmp(labels(r, n), "Play|Mark Watched|Delete") && !strcmp(h, "The Matrix"), "local: %s", labels(r, n));
+	vm_row(&e, VL_FAV_SHOWS, t, sizeof t, v, sizeof v);
+	OK(!strcmp(t, "The Office") && !strcmp(v, "S2 E5"), "a favorite episode: %s / %s", t, v);
+	n = vm_under(&e, VL_FAV_SHOWS, un, 3);
+	OK(n == 3 && !strcmp(un[0], "Halloween"), "and its name: %s", un[0]);
 	u.it = &e; u.can_del = false; u.can_dl = u.can_subs = true;
 	n = vm_item_build(&u, r, id, 16, &h);
 	OK(!strcmp(labels(r, n), "Resume|Play from Start|Play with Subtitles|Mark Watched|Download Original|Download for This Device"),
@@ -116,6 +120,8 @@ static void settings(void)
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, false, false, "No answer."), "sign in") &&
 	   strstr(vm_empty(VSRC_LOCAL, VL_MOVIES, false, false, ""), "Videos/Movies/") &&
 	   strstr(vm_empty(VSRC_PLEX, VL_MOVIES, true, false, "No answer."), "No answer."), "empty lists");
+	OK(strstr(vm_empty(VSRC_PLEX, VL_FAV_SHOWS, true, false, ""), "Hold Y"),
+	   "how a mark is made, and how the favorites are left");
 }
 
 int plat_panel_w = 1024, plat_panel_h = 768;

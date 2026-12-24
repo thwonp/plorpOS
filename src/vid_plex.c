@@ -110,6 +110,17 @@ static int page(vid_list_kind k, const char *parent, vid_sort by, int start, int
 	return listing(path, k == VL_CONTINUE, rows, made, got, total);
 }
 
+static int items(const vid_item *want, int n, vid_item **rows, int *made)
+{
+	char path[2000];
+	int i, got = 0, total = 0;
+	size_t o = (size_t)snprintf(path, sizeof path, "/library/metadata/");
+
+	for (i = 0; i < n && o < 1500; i++) o += (size_t)snprintf(path + o, sizeof path - o, "%s%ld", i ? "," : "", key(want[i].id));
+	snprintf(path + o, sizeof path - o, "?" SLIM);
+	return listing(path, true, rows, made, &got, &total);
+}
+
 /* /library/metadata/<id>, its one element. */
 static int metadata(long id, char **b, jsv *e)
 {
@@ -357,7 +368,7 @@ static bool poster_cb(const char *thumb, const char *base) { return vsrv_poster_
 
 static const vsrv_ops OPS = {
 	.name = "Plex", .tag = "plex", .dir = "plex", .muse = plex_src, .ready = plex_has_server, .identity = plex_identity,
-	.poster_cb = poster_cb, .page = page, .item = item, .poster = poster, .direct = direct, .file = file, .slow = slow,
+	.poster_cb = poster_cb, .page = page, .items = items, .item = item, .poster = poster, .direct = direct, .file = file, .slow = slow,
 	.open = open_conv, .close = close_conv, .sub = sub, .hdr = hdr, .no_answer = plex_no_answer, .downloads = downloads,
 	.report = report, .watched = watched, .late = late, .next = next,
 };

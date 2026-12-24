@@ -40,6 +40,7 @@ static struct {
 	bool synced;
 	vid_state st;
 	int sort;                            /* the source's */
+	bool favs;                           /* Movies and TV Shows show only the favorites */
 	int convert, quality;
 	char slang[32], alang[32];
 	bool autonext, sleep;
@@ -242,6 +243,8 @@ static bool vid_row_dl(void *ctx, int i)
 	return V.src != VSRC_LOCAL && V.tab != VT_DOWNLOADS && V.rows[i].dl == 1;
 }
 
+static bool vid_row_fav(void *ctx, int i) { (void)ctx; return vmk_is(vid_cur()->name, &V.rows[i], VMK_FAV); }
+
 static SDL_Texture *vid_row_art(void *ctx, int i, int *w, int *h)
 {
 	vid_poster *p = vid_poster_of(ctx, &V.rows[i]);
@@ -273,15 +276,18 @@ static void vid_ask(bool refresh)
 
 static void vid_tab_set(int t)
 {
+	bool favs = V.favs && (t == VT_MOVIES || t == VT_SHOWS);
+	const char *name = !favs ? VT_NAME[t] : t == VT_MOVIES ? "Favorite Movies" : "Favorite TV Shows";
+
 	if (V.depth == 0) memcpy(V.tabwant[V.tab], V.want[0], sizeof V.want[0]);
 	else snprintf(V.tabwant[V.tab], sizeof V.tabwant[0], "%s", V.want[0]);
 	V.tab = t;
 	V.depth = 0;
 	V.cur = 0;
-	V.lv[0].kind = VT_KIND[t];
+	V.lv[0].kind = !favs ? VT_KIND[t] : t == VT_MOVIES ? VL_FAV_MOVIES : VL_FAV_SHOWS;
 	V.lv[0].parent[0] = '\0';
-	snprintf(V.lv[0].head, sizeof V.lv[0].head, "%s", VT_NAME[t]);
-	snprintf(V.lv[0].brief, sizeof V.lv[0].brief, "%s", VT_NAME[t]);
+	snprintf(V.lv[0].head, sizeof V.lv[0].head, "%s", name);
+	snprintf(V.lv[0].brief, sizeof V.lv[0].brief, "%s", name);
 	snprintf(V.want[0], sizeof V.want[0], "%s", V.tabwant[t]);
 	texload_forget();
 	vid_ask(false);
@@ -292,6 +298,7 @@ static void vid_src_set(vm_src s)
 	V.src = s;
 	db_set_int(db_dev(), "vid.src", s);
 	vid_sort_load();
+	V.favs = false;
 	memset(V.tabwant, 0, sizeof V.tabwant);
 	memset(V.want, 0, sizeof V.want);
 	V.depth = 0;
@@ -356,6 +363,7 @@ static void vid_describe(app *a, gl_list *L)
 	L->value = vid_row_value;
 	L->mark = vid_row_mark;
 	L->dl = vid_row_dl;
+	L->fav = vid_row_fav;
 	L->tabs = UI_PORTRAIT ? VT_NARROW : VT_SHORT;
 	L->ntabs = vid_tabs();
 	L->tab = V.tab;
@@ -1096,12 +1104,60 @@ static void vid_item_menu(app *a, const vid_item *row)
 	}
 }
 
+/* ---- Y: favorites -------------------------------------------------------- */
+
+#define VID_FAV_HOLD_MS 500u
+
+/* Y acts as it comes up, so that held it can mean something else, at once: 1 a
+ * tap, 2 held, 0 neither. With another button, taken by the list (a row out of
+ * sight), or with a menu or another list since the last look (`pass`, the
+ * screen's loop, counts on), it is nothing. */
+static int vid_y(const in_state *in, unsigned pass)
+{
+	static bool was, spent;
+	static unsigned last;
+	bool down = in->down[IN_Y];
+	int r = 0;
+
+	if (pass != last + 1) was = false;
+	last = pass;
+	if (in->pressed[IN_Y]) spent = false;
+	else if (down && !was) spent = true;
+	for (int b = 0; b < IN_COUNT; b++) if (b != IN_Y && in->pressed[b]) spent = true;
+	if (!spent) {
+		if (down && SDL_GetTicks() - in->down_since[IN_Y] >= VID_FAV_HOLD_MS) { spent = true; r = 2; }
+		else if (!down && (was || in->pressed[IN_Y])) r = 1;
+	}
+	was = down;
+	return r;
+}
+
+static void vid_fav_tap(void)
+{
+	const vid_item *it = &V.rows[V.cur];
+	const char *src = vid_cur()->name;
+
+	if (it->kind == VK_SEASON) { muse_toast("Y marks shows and episodes"); return; }
+	if (!vmk_set(src, it, VMK_FAV, !vmk_is(src, it, VMK_FAV))) muse_toast("The card could not be written");
+	/* Unmarked among the favorites, it leaves them. */
+	if (vid_list_marks(V.lv[V.depth].kind)) vid_ask(false);
+	else ui_redraw_now();
+}
+
+static void vid_fav_hold(void)
+{
+	if (V.depth || (V.tab != VT_MOVIES && V.tab != VT_SHOWS)) { muse_toast("Hold Y in Movies or TV Shows"); return; }
+	V.favs = !V.favs;
+	vid_tab_set(V.tab);
+}
+
 /* ---- the screen ---------------------------------------------------------- */
 
 static void vid_screen(app *a)
 {
 	ui_pace pace = {0};
 	gl_scroll gs = { 0 };
+	static unsigned pass;
 	bool first = V.lv[0].head[0] == '\0';
 
 	vid_settings_load();
@@ -1112,9 +1168,10 @@ static void vid_screen(app *a)
 	else vid_ask(false);
 	while (!vid_leaving(a)) {
 		gl_list L;
-		int n, was = V.cur, hit, t = -1;
+		int n, was = V.cur, hit, t = -1, y;
 		in_state *in = &a->in;
 
+		pass++;
 		g_menu_closing = false;
 		muse_screen_poll();
 		vid_tick_all();
@@ -1179,6 +1236,9 @@ static void vid_screen(app *a)
 			}
 			if (in->pressed[IN_X]) { vid_ask(true); continue; }
 		}
+		y = vid_y(in, pass);
+		if (y == 2) { vid_fav_hold(); continue; }
+		if (y == 1 && n > 0) { vid_fav_tap(); continue; }
 		if (screen_draw_due(a, &pace, (Uint32)(V.tab * 7919 + V.depth * 104729 + V.cur * 31 + n * 131 + (int)V.st +
 		                                      (muse_toast_now() != NULL) * 17))) {
 			tick_tint(a);

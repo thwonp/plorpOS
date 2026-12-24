@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* vidsrv-check's second half: two sources, each signed in to one server or
  * another, on a card with the user's own files. */
+#include "../src/db.h"
+#include "../src/vidmark.h"
 #include "../src/vidname.h"
 
 /* ---- the servers ---- */
@@ -87,6 +89,21 @@ static int c_item(int src, const char *id, vid_item *it, char *show, size_t sn, 
 	return code;
 }
 
+static int c_items(int src, const vid_item *want, int n, vid_item **rows, int *made)
+{
+	film_t *f;
+	int code = 0;
+
+	pthread_mutex_lock(&g_mx);
+	if (!g_mute) {
+		code = 200;
+		*rows = malloc(sizeof **rows * (size_t)n);
+		for (int i = n - 1; i >= 0; i--) if ((f = film_of(src, want[i].id))) row_of(f, &(*rows)[(*made)++]);
+	}
+	pthread_mutex_unlock(&g_mx);
+	return code;
+}
+
 static int c_page(int src, vid_list_kind k, vid_sort by, int start, vid_item **rows, int *made, int *got, int *total)
 {
 	int n = 0, code = 0;
@@ -161,6 +178,7 @@ static bool c_sub(const char *id, const vp_media *m, const vp_sub *u, char *url,
 	static void who##S(char *o, size_t n) { pthread_mutex_lock(&g_mx); snprintf(o, n, "%s/me", g_who[S]); pthread_mutex_unlock(&g_mx); } \
 	static bool pcb##S(const char *t, const char *b) { return vsrv_poster_fetch(V##S, t, b); } \
 	static int page##S(vid_list_kind k, const char *p, vid_sort by, int s, int n, vid_item **r, int *m, int *g, int *t) { (void)p; (void)n; return c_page(S, k, by, s, r, m, g, t); } \
+	static int items##S(const vid_item *w, int n, vid_item **r, int *m) { return c_items(S, w, n, r, m); } \
 	static int item##S(const char *id, vid_item *it, char *sh, size_t sn, vp_media *m, int max, int *nm) { return c_item(S, id, it, sh, sn, m, max, nm); } \
 	static bool direct##S(const char *id, const vp_media *m, const char *sid, char *u, size_t n) { (void)m; (void)sid; return c_url(S, id, u, n); } \
 	static bool file##S(const char *id, const vp_media *m, char *u, size_t n) { (void)m; return c_url(S, id, u, n); } \
@@ -171,7 +189,7 @@ static bool c_sub(const char *id, const vp_media *m, const vp_sub *u, char *url,
 	static int next##S(const char *id, vid_item *o) { (void)id; (void)o; return 0; } \
 	static const vsrv_ops OPS##S = { \
 		.name = TAG, .tag = TAG, .dir = TAG, .muse = plex_src, .ready = ready##S, .identity = who##S, .poster_cb = pcb##S, \
-		.page = page##S, .item = item##S, .poster = c_poster, .direct = direct##S, .file = file##S, .slow = no, \
+		.page = page##S, .items = items##S, .item = item##S, .poster = c_poster, .direct = direct##S, .file = file##S, .slow = no, \
 		.open = open_conv, .close = c_close, .sub = c_sub, .hdr = hdr, .no_answer = quiet, .downloads = c_dl, \
 		.report = report##S, .watched = watched##S, .late = late##S, .next = next##S, \
 	}
@@ -854,9 +872,17 @@ static const char *ids(vsrv *v, vid_list_kind k)
 }
 #define IDS(v, k, want) do { const char *s_ = ids(v, k); OK(!strcmp(s_, want), "[%s] not [%s]", s_, want); } while (0)
 
-/* Sort By. */
+/* Sort By, and what the player marked. */
 static void lists(void)
 {
+	vid_item a, gone = { .kind = VK_MOVIE, .id = "99", .title = "Gone" };
+	const vid_item *r;
+	char p[3][200];
+	unsigned g;
+	int n;
+
+	for (n = 0; n < 3; n++) snprintf(p[n], sizeof p[n], "%s/check%d.db", g_sh, n);
+	if (!db_init(p[0], p[1], p[2])) { OK(false, "no database"); return; }
 	IDS(V0, VL_MOVIES, "1 2 3 4 5 6 ");
 	vsrv_sort(V0, VSO_ADDED);
 	IDS(V0, VL_MOVIES, "6 5 4 3 2 1 ");
@@ -868,6 +894,32 @@ static void lists(void)
 	IDS(V0, VL_MOVIES, "1 5 4 6 2 3 ");
 	mute(false);
 	vsrv_sort(V0, VSO_NAME);
+
+	at_set("s1", "1", 10 * MIN);
+	a = want(V0, "1");
+	gone.srv = a.srv;
+	OK(vmk_set("srva", &gone, VMK_WATCH, true) && vmk_set("srva", &a, VMK_WATCH, true), "marked");
+	a = want(V0, "e1");
+	vmk_set("srva", &a, VMK_FAV, true);
+	at_set("s1", "1", 30 * MIN);
+	IDS(V0, VL_WATCHLIST, "1 99 ");
+	vsrv_poll(V0, &r, &n, &g);
+	OK(n == 2 && r[0].at_ms == 30 * MIN && !strcmp(r[1].title, "Gone"), "as the server has it now, and what it no longer has");
+	IDS(V0, VL_FAV_SHOWS, "e1 ");
+	IDS(V0, VL_FAV_MOVIES, "");
+	mute(true);
+	restart();
+	IDS(V0, VL_WATCHLIST, "1 99 ");
+	vsrv_poll(V0, &r, &n, &g);
+	OK(n == 2 && r[0].at_ms == 30 * MIN && r[0].thumb[0], "no answer: as it was last seen");
+	sign(0, "s2");
+	IDS(V0, VL_WATCHLIST, "");
+	sign(0, "s1");
+	mute(false);
+	vmk_set("srva", &gone, VMK_WATCH, false);
+	IDS(V0, VL_WATCHLIST, "1 ");
+	db_shutdown();
+	at_set("s1", "1", 0);
 }
 
 static void settings(void)

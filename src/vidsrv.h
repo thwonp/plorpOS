@@ -57,6 +57,8 @@ typedef struct {
 	 * how many the reply had (*got: 0 ends the list) and the list's length
 	 * (*total, 0 unknown). */
 	int  (*page)(vid_list_kind k, const char *parent, vid_sort by, int start, int n, vid_item **rows, int *made, int *got, int *total);
+	/* These items as they are now, in any order; one it no longer has is left out. */
+	int  (*items)(const vid_item *want, int n, vid_item **rows, int *made);
 	/* The item itself, its show's poster, and its versions. */
 	int  (*item)(const char *id, vid_item *it, char *show_thumb, size_t stn, vp_media *m, int max, int *nm);
 	int  (*poster)(const char *thumb, const char *dest);
