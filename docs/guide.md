@@ -974,6 +974,38 @@ choice is kept.
 **Sleep When Paused** (off by default) lets a paused video sleep, or power off,
 after the time set for the rest of plorpOS. On the charger it stays on.
 
+### On the second screen (RG DS)
+
+A movie or episode can play on the second screen, beside the shelf or a game.
+
+- **Start**: **X** on it, `Play on Second Screen`. It goes on from where you
+  left it.
+- **Stop**: swipe down on it, or **X** on it again, `Stop on Second Screen`. The
+  place is kept. A video started on the main screen ends it too.
+
+| Touch on the video | Does |
+|---|---|
+| tap | pause, play |
+| swipe left / right | 10 seconds back or on |
+| swipe down | closes it |
+
+- **Sound**: a game is silent while the video plays, and heard while it is
+  paused. Muse+ and the video pause each other: the one you started last is heard.
+- **DS games** need both screens: starting one ends the video. The place is kept.
+- **Sleep**: after a sleep the video is paused; tap it to go on. Auto Sleep waits
+  while it plays, not while it is paused.
+- **Next episode**: with Autoplay Next on, it starts after 10 seconds. Tap or
+  swipe down to cancel.
+- **1080p**: over 720p, video and game may stutter, so it asks first. Your yes
+  holds for the episodes after it. A next episode never asks: if it is the first
+  over 720p, it does not start by itself.
+- **Plex and Jellyfin** convert what is over 720p to the screen's size here,
+  whatever Convert Videos says. It asks only if the server cannot.
+
+**Right Swipe** (System Settings): `Videos` (default) or `Off`. Swipe in from the
+second screen's right edge to open Videos there, beside the shelf or a game. What
+you pick plays there. Not in DS games.
+
 ### Conversion
 
 Plex and Jellyfin can convert a video while it plays.
