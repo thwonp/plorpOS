@@ -1395,7 +1395,7 @@ int main(int argc, char **argv)
 	mpv_render_context_free(rctx);
 	SDL_GL_DeleteContext(gc);
 	SDL_DestroyWindow(w);
-	off_screen();
+	if (!c.swap) off_screen();         /* it comes again: the launcher's list is not shown between */
 	set("ao", "null");                 /* the sound's device is free for Muse; 0.24 s on the H700 */
 	vp_sink_forget();
 	SDL_Quit();
