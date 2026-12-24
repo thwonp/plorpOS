@@ -382,12 +382,12 @@ plorpOS stands on a lot of other people's work. The licence of every piece is in
 - **[NextUI](https://github.com/LoveRetro/NextUI)** provided sleep and suspend for the Brick, CHD reading, multiple shaders, and fast-forward/rewind/hotkeys design.
 - **[beebono](https://github.com/beebono)** for [DSperate](https://github.com/beebono/DSperate) and their initial RG Rotate Linux port.
 - **[crackerjacques](https://github.com/crackerjacques)** and **[TheGammaSqueeze](https://www.patreon.com/GammaOS/)** for more work [base618](https://github.com/thwonp/base618#credits) built on.
-- **[pvaibhav](https://github.com/pvaibhav)** for [BaseOS](https://github.com/pvaibhav/BaseOS) which powers the h700 ports.
+- **[pvaibhav](https://github.com/pvaibhav)** for [BaseOS](https://github.com/pvaibhav/BaseOS) which powers the h700 ports, and for the NES palettes and color correction.
 - **[theycallmeboxy](https://github.com/theycallmeboxy)** for [BasedOS](https://github.com/theycallmeboxy/BasedOS), the base of the GKD port.
 - **[spruceUI](https://github.com/spruceUI)** for [oakMOSS](https://github.com/spruceUI/oakMOSS), the base of the MagicX ports.
 - **[ROCKNIX](https://rocknix.org)**, which the RG DS image is built on.
 - **[DrUm78](https://github.com/DrUm78)** for their [FunKey-OS](https://github.com/DrUm78/FunKey-OS/tree/fps-classics) build that plorpOS Nano built on.
-- **[nelynes](https://github.com/nelynes)** of [slotPlus](https://github.com/nelynes/slotPlus) for helping with DSperate frame-skip implementation.
+- **[nelynes](https://github.com/nelynes)** of [slotPlus](https://github.com/nelynes/slotPlus) for helping with various optimizations.
 - **[tenlevels](https://github.com/tenlevels)** of [bloom](https://github.com/tenlevels/PakUI) for help on the Miyoo Mini Flip FBNeo build and fast boot firmware.
 - **[Magnominus](https://github.com/MagnominusGit)** for [arqGBA](https://github.com/Arqulation/arqGBA) (formerly armGBA).
 - **[Plex](https://www.plex.tv)**, **[Jellyfin](https://jellyfin.org)** and **[Audiobookshelf](https://www.audiobookshelf.org)**, the media servers Muse+ streams from.
