@@ -86,7 +86,9 @@ typedef enum { VPB_OFF, VPB_ASKED, VPB_ON } vpb_state;
 void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs *l, const vid_item *it, long start_ms,
               const char *sub, unsigned now);
 void vpb_tick(unsigned now);
-void vpb_hold(void);                 /* one still asked for is shown paused: it slept, or Muse began meanwhile */
+/* It slept, or Muse began: until a finger touches it a player started for it, the
+ * first or one in another's place, is paused, and no next episode follows. */
+void vpb_hold(void);
 long vpb_stop(void);                 /* its place told; an ask forgotten. That place, -1 when none was on */
 /* The same, for it to go on elsewhere: *it and *start_ms ask for that very place.
  * The source's own is no help: a server keeps none near a film's start or end. */

@@ -266,6 +266,8 @@ static struct {
 	const vid_src *s;                /* the source itself: next_ask is not among beside's calls */
 	bool ready;                      /* asked for, and there */
 	unsigned ready_at;
+	bool held;                       /* nothing plays by itself (vpb_hold)... */
+	int touches;                     /* ...until a finger: st.touches as it came */
 	int has;                         /* next: 0 waiting for it, 1 there, -1 none */
 	vid_item next;
 	vid_on o;
@@ -281,6 +283,8 @@ static void vpb_ask(void)
 {
 	B.is = VPB_ASKED;
 	B.ready = false;
+	B.touches = 0;                   /* a new player counts anew */
+	if (B.held) B.o.paused = true;
 	if (!B.o.same) {
 		B.has = B.s->next_ask && B.o.it.kind == VK_EPISODE && B.ops->autonext() ? 0 : -1;
 		if (!B.has) B.s->next_ask(&B.o.it);
@@ -288,15 +292,18 @@ static void vpb_ask(void)
 	vpl_ask(&B.o);
 }
 
+static void vpb_touched(void) { if (B.o.st.touches != B.touches) B.held = false; }
+
 static void vpb_over(int rc, unsigned now)
 {
 	if (vr_read(B.ops->status, &B.o.st)) B.o.any = true;
+	vpb_touched();
 	vpl_ended(&B.o);
 	/* Never by itself: the player has offered the next one, and says so. */
 	switch (vpl_result(&B.o, rc, false, now)) {
 	case VPL_AGAIN: vpb_ask(); return;
 	case VPL_NEXT:
-		if (B.has != 1 || !B.ops->autonext()) break;
+		if (B.held || B.has != 1 || !B.ops->autonext()) break;
 		vpl_next(&B.o, &B.next);
 		vpb_ask();
 		return;
@@ -325,6 +332,7 @@ void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs 
 	B.ops = ops;
 	B.s = s;
 	B.at = now;
+	B.held = false;
 	vpl_begin(&B.o, s->beside, local, l, it, start_ms, sub);
 	vpb_ask();
 }
@@ -346,11 +354,17 @@ void vpb_tick(unsigned now)
 			if (B.has || now - B.ready_at >= NEXT_MS) vpb_answered(1, now);
 		}
 	} else if (B.ops->over(&r)) vpb_over(r, now);
-	else vpl_report(&B.o, B.ops->status, now);
+	else { vpl_report(&B.o, B.ops->status, now); vpb_touched(); }
 	B.busy = false;
 }
 
-void vpb_hold(void) { if (B.is == VPB_ASKED) B.o.paused = true; }
+void vpb_hold(void)
+{
+	if (B.is == VPB_OFF) return;
+	B.held = true;
+	B.touches = B.o.st.touches;
+	if (B.is == VPB_ASKED) B.o.paused = true;
+}
 
 long vpb_stop(void)
 {

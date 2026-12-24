@@ -356,6 +356,56 @@ static void after(void)
 #undef E1
 }
 
+/* It slept, or Muse began (plorpos-b94k.53): paused whatever player comes, until a finger. */
+static void held(void)
+{
+	static const char GONE[] = "state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\n";
+	vid_item it = item("e1", VK_EPISODE);
+
+	fresh(true);
+	g_ready = 0;
+	play("film", 0);
+	tick();
+	vpb_hold();
+	g_ready = 1;
+	tick();
+	ends("state=failed\nat_ms=0\nlen_ms=100000\ngone=1\n", 1);
+	tick();
+	OK(vpb_is() == VPB_ON && g_paused, "held while asked for, that conversion gone: the new one paused");
+	begun(true);
+	status("state=loading\nat_ms=45000\nlen_ms=100000\n");
+	tick();
+	vpb_hold();
+	ends(GONE, 1);
+	tick();
+	OK(vpb_is() == VPB_ON && g_paused, "held while it reconnects: paused");
+	begun(true);
+	vpb_hold();
+	status("state=playing\nat_ms=45000\nlen_ms=100000\ntouches=1\n");
+	tick();
+	ends(GONE, 1);
+	tick();
+	OK(vpb_is() == VPB_ON && !g_paused, "a finger played it since: it plays on");
+	begun(true);
+	vpb_hold();
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\ntouches=1\n", 1);
+	tick();
+	OK(vpb_is() == VPB_ON && !g_paused, "the finger that found it gone too");
+	g_auto = true;
+	g_next = 1;
+	fresh(true);
+	vpb_play(&OPS, &S, false, &LANGS, &it, 0, NULL, g_now);
+	tick();
+	vpb_hold();
+	ends("state=ended\nat_ms=100000\nlen_ms=100000\nnext=1\n", 0);
+	OK(vpb_is() == VPB_OFF, "held as it left for the next: that does not start");
+	play("film", 0);
+	tick();
+	OK(!g_paused, "another picked: it plays");
+	g_auto = false;
+	fresh(true);
+}
+
 /* What was on beside goes on full screen, and settings changed meanwhile stay. */
 static void beside_over(void)
 {
@@ -449,6 +499,7 @@ int main(void)
 	close(fd);
 	beside();
 	after();
+	held();
 	beside_over();
 	screen();
 	unlink(g_status);
