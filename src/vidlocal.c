@@ -84,12 +84,15 @@ static vid_item *g_rows;
 static int g_nrows, g_caprows;
 static unsigned g_gen;
 static char g_why[96];
-static vid_play g_play;
-static int g_play_st;           /* 0 none, 1 ready, -1 failed */
 static vid_item g_next;
 static int g_next_st = -1;
-static time_t g_saved;
-static bool g_was_paused;
+static struct lplay {
+	vid_play p;
+	int st;                 /* 0 none, 1 ready, -1 failed */
+	bool on, was_paused;
+	time_t saved;
+	char why[96];           /* the second's; the first's is g_why */
+} g_plays[2];                   /* the second: vid_src.beside's */
 
 /* ---- tables ---------------------------------------------------------------- */
 
@@ -994,54 +997,69 @@ static bool l_poster(const vid_item *it, char *path, size_t n)
 	return it->thumb[0] && snprintf(path, n, "%s/%s", g_root, it->thumb) < (int)n;
 }
 
-static void l_play_ask(const vid_item *it, long start_ms, const char *sub)
+static void play_on(struct lplay *y, bool on)
 {
-	(void)sub;                                   /* chosen in the player */
-	memset(&g_play, 0, sizeof g_play);
-	g_play.start_ms = start_ms;
-	g_play.dur_ms = it->dur_ms;
-	g_play_st = -1;
-	g_why[0] = '\0';
-	if (!safe_rel(it->id) || snprintf(g_play.url, sizeof g_play.url, "%s/%s", g_root, it->id) >= (int)sizeof g_play.url ||
-	    access(g_play.url, R_OK) != 0) {
-		snprintf(g_why, sizeof g_why, "The file is not on the card any more.");
+	y->on = on;
+	g_playing = g_plays[0].on || g_plays[1].on;
+}
+
+static void play_ask(struct lplay *y, char *why, const vid_item *it, long start_ms)
+{
+	memset(&y->p, 0, sizeof y->p);
+	y->p.start_ms = start_ms;
+	y->p.dur_ms = it->dur_ms;
+	y->st = -1;
+	why[0] = '\0';
+	if (!safe_rel(it->id) || snprintf(y->p.url, sizeof y->p.url, "%s/%s", g_root, it->id) >= (int)sizeof y->p.url ||
+	    access(y->p.url, R_OK) != 0) {
+		snprintf(why, sizeof g_why, "The file is not on the card any more.");
 		scan();
 		return;
 	}
-	g_play_st = 1;
-	g_playing = true;
-	g_saved = time(NULL);
-	g_was_paused = false;
+	if (y == &g_plays[1]) y->p.heavy = vn_tall_file(y->p.url);     /* not from the table: it may not say yet */
+	y->st = 1;
+	play_on(y, true);
+	y->saved = time(NULL);
+	y->was_paused = false;
 }
 
-static int l_play_poll(vid_play *out)
+static int play_poll(const struct lplay *y, vid_play *out)
 {
-	if (g_play_st == 1) *out = g_play;
-	return g_play_st;
+	if (y->st == 1) *out = y->p;
+	return y->st;
 }
 
-static void l_play_cancel(void) { g_play_st = 0; g_playing = false; }
+static void play_cancel(struct lplay *y) { y->st = 0; play_on(y, false); }
 
-static void l_report(const vid_item *it, const vid_play *p, bool paused, long at, long len)
+static void play_report(struct lplay *y, const vid_item *it, bool paused, long at, long len)
 {
 	time_t now = time(NULL);
-	bool save = paused != g_was_paused || now - g_saved >= SAVE_S || now < g_saved;
+	bool save = paused != y->was_paused || now - y->saved >= SAVE_S || now < y->saved;
 
-	(void)p;
 	if (at <= 0) return;
-	g_was_paused = paused;
-	if (save) g_saved = now;
+	y->was_paused = paused;
+	if (save) y->saved = now;
 	/* A film seen before and begun again keeps its mark until it is done. */
 	place_set(it->id, at, len, -1, save);
 }
 
-static void l_stopped(const vid_item *it, const vid_play *p, long at, long len, bool done)
+static void play_stopped(struct lplay *y, const vid_item *it, const vid_play *p, long at, long len, bool done)
 {
-	g_playing = false;
-	g_play_st = 0;
+	play_cancel(y);
 	if (done) place_set(it->id, 0, len, 1, true);
 	else if (at > 0 || p->start_ms > 0) place_set(it->id, at > 0 ? at : p->start_ms, len, -1, true);
 }
+
+/* vid_src's calls for one of the two. sub: chosen in the player. */
+#define PLAY(P, Y, WHY) \
+	static void P##play_ask(const vid_item *it, long ms, const char *sub) { (void)sub; play_ask(Y, WHY, it, ms); } \
+	static int P##play_poll(vid_play *out) { return play_poll(Y, out); } \
+	static void P##play_cancel(void) { play_cancel(Y); } \
+	static void P##report(const vid_item *it, const vid_play *p, bool z, long at, long len) { (void)p; play_report(Y, it, z, at, len); } \
+	static void P##stopped(const vid_item *it, const vid_play *p, long at, long len, bool d) { play_stopped(Y, it, p, at, len, d); }
+PLAY(l_, &g_plays[0], g_why)
+PLAY(l2_, &g_plays[1], g_plays[1].why)
+static const char *l2_why(void) { return g_plays[1].why; }
 
 static void l_set_watched(const vid_item *it, bool on)
 {
@@ -1136,10 +1154,14 @@ static void l_tick(void) { }
 
 const vid_src *vid_local(void)
 {
+	static const vid_src S2 = {
+		.name = "Local", .ready = l_ready, .why = l2_why, .play_ask = l2_play_ask, .play_poll = l2_play_poll,
+		.play_cancel = l2_play_cancel, .report = l2_report, .stopped = l2_stopped,
+	};
 	static const vid_src S = {
 		.name = "Local", .ready = l_ready, .why = l_why, .ask = l_ask, .poll = l_poll, .sort = l_sort, .count = l_count, .poster = l_poster,
 		.play_ask = l_play_ask, .play_poll = l_play_poll, .play_cancel = l_play_cancel,
-		.report = l_report, .stopped = l_stopped, .set_watched = l_set_watched,
+		.report = l_report, .stopped = l_stopped, .beside = &S2, .set_watched = l_set_watched,
 		.next_ask = l_next_ask, .next_poll = l_next_poll, .del = l_del, .tick = l_tick,
 	};
 

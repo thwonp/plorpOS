@@ -17,6 +17,8 @@ typedef struct {
 	int naud, nsub;
 	bool paused;                       /* it was, when it was left for this one */
 	const char *notice;                /* said over the first picture */
+	const char *next;                  /* with second: the episode to offer at the end */
+	bool second;                       /* on the RG DS's secondary, by touch: plat_beside_start */
 } vr_session;
 
 /* 0600, and new: a file or link already there is removed, never written
@@ -24,6 +26,7 @@ typedef struct {
 bool vr_write(const char *path, const vid_play *p, const vr_session *s);
 
 typedef enum { VPL_NONE, VPL_LOADING, VPL_PLAYING, VPL_PAUSED, VPL_ENDED, VPL_FAILED } vr_state;
+typedef enum { VRE_NONE, VRE_TOP, VRE_BOTTOM, VRE_RIGHT } vr_edge;
 typedef struct {
 	vr_state state;
 	long at_ms, len_ms;
@@ -33,6 +36,10 @@ typedef struct {
 	char why[160], alang[32], slang[32];
 	int aud, sub;                      /* chosen of auds and subs, from 1; 0: as it was */
 	bool swap;                         /* left to be played on from at_ms with those */
+	/* With `second`. Counts, from 0 in each play: act when one has changed. */
+	int touches;                       /* fingers put down: plat_beside_refocus */
+	int edges;                         /* swipes in from an edge that is the launcher's... */
+	vr_edge edge;                      /* ...and where the last of them came from */
 } vr_status;
 
 /* False (and *out as it was) when there is no whole status there: the player

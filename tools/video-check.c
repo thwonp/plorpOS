@@ -33,7 +33,7 @@ static void session(void)
 	vr_session v = { .title = "A=B\nurl=http://evil", .subtitle = NULL, .has_next = true, .sink = "",
 	                 .ca = "/c.pem", .alang = "en", .slang = "off", .status = "/tmp/st", .turn = 2, .abswap = true,
 	                 .auds = (vid_track[]){ { .id = "2", .label = "English (AAC)", .lang = "eng" }, { .id = "3", .label = "Track\n2", .on = true } },
-	                 .naud = 2, .paused = true, .notice = "a b" };
+	                 .naud = 2, .paused = true, .notice = "a b", .second = true, .next = "S1 E2 - B" };
 	static vp_session s;
 	static char big[6000];
 
@@ -49,14 +49,14 @@ static void session(void)
 	   !strcmp(s.slang, "off") && !strcmp(s.status, "/tmp/st") && s.turn == VP_RIGHT && s.abswap, "the rest");
 
 	OK(s.natrack == 2 && !s.nstrack && !s.atrack[0].on && !strcmp(s.atrack[0].lang, "eng") && !strcmp(s.atrack[0].name, "English (AAC)") &&
-	   s.atrack[1].on && !s.atrack[1].lang[0] && !strcmp(s.atrack[1].name, "Track 2") && s.paused && !strcmp(s.notice, "a b"), "the tracks");
+	   s.atrack[1].on && !s.atrack[1].lang[0] && !strcmp(s.atrack[1].name, "Track 2") && s.paused && !strcmp(s.notice, "a b") && s.second && !strcmp(s.next, "S1 E2 - B"), "the tracks");
 
 	put("title=x\nstart_ms=-5\n");
 	OK(!vp_session_read(path, &s) && s.start_ms == 0, "no url, but taken");
 	put("url=/a.mkv\nturn=7\n");
 	OK(vp_session_read(path, &s) && s.turn == VP_UPRIGHT, "turned %d", s.turn);
 	put("junk\nurl=/a.mkv\r\nnew_key=1\n");
-	OK(vp_session_read(path, &s) && !strcmp(s.url, "/a.mkv") && !s.sub_on, "old session [%s]", s.url);
+	OK(vp_session_read(path, &s) && !strcmp(s.url, "/a.mkv") && !s.sub_on && !s.second, "old session [%s]", s.url);
 	snprintf(big, sizeof big, "url=%05000d\n", 1);
 	put(big);
 	OK(!vp_session_read(path, &s), "a url cut short was taken");
@@ -65,18 +65,20 @@ static void session(void)
 
 static void status(void)
 {
-	static const struct { vp_state a; vr_state b; } st[] = {
-		{ VP_LOADING, VPL_LOADING }, { VP_PLAYING, VPL_PLAYING }, { VP_PAUSED, VPL_PAUSED },
-		{ VP_ENDED, VPL_ENDED }, { VP_FAILED, VPL_FAILED } };
+	static const struct { vp_state a; vr_state b; vp_touch from; vr_edge edge; } st[] = {
+		{ VP_LOADING, VPL_LOADING, VP_T_NONE, VRE_NONE }, { VP_PLAYING, VPL_PLAYING, VP_T_TOP, VRE_TOP },
+		{ VP_PAUSED, VPL_PAUSED, VP_T_BOTTOM, VRE_BOTTOM }, { VP_ENDED, VPL_ENDED, VP_T_RIGHT_EDGE, VRE_RIGHT },
+		{ VP_FAILED, VPL_FAILED, VP_T_TAP, VRE_NONE } };
 	struct stat sb;
 
 	for (size_t i = 0; i < sizeof st / sizeof *st; i++) {
-		vp_status w = { st[i].a, 1234, 99999, vp_err_text(VP_E_CERT), true, "jpn", "off", i % 2, VP_LEFT, 61000, 2, 3, i % 2 };
+		vp_status w = { st[i].a, 1234, 99999, vp_err_text(VP_E_CERT), true, "jpn", "off", i % 2, VP_LEFT, 61000, 2, 3, i % 2, 7, 4, (int)st[i].from };
 		vr_status r = { 0 };
 
 		OK(vp_status_write(path, &w) && vr_read(path, &r), "status %zu", i);
 		OK(r.state == st[i].b && r.at_ms == 1234 && r.len_ms == 99999 && r.next && r.gone == w.gone &&
 		   !strcmp(r.why, w.why) && !strcmp(r.alang, "jpn") && !strcmp(r.slang, "off") && r.turn == VP_LEFT && r.idle_ms == 61000 && r.aud == 2 && r.sub == 3 && r.swap == w.swap, "status %zu read back", i);
+		OK(r.touches == 7 && r.edges == 4 && r.edge == st[i].edge, "status %zu: the fingers", i);
 	}
 	OK(stat(path, &sb) == 0 && (sb.st_mode & 0777) == 0600, "status mode");
 	OK(!vp_status_write("", &(vp_status){ 0 }), "no status path");
@@ -95,6 +97,37 @@ static void turned(void)
 	OK(vp_turned(IN_ACCEPT, VP_LEFT) == IN_ACCEPT && vp_turned(IN_L1, VP_RIGHT) == IN_L1, "other buttons");
 	OK(vp_sub_pos(800, 265) == 82 && vp_sub_pos(800, 0) == 100 && vp_sub_pos(800, 60) == 100 && vp_sub_pos(0, 5) == 100,
 	   "subtitles at %d", vp_sub_pos(800, 265));
+}
+
+/* A finger on the RG DS's second screen: from, by way of, to. */
+static void fingers(void)
+{
+	static const struct { float x, y, mx, my, ux, uy; vp_touch mid, end; } t[] = {
+		{ 320, 240, 325, 243, 322, 240, VP_T_NONE, VP_T_TAP },
+		{ 320, 470, 320, 470, 322, 468, VP_T_NONE, VP_T_TAP },            /* near an edge */
+		{ 200, 240, 300, 250, 400, 260, VP_T_NONE, VP_T_RIGHT },
+		{ 600, 240, 500, 250, 400, 200, VP_T_NONE, VP_T_LEFT },
+		{ 320, 100, 320, 200, 330, 300, VP_T_NONE, VP_T_LEAVE },
+		{ 320, 300, 320, 200, 330, 100, VP_T_NONE, VP_T_NONE },           /* up: nothing */
+		{ 320, 240, 360, 240, 370, 250, VP_T_NONE, VP_T_NONE },           /* neither */
+		{ 320, 10, 320, 65, 320, 72, VP_T_NONE, VP_T_TOP },
+		{ 320, 10, 320, 80, 320, 400, VP_T_TOP, VP_T_NONE },              /* once, and no more */
+		{ 320, 475, 320, 400, 100, 100, VP_T_BOTTOM, VP_T_NONE },
+		{ 635, 240, 560, 240, 100, 240, VP_T_RIGHT_EDGE, VP_T_NONE },
+		{ 635, 5, 500, 10, 635, 200, VP_T_NONE, VP_T_TOP },               /* a corner */
+		{ 5, 240, 100, 240, 200, 240, VP_T_NONE, VP_T_RIGHT },            /* the left edge is nobody's */
+		{ 320, 5, 500, 10, 600, 12, VP_T_NONE, VP_T_NONE } };
+
+	for (size_t i = 0; i < sizeof t / sizeof *t; i++) {
+		vp_finger f;
+		vp_touch m, e;
+
+		vp_finger_down(&f, t[i].x, t[i].y, 640, 480);
+		m = vp_finger_move(&f, t[i].mx, t[i].my);
+		e = vp_finger_up(&f, t[i].ux, t[i].uy, 640, 480);
+		OK(m == t[i].mid && e == t[i].end, "finger %zu: %d %d", i, m, e);
+		OK(vp_finger_up(&f, 0, 0, 640, 480) == VP_T_NONE, "finger %zu: lifted twice", i);
+	}
 }
 
 static void words(void)
@@ -177,7 +210,7 @@ int main(void)
 {
 	if (!mkdtemp(dir)) { perror(dir); return 1; }
 	snprintf(path, sizeof path, "%s/f", dir);
-	session(); status(); turned(); words(); places(); sound(); display();
+	session(); status(); turned(); fingers(); words(); places(); sound(); display();
 	fails += play_check(&runs);
 	unlink(path);
 	rmdir(dir);

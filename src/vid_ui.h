@@ -671,35 +671,16 @@ static void vid_menu(app *a)
 
 /* ---- a play -------------------------------------------------------------- */
 
-static struct {
-	const vid_src *s, *also;         /* also: the server a card file was downloaded from */
-	vid_item it, also_it;
-	vid_play p;
-	vr_status st;
-	bool any, quit;                  /* a status was read; the menu over it ended it */
-	bool shown;                      /* there was a picture */
-	vr_state told;
-	unsigned told_at;
-	unsigned slept, idle_from;       /* plat_run_asleep_ms, and since when it stands */
-} VR;
+static vid_on VR;                    /* vidplay.h: the full screen's */
+static unsigned g_vid_slept, g_vid_idle_from;    /* plat_run_asleep_ms, and since when it stands */
 
-static void vid_report(void)
+static void vid_report(void) { vpl_report(&VR, VID_STATUS, plat_now_ms()); }
+
+static void vid_lang_save(bool subs)
 {
-	unsigned now = plat_now_ms();
-	bool paused = VR.st.state == VPL_PAUSED;
-	long len = VR.st.len_ms > 0 ? VR.st.len_ms : VR.p.dur_ms;
-
-	if (vr_read(VID_STATUS, &VR.st)) VR.any = true;
-	paused = VR.st.state == VPL_PAUSED;
-	if (VR.st.state != VPL_PLAYING && !paused) return;
-	VR.shown = true;
-	if (VR.st.state == VR.told && now - VR.told_at < 1000) return;
-	VR.told = VR.st.state;
-	VR.told_at = now;
-	len = VR.st.len_ms > 0 ? VR.st.len_ms : VR.p.dur_ms;
-	VR.s->report(&VR.it, &VR.p, paused, VR.st.at_ms, len);
-	if (VR.also) VR.also->report(&VR.also_it, &VR.p, paused, VR.st.at_ms, len);
+	db_set_str(db_dev(), subs ? "vid.slang" : "vid.alang", subs ? V.slang : V.alang);
 }
+static const vpl_langs VID_LANGS = { V.alang, V.slang, vid_lang_save };
 
 /* Paused and left alone for as long as a menu would be (plorpos-b94k.10): the
  * same clock, held by the same charger. The player counts from the last button;
@@ -708,25 +689,25 @@ static void vid_idle(const app *a)
 {
 	unsigned now = plat_now_ms(), ms = (unsigned)(a->auto_off ? a->auto_off : a->auto_poweroff) * 1000u;
 
-	if (plat_run_asleep_ms() != VR.slept || keep_awake()) {
-		VR.slept = plat_run_asleep_ms();
-		VR.idle_from = now;
+	if (plat_run_asleep_ms() != g_vid_slept || keep_awake()) {
+		g_vid_slept = plat_run_asleep_ms();
+		g_vid_idle_from = now;
 	}
 	if (!V.sleep || !ms || musec_playing() || VR.st.state != VPL_PAUSED) return;
-	if (VR.st.idle_ms < (long)ms || now - VR.idle_from < ms) return;
+	if (VR.st.idle_ms < (long)ms || now - g_vid_idle_from < ms) return;
 	fprintf(stderr, "power: paused video idle\n");
-	VR.idle_from = now;
+	g_vid_idle_from = now;
 	plat_run_idle(a->auto_off ? PWR_SLEEP : PWR_POWEROFF);
 }
 
 /* native_tick's work for a video. Muse is paused by the launch, so the volume
  * keys' holds are the player's volume and nothing of Muse's, unless it was
  * started again over the video. */
-static bool vid_tick(void *ctx);
+static run_sound vid_tick(void *ctx);
 #if defined(PLATFORM_RGDS)
-static void vid_tick_sec(void) { plat_child_quiet(vid_tick(NULL)); }
+static void vid_tick_sec(void) { plat_child_quiet(vid_tick(NULL) != RUN_HEARD); }
 #endif
-static bool vid_tick(void *ctx)
+static run_sound vid_tick(void *ctx)
 {
 	aout_state s = aout_now();
 	const char *out = aout_device(&s);
@@ -750,7 +731,7 @@ static bool vid_tick(void *ctx)
 	vid_report();
 	if (ctx) vid_idle(ctx);
 	vid_tick_all();
-	return musec_playing();
+	return musec_playing() ? RUN_MUSIC : RUN_HEARD;
 }
 
 static run_choice vid_on_menu(void *ctx)
@@ -761,7 +742,7 @@ static run_choice vid_on_menu(void *ctx)
 	vid_report();
 	c = native_menu(ctx);
 	if (c == RUN_QUIT) VR.quit = true;
-	VR.idle_from = plat_now_ms();
+	g_vid_idle_from = plat_now_ms();
 	return c == RUN_RESET ? RUN_CONTINUE : c;
 }
 
@@ -813,58 +794,6 @@ static void vid_quiet_muse(void)
 	while (musec_playing() && plat_now_ms() - t0 < 500) { muse_poll(); SDL_Delay(5); }
 }
 
-/* The tracks of a conversion (plorpos-b94k.35): the ones asked for, not has_:
- * the server's choice. Kept for the episodes after. */
-typedef struct { bool has_aud, has_sub; vid_track aud, sub; } vid_want;
-
-/* What it can be asked for with, as the player's menu has them. */
-static struct { vid_track aud[VID_AUDS], sub[VID_SUBS]; int naud, nsub; } VTR;
-
-static int vid_tracks_of(int (*list)(const vid_track **out), vid_track *t, int max)
-{
-	const vid_track *l = NULL;
-	int n = list ? list(&l) : 0;
-
-	if (n > max) n = max;
-	if (n > 0) memcpy(t, l, (size_t)n * sizeof *t);
-	return n > 0 ? n : 0;
-}
-
-static void vid_tracks_get(const vid_src *s)
-{
-	VTR.naud = VR.p.converted ? vid_tracks_of(s->auds, VTR.aud, VID_AUDS) : 0;
-	VTR.nsub = VR.p.converted ? vid_tracks_of(s->subs, VTR.sub, VID_SUBS) : 0;
-}
-
-/* The ones it plays with. */
-static vid_want vid_want_on(void)
-{
-	vid_want w = { 0 };
-
-	for (int i = 0; i < VTR.naud; i++) if (VTR.aud[i].on) { w.has_aud = true; w.aud = VTR.aud[i]; }
-	for (int i = 0; i < VTR.nsub; i++) if (VTR.sub[i].on) { w.has_sub = true; w.sub = VTR.sub[i]; }
-	return w;
-}
-
-/* The player's choice of them into `w`; its name for the wait, NULL without one. */
-static const char *vid_want_take(vid_want *w)
-{
-	bool aud = VR.st.aud > 0 && VR.st.aud <= VTR.naud, sub = VR.st.sub > 0 && VR.st.sub <= VTR.nsub;
-
-	if (aud) { w->has_aud = true; w->aud = VTR.aud[VR.st.aud - 1]; }
-	if (sub) { w->has_sub = true; w->sub = VTR.sub[VR.st.sub - 1]; }
-	return aud && sub ? "Changing audio and subtitles..." : aud ? "Changing audio..." : sub ? "Changing subtitles..." : NULL;
-}
-
-/* For another episode: by name and language, as the ids are this one's. One
- * asked for before the play by its id alone was for this one only. */
-static void vid_want_next(vid_want *w)
-{
-	w->aud.id[0] = w->sub.id[0] = '\0';
-	w->has_aud &= w->aud.label[0] || w->aud.lang[0];
-	w->has_sub &= w->sub.label[0] || w->sub.lang[0];
-}
-
 static bool vid_swaps(const app *a)
 {
 	vr_status st;
@@ -880,45 +809,48 @@ static void vid_black(app *a, void *ctx)
 	SDL_RenderClear(a->r);
 }
 
-/* Hands the screen to the player and takes it back; VR says how it went. */
-static int vid_run(app *a, bool has_next, bool paused, const char *notice)
+static const char NO_PLAYER[] = "The video player is missing from this card";
+
+/* What any play tells the player, and where that is kept meanwhile. */
+typedef struct { vr_session s; char ca[CFG_STR * 2], ep[300], title[480]; } vid_ses;
+static void vid_ses_make(vid_ses *b, const vid_on *o, const char *status)
 {
-	char elf[CFG_STR * 2], ca[CFG_STR * 2], ep[300], title[480];
+	memset(b, 0, sizeof *b);
+	snprintf(b->ca, sizeof b->ca, "%s/cacert.pem", P_ROOT);
+	vm_episode(&o->it, b->ep, sizeof b->ep);
+	snprintf(b->title, sizeof b->title, "%s", b->ep[0] && o->it.show[0] ? o->it.show : o->it.title);
+	b->s = (vr_session){ .title = b->title, .subtitle = b->ep, .sink = "", .ca = b->ca, .alang = V.alang, .slang = V.slang,
+	                     .status = status, .auds = o->aud, .naud = o->naud, .subs = o->sub, .nsub = o->nsub,
+	                     .paused = o->paused, .notice = o->notice };
+}
+
+#if defined(PLATFORM_RGDS)
+#include "vid2_ui.h"
+#endif
+
+/* Hands the screen to the player and takes it back; VR says how it went. */
+static int vid_run(app *a, bool has_next)
+{
+	char elf[CFG_STR * 2];
 	char *argv[] = { elf, (char *)VID_SESSION, NULL };
 #if !defined(PLAT_PIPEWIRE)
 	aout_state as = aout_now();
 #endif
-	vr_session ses = { 0 };
+	vid_ses ses;
 	int rc;
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
-	snprintf(ca, sizeof ca, "%s/cacert.pem", P_ROOT);
-	vm_episode(&VR.it, ep, sizeof ep);
-	snprintf(title, sizeof title, "%s", ep[0] && VR.it.show[0] ? VR.it.show : VR.it.title);
-	ses.title = title;
-	ses.subtitle = ep;
-	ses.has_next = has_next;
-#if defined(PLAT_PIPEWIRE)
-	ses.sink = "";                       /* aout_device's is a label here, no device */
-#else
-	ses.sink = aout_device(&as);
+	vid_ses_make(&ses, &VR, VID_STATUS);
+	ses.s.has_next = has_next;
+#if !defined(PLAT_PIPEWIRE)              /* there aout_device's is a label, no device */
+	ses.s.sink = aout_device(&as);
 #endif
-	ses.ca = ca;
-	ses.alang = V.alang;
-	ses.slang = V.slang;
-	ses.turn = V.turn;
-	ses.abswap = ab_swapped();
-	ses.status = VID_STATUS;
-	ses.auds = VTR.aud;
-	ses.naud = VTR.naud;
-	ses.subs = VTR.sub;
-	ses.nsub = VTR.nsub;
-	ses.paused = paused;
-	ses.notice = notice;
+	ses.s.turn = V.turn;
+	ses.s.abswap = ab_swapped();
 	unlink(VID_STATUS);
 	vid_quiet_muse();
 	plat_child_audio_reset();
-	if (!vr_write(VID_SESSION, &VR.p, &ses)) return -2;
+	if (!vr_write(VID_SESSION, &VR.p, &ses.s)) return -2;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
 	/* As run_pico8: Diatom off the headset for as long as the player runs. */
 	g_pico8_runs = true;
@@ -935,8 +867,8 @@ static int vid_run(app *a, bool has_next, bool paused, const char *notice)
 	a->pico8_splore = false;
 	gesture_tight(false);                /* a DS game before it leaves the edges narrow */
 	plat_run_own_menu();
-	VR.slept = 0;
-	VR.idle_from = plat_now_ms();
+	g_vid_slept = 0;
+	g_vid_idle_from = plat_now_ms();
 	rc = run_alone(a, argv, vid_on_menu, vid_tick);
 	a->in_video = false;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
@@ -952,29 +884,6 @@ static int vid_run(app *a, bool has_next, bool paused, const char *notice)
 	unlink(VID_STATUS);
 	unlink(VID_SESSION);                 /* a player that never started left it */
 	return rc;
-}
-
-static void vid_lang_keep(char *val, size_t n, const char *key, const char *now)
-{
-	if (!strcmp(val, now)) return;
-	snprintf(val, n, "%s", now);
-	db_set_str(db_dev(), key, val);
-}
-
-/* What was chosen in a conversion is the language for originals too. */
-static void vid_want_keep(const vid_want *w, const vid_want *was)
-{
-	if (w->has_sub && w->sub.lang[0] && strcmp(w->sub.lang, was->sub.lang)) vid_lang_keep(V.slang, sizeof V.slang, "vid.slang", w->sub.lang);
-	if (w->has_aud && w->aud.lang[0] && strcmp(w->aud.lang, was->aud.lang)) vid_lang_keep(V.alang, sizeof V.alang, "vid.alang", w->aud.lang);
-}
-
-/* And the other way round: `now`, chosen in an original, for a conversion after it. */
-static void vid_want_lang(bool *has, vid_track *t, const char *was, const char *now)
-{
-	if (!now[0] || !strcmp(was, now)) return;
-	*has = true;
-	memset(t, 0, sizeof *t);
-	snprintf(t->lang, sizeof t->lang, "%.7s", now);
 }
 
 /* The episode after, unless B: A at once, or by itself. */
@@ -1047,148 +956,65 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 {
 	const vid_src *s = vid_cur();
 	char elf[CFG_STR * 2];
-	vid_item it = *first;
-	unsigned again = 0;                  /* when a new conversion was last asked for */
 	bool asked;
-	vid_want want = { .has_sub = sub != NULL }, was = want;     /* was: before the change being made */
-	vid_want old = { 0 };                /* what it played with then */
-	bool back = false;                   /* to those: the server may have saved the new ones */
-	const char *change = NULL, *notice = NULL;                   /* that change, in words; it failed */
-	bool same = false, paused = false;   /* on in the same video; it was paused */
 	vid_next nx = { 0 };
 	void (*const under)(app *a, void *ctx) = g_shelf_under;
 	int has = -1;
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
-	if (access(elf, X_OK) != 0) { vid_say(a, "The video player is missing from this card"); return; }
-	if (it.heavy && !vid_heavy_ok(a, "Play Anyway")) return;
-	asked = it.heavy;
-	if (sub) snprintf(want.sub.id, sizeof want.sub.id, "%s", sub);
+	if (access(elf, X_OK) != 0) { vid_say(a, NO_PLAYER); return; }
+	if (first->heavy && !vid_heavy_ok(a, "Play Anyway")) return;
+	asked = first->heavy;
+#if defined(PLATFORM_RGDS)
+	first = vid2_take(first, &start_ms);
+	vid2_stop();                         /* one player at a time; and before next_ask, which they share */
+#endif
+	vpl_begin(&VR, s, V.src == VSRC_LOCAL, &VID_LANGS, first, start_ms, sub);
 	for (;;) {
-		const vid_want *ask;
+		vpl_step step;
 		int rc;
-		long at, len;
-		bool done;
 
-		memset(&VR, 0, sizeof VR);
-		VR.s = s;
-		VR.it = it;
-		if (same) it.at_ms = -1;             /* from start_ms, not where the server has it */
-		else {
+		if (!VR.same) {
 			has = -1;
 			memset(&nx, 0, sizeof nx);
-			if (it.kind == VK_EPISODE) s->next_ask(&it);
+			if (VR.it.kind == VK_EPISODE) s->next_ask(&VR.it);
 		}
-		ask = back ? &old : &want;
-		back = false;
-		if (s->play_as) s->play_as(&it, start_ms, ask->has_aud ? &ask->aud : NULL, ask->has_sub ? &ask->sub : NULL);
-		else s->play_ask(&it, start_ms, NULL);
-		if (same) g_shelf_under = vid_black;
-		rc = vid_wait(a, change ? change : "Getting it ready...", vid_poll_play, &VR.p);
+		vpl_ask(&VR);
+		if (VR.same) g_shelf_under = vid_black;
+		rc = vid_wait(a, VR.change ? VR.change : "Getting it ready...", vid_poll_play, &VR.p);
 		g_shelf_under = under;
-		if (rc <= 0) {
-			s->play_cancel();
-			if (rc < 0 && change) { want = was; back = true; change = NULL; notice = "The change did not work"; continue; }
-			if (rc < 0) vid_say(a, s->why()[0] ? s->why() : "The video could not be opened");
+		step = vpl_answer(&VR, rc);
+		if (step == VPL_AGAIN) continue;
+		if (step == VPL_OVER) {
+			if (VR.say) vid_say(a, VR.say);
 			return;
-		}
-		if (VR.p.refused) {                  /* it has the server's own tracks: the old ones */
-			if (!change) memset(&was, 0, sizeof was);
-			want = was;
-			change = NULL;
-			notice = "The change did not work";
 		}
 		/* A server's file is known only now. Once, not at each episode. */
 		if (VR.p.heavy && !asked) {
 			if (!vid_heavy_ok(a, "Play Anyway")) { s->play_cancel(); return; }
 			asked = true;
 		}
-		if (it.kind == VK_EPISODE && !same) {
+		if (VR.it.kind == VK_EPISODE && !VR.same) {
 			/* Known by now, or the player goes without its Next row. */
 			nx.until = plat_now_ms() + 500;
 			has = vid_wait(a, "Getting it ready...", vid_poll_next, &nx);
 			if (!a->running) { s->play_cancel(); return; }
 		}
-		if (V.src == VSRC_LOCAL) VR.also = vid_server_of(VR.p.url, &VR.also_it);
-		vid_tracks_get(s);
-		/* It came down meanwhile: the file's own tracks, by the language picked. */
-		if (change && !VR.p.converted) vid_want_keep(&want, &was);
-		rc = vid_run(a, has == 1, paused, notice);
-		notice = NULL;
-
-		len = VR.st.len_ms > 0 ? VR.st.len_ms : VR.p.dur_ms > 0 ? VR.p.dur_ms : it.dur_ms;
-		at = VR.st.at_ms;
-		/* Failed before a picture: the place it was opened at, not the start.
-		 * One killed while it loaded has said its place, in mid-film too. */
-		if (!VR.any || (VR.st.state == VPL_FAILED && at <= 0 && !VR.st.gone)) at = VR.p.start_ms;
-		done = VR.any && vr_done(&VR.st, len);
-		/* Only to go on with other tracks, in its last minutes: not seen yet. */
-		if (VR.st.swap && done && !VR.quit) s->play_cancel();
-		else s->stopped(&it, &VR.p, at, len, done);
-		if (VR.also) VR.also->stopped(&VR.also_it, &VR.p, at, len, done);
-		memset(VR.p.url, 0, sizeof VR.p.url);
-		if (VR.any && VR.st.state != VPL_FAILED && VR.st.state != VPL_LOADING) {
-			if (!VR.p.converted) {
-				vid_want_lang(&want.has_sub, &want.sub, V.slang, VR.st.slang);
-				vid_want_lang(&want.has_aud, &want.aud, V.alang, VR.st.alang);
-			}
-			vid_lang_keep(V.slang, sizeof V.slang, "vid.slang", VR.st.slang);
-			vid_lang_keep(V.alang, sizeof V.alang, "vid.alang", VR.st.alang);
-			if (change) vid_want_keep(&want, &was);
-		}
+		vpl_ready(&VR);
+		rc = vid_run(a, has == 1);
+		vpl_ended(&VR);
 		vid_ask(false);
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
 		if (access(TORTOS_POWEROFF_FLAG, F_OK) == 0) { a->running = false; return; }
 		if (plat_run_power_pressed()) { power_off(a); return; }
 		if (vid_leaving(a)) return;
-		if (rc == -2) { vid_say(a, "The video could not be started"); return; }
-		/* The new tracks never came to a picture: the old ones, from the same place. */
-		if (change && VR.st.state == VPL_FAILED && !VR.shown && !VR.quit) {
-			want = was;
-			back = true;
-			change = NULL;
-			notice = "The change did not work";
-			start_ms = at;
-			same = true;
-			continue;
-		}
-		was = want;
-		change = VR.quit ? NULL : vid_want_take(&want);
-		if (change) old = vid_want_on();
-		if (change && VR.st.swap) {
-			/* In its last 5 s the player would start over: a conversion is
-			 * opened 3 s before what is asked for. */
-			start_ms = len > 6000 && at > len - 3000 ? len - 3000 : at;
-			paused = VR.st.state == VPL_PAUSED;
-			same = true;
-			continue;
-		}
-		/* The conversion went stale or the server dropped it, as in a sleep: a
-		 * new one from the same place, unless the last did not last either. */
-		if (VR.st.gone && VR.p.converted && !VR.quit && (!again || plat_now_ms() - again > 15000)) {
-			fprintf(stderr, "video: asking for a new conversion\n");
-			start_ms = at;
-			again = plat_now_ms() | 1;
-			same = true;
-			paused = false;
-			continue;
-		}
-		if (VR.st.state == VPL_FAILED) {
-			vid_say(a, VR.st.why[0] ? VR.st.why : "The video could not be played");
+		step = vpl_result(&VR, rc, V.autonext, plat_now_ms());
+		if (step == VPL_AGAIN) continue;
+		if (step == VPL_OVER) {
+			if (VR.say) vid_say(a, VR.say);
 			return;
 		}
-		if (rc != 0 && !VR.quit) {
-			fprintf(stderr, "video: the player ended with %d\n", rc);
-			vid_say(a, "The player stopped unexpectedly");
-			return;
-		}
-		if (VR.any && VR.st.state == VPL_ENDED && !done) {
-			vid_say(a, "This video stops before its end. The file may be incomplete.");
-			return;
-		}
-		if (VR.quit || it.kind != VK_EPISODE) return;
-		if (!VR.st.next && !(VR.st.state == VPL_ENDED && V.autonext)) return;
 		if (has != 1) has = s->next_poll(&nx.it);
 		if (has != 1) return;
 		/* Its season's list, if up, goes along with it: B leaves it there too. */
@@ -1197,13 +1023,7 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 			V.synced = false;
 		}
 		if (!VR.st.next && !vid_up_next(a, &nx.it)) return;
-		it = nx.it;
-		start_ms = it.at_ms;
-		again = 0;
-		same = paused = false;
-		if (change) vid_want_keep(&want, &was);
-		change = NULL;
-		vid_want_next(&want);
+		vpl_next(&VR, &nx.it);
 	}
 }
 
@@ -1290,6 +1110,9 @@ static void vid_item_menu(app *a, const vid_item *row)
 	c.u.conv = vid_conv_now();
 	c.u.can_subs = s->subs != NULL;
 	c.u.can_dl = s->dl_add != NULL;
+#if defined(PLATFORM_RGDS)
+	c.u.second = vpb_has(s, &it) ? VM2_STOP : VM2_PLAY;
+#endif
 	c.u.why = it.dl < 0 && s->dl_why ? s->dl_why(&it) : NULL;
 	c.u.can_del = s->del && (V.src == VSRC_LOCAL || it.dl == 1 || it.dl < 0);
 	menu_run(a, &(menu_style){ .accent = VIDEO_ACCENT, .fixed_w = menu_std_width(a) },
@@ -1299,6 +1122,12 @@ static void vid_item_menu(app *a, const vid_item *row)
 	case VMI_RESUME:    vid_play_from(a, &it, it.at_ms, NULL); break;
 	case VMI_START:     vid_play_from(a, &it, 0, NULL); break;
 	case VMI_SUBS:      vid_play_subs(a, &it); break;
+#if defined(PLATFORM_RGDS)
+	case VMI_SECOND:                     /* the same one again: stopped, if it is still on */
+		if (c.u.second == VM2_PLAY) vid2_play(a, &it);
+		else if (vpb_has(s, &it)) vid2_stop();
+		break;
+#endif
 	case VMI_WATCHED:   s->set_watched(&it, !(it.watched && !it.at_ms)); break;
 	case VMI_WATCHLIST:
 		muse_toast(!vmk_set(s->name, &it, VMK_WATCH, !c.u.listed) ? "The card could not be written"
@@ -1396,6 +1225,9 @@ static void vid_screen(app *a)
 		g_menu_closing = false;
 		muse_screen_poll();
 		vid_tick_all();
+#if defined(PLATFORM_RGDS)
+		if (vid2_ended()) vid_ask(false);        /* its new place, as after a play here */
+#endif
 		vid_poll();
 		n = V.n;
 		gl_poll(a, &gs, true);

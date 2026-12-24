@@ -124,14 +124,18 @@ vid_state vsrv_poll(vsrv *v, const vid_item **rows, int *n, unsigned *gen);
 void vsrv_sort(vsrv *v, vid_sort by);
 void vsrv_count(vsrv *v, int *films, int *shows, int *card);
 bool vsrv_poster(vsrv *v, const vid_item *it, char *path, size_t n);
-void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub);
-void vsrv_play_as(vsrv *v, const vid_item *it, long start_ms, const vid_track *aud, const vid_track *sub);
-int  vsrv_play_poll(vsrv *v, vid_play *out);
-void vsrv_play_cancel(vsrv *v);
-int  vsrv_subs(vsrv *v, const vid_track **out);
-int  vsrv_auds(vsrv *v, const vid_track **out);
-void vsrv_reported(vsrv *v, const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);
-void vsrv_stopped(vsrv *v, const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done);
+/* The play calls name the play: 0, or 1 for one beside it (vid_src.beside),
+ * which nothing asked of the other disturbs. */
+#define VSRV_PLAYS 2
+const char *vsrv_play_why(vsrv *v, int pl);
+void vsrv_play_ask(vsrv *v, int pl, const vid_item *it, long start_ms, const char *sub);
+void vsrv_play_as(vsrv *v, int pl, const vid_item *it, long start_ms, const vid_track *aud, const vid_track *sub);
+int  vsrv_play_poll(vsrv *v, int pl, vid_play *out);
+void vsrv_play_cancel(vsrv *v, int pl);
+int  vsrv_subs(vsrv *v, int pl, const vid_track **out);
+int  vsrv_auds(vsrv *v, int pl, const vid_track **out);
+void vsrv_reported(vsrv *v, int pl, const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);
+void vsrv_stopped(vsrv *v, int pl, const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done);
 void vsrv_set_watched(vsrv *v, const vid_item *it, bool on);
 void vsrv_next_ask(vsrv *v, const vid_item *it);
 int  vsrv_next_poll(vsrv *v, vid_item *out);
@@ -150,8 +154,25 @@ int  vsrv_season_add(vsrv *v, bool original);
 int  vsrv_season_cancel(vsrv *v);
 void vsrv_tick(vsrv *v);
 
-/* vid_src's calls take no source: a set of them bound to `V`. */
+/* vid_src's calls take no source: a set of them bound to `V`, the play's to
+ * its play `PL`. */
+#define VSRV_PLAY(V, PL, P) \
+	static void P##play_ask(const vid_item *it, long ms, const char *sub) { vsrv_play_ask(V, PL, it, ms, sub); } \
+	static int P##play_poll(vid_play *o) { return vsrv_play_poll(V, PL, o); } \
+	static void P##play_cancel(void) { vsrv_play_cancel(V, PL); } \
+	static int P##subs(const vid_track **o) { return vsrv_subs(V, PL, o); } \
+	static int P##auds(const vid_track **o) { return vsrv_auds(V, PL, o); } \
+	static void P##play_as(const vid_item *it, long ms, const vid_track *a, const vid_track *u) { vsrv_play_as(V, PL, it, ms, a, u); } \
+	static void P##report(const vid_item *it, const vid_play *p, bool z, long a, long l) { vsrv_reported(V, PL, it, p, z, a, l); } \
+	static void P##stopped(const vid_item *it, const vid_play *p, long a, long l, bool d) { vsrv_stopped(V, PL, it, p, a, l, d); }
+#define VSRV_PLAY_SET(P) \
+	.play_ask = P##play_ask, .play_poll = P##play_poll, .play_cancel = P##play_cancel, .subs = P##subs, \
+	.auds = P##auds, .play_as = P##play_as, .report = P##report, .stopped = P##stopped
+
 #define VSRV_SRC(V, NAME) \
+	VSRV_PLAY(V, 0, s_) \
+	VSRV_PLAY(V, 1, s2_) \
+	static const char *s2_why(void) { return vsrv_play_why(V, 1); } \
 	static bool s_ready(void) { return vsrv_ready(V); } \
 	static const char *s_why(void) { return vsrv_why(V); } \
 	static void s_ask(vid_list_kind k, const char *p, bool r) { vsrv_ask(V, k, p, r); } \
@@ -159,14 +180,6 @@ void vsrv_tick(vsrv *v);
 	static void s_sort(vid_sort by) { vsrv_sort(V, by); } \
 	static void s_count(int *f, int *s, int *c) { vsrv_count(V, f, s, c); } \
 	static bool s_poster(const vid_item *it, char *p, size_t n) { return vsrv_poster(V, it, p, n); } \
-	static void s_play_ask(const vid_item *it, long ms, const char *sub) { vsrv_play_ask(V, it, ms, sub); } \
-	static int s_play_poll(vid_play *o) { return vsrv_play_poll(V, o); } \
-	static void s_play_cancel(void) { vsrv_play_cancel(V); } \
-	static int s_subs(const vid_track **o) { return vsrv_subs(V, o); } \
-	static int s_auds(const vid_track **o) { return vsrv_auds(V, o); } \
-	static void s_play_as(const vid_item *it, long ms, const vid_track *a, const vid_track *u) { vsrv_play_as(V, it, ms, a, u); } \
-	static void s_report(const vid_item *it, const vid_play *p, bool z, long a, long l) { vsrv_reported(V, it, p, z, a, l); } \
-	static void s_stopped(const vid_item *it, const vid_play *p, long a, long l, bool d) { vsrv_stopped(V, it, p, a, l, d); } \
 	static void s_set_watched(const vid_item *it, bool on) { vsrv_set_watched(V, it, on); } \
 	static void s_next_ask(const vid_item *it) { vsrv_next_ask(V, it); } \
 	static int s_next_poll(vid_item *o) { return vsrv_next_poll(V, o); } \
@@ -184,11 +197,10 @@ void vsrv_tick(vsrv *v);
 	static int s_season_add(bool orig) { return vsrv_season_add(V, orig); } \
 	static int s_season_cancel(void) { return vsrv_season_cancel(V); } \
 	static void s_tick(void) { vsrv_tick(V); } \
+	static const vid_src SRC2 = { .name = NAME, .ready = s_ready, .why = s2_why, VSRV_PLAY_SET(s2_) }; \
 	static const vid_src SRC = { \
 		.name = NAME, .ready = s_ready, .why = s_why, .ask = s_ask, .poll = s_poll, .sort = s_sort, .count = s_count, .poster = s_poster, \
-		.play_ask = s_play_ask, .play_poll = s_play_poll, .play_cancel = s_play_cancel, .subs = s_subs, \
-		.auds = s_auds, .play_as = s_play_as, \
-		.report = s_report, .stopped = s_stopped, .set_watched = s_set_watched, \
+		VSRV_PLAY_SET(s_), .beside = &SRC2, .set_watched = s_set_watched, \
 		.next_ask = s_next_ask, .next_poll = s_next_poll, .end = s_end, .dl_ask = s_dl_ask, .dl_poll = s_dl_poll, .dl_add = s_dl_add, .dl_cancel = s_dl_cancel, .dl_why = s_dl_why, \
 		.del = s_del, .dl_status = s_dl_status, .dl_queue = s_dl_queue, .tick = s_tick, \
 		.season_ask = s_season_ask, .season_poll = s_season_poll, .season_add = s_season_add, .season_cancel = s_season_cancel, \

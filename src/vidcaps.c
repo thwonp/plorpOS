@@ -124,21 +124,27 @@ void vid_caps_choose(vid_convert cv, vid_quality q)
 
 void vid_caps_turned(bool on) { g_turned = on; }
 
-/* A copy a thread: the servers' workers ask too. */
-const vid_caps_t *vid_caps_device(void)
+static void box(vid_caps_t *c, int q)
 {
-	static _Thread_local vid_caps_t c;
-	int w = plat_panel_w, h = plat_panel_h, q = g_quality;
+	int w = plat_panel_w, h = plat_panel_h;
 
 	/* A film lies on its side: the Zero 40's upright panel plays it across
 	 * its width, so that is the box a conversion is made for - or its length,
 	 * turned. */
 	if (h > w && g_turned) { int t = w; w = h; h = t; }
 	if (h > w) h = w * 9 / 16;
-	c.w = w & ~1;
-	c.h = h & ~1;
-	c.kbps = c.w * c.h <= 640 * 480 ? 2000 : c.w * c.h <= 1024 * 768 ? 3500 : c.w * c.h <= 1280 * 720 ? 4000 : 5000;
-	if (q != VCQ_SCREEN) { c.w = SIZES[q].w; c.h = SIZES[q].h; c.kbps = SIZES[q].kbps; }
+	c->w = w & ~1;
+	c->h = h & ~1;
+	c->kbps = c->w * c->h <= 640 * 480 ? 2000 : c->w * c->h <= 1024 * 768 ? 3500 : c->w * c->h <= 1280 * 720 ? 4000 : 5000;
+	if (q != VCQ_SCREEN) { c->w = SIZES[q].w; c->h = SIZES[q].h; c->kbps = SIZES[q].kbps; }
+}
+
+/* A copy a thread: the servers' workers ask too. */
+const vid_caps_t *vid_caps_device(void)
+{
+	static _Thread_local vid_caps_t c;
+
+	box(&c, g_quality);
 	c.h264_h = H264;
 	c.hevc_h = HEVC;
 	c.h264_kbps = H264_KBPS;
@@ -160,5 +166,16 @@ const vid_caps_t *vid_caps(void)
 		c.h264_h = c.hevc_h = cv == VCV_ALWAYS ? 0 : VN_NO_LIMIT;
 		c.hevc_ten_h = 0;
 	}
+	return &c;
+}
+
+const vid_caps_t *vid_caps_beside(void)
+{
+	static _Thread_local vid_caps_t c;
+	vid_caps_t s;
+
+	c = *vid_caps();
+	box(&s, VCQ_SCREEN);
+	if (c.h > s.h) { c.w = s.w; c.h = s.h; c.kbps = s.kbps; }
 	return &c;
 }

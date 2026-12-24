@@ -30,6 +30,8 @@ typedef struct {
 	char notice[80];
 	vp_track atrack[VP_ATRACKS], strack[VP_STRACKS];
 	int natrack, nstrack;
+	char next[256];              /* second: offered at the end */
+	bool second;                 /* on the RG DS's secondary, by touch */
 } vp_session;
 
 /* Reads the file and unlinks it, whether or not it was any good. */
@@ -56,6 +58,8 @@ typedef struct {
 	long idle_ms;                /* paused, and no button for this long */
 	int aud, sub;                /* the atrack and strack chosen, from 1; 0 as it was */
 	bool swap;                   /* left for them */
+	int touches, edges;          /* second: fingers put down, edge swipes */
+	int edge;                    /* the last of those: VP_T_TOP, _BOTTOM or _RIGHT_EDGE */
 } vp_status;
 
 bool vp_status_write(const char *path, const vp_status *s);
@@ -75,6 +79,16 @@ long vp_seek_step(int n);
 long vp_seek_clamp(long from, long by, long len);
 /* A stream that ended at `at` of `len` was cut off, not finished. */
 bool vp_cut_short(long at, long len);
+
+/* What a finger asks for on the RG DS's secondary. A swipe in from the top, the
+ * bottom or the right edge is the launcher's: told in the status, no more. */
+typedef enum { VP_T_NONE, VP_T_TAP, VP_T_LEFT, VP_T_RIGHT, VP_T_LEAVE,
+               VP_T_TOP, VP_T_BOTTOM, VP_T_RIGHT_EDGE } vp_touch;
+typedef struct { bool down, fired; vp_touch edge; float x, y; } vp_finger;
+/* A finger put down at x, y of a w x h window; moved there; lifted there. */
+void vp_finger_down(vp_finger *f, float x, float y, int w, int h);
+vp_touch vp_finger_move(vp_finger *f, float x, float y);
+vp_touch vp_finger_up(vp_finger *f, float x, float y, int w, int h);
 
 void vp_time(char *out, size_t n, long ms);     /* 4:07, 1:02:03 */
 const char *vp_lang_name(const char *code);     /* "eng" -> "English"; NULL unknown */

@@ -4,6 +4,9 @@
  * (session.h). libmpv decodes in software and draws through its OpenGL render
  * API into a window of the device's own SDL2.
  *
+ * On the RG DS it can also play on the second screen, beside the shelf or a
+ * game (session.h, second=1): the pad is then theirs, and this has touch.
+ *
  * Two threads. The first has the window, the GL context and the pad, and
  * waits on nothing but the screen. The second, `control`, has every other
  * libmpv call, the display, the sound's device and the status file. Between
@@ -43,6 +46,7 @@
 #define OSD_MS      3000
 #define TOAST_MS    2000
 #define REST_MS     1500       /* X and Y: no other press for this long takes the track */
+#define OFFER_MS    10000      /* the next episode, as the launcher's own Up Next */
 #define GIVE_UP_MS  30000      /* to load, or to come back after a drop */
 #define STALE_MS    20000      /* asleep this long: the server's connection is not trusted */
 #define QUIET_SEEK_MS 5000     /* a conversion that sends nothing: see quiet() */
@@ -79,7 +83,7 @@ static void poke(void)
 
 /* ---- presses, window -> control ---- */
 
-typedef struct { enum { E_PRESS, E_THAW } kind; in_button b; int n; long ms; } vp_event;
+typedef struct { enum { E_PRESS, E_THAW, E_DOWN, E_TOUCH } kind; in_button b; int n; long ms; } vp_event;
 
 static vp_event queue[32];
 static int q_in, q_out;
@@ -135,9 +139,11 @@ static struct {
 	long long t_take;              /* X or Y chose one: taken then */
 	bool swap;                     /* left for another conversion, with those */
 	bool next;
+	long long t_offer;             /* it has ended, and offers the next episode since then; 0 not */
 	bool over;                     /* the last status is written */
 	char what[64];                 /* "h264 1280x720", and frames dropped, for the log */
 	int64_t drops[2];
+	int touches, edges, edge;      /* as in vp_status */
 } c;
 
 static double pd(const char *name)
@@ -197,7 +203,7 @@ static int served_new(bool sub)
 static void finish(vp_state s, vp_err why)
 {
 	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "", false, atomic_load(&turn), 0,
-	                 served_new(false), served_new(true), c.swap };
+	                 served_new(false), served_new(true), c.swap, c.touches, c.edges, c.edge };
 
 	if (c.over) return;
 	c.over = true;
@@ -589,6 +595,24 @@ static void press(in_button b, int n)
 	}
 }
 
+/* The next episode offered: wanted, or not after all. */
+static void offered(bool yes) { c.next = yes; finish(VP_ENDED, VP_E_NONE); }
+
+/* On the second screen, where there is no menu and nothing else to press. */
+static void touched(vp_touch t)
+{
+	if (c.t_offer && (t == VP_T_TAP || t == VP_T_LEAVE)) { offered(false); return; }
+	if (c.t_offer && (t == VP_T_LEFT || t == VP_T_RIGHT)) return;
+	switch (t) {
+	case VP_T_TAP:   set_pause(!c.paused); break;
+	case VP_T_LEFT:  seek_by(-vp_seek_step(0)); break;
+	case VP_T_RIGHT: seek_by(vp_seek_step(0)); break;
+	case VP_T_LEAVE: finish(c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE); break;
+	case VP_T_TOP: case VP_T_BOTTOM: case VP_T_RIGHT_EDGE: c.edge = t; c.edges++; break;
+	case VP_T_NONE:  break;
+	}
+}
+
 /* ---- control: the sound's device ---- */
 
 static struct { char raw[200]; bool named, none, open; int tries; long long t_try; } snd;
@@ -619,6 +643,7 @@ static void sound_tick(void)
 		snd.t_try = 0;
 		/* Muse took the sound, or the headset went: paused either way, and
 		 * it stays so, as Muse does. */
+		if (k.none && c.t_offer) { offered(false); return; }
 		if (k.none && !c.paused) { set_pause(true); c.menu_paused = false; }
 		else if (was_named && !k.named && !k.none) {
 			if (!c.paused || (c.menu && c.menu_paused)) { set_pause(true); c.menu_paused = false; }
@@ -669,7 +694,12 @@ static void on_end(const mpv_event_end_file *f)
 
 	if (f->reason == MPV_END_FILE_REASON_EOF && c.played) {
 		if (remote && vp_cut_short(c.at, c.len)) lost();
-		else finish(VP_ENDED, VP_E_NONE);
+		else if (ses.second && ses.next[0] && !vp_cut_short(c.at, c.len)) {
+			if (c.len > 0) c.at = c.len;
+			c.want = -1;
+			c.seeking = false;
+			c.t_offer = ms_now();
+		} else finish(VP_ENDED, VP_E_NONE);
 	} else if (f->reason == MPV_END_FILE_REASON_ERROR || f->reason == MPV_END_FILE_REASON_EOF) {
 		if (remote && c.played) lost();
 		else finish(VP_FAILED, !remote || c.err == VP_E_NONE ||
@@ -712,7 +742,8 @@ static void on_thaw(long asleep)
 {
 	/* Slept, or a screen of the launcher's was up: paused at the place, with
 	 * the bar to say so. Drawn a few times, as that screen may have drawn
-	 * over every buffer. */
+	 * over every buffer. Nothing plays by itself after it. */
+	if (c.t_offer) { offered(false); return; }
 	if (vp_remote(ses.url) && asleep > STALE_MS) c.stale = true;
 	/* Time asleep is not time waited. */
 	slept(&c.t_load, asleep);
@@ -804,6 +835,8 @@ static void draw(void)
 	o.at_ms = c.want >= 0 ? c.want : c.at;
 	o.len_ms = c.len;
 	if (c.toast_until > ms_now()) o.toast = c.toast;
+	else if (ses.second && o.bar) o.toast = c.paused ? "Tap: Play   Swipe: 10 s   Swipe down: Close"
+	                                               : "Tap: Pause   Swipe: 10 s   Swipe down: Close";
 	if (c.menu) {
 		static const char *const names[] = { "Resume", "Audio", "Subtitles", "Subtitle Delay",
 		                                     "Aspect", "Rotate", "Next Episode", "Start Over", "Quit" };
@@ -828,6 +861,19 @@ static void draw(void)
 			if (r[i] == M_TURN) snprintf(o.menu[i].value, sizeof o.menu[i].value, "%s",
 			                             turns[atomic_load(&turn)]);
 		}
+	}
+	if (c.t_offer) {
+		long long left = c.t_offer + OFFER_MS - ms_now();
+
+		o.bar = false;
+		o.busy = NULL;
+		o.title = "Up Next";
+		o.toast = "Tap: Cancel";
+		o.menu_n = 2;
+		o.menu_sel = -1;
+		o.menu[0].label = ses.next;
+		o.menu[1].label = "Plays in";
+		snprintf(o.menu[1].value, sizeof o.menu[1].value, "%d s", left > 0 ? (int)((left + 999) / 1000) : 0);
 	}
 	/* Subtitles stand clear of the bar while it is up, and on an upright panel
 	 * right under the picture: those that are text, as the others have their
@@ -874,16 +920,16 @@ static void say(void)
 {
 	static vp_status last = { .state = -1 };
 	static long long next;
-	vp_status s = { c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
+	vp_status s = { c.t_offer ? VP_ENDED : c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
 	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "", false, atomic_load(&turn), 0,
-	                served_new(false), served_new(true), false };
+	                served_new(false), served_new(true), false, c.touches, c.edges, c.edge };
 
 	if (!c.paused || !c.t_touch) c.t_touch = ms_now();
 	s.idle_ms = (long)(ms_now() - c.t_touch);
 	snprintf(s.alang, sizeof s.alang, "%s", c.alang);
 	snprintf(s.slang, sizeof s.slang, "%s", c.slang);
 	if (ms_now() < next && s.state == last.state && !strcmp(s.alang, last.alang) &&
-	    !strcmp(s.slang, last.slang)) return;
+	    !strcmp(s.slang, last.slang) && s.touches == last.touches && s.edges == last.edges) return;
 	vp_status_write(ses.status, &s);
 	last = s;
 	next = ms_now() + 1000;
@@ -929,7 +975,7 @@ static void *control(void *arg)
 		case MPV_EVENT_SHUTDOWN: got_term = 1; break;
 		default: break;
 		}
-		if (got_term) finish(c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE);
+		if (got_term) finish(c.t_offer ? VP_ENDED : c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE);
 		/* This thread can be the first to run after a freeze. The window's has
 		 * queued the thaw once its clock moves again; till then no wait is
 		 * judged, or the time asleep would count as waited. */
@@ -937,6 +983,8 @@ static void *control(void *arg)
 		awake = now - atomic_load(&last_beat) < 500;
 		while (!c.over && q_take(&ev)) {
 			if (ev.kind == E_THAW) on_thaw(ev.ms);
+			else if (ev.kind == E_DOWN) { c.t_touch = ms_now(); c.touches++; }
+			else if (ev.kind == E_TOUCH) touched((vp_touch)ev.n);
 			else {
 				c.t_touch = ms_now();
 				press(atomic_load(&panel_up) ? vp_turned(ev.b, atomic_load(&turn)) : ev.b, ev.n);
@@ -944,7 +992,8 @@ static void *control(void *arg)
 		}
 		if (c.over) break;
 		if (awake && c.t_take && now >= c.t_take) { swap_now(); break; }
-		if (awake && now >= next) { next = now + 100; watch(now); }
+		if (awake && c.t_offer && now - c.t_offer >= OFFER_MS) { offered(true); break; }
+		if (awake && !c.t_offer && now >= next) { next = now + 100; watch(now); }
 		if (c.over) break;
 		sound_tick();
 		draw();
@@ -1172,10 +1221,13 @@ static SDL_Window *window(SDL_GLContext *gc)
 		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
 		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
 		/* The name must not be the launcher's or Diatom's: the RG DS's sway
-		 * places a child's window by not being one of those. */
-		w = SDL_CreateWindow("Video", 0, 0, m.w, m.h, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN
+		 * places a child's window by not being one of those. On the second
+		 * screen it is one that code leaves alone, "plorpOS" first, and sway
+		 * makes it fullscreen: SDL would ask for a panel of its own choice
+		 * (platform_gkd.c, rgds_beside_place). */
+		w = SDL_CreateWindow(ses.second ? "plorpOS Video" : "Video", 0, 0, m.w, m.h, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN
 #ifndef VIDEO_HOST
-		                     | SDL_WINDOW_FULLSCREEN_DESKTOP
+		                     | (ses.second ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP)
 #endif
 		                     );
 		if (w && (*gc = SDL_GL_CreateContext(w))) return w;
@@ -1201,6 +1253,28 @@ static void pad(in_state *st)
 		q_put((vp_event){ E_PRESS, held[i], ++rep[i].n, 0 });
 		rep[i].next = now + (held[i] == IN_L1 || held[i] == IN_R1 ? 400 : 150);
 	}
+}
+
+/* One finger at a time; the others do nothing. */
+static vp_finger fing;
+static void finger(const SDL_TouchFingerEvent *e, Uint32 type)
+{
+	static SDL_FingerID id;
+	int w = atomic_load(&win_w), h = atomic_load(&win_h);
+	float x = e->x * w, y = e->y * h;
+	vp_touch t;
+
+	if (type == SDL_FINGERDOWN) {
+		/* Alone on the panel, whatever became of the last one's end. */
+		if (fing.down && SDL_GetNumTouchFingers(e->touchId) > 1) return;
+		id = e->fingerId;
+		vp_finger_down(&fing, x, y, w, h);
+		q_put((vp_event){ E_DOWN, IN_NONE, 0, 0 });
+		return;
+	}
+	if (e->fingerId != id) return;
+	t = type == SDL_FINGERUP ? vp_finger_up(&fing, x, y, w, h) : vp_finger_move(&fing, x, y);
+	if (t != VP_T_NONE) q_put((vp_event){ E_TOUCH, IN_NONE, (int)t, 0 });
 }
 
 /* The screen is the launcher's from here: more than one's worth in the eventfd
@@ -1298,7 +1372,7 @@ int main(int argc, char **argv)
 	w = window(&gc);
 	SDL_ShowCursor(SDL_DISABLE);
 	SDL_GL_SetSwapInterval(1);
-	if (!plat_pad_init()) fprintf(stderr, "video: no pad\n");
+	if (!ses.second && !plat_pad_init()) fprintf(stderr, "video: no pad\n");
 	plat_input_flush();                /* the press that started this */
 	if ((rc = mpv_render_context_create(&rctx, mpv, rp)) < 0) die("render", mpv_error_string(rc));
 	ten_bit();
@@ -1331,11 +1405,16 @@ int main(int argc, char **argv)
 			now = ms_now();
 			memset(&st, 0, sizeof st);
 			plat_input_flush();        /* what was pressed was not for this */
+			fing.down = false;
 			q_put((vp_event){ E_THAW, IN_NONE, 0, (long)(now - atomic_load(&last_beat)) });
 		}
 		atomic_store(&last_beat, now);
-		while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) { got_term = 1; mpv_wakeup(mpv); }
-		pad(&st);
+		while (SDL_PollEvent(&e)) {
+			if (e.type == SDL_QUIT) { got_term = 1; mpv_wakeup(mpv); }
+			if (ses.second && (e.type == SDL_FINGERDOWN || e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP))
+				finger(&e.tfinger, e.type);
+		}
+		if (!ses.second) pad(&st);
 		/* Asked every time: under sway the window gets its size later. */
 		SDL_GL_GetDrawableSize(w, &ww, &wh);
 		atomic_store(&panel_up, wh > ww);

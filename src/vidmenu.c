@@ -217,6 +217,7 @@ int vm_item_build(vm_item_ui *u, menu_row *rows, vm_item_row *ids, int max, cons
 		ROW(VMI_START, "Play from Start", NULL, true);
 	} else ROW(VMI_START, "Play", NULL, true);
 	if (u->can_subs) ROW(VMI_SUBS, "Play with Subtitles", NULL, true);
+	if (u->second) ROW(VMI_SECOND, u->second == VM2_STOP ? "Stop on Second Screen" : "Play on Second Screen", NULL, true);
 	ROW(VMI_WATCHED, it->watched && !it->at_ms ? "Mark Unwatched" : "Mark Watched", NULL, true);
 	if (it->kind == VK_MOVIE) ROW(VMI_WATCHLIST, u->listed ? "Remove from Watchlist" : "Add to Watchlist", NULL, true);
 	if (it->dl == 2) ROW(VMI_DL_CANCEL, "Cancel Download", NULL, true);

@@ -231,6 +231,8 @@ int main(int argc, char **argv)
 	}
 	o.fps = 30;
 	OK(!heavy(&o, 0, 1080, 720), "1080 at 30");
+	OK(vn_tall(1920, 1080) && vn_tall(1920, 800) && vn_tall(1440, 1080) && !vn_tall(1280, 720) && !vn_tall(1280, 536) &&
+	   !vn_tall(960, 720) && !vn_tall(0, 0), "over 720p");
 	o = (vn_probe_t){ .w = 1280, .h = 720, .codec = VC_H264, .fps = 60 };
 	OK(!heavy(&o, 0, 1080, 720), "720 at 60");
 	OK(!heavy(&o, 15000, 1080, 720) && heavy(&o, 15001, 1080, 720), "h264's most bits");

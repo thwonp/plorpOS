@@ -78,6 +78,7 @@ typedef struct { sep_t *e; int n, cap; } sep_list;
 
 typedef struct vjob {
 	int kind;
+	int pl;                        /* VJ_PLAY, VJ_PLACE: of which play */
 	unsigned seq;
 	unsigned long long srv;        /* where `id` is from */
 	char id[64], sid[64], src[64];
@@ -91,6 +92,20 @@ typedef struct vjob {
 } vjob;
 
 typedef struct { unsigned long long srv; char id[64]; vsrv_late what; long at; } late_id;
+
+/* A play: asked for, ready or on. */
+typedef struct {
+	unsigned pseq; int pst;        /* 0 waiting, 1 ready, -1 failed */
+	vid_play pout;
+	vsrv_sess cur;
+	vid_track tracks[VID_SUBS]; int ntracks;
+	vid_track auds[VP_AUDS]; int nauds;
+	unsigned place_ms;             /* a file on the card, waiting since then for the server's place; 0 not */
+	volatile int play_off;         /* the play being opened is not wanted any more */
+	bool playing_conv;             /* a conversion is being watched, or asked for: downloads' wait */
+	char why[160], why_ui[160];    /* not the first one's: that is the source's */
+	char rp_id[512], rp_sid[64]; bool rp_paused; unsigned rp_ms;   /* the main thread's */
+} vplay;
 
 struct vsrv {
 	const vsrv_ops *o;
@@ -123,18 +138,10 @@ struct vsrv {
 	pthread_cond_t cv;
 	vjob *q, *now; int busy;       /* waiting, being done; busy: how many of them tell the server something */
 
-	/* the play */
-	unsigned pseq; int pst;        /* 0 waiting, 1 ready, -1 failed */
-	vid_play pout;
-	vsrv_sess cur;
-	vid_track tracks[VID_SUBS]; int ntracks;
-	vid_track auds[VP_AUDS]; int nauds;
-	unsigned place_ms;             /* a file on the card, waiting since then for the server's place; 0 not */
-	volatile int play_off;         /* the play being opened is not wanted any more */
-	bool playing_conv;             /* a conversion is being watched, or asked for: downloads' wait */
-	unsigned conv_end;             /* when the last one ended */
+	/* the plays */
+	vplay pl[VSRV_PLAYS];
+	unsigned conv_end;             /* when the last conversion ended */
 	unsigned picks;                /* how often tracks were saved on the server */
-	char rp_id[512], rp_sid[64]; bool rp_paused; unsigned rp_ms;   /* the main thread's */
 	unsigned quiet_ms;             /* a report found no server then: none for a while */
 
 	/* Up Next */
@@ -1379,7 +1386,14 @@ static bool told(vsrv *v, const vjob *j) { return j->srv == scope(v) && !offline
 
 /* A download is to leave the server's converter alone, under the lock. For a
  * moment after a play too: with other tracks it goes on in a new conversion. */
-static bool conv_busy(const vsrv *v) { return v->playing_conv || (v->conv_end && now_ms() - v->conv_end < CONV_GAP); }
+static bool conv_busy(const vsrv *v)
+{
+	for (int i = 0; i < VSRV_PLAYS; i++) if (v->pl[i].playing_conv) return true;
+	return v->conv_end && now_ms() - v->conv_end < CONV_GAP;
+}
+
+/* Where a play's failure is said. */
+static char *play_why(vsrv *v, int pl) { return pl ? v->pl[pl].why : v->why; }
 
 /* The subtitle to use: `want` NULL the server's choice, "" none, else an id.
  * *file: it goes beside the video as a file (`loose`: one that can does),
@@ -1493,6 +1507,7 @@ static int conv_open(vsrv *v, const char *id, const vp_media *m, int mi, const v
 
 static void do_play(vsrv *v, vjob *j)
 {
+	vplay *y = &v->pl[j->pl];
 	vp_media *m = malloc(sizeof *m * VP_MEDIA);
 	vid_item *it = malloc(sizeof *it);
 	vid_play p = { 0 };
@@ -1504,24 +1519,35 @@ static void do_play(vsrv *v, vjob *j)
 	const char *px;
 	vid_caps_t c;
 	int code = -1, nm = 0, mi, i, nt = 0, na = 0;
-	bool direct = false, file = false, wanted, left;
+	bool direct = false, file = false, wanted, left, tall = false, orig = false;
 
 	LOCK();
-	wanted = j->seq == v->pseq;
-	if (wanted) SET(v->play_off, 0);
+	wanted = j->seq == y->pseq;
+	if (wanted) SET(y->play_off, 0);
 	UNLOCK();
 	if (!m || !it || !t || !wanted) goto out;
 	code = v->o->item(j->id, it, show, sizeof show, m, VP_MEDIA, &nm);
 	if (code == 200 && !nm) { code = -1; snprintf(why, sizeof why, "The server has no file for this"); }
-	LOCK(); wanted = j->seq == v->pseq; UNLOCK();
+	LOCK(); wanted = j->seq == y->pseq; UNLOCK();
 	if (code != 200 || !wanted) goto out;
-	c = *vid_caps();
-	if (c.h264_h >= VN_NO_LIMIT) {               /* Convert Videos: Never */
-		mi = vp_original(m, nm, vid_caps_device(), &p.heavy);
+again:
+	c = j->pl ? *vid_caps_beside() : *vid_caps();
+	if (orig || c.h264_h >= VN_NO_LIMIT) {       /* orig: below. Convert Videos: Never */
+		mi = orig ? vp_small(m, nm, vid_caps_device()) : -1;
+		if (mi < 0) mi = vp_original(m, nm, vid_caps_device(), &p.heavy);
 		direct = mi >= 0;
 		if (!direct) mi = 0;
 	} else mi = vp_pick(m, nm, &c, &direct);
 	if (v->o->slow()) direct = false;
+	/* Beside a game nothing over 720p: another version, else converted
+	 * whatever Convert Videos says (plorpos-b94k.50). */
+	tall = j->pl && vn_tall(m[mi].w, m[mi].h);
+	if (tall && !orig) {
+		int small = direct ? vp_small(m, nm, &c) : -1;
+
+		direct = small >= 0;
+		if (direct) { mi = small; tall = false; }
+	}
 	if (j->has_sub) {
 		u = track_like(m[mi].sub, m[mi].nsub, &j->sub, true, direct);
 		if (u) want = u->id;
@@ -1553,11 +1579,22 @@ static void do_play(vsrv *v, vjob *j)
 		code = v->o->direct(j->id, &m[mi], s.sid, p.url, sizeof p.url) ? 200 : 0;
 	} else
 		code = conv_open(v, j->id, &m[mi], mi, &c, u ? u->id : "", &s, p.url, sizeof p.url,
-		                 why, sizeof why, &v->play_off);
+		                 why, sizeof why, &y->play_off);
 	if (code == 200 && !url_ok(p.url)) { code = -1; snprintf(why, sizeof why, "The server gave an address that cannot be used"); }
+	/* The server answered that it cannot: the original, which is asked about. */
+	if (tall && !direct && code != 200 && (code > 0 || why[0]) && !v->o->slow() && !GET(y->play_off) &&
+	    vp_original(m, nm, vid_caps_device(), &p.heavy) >= 0) {
+		if (s.conv) conv_close(v, s.sid);
+		memset(&s, 0, sizeof s);
+		memset(&p, 0, sizeof p);
+		why[0] = '\0';
+		want = NULL;
+		orig = true;
+		goto again;
+	}
 	if (code != 200) { if (s.conv) conv_close(v, s.sid); goto out; }
 	if (beside && v->o->sub(j->id, &m[mi], beside, url, sizeof url)) {
-		snprintf(p.sub, sizeof p.sub, "/tmp/tortos-v%s-sub.%s", v->o->tag, beside->ext);
+		snprintf(p.sub, sizeof p.sub, "/tmp/tortos-v%s-sub%s.%s", v->o->tag, j->pl ? "2" : "", beside->ext);
 		unlink(p.sub);
 		if (fetch(v, url, p.sub, 0, NULL, 15, NULL) != 200) p.sub[0] = '\0';
 		else p.sub_on = file && beside == u;
@@ -1567,7 +1604,7 @@ static void do_play(vsrv *v, vjob *j)
 	snprintf(s.item, sizeof s.item, "%s", j->id);
 	snprintf(s.src, sizeof s.src, "%s", m[mi].id);
 	p.converted = !direct;
-	p.heavy &= direct;
+	p.heavy = direct && (j->pl ? tall : p.heavy);
 	/* The list the play came from may be old: this was played elsewhere since. */
 	LOCK(); left = j->left && !unsent(v, j->srv, j->id); UNLOCK();
 	p.start_ms = left ? it->at_ms : j->at;
@@ -1579,22 +1616,22 @@ static void do_play(vsrv *v, vjob *j)
 	        m[mi].depth, m[mi].kbps, direct ? "as it is" : "converted");
 out:
 	LOCK();
-	wanted = j->seq == v->pseq;
+	wanted = j->seq == y->pseq;
 	if (wanted) {
 		if (code == 200) {
-			v->pout = p;
-			v->cur = s;
-			memcpy(v->tracks, t, sizeof *t * (VP_SUBS + 1));
-			v->ntracks = nt;
-			memcpy(v->auds, t + VP_SUBS + 1, sizeof *t * VP_AUDS);
-			v->nauds = na;
-			v->playing_conv = !direct;
-			v->pst = 1;
+			y->pout = p;
+			y->cur = s;
+			memcpy(y->tracks, t, sizeof *t * (VP_SUBS + 1));
+			y->ntracks = nt;
+			memcpy(y->auds, t + VP_SUBS + 1, sizeof *t * VP_AUDS);
+			y->nauds = na;
+			y->playing_conv = !direct;
+			y->pst = 1;
 		} else {
 			if (!why[0]) snprintf(why, sizeof why, "%s", why_of(v, code));
-			snprintf(v->why, sizeof v->why, "%s", why);
-			v->playing_conv = false;
-			v->pst = -1;
+			snprintf(play_why(v, j->pl), sizeof v->why, "%s", why);
+			y->playing_conv = false;
+			y->pst = -1;
 		}
 	}
 	UNLOCK();
@@ -1606,31 +1643,33 @@ out:
 /* Where the server has it, for a file played from the card. */
 static void do_place(vsrv *v, vjob *j)
 {
+	vplay *y = &v->pl[j->pl];
 	vp_media *m = malloc(sizeof *m * VP_MEDIA);
 	vid_item *it = malloc(sizeof *it);
 	char show[320];
 	int nm, code = m && it && told(v, j) ? v->o->item(j->id, it, show, sizeof show, m, VP_MEDIA, &nm) : 0;
 
 	LOCK();
-	if (j->seq == v->pseq && v->place_ms) {
-		if (code == 200 && !unsent(v, j->srv, j->id)) v->pout.start_ms = it->at_ms;
-		v->place_ms = 0;
-		v->pst = 1;
+	if (j->seq == y->pseq && y->place_ms) {
+		if (code == 200 && !unsent(v, j->srv, j->id)) y->pout.start_ms = it->at_ms;
+		y->place_ms = 0;
+		y->pst = 1;
 	}
 	UNLOCK();
 	free(m); free(it);
 }
 
-void vsrv_play_ask(vsrv *v, const vid_item *it, long start_ms, const char *sub)
+void vsrv_play_ask(vsrv *v, int pl, const vid_item *it, long start_ms, const char *sub)
 {
 	vid_track t = { 0 };
 
 	if (sub) snprintf(t.id, sizeof t.id, "%s", sub);
-	vsrv_play_as(v, it, start_ms, NULL, sub ? &t : NULL);
+	vsrv_play_as(v, pl, it, start_ms, NULL, sub ? &t : NULL);
 }
 
-void vsrv_play_as(vsrv *v, const vid_item *it, long start_ms, const vid_track *aud, const vid_track *sub)
+void vsrv_play_as(vsrv *v, int pl, const vid_item *it, long start_ms, const vid_track *aud, const vid_track *sub)
 {
+	vplay *y = &v->pl[pl];
 	unsigned long long srv = srv_of(v, it);
 	bool cur = srv == scope(v), left = start_ms == it->at_ms, gone = false;
 	bool ask = left && cur && v->o->ready() && !offline(v) && net_online();
@@ -1638,23 +1677,24 @@ void vsrv_play_as(vsrv *v, const vid_item *it, long start_ms, const vid_track *a
 	dl_t *d;
 	vjob *j;
 
-	vsrv_play_cancel(v);
+	vsrv_play_cancel(v, pl);
 	LOCK();
-	v->why[0] = '\0';
-	v->pst = 0;
-	v->ntracks = v->nauds = 0;
+	play_why(v, pl)[0] = '\0';
+	y->pst = 0;
+	y->ntracks = y->nauds = 0;
 	if ((d = dl_find(v, srv, it->id)) && d->st == 'D') {
 		if (ours(v, d, path, sizeof path)) {
-			memset(&v->pout, 0, sizeof v->pout);
-			memset(&v->cur, 0, sizeof v->cur);
-			snprintf(v->pout.url, sizeof v->pout.url, "%s", path);
-			v->pout.start_ms = start_ms;
-			v->pout.dur_ms = d->it.dur_ms;
+			memset(&y->pout, 0, sizeof y->pout);
+			memset(&y->cur, 0, sizeof y->cur);
+			snprintf(y->pout.url, sizeof y->pout.url, "%s", path);
+			y->pout.start_ms = start_ms;
+			y->pout.dur_ms = d->it.dur_ms;
+			if (pl) y->pout.heavy = vn_tall_file(path);
 			/* With no server there a moment ago, not even a moment's wait. */
 			ask = ask && !unsent(v, srv, it->id) && (!v->quiet_ms || now_ms() - v->quiet_ms > 60000) &&
 			      (j = job(VJ_PLACE, srv, it->id));
-			if (ask) { v->place_ms = stamp(); j->seq = v->pseq; }
-			else v->pst = 1;
+			if (ask) { y->place_ms = stamp(); j->pl = pl; j->seq = y->pseq; }
+			else y->pst = 1;
 			UNLOCK();
 			if (ask) push(v, j);
 			return;
@@ -1665,111 +1705,118 @@ void vsrv_play_as(vsrv *v, const vid_item *it, long start_ms, const vid_track *a
 		gone = access(path, F_OK) == 0;
 		if (gone) { v->moved++; dl_drop(v, d); }
 	}
-	if (!cur) { snprintf(v->why, sizeof v->why, "%s", OTHER); v->pst = -1; }
+	if (!cur) { snprintf(play_why(v, pl), sizeof v->why, "%s", OTHER); y->pst = -1; }
 	UNLOCK();
 	if (!cur) return;
-	if (!(j = job(VJ_PLAY, srv, it->id))) { v->pst = -1; return; }
-	j->seq = v->pseq;
+	if (!(j = job(VJ_PLAY, srv, it->id))) { y->pst = -1; return; }
+	j->pl = pl;
+	j->seq = y->pseq;
 	j->at = start_ms > 0 ? start_ms : 0;
 	j->left = left;
 	if ((j->has_aud = aud != NULL)) j->aud = *aud;
 	if ((j->has_sub = sub != NULL)) j->sub = *sub;
-	LOCK(); v->playing_conv = true; UNLOCK();      /* it may be one: known once the server has answered */
+	LOCK(); y->playing_conv = true; UNLOCK();      /* it may be one: known once the server has answered */
 	push(v, j);
 }
 
-int vsrv_play_poll(vsrv *v, vid_play *out)
+int vsrv_play_poll(vsrv *v, int pl, vid_play *out)
 {
+	vplay *y = &v->pl[pl];
 	int st;
 
 	LOCK();
-	if (v->place_ms && now_ms() - v->place_ms > PLACE_MS) { v->place_ms = 0; v->pst = 1; }
-	if ((st = v->pst) == 1) *out = v->pout;
+	if (y->place_ms && now_ms() - y->place_ms > PLACE_MS) { y->place_ms = 0; y->pst = 1; }
+	if ((st = y->pst) == 1) *out = y->pout;
 	UNLOCK();
 	return st;
 }
 
-int vsrv_subs(vsrv *v, const vid_track **out)
+int vsrv_subs(vsrv *v, int pl, const vid_track **out)
 {
-	*out = v->tracks;
-	return v->pst == 1 ? v->ntracks : 0;
+	vplay *y = &v->pl[pl];
+	*out = y->tracks;
+	return y->pst == 1 ? y->ntracks : 0;
 }
 
-int vsrv_auds(vsrv *v, const vid_track **out)
+int vsrv_auds(vsrv *v, int pl, const vid_track **out)
 {
-	*out = v->auds;
-	return v->pst == 1 ? v->nauds : 0;
+	vplay *y = &v->pl[pl];
+	*out = y->auds;
+	return y->pst == 1 ? y->nauds : 0;
 }
 
 /* The play is over or was never wanted: its number moves on, so a late answer
  * to it is thrown away, and stopped by the worker that got it. */
-static void play_end(vsrv *v, bool close)
+static void play_end(vsrv *v, int pl, bool close)
 {
+	vplay *y = &v->pl[pl];
 	char sid[64] = "";
 	vjob *j;
 
 	LOCK();
-	v->pseq++;
-	SET(v->play_off, 1);
-	if (close && v->pst == 1 && v->cur.conv) snprintf(sid, sizeof sid, "%s", v->cur.sid);
-	v->pst = 0;
-	v->place_ms = 0;
-	if (v->playing_conv) v->conv_end = stamp();
-	v->playing_conv = false;
-	memset(&v->pout, 0, sizeof v->pout);
-	memset(&v->cur, 0, sizeof v->cur);
+	y->pseq++;
+	SET(y->play_off, 1);
+	if (close && y->pst == 1 && y->cur.conv) snprintf(sid, sizeof sid, "%s", y->cur.sid);
+	y->pst = 0;
+	y->place_ms = 0;
+	if (y->playing_conv) v->conv_end = stamp();
+	y->playing_conv = false;
+	memset(&y->pout, 0, sizeof y->pout);
+	memset(&y->cur, 0, sizeof y->cur);
 	pthread_cond_signal(&v->dcv);
 	UNLOCK();
 	if (sid[0] && (j = job(VJ_CLOSE, 0, NULL))) { snprintf(j->sid, sizeof j->sid, "%s", sid); push(v, j); }
 }
 
-void vsrv_play_cancel(vsrv *v) { play_end(v, true); }
+void vsrv_play_cancel(vsrv *v, int pl) { play_end(v, pl, true); }
 
-static void job_play(vsrv *v, vjob *j, const vid_play *p)
+static void job_play(vsrv *v, const vplay *y, vjob *j, const vid_play *p)
 {
 	snprintf(j->sid, sizeof j->sid, "%s", p->session);
 	j->conv = p->converted;
 	LOCK();
-	if (!strcmp(v->cur.sid, p->session)) snprintf(j->src, sizeof j->src, "%s", v->cur.src);
+	if (!strcmp(y->cur.sid, p->session)) snprintf(j->src, sizeof j->src, "%s", y->cur.src);
 	UNLOCK();
 }
 
-void vsrv_reported(vsrv *v, const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms)
+void vsrv_reported(vsrv *v, int pl, const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms)
 {
+	vplay *y = &v->pl[pl];
 	unsigned long long srv = srv_of(v, it);
 	unsigned now = now_ms();
-	bool same = !strcmp(v->rp_id, it->id) && !strcmp(v->rp_sid, p->session) && v->rp_ms;
+	bool same = !strcmp(y->rp_id, it->id) && !strcmp(y->rp_sid, p->session) && y->rp_ms;
 	vjob *j;
 
 	if (at_ms <= 0) at_ms = p->start_ms;          /* still loading: not the beginning */
-	if (same && paused == v->rp_paused && now - v->rp_ms < REPORT_MS) return;
-	snprintf(v->rp_id, sizeof v->rp_id, "%s", it->id);
-	snprintf(v->rp_sid, sizeof v->rp_sid, "%s", p->session);
-	v->rp_ms = now ? now : 1;
+	if (same && paused == y->rp_paused && now - y->rp_ms < REPORT_MS) return;
+	snprintf(y->rp_id, sizeof y->rp_id, "%s", it->id);
+	snprintf(y->rp_sid, sizeof y->rp_sid, "%s", p->session);
+	y->rp_ms = now ? now : 1;
 	/* One still waiting to go says this instead. */
 	LOCK();
 	for (j = v->q; j; j = j->next)
 		if (j->kind == VJ_REPORT && j->srv == srv && !strncmp(j->id, it->id, sizeof j->id - 1)) {
 			j->at = at_ms; j->len = len_ms;
-			j->on |= paused && !v->rp_paused;
+			j->on |= paused && !y->rp_paused;
 			j->what = paused ? VR_PAUSED : VR_PLAYING;
 			break;
 		}
 	UNLOCK();
 	if (!j && (j = job(VJ_REPORT, srv, it->id))) {
-		job_play(v, j, p);
+		job_play(v, y, j, p);
 		j->first = !same;
 		j->what = paused ? VR_PAUSED : VR_PLAYING;
-		j->on = paused && !(same && v->rp_paused);
+		j->on = paused && !(same && y->rp_paused);
 		j->at = at_ms;
 		j->len = len_ms > 0 ? len_ms : it->dur_ms;
 		push(v, j);
 	}
-	v->rp_paused = paused;
+	y->rp_paused = paused;
 }
 
-void vsrv_stopped(vsrv *v, const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done)
+void vsrv_stopped(vsrv *v, int pl, const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done)
 {
+	vplay *y = &v->pl[pl];
 	unsigned long long srv = srv_of(v, it);
 	vjob *j = job(VJ_STOP, srv, it->id);
 
@@ -1777,15 +1824,15 @@ void vsrv_stopped(vsrv *v, const vid_item *it, const vid_play *p, long at_ms, lo
 	if (at_ms <= 0) at_ms = p->start_ms;
 	done |= len_ms > 0 && at_ms >= len_ms / 10 * 9;
 	if (j) {
-		job_play(v, j, p);
-		j->first = strcmp(v->rp_id, it->id) || strcmp(v->rp_sid, p->session) || !v->rp_ms;
+		job_play(v, y, j, p);
+		j->first = strcmp(y->rp_id, it->id) || strcmp(y->rp_sid, p->session) || !y->rp_ms;
 		j->on = done;
 		j->at = at_ms;
 		j->len = len_ms;
 	}
-	v->rp_id[0] = '\0';
-	v->rp_ms = 0;
-	play_end(v, false);
+	y->rp_id[0] = '\0';
+	y->rp_ms = 0;
+	play_end(v, pl, false);
 	if (j) push(v, j);
 	mark(v, srv, it->id, done ? 0 : at_ms, done || it->watched);
 }
@@ -3207,6 +3254,15 @@ const char *vsrv_why(vsrv *v)
 {
 	LOCK(); snprintf(v->why_ui, sizeof v->why_ui, "%s", v->why); UNLOCK();
 	return v->why_ui;
+}
+
+const char *vsrv_play_why(vsrv *v, int pl)
+{
+	vplay *y = &v->pl[pl];
+
+	if (!pl) return vsrv_why(v);
+	LOCK(); memcpy(y->why_ui, y->why, sizeof y->why_ui); UNLOCK();
+	return y->why_ui;
 }
 
 void vsrv_tick(vsrv *v)

@@ -29,6 +29,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -301,12 +302,15 @@ void plat_rgds_alone_tick(void)
 	if (pid != pid_was) { pid_was = pid; tries = 0; }
 	if (pid <= 0 || !g_prim_bottom || tries > 50) return;
 	snprintf(c, sizeof c, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
-	tries = helper(argv) ? 51 : tries + 1;
+	if (helper(argv)) { tries = 51; rgds_beside_place(); }
+	else tries++;
 }
 
 /* The game's window, once sway has mapped it: at a launch it can open on
  * another workspace than 1 while the panels are being rearranged. From the
- * launcher's 10 Hz tick during a game; up to 5 s. */
+ * launcher's 10 Hz tick during a game; up to 5 s. With Primary Bottom that is
+ * the secondary's, where its fullscreen ends that of a video there: the video's
+ * again after it, here and for a port (plorpos-b94k.49). */
 void plat_rgds_game_tick(void)
 {
 	char c[160];
@@ -316,7 +320,8 @@ void plat_rgds_game_tick(void)
 	swap_tick();
 	if (!rp_pending || pid <= 0) return;
 	snprintf(c, sizeof c, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
-	if (helper(argv) || ++rp_tries > 50) rp_pending = false;
+	if (helper(argv)) { rp_pending = false; rgds_beside_place(); }
+	else if (++rp_tries > 50) rp_pending = false;
 }
 
 /* A port or native PICO-8 asks for fullscreen on SDL's display 0, the top
@@ -347,6 +352,7 @@ void plat_rgds_child_tick(void)
 	else if ((Sint32)(SDL_GetTicks() - next) < 0) return;
 	else next = SDL_GetTicks() + 1000;
 	helper(argv);
+	rgds_beside_place();
 }
 static bool helper(char *const argv[]);
 
@@ -381,6 +387,7 @@ static void resident_place(bool on_screen)
 		snprintf(crit, sizeof crit, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
 		rp_pending = !helper(cmd);   /* not mapped yet: plat_rgds_game_tick tries again */
 		rp_tries = 0;
+		if (!rp_pending) rgds_beside_place();
 		return;
 	}
 	rp_pending = false;
@@ -652,16 +659,13 @@ void plat_bottom_snap_drop(void)
 	b_snap_r = NULL;
 }
 
-/* The secondary window onto the secondary panel, lit; false while sway has
- * not mapped it yet. */
-static bool bottom_over(void)
+/* The secondary's workspace, on its panel and lit. */
+static void sec_ws_show(void)
 {
 	char c[200];
 	char *argv[] = { "swaymsg", c, NULL };
 	const char *out = g_prim_bottom ? "DSI-2" : "DSI-1";
 
-	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\"] move window to workspace plorpos-secondary", (int)getpid());
-	if (!helper(argv)) return false;
 	/* Its own workspace, shown on the secondary panel: otherwise whatever is
 	 * left there - the launcher's hidden one, after a DS game - is what
 	 * shows. The focus back on workspace 1: the next game opens there. */
@@ -671,10 +675,78 @@ static bool bottom_over(void)
 	 * (measured), all of it the shelf's frame otherwise. */
 	snprintf(c, sizeof c, "swaymsg output %s power on > /dev/null 2>&1 &", out);
 	if (system(c) != 0) fprintf(stderr, "bottom: swaymsg did not start\n");
+}
+
+/* The secondary window onto the secondary panel, lit; false while sway has
+ * not mapped it yet. */
+static bool bottom_over(void)
+{
+	char c[200];
+	char *argv[] = { "swaymsg", c, NULL };
+
+	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\"] move window to workspace plorpos-secondary", (int)getpid());
+	if (!helper(argv)) return false;
+	sec_ws_show();
 	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\"] fullscreen enable", (int)getpid());
 	helper(argv);
+	rgds_beside_place();                   /* a video there: over it again */
 	return true;
 }
+
+/* ---- the video there (plat_beside_start, plorpos-b94k.47) ----
+ *
+ * Its window lies over ours on the same workspace, both fullscreen: sway shows
+ * the one that was made so last. Two rules, in sway before the window is: it
+ * opens on that workspace, not over the shelf or the game, and does not take
+ * the focus from them. Sway keeps its rules for as long as it runs, and a
+ * launcher can start more than once in that time: a mark says whose sway has
+ * them. */
+#define BESIDE_TITLE "title=\"^plorpOS Video$\""
+#define BESIDE_MARK  "/tmp/plorpos-sway-video"
+
+void rgds_beside_rules(void)
+{
+	static bool sent;
+	const char *sock = getenv("SWAYSOCK");
+	char now[80] = "", was[80] = "";
+	struct stat st;
+	FILE *f;
+
+	if (sent) return;
+	if (sock && stat(sock, &st) == 0)
+		snprintf(now, sizeof now, "%lu %ld.%09ld", (unsigned long)st.st_ino, (long)st.st_ctim.tv_sec, (long)st.st_ctim.tv_nsec);
+	if (now[0] && (f = fopen(BESIDE_MARK, "re"))) {
+		if (fgets(was, sizeof was, f) && !strcmp(was, now)) sent = true;
+		fclose(f);
+	}
+	if (sent || !(sent = sway_cmd("no_focus [" BESIDE_TITLE "]") &&
+	                     sway_cmd("assign [" BESIDE_TITLE "] workspace plorpos-secondary"))) return;
+	fprintf(stderr, "beside: sway has the rules\n");
+	if (now[0] && (f = fopen(BESIDE_MARK, "we"))) { fputs(now, f); fclose(f); }
+}
+
+bool rgds_beside_place(void)
+{
+	pid_t pid = plat_beside_pid();
+	char c[200];
+
+	if (pid <= 0) return false;
+	if (!b_shown) sec_ws_show();           /* nothing of ours has put it up */
+	snprintf(c, sizeof c, "[pid=%d " BESIDE_TITLE "] move container to workspace plorpos-secondary, fullscreen enable", (int)pid);
+	return sway_cmd(c);
+}
+
+/* Ours is there again as it was, and the focus where the next game opens. */
+void rgds_beside_gone(void)
+{
+	char c[200];
+
+	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\" workspace=\"^plorpos-secondary$\"] fullscreen enable", (int)getpid());
+	sway_cmd(c);
+	plat_beside_refocus();
+}
+
+void plat_beside_refocus(void) { sway_cmd("workspace 1"); }
 
 void plat_bottom_off(void)
 {
@@ -1600,7 +1672,7 @@ static void swap_primary(void)
 	g_prim_bottom = !g_prim_bottom;
 	ws1_place();
 	if (b_shown) bottom_over();
-	else sway_cmd(g_prim_bottom ? "output DSI-2 power off" : "output DSI-1 power off");
+	else if (!rgds_beside_place()) sway_cmd(g_prim_bottom ? "output DSI-2 power off" : "output DSI-1 power off");
 	b_epoch++;
 	primary_mark();
 	if (cur_bright >= 0) apply_brightness(cur_bright);

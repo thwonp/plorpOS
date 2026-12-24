@@ -75,6 +75,16 @@ static void items(void)
 	OK(!strcmp(vm_conv(VCQ_SCREEN, 768), "768p") && !strcmp(vm_conv(VCQ_720, 480), "720p") && !strcmp(vm_conv(VCQ_LOW, 480), "Low Data"),
 	   "the value the Converted Quality row chose");
 	OK(!strcmp(r[0].value, "10:00") && !strcmp(h, "The Office\nS2 E5 - Halloween"), "%s", h);
+	u.second = VM2_PLAY;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[3].label, "Play on Second Screen") && id[3] == VMI_SECOND && id[4] == VMI_WATCHED, "RG DS: %s", labels(r, n));
+	u.second = VM2_STOP;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(!strcmp(r[3].label, "Stop on Second Screen"), "on there: %s", labels(r, n));
+	u.it = &s;
+	n = vm_item_build(&u, r, id, 16, &h);
+	OK(n == 1, "never a show: %s", labels(r, n));
+	u.it = &e; u.second = VM2_NONE;
 	e.dl = 2; u.can_del = true;
 	n = vm_item_build(&u, r, id, 16, &h);
 	OK(id[4] == VMI_DL_CANCEL && n == 5 , "coming down: %s", labels(r, n));
@@ -257,6 +267,12 @@ static void caps(void)
 		OK(!vid_quality_ok(q) || (c->w % 2 == 0 && abs(c->w * 9 - c->h * 16) <= 16 && c->h <= c->h264_h), "%dx%d", c->w, c->h);
 		OK(c->kbps <= (c->h > 720 ? 10000 : 4000) && c->kbps == vid_caps()->kbps, "%d kbps", c->kbps);
 	}
+	for (int q = 0; q < VCQ_COUNT; q++) {
+		vid_caps_choose(VCV_NEVER, (vid_quality)q);
+		c = vid_caps_beside();
+		OK(c->h <= 768 && c->kbps <= vid_caps()->kbps && (q == VCQ_1080 ? c->w == 1024 : c->w == vid_caps()->w) && c->h264_h == VN_NO_LIMIT,
+		   "beside: no larger than the screen: %dx%d", c->w, c->h);
+	}
 	OK(!vid_quality_ok(-1) && !vid_quality_ok(VCQ_COUNT) && vid_quality_ok(VCQ_SCREEN), "out of range");
 	vid_caps_choose(VCV_NEEDED, VCQ_SCREEN);
 }
@@ -290,7 +306,7 @@ static void files(void)
 	if ((f = fopen(p, "w"))) { fputs("state=pl", f); fclose(f); }
 	OK(!vr_read(p, &st) && st.at_ms == 42, "cut short: as it was");
 	if ((f = fopen(p, "w"))) { fputs("state=paused\nat_ms=950\nlen_ms=1000\nnew=1\nnext=1\nslang=eng\n", f); fclose(f); }
-	OK(vr_read(p, &st) && st.state == VPL_PAUSED && st.at_ms == 950 && st.next && !strcmp(st.slang, "eng"), "read");
+	OK(vr_read(p, &st) && st.state == VPL_PAUSED && st.at_ms == 950 && st.next && !strcmp(st.slang, "eng") && !st.touches && !st.edges && !st.edge, "read");
 	OK(vr_done(&st, 0), "95 %% is done");
 	st.at_ms = 900;
 	OK(!vr_done(&st, 0), "90 %% is not past it");

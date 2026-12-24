@@ -63,5 +63,9 @@ bool vn_probe(const char *path, vn_probe_t *out);
  * Unknown is never heavy: the user would be warned for nothing.
  * Card files and the servers' (vp_direct) are both judged here. */
 bool vn_heavy(const vn_probe_t *p, long kbps, const vid_caps_t *c);
+/* Over 720p, a wide film by its width: asked about before it plays beside a
+ * game (plorpos-b94k.50). Unknown is not. */
+bool vn_tall(int w, int h);
+bool vn_tall_file(const char *path);    /* by vn_probe */
 
 #endif

@@ -78,6 +78,7 @@
 #include "usbkeys.h"
 #include "vidmark.h"
 #include "vidmenu.h"
+#include "vidplay.h"
 #include "vidrun.h"
 #include "replace.h"
 
@@ -525,7 +526,19 @@ static void vid_open(app *a);
 static bool vid_swaps(const app *a);     /* the player was left for other tracks, and comes again */
 static void vid_poster_done(app *a, int serial, SDL_Surface *surf);
 static void vid_textures_forget(void);
+#if defined(PLATFORM_RGDS)
+static void vid2_tick(void);             /* the play on the other screen, vid2_ui.h */
+static void vid2_stop(void);
+static bool vid2_heard(void);
 #endif
+#endif
+#if !defined(PLATFORM_RGDS)
+static inline void vid2_tick(void) { }
+static inline void vid2_stop(void) { }
+static inline bool vid2_heard(void) { return false; }
+#endif
+/* What the game is silent for: one thing is heard at a time. */
+static bool over_game_heard(void) { return musec_playing() || vid2_heard(); }
 static const char *muse_dlq_label(void);
 static bool is_pico8(const system_cfg *s);
 static bool is_splore(const system_cfg *s, const char *file);
@@ -2552,6 +2565,7 @@ static void muse_poll(void)
 {
 	const mu_now *mn;
 
+	vid2_tick();                       /* here: the one poll that every loop runs, a game's too */
 	usbkeys_poll(!g_poll_in_game);     /* first: its track keys are musec_poll's */
 	musec_poll();
 	sleep_timer_tick();
@@ -4710,6 +4724,8 @@ static void cpu_gov_follow(bool game)
 	int want = game ? (int)g_game_gov : musec_playing() ? GOV_POWERSAVE : GOV_ONDEMAND;
 	char path[96];
 
+	if (want == GOV_POWERSAVE && vid2_heard()) want = GOV_ONDEMAND;   /* it decodes in software */
+
 	gpuf_follow(game && g_game_gpu_floor, plat_now_ms());
 	if (want == now) return;
 	now = want;
@@ -5316,7 +5332,7 @@ static void on_game_tick(void)
 	g_poll_in_game = true;
 	muse_poll();
 	g_poll_in_game = false;
-	plat_resident_quiet(musec_playing());
+	plat_resident_quiet(over_game_heard());
 	music_keys();
 	/* The low-battery warning over the game, as an unlock is (plorpos-gmsm). */
 	if (battery_warn_tick()) {
@@ -6049,9 +6065,10 @@ static bool idle_due(app *a)
 #else
 	/* A sync holds it as the charger does - not while music plays, when the
 	 * clock only turns the screen off (music_dark waits for the sync). Nor
-	 * does the charger then: Screen Off is always honored (plorpos-rgds.39). */
+	 * does the charger then: Screen Off is always honored (plorpos-rgds.39).
+	 * A video that plays on the RG DS's other screen holds it too; paused, not. */
 	return idle_check(&a->idle, plat_now_ms(), b < IN_COUNT,
-	                  !screen_off && (keep_awake() || (!musec_playing() && muse_syncing())));
+	                  !screen_off && (keep_awake() || vid2_heard() || (!musec_playing() && muse_syncing())));
 #endif
 }
 
@@ -8115,6 +8132,7 @@ static void anim_poweroff(app *a)
 static void power_off(app *a)
 {
 	fprintf(stderr, "power: off\n");
+	vid2_stop();                     /* its place told while there is time */
 	/* Here rather than only on the return path: launch.sh runs its leds_off
 	 * before each restart of the launcher, and a power-off breaks that loop
 	 * instead of going round it, so this is the last chance to darken them. */
@@ -14487,6 +14505,7 @@ static bool srv_choose_library(app *a, muse_src s)
 
 static void srv_sign_out(muse_src s)
 {
+	vid2_stop();                     /* while there is an account to stop it with */
 	if (s == MSRC_PLEX) plex_sign_out();
 	else if (s == MSRC_JELLYFIN) jellyfin_sign_out();
 }
@@ -24853,6 +24872,7 @@ static dark_end music_dark(app *a, unsigned *waited)
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+	plat_beside_freeze(true);             /* a finger on a dark panel would play it */
 	plat_screen(false);
 #if defined(PLATFORM_RGDS)
 	sec_place_drop();                     /* Now Playing again on a wake (rgds.37) */
@@ -24939,7 +24959,7 @@ static dark_end music_dark(app *a, unsigned *waited)
 		SDL_Delay(50);
 	}
 	/* Stopped stays dark: suspend or the power-off comes next. */
-	if (end != DARK_STOPPED) plat_screen(true);
+	if (end != DARK_STOPPED) { plat_screen(true); plat_beside_freeze(false); }
 	if (waited) *waited = end == DARK_STOPPED ? plat_now_ms() - stopped : 0;
 	fprintf(stderr, "sleep: music dark %us, %s%s\n",
 	        (plat_now_ms() - t0) / 1000, said[end],
@@ -24970,6 +24990,7 @@ static bool sleep_cycle(app *a)
 #if defined(PLATFORM_RGDS)
 	sec_place_drop();                     /* Now Playing again on a wake (rgds.37) */
 #endif
+	plat_beside_freeze(true);             /* first: not a moment on in the dark */
 	/* Dark before the checkpoint, not after: it is a synced state write, 1-4 s
 	 * on the RG35XX H's card, and the screen sat on for all of it after the
 	 * power tap. The save is still made before anything sleeps
@@ -24991,6 +25012,7 @@ static bool sleep_cycle(app *a)
 #endif
 	t0 = plat_now_ms();
 	awake = plat_light_sleep(waited);
+	plat_beside_freeze(false);
 #if defined(PLATFORM_MIYOO)
 	if (paused_music && awake) musec_toggle();
 #endif
@@ -25560,7 +25582,7 @@ static void gm_resume(app *a, SDL_Texture *bg)
 	/* SELECT in this menu opens Muse, so the music may have started or
 	 * stopped while the game was paused. Said before the game moves, not
 	 * a tick after it. */
-	plat_resident_quiet(musec_playing());
+	plat_resident_quiet(over_game_heard());
 	plat_resident_line("RESUME");
 }
 
@@ -26029,12 +26051,12 @@ static run_choice native_menu(void *ctx)
  * tenth of a second (plorpos-gkd.50.17). */
 #if defined(PLATFORM_RGDS)
 static void muse_panel_game_tick(void (*tick)(void));
-static bool native_tick(void *ctx);
+static run_sound native_tick(void *ctx);
 /* A port's tick from Muse's loop: its quiet is plat_run's to send, so sent. */
-static void native_tick_sec(void) { plat_child_quiet(native_tick(NULL)); }
+static void native_tick_sec(void) { plat_child_quiet(native_tick(NULL) != RUN_HEARD); }
 #endif
 
-static bool native_tick(void *ctx)
+static run_sound native_tick(void *ctx)
 {
 	(void)ctx;
 	muse_poll();
@@ -26059,13 +26081,13 @@ static bool native_tick(void *ctx)
 		bt_volume_follow(aout_named(&s) ? out : "", false);
 	}
 #endif
-	return musec_playing();
+	return musec_playing() ? RUN_MUSIC : vid2_heard() ? RUN_QUIET : RUN_HEARD;
 }
 
 /* The crash fallback's Diatom has a tick on the RG DS only: its window has
  * to be put on the primary (plorpos-rgds.34). Not quiet: as it was. */
 #if defined(PLATFORM_RGDS)
-static bool alone_tick(void *ctx) { (void)ctx; plat_rgds_alone_tick(); return false; }
+static run_sound alone_tick(void *ctx) { (void)ctx; plat_rgds_alone_tick(); return RUN_HEARD; }
 #define ALONE_TICK alone_tick
 #else
 #define ALONE_TICK NULL
@@ -26899,7 +26921,7 @@ static void launch(app *a)
 		bool ds = v->list.count > 0 &&
 		          is_nds_tag(a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)].tag);
 
-		if (ds) plat_bottom_off();
+		if (ds) { vid2_stop(); plat_bottom_off(); }
 	}
 #endif
 	launch_one(a);
@@ -27058,6 +27080,10 @@ static void launch_one(app *a)
 	}
 	native |= is_ports(s);   /* run by the launcher too, never the resident */
 
+	/* It needs both screens: a video on the other one ends, its place kept.
+	 * From the switcher in a game too, which does not pass launch(). */
+	if (is_nds_tag(s->tag)) vid2_stop();
+
 	/* Front of the switcher's list, in memory only - the tick writes it.
 	 * Splore is a place, not a game (plorpos-gl5.1). */
 	if (!is_splore(s, romfile) && !is_portmaster(s, romfile)) recent_note(s->tag, romfile);
@@ -27162,8 +27188,9 @@ static void launch_one(app *a)
 	a->resume_menu = false;
 
 	/* Whether this game should be heard - quiet while Muse plays, Diatom's
-	 * ADR-0032. Stated before the RUN goes out, which sends it. */
-	plat_resident_quiet(musec_playing());
+	 * ADR-0032, or a video on the other screen. Stated before the RUN goes
+	 * out, which sends it. */
+	plat_resident_quiet(over_game_heard());
 #if defined(PLAT_PIPEWIRE)
 	/* No game's sound before the speaker is at the level (plorpos-3yv.63). */
 	plat_audio_settle(5000);
@@ -27533,6 +27560,7 @@ static void launch_one(app *a)
 		if (resp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = resp; }
 		if (edgp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = edgp; }   /* after the shelf's: the game's own wins */
 		argv[n] = NULL;
+		vid2_stop();                 /* nothing ticks it in there */
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));
 		if (!a->running) return;
 	}
@@ -31259,6 +31287,7 @@ done:
 	 * them only every 30 and 5 seconds otherwise (plorpos-3yv.70). */
 	book_keep(true);
 	if (g_queue_file[0]) musec_queue_save(g_queue_file);
+	vid2_stop();                       /* before what tells the servers */
 #if defined(HAVE_VIDEO)
 	vid_end();
 #endif

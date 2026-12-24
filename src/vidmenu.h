@@ -22,12 +22,13 @@ const char *vm_src_name(vm_src s);
 const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const char *why);
 
 /* An item's menu (X). */
-typedef enum { VMI_RESUME, VMI_START, VMI_SUBS, VMI_WATCHED, VMI_WATCHLIST, VMI_DL_AGAIN, VMI_DL_ORIG, VMI_DL_CONV, VMI_DL_CANCEL,
+typedef enum { VMI_RESUME, VMI_START, VMI_SUBS, VMI_SECOND, VMI_WATCHED, VMI_WATCHLIST, VMI_DL_AGAIN, VMI_DL_ORIG, VMI_DL_CONV, VMI_DL_CANCEL,
                VMI_DELETE, VMI_COUNT } vm_item_row;
 typedef struct {
 	const vid_item *it;
 	bool can_subs, can_dl, can_del;    /* what the source offers */
 	bool listed;                       /* on the Watchlist */
+	enum { VM2_NONE, VM2_PLAY, VM2_STOP } second;   /* the RG DS's other screen: it can go there, or is there */
 	bool narrow;                       /* an upright panel: short labels */
 	const char *why;                   /* a download given up: why, or NULL */
 	const char *conv;                  /* what a converted copy is made in: vm_conv */

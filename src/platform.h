@@ -181,10 +181,12 @@ typedef enum { RUN_CONTINUE, RUN_RESET, RUN_QUIT } run_choice;
  * before returning. */
 typedef run_choice (*run_menu_fn)(void *ctx);
 /* Called about ten times a second while the child runs, for the launcher's
- * own work during the run (Muse's queue). Says whether the child should be
- * silent - Muse is playing - which plat_run applies to its sound stream.
+ * own work during the run (Muse's queue). Says what else is heard, for which
+ * plat_run silences the child: RUN_QUIET for no more than that, RUN_MUSIC while
+ * it is Muse, which plays on with the screen dark and has the volume keys' holds.
  * Must not block: the same loop watches the power button. */
-typedef bool (*run_tick_fn)(void *ctx);
+typedef enum { RUN_HEARD, RUN_QUIET, RUN_MUSIC } run_sound;
+typedef run_sound (*run_tick_fn)(void *ctx);
 
 /* Run a child to completion, watching the power button while it runs - and
  * Menu too when on_menu is given, for a child with no menu a pad can reach
@@ -576,6 +578,50 @@ void plat_bottom_snap_want(bool on);
 bool plat_bottom_snapped(void);
 bool plat_bottom_snap_draw(SDL_Renderer *r);
 void plat_bottom_snap_drop(void);
+#endif
+/* A video on the RG DS's secondary beside the shelf or a one-screen game
+ * (plorpos-b94k.47): the player started and not waited for. Everywhere else
+ * nothing starts and nothing is on. All of it from the main thread: the player
+ * goes when the thread that forked it does (PR_SET_PDEATHSIG).
+ *
+ * start:   as plat_run's first three. The session needs second=1 (vidrun.h).
+ *          False when it did not start, or a player is there already - this
+ *          kind or plat_run's. An end not polled yet is forgotten.
+ * poll:    call it about ten times a second for as long as one is on, in a
+ *          game's tick too: it puts the window in its place and reaps the
+ *          player. BESIDE_OVER once, whatever ended it; `rc` (may be NULL) is
+ *          then its exit status, -1 killed. The status file is whole by then.
+ * stop:    ends it, frozen or not. It is KILLed when that takes 2.5 s. `wait`:
+ *          back only when it is gone, 0.15 s as a rule. The next poll says
+ *          BESIDE_OVER either way.
+ * freeze:  for a sleep or Muse's dark, whether or not one is on: stopped, sound
+ *          and all; its window stays. Thawed it is paused. Saying the same twice
+ *          is harmless. plat_run does it for its own.
+ * slept:   it is frozen, or has been since this was last asked.
+ * refocus: for each touch the player tells of (vr_status.touches): sway has
+ *          given its window the focus, and the next game would open there. Not
+ *          needed at the end. */
+typedef enum { BESIDE_NONE, BESIDE_ON, BESIDE_OVER } plat_beside;
+#if defined(PLATFORM_RGDS)
+bool plat_beside_start(char *const argv[], const char *const envkv[], const char *workdir);
+plat_beside plat_beside_poll(int *rc);
+void plat_beside_stop(bool wait);
+void plat_beside_freeze(bool on);
+bool plat_beside_slept(void);
+void plat_beside_refocus(void);
+pid_t plat_beside_pid(void);           /* -1 none */
+#else
+static inline bool plat_beside_start(char *const argv[], const char *const envkv[], const char *workdir)
+{
+	(void)argv; (void)envkv; (void)workdir;
+	return false;
+}
+static inline plat_beside plat_beside_poll(int *rc) { (void)rc; return BESIDE_NONE; }
+static inline void plat_beside_stop(bool wait) { (void)wait; }
+static inline void plat_beside_freeze(bool on) { (void)on; }
+static inline bool plat_beside_slept(void) { return false; }
+static inline void plat_beside_refocus(void) { }
+static inline pid_t plat_beside_pid(void) { return -1; }
 #endif
 /* Paused Sleep Delay for a run's music dark, in ms; 0 never (plorpos-5tm.22). */
 void plat_set_music_grace(unsigned ms);

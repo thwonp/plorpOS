@@ -654,9 +654,20 @@ bool vn_probe(const char *path, vn_probe_t *out)
 	return out->w > 0 && out->h > 0;
 }
 
+static int lines_of(int w, int h) { return h > w * 9 / 16 ? h : w * 9 / 16; }
+
+bool vn_tall(int w, int h) { return w > 0 && lines_of(w, h) > 720 + 16; }
+
+bool vn_tall_file(const char *path)
+{
+	vn_probe_t p;
+
+	return vn_probe(path, &p) && vn_tall(p.w, p.h);
+}
+
 bool vn_heavy(const vn_probe_t *p, long kbps, const vid_caps_t *c)
 {
-	int lines = p->h > p->w * 9 / 16 ? p->h : p->w * 9 / 16, max, most;
+	int lines = lines_of(p->w, p->h), max, most;
 	bool light = p->codec == VC_H264 || p->codec == VC_OTHER;
 
 	if (p->w <= 0 || p->codec == VC_UNKNOWN) return false;

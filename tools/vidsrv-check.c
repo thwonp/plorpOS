@@ -35,6 +35,7 @@ static vid_caps_t DEV = { 640, 480, 1500, 720, 480, 8000, 3000, 0, 0, 0, 0 }, AN
 static vid_caps_t ALWAYS = { 640, 480, 1500, 0, 0, 8000, 3000, 0, 0, 0, 0 };
 static const vid_caps_t *g_caps = &ALWAYS;
 const vid_caps_t *vid_caps(void) { return g_caps; }
+const vid_caps_t *vid_caps_beside(void) { return g_caps; }
 const vid_caps_t *vid_caps_device(void) { return &DEV; }
 
 static const char BODY[] = "the file, byte for byte";
@@ -154,10 +155,11 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 	memset(m, 0, sizeof *m);
 	*nm = max ? 1 : 0;
 	snprintf(m->id, sizeof m->id, "v%s", id);
+	if (!strcmp(id, "pair") && max > 1) *nm = 2;
 	snprintf(m->container, sizeof m->container, "%s", !strcmp(id, "wmv") ? "asf" : "mkv");
 	snprintf(m->vcodec, sizeof m->vcodec, "%s", !strcmp(id, "wmv") ? "wmv3" : "h264");
-	m->w = !strcmp(id, "big") ? 1920 : 1280;
-	m->h = !strcmp(id, "big") ? 1080 : 720;
+	m->w = !strcmp(id, "big") || !strcmp(id, "pair") || !strcmp(id, "hls3") ? 1920 : 1280;
+	m->h = m->w == 1920 ? 1080 : 720;
 	m->depth = 8; m->fps = 24; m->parts = 1; m->dur_ms = 60000;
 	if (!strncmp(id, "hls", 3) && id[3]) { /* "hls2": the next episode, its tracks in another order */
 		static const char *const L[] = { "eng", "spa", "jpn" };
@@ -173,6 +175,7 @@ static int item(const char *id, vid_item *it, char *show, size_t sn, vp_media *m
 		}
 		m->nsub = 3;
 	}
+	if (*nm == 2) { m[1] = m[0]; m[1].w = 1280; m[1].h = 720; strcpy(m[1].id, "vsmall"); }
 	m->size = !strcmp(id, "slow") ? FILM : !strcmp(id, "nosize") ? 0 : (long long)sizeof BODY - 1;
 	return 200;
 }
@@ -464,8 +467,8 @@ static const char *asked(vsrv *v, const char *id, const vid_track *aud, const vi
 
 	snprintf(it.id, sizeof it.id, "%s", id);
 	g_asked[0] = '\0';
-	vsrv_play_as(v, &it, 0, aud, sub);
-	for (int i = 0; !vsrv_play_poll(v, &p) && i < 1000; i++) usleep(5000);
+	vsrv_play_as(v, 0, &it, 0, aud, sub);
+	for (int i = 0; !vsrv_play_poll(v, 0, &p) && i < 1000; i++) usleep(5000);
 	g_refused = p.refused;
 	return g_asked;
 }
@@ -476,12 +479,12 @@ static void tracks(vsrv *v)
 	const vid_track *t;
 
 	OK(!strcmp(asked(v, "hls1", NULL, NULL), "a s1"), "the server's choice: %s", g_asked);
-	OK(vsrv_auds(v, &t) == 3 && t[0].on && !t[1].on && !strcmp(t[1].lang, "spa"), "the sound to choose from");
+	OK(vsrv_auds(v, 0, &t) == 3 && t[0].on && !t[1].on && !strcmp(t[1].lang, "spa"), "the sound to choose from");
 	a = t[2];
-	OK(vsrv_subs(v, &t) == 4 && !t[0].on && t[1].on && !strcmp(t[0].lang, "off"), "the subtitles");
+	OK(vsrv_subs(v, 0, &t) == 4 && !t[0].on && t[1].on && !strcmp(t[0].lang, "off"), "the subtitles");
 	u = t[0];
 	OK(!strcmp(asked(v, "hls1", &a, &u), "a3 s"), "Japanese, none: %s", g_asked);
-	OK(vsrv_auds(v, &t) == 3 && t[2].on && !t[0].on, "and it says so");
+	OK(vsrv_auds(v, 0, &t) == 3 && t[2].on && !t[0].on, "and it says so");
 	OK(!strcmp(asked(v, "hls1", &both, &both), "a2 s2"), "by id: %s", g_asked);
 	a.id[0] = '\0';
 	OK(!strcmp(asked(v, "hls2", &a, &u), "a1 s"), "the next episode, by name: %s", g_asked);
@@ -495,9 +498,9 @@ static void tracks(vsrv *v)
 	OK(!strcmp(g_saved, "a2 s") && !g_refused, "picked: %s", g_saved);
 	g_save = 403;
 	OK(!strcmp(asked(v, "hls1", &both, &both), "a s1") && g_refused, "not saved: as the server has it: %s", g_asked);
-	OK(vsrv_auds(v, &t) == 3 && t[0].on && vsrv_subs(v, &t) == 4 && t[1].on, "and it says so");
+	OK(vsrv_auds(v, 0, &t) == 3 && t[0].on && vsrv_subs(v, 0, &t) == 4 && t[1].on, "and it says so");
 	g_save = 200;
-	vsrv_play_cancel(v);
+	vsrv_play_cancel(v, 0);
 }
 
 /* ---- a converted download, and the tracks changed on the server (plorpos-b94k.44) ---- */
@@ -515,8 +518,8 @@ static int m_watched(const char *id, bool on) { (void)id; (void)on; return 200; 
 
 static void m_play(vsrv *v, vid_item *it, const vid_track *aud, vid_play *p)
 {
-	vsrv_play_as(v, it, 0, aud, NULL);
-	for (int i = 0; !vsrv_play_poll(v, p) && i < 2000; i++) usleep(5000);
+	vsrv_play_as(v, 0, it, 0, aud, NULL);
+	for (int i = 0; !vsrv_play_poll(v, 0, p) && i < 2000; i++) usleep(5000);
 }
 
 /* The sound the copy on the card is in; 0: not whole, or in two of them. */
@@ -584,7 +587,7 @@ static void mixed(const char *dir, const char *sh)
 	v = vsrv_new(&ops, dir, sh);
 
 	m_begin(v, &it, &p);                            /* watched, nothing changed: it goes on */
-	vsrv_stopped(v, &it, &p, 30000, 60000, false);
+	vsrv_stopped(v, 0, &it, &p, 30000, 60000, false);
 	m_end(v);
 	OK(m_sound() == 1 && g_srv->seg[0] == 1 && g_srv->seg[3] == 1, "the rest only: sound %d", m_sound());
 	m_again(v, &it);
@@ -594,12 +597,12 @@ static void mixed(const char *dir, const char *sh)
 	m_begin(v, &it, &p);
 	n = g_mixopen;
 	g_mixslow = 3500;
-	vsrv_stopped(v, &it, &p, 30000, 60000, false);
+	vsrv_stopped(v, 0, &it, &p, 30000, 60000, false);
 	usleep(50 * 1000);
 	m_play(v, &it, &spa, &p);
 	OK(g_mixopen == n + 1, "%d conversions opened for one change", g_mixopen - n);
 	g_mixslow = 0;
-	vsrv_stopped(v, &it, &p, 30000, 60000, false);
+	vsrv_stopped(v, 0, &it, &p, 30000, 60000, false);
 	usleep(700 * 1000);                             /* the same, with nothing asked for yet */
 	OK(g_mixopen == n + 1, "none right after a play");
 	m_end(v);
@@ -620,10 +623,148 @@ static void mixed(const char *dir, const char *sh)
 	} else OK(false, "no journal: %s", idx);
 	OK(rest[0] == '4', "it has a part to go on from: %s", rest);
 	g_mixaud = 2;
-	vsrv_stopped(v, &it, &p, 30000, 60000, false);
+	vsrv_stopped(v, 0, &it, &p, 30000, 60000, false);
 	m_end(v);
 	OK(m_sound() == 2, "an older part is not mixed: %d", m_sound());
 	m_again(v, &it);
+	vsrv_end(v);
+}
+
+/* ---- a play beside the full screen's (plorpos-b94k.48) ---- */
+
+static char g_shut[200];               /* the conversions told to stop */
+static int b_close(const char *sid)
+{
+	size_t n = strlen(g_shut);
+
+	snprintf(g_shut + n, sizeof g_shut - n, "%s;", sid);
+	return 200;
+}
+static int b_open(const char *id, const vp_media *m, int mi, const vid_caps_t *c, const char *sub, vsrv_sess *s, char *url,
+                  size_t n, char *why, size_t wn)
+{
+	snprintf(s->sid, sizeof s->sid, "of-%s", id);
+	return open_conv(id, m, mi, c, sub, s, url, n, why, wn);
+}
+static char g_told[400];
+static int b_report(const vsrv_report *r)
+{
+	size_t n = strlen(g_told);
+
+	if (r->what == VR_STOPPED) snprintf(g_told + n, sizeof g_told - n, "%s %ld %d;", r->id, r->at_ms, r->conv);
+	return 200;
+}
+static int b_ready(vsrv *v, int pl, vid_play *p)
+{
+	int st = 0;
+
+	for (int i = 0; !(st = vsrv_play_poll(v, pl, p)) && i < 1000; i++) usleep(5000);
+	return st;
+}
+
+static bool b_direct(const char *id, const vp_media *m, const char *sid, char *url, size_t n) { (void)sid; return file_url(id, m, url, n); }
+
+/* Over 720p, on a device that plays 1080p full screen: beside a game converted,
+ * or asked about where the server cannot (plorpos-b94k.50). */
+static void tall(const char *dir, const char *sh)
+{
+	static vid_caps_t fhd;
+	const vid_caps_t dev = DEV, *was = g_caps;
+	vid_item big = { .kind = VK_MOVIE, .id = "big" }, conv = { .kind = VK_MOVIE, .id = "hls3" }, pair = { .kind = VK_MOVIE, .id = "pair" },
+	         small = { .kind = VK_MOVIE, .id = "small" }, wmv = { .kind = VK_MOVIE, .id = "wmv" };
+	vsrv_ops ops = OPS;
+	vid_play p;
+	vsrv *v;
+	int n;
+
+	ops.name = ops.tag = ops.dir = "tall";
+	ops.direct = b_direct;
+	ops.open = b_open; ops.close = b_close; ops.report = b_report; ops.watched = m_watched; ops.choose = m_choose;
+	v = vsrv_new(&ops, dir, sh);
+	DEV.h264_h = 1080;
+	fhd = DEV;
+	for (int i = 0; i < 2; i++) {                   /* Convert Videos: When Needed, then Never */
+		g_caps = i ? &ANY : &fhd;
+		vsrv_play_ask(v, 0, &conv, 0, NULL);
+		OK(b_ready(v, 0, &p) == 1 && !p.converted && !p.heavy, "full screen: as it is");
+		vsrv_play_cancel(v, 0);
+		vsrv_play_ask(v, 1, &conv, 0, NULL);
+		OK(b_ready(v, 1, &p) == 1 && p.converted && !p.heavy, "beside: converted, nothing asked");
+		n = g_converted;
+		vsrv_play_ask(v, 1, &big, 7000, NULL);
+		OK(b_ready(v, 1, &p) == 1 && !p.converted && p.heavy && g_converted == n + 1 && strstr(p.url, "/big") && p.start_ms == 7000,
+		   "the server cannot: the original, asked about");
+		n = g_converted;
+		vsrv_play_ask(v, 1, &pair, 0, NULL);
+		OK(b_ready(v, 1, &p) == 1 && !p.converted && !p.heavy && g_converted == n, "the smaller version");
+		vsrv_play_ask(v, 1, &small, 0, NULL);
+		OK(b_ready(v, 1, &p) == 1 && !p.converted && !p.heavy && g_converted == n, "720p: as it is");
+	}
+	g_caps = &ALWAYS;
+	vsrv_play_ask(v, 1, &pair, 0, NULL);
+	OK(b_ready(v, 1, &p) == 1 && !p.converted && !p.heavy, "Always, and it cannot: the smaller version");
+	vsrv_play_ask(v, 1, &wmv, 0, NULL);
+	OK(b_ready(v, 1, &p) == -1 && vsrv_play_why(v, 1)[0], "nothing the player opens: its reason");
+	vsrv_play_cancel(v, 1);
+	vsrv_end(v);
+	DEV = dev;
+	g_caps = was;
+}
+
+static void two(const char *dir, const char *sh)
+{
+	vsrv_ops ops = OPS;
+	vid_item a = { .kind = VK_MOVIE, .id = "hls1" }, b = { .kind = VK_MOVIE, .id = "hls2" }, d = { .kind = VK_MOVIE, .id = "hlsm" },
+	         bad = { .kind = VK_MOVIE, .id = "gone" };
+	vid_track spa = { .id = "2" };
+	const vid_track *t;
+	vid_play p, q;
+	char o[80];
+	vsrv *v;
+	int n;
+
+	ops.name = ops.tag = ops.dir = "two";
+	ops.open = b_open; ops.close = b_close; ops.report = b_report; ops.watched = m_watched; ops.choose = m_choose;
+	v = vsrv_new(&ops, dir, sh);
+
+	/* on there; another title and its subtitles are looked at here */
+	vsrv_play_as(v, 1, &a, 0, &spa, NULL);
+	OK(b_ready(v, 1, &p) == 1 && p.converted && !strcmp(p.session, "of-hls1"), "on beside");
+	vsrv_play_ask(v, 0, &b, 0, NULL);
+	OK(b_ready(v, 0, &q) == 1 && !strcmp(q.session, "of-hls2"), "another asked for");
+	OK(vsrv_auds(v, 1, &t) == 3 && t[1].on && vsrv_auds(v, 0, &t) == 3 && t[0].on, "each its own tracks");
+	vsrv_play_cancel(v, 0);
+	vsrv_play_ask(v, 0, &bad, 0, NULL);
+	OK(b_ready(v, 0, &q) == -1 && vsrv_play_why(v, 0)[0] && !vsrv_play_why(v, 1)[0], "a failure is its own");
+	OK(vsrv_play_poll(v, 1, &p) == 1 && !strcmp(g_shut, "of-hls2;"), "only that one's conversion is stopped: %s", g_shut);
+
+	/* a download waits for it, as for the full screen's */
+	n = g_mixopen;
+	vsrv_dl_add(v, &d, false);
+	usleep(3000 * 1000);                            /* past the pause after the one cancelled */
+	OK(vsrv_dl_status(v, o, sizeof o) && g_mixopen == n, "the download waits");
+
+	/* it ends while another is asked for: that ask goes on */
+	g_shut[0] = '\0';
+	vsrv_play_ask(v, 0, &b, 0, NULL);
+	vsrv_reported(v, 1, &a, &p, false, 20000, 60000);
+	vsrv_stopped(v, 1, &a, &p, 21000, 60000, false);
+	OK(b_ready(v, 0, &q) == 1 && !strcmp(q.session, "of-hls2"), "the ask is not lost");
+	usleep(300 * 1000);
+	OK(!strcmp(g_shut, "of-hls1;") && !strcmp(g_told, "hls1 21000 1;"), "stopped and told: %s %s", g_shut, g_told);
+	usleep(2500 * 1000);
+	OK(g_mixopen == n, "the download waits for the other now");
+
+	/* both asked at once, the one beside given up before its answer */
+	vsrv_play_cancel(v, 0);
+	vsrv_play_ask(v, 1, &a, 0, NULL);
+	vsrv_play_ask(v, 0, &b, 0, NULL);
+	vsrv_play_cancel(v, 1);
+	OK(b_ready(v, 0, &q) == 1 && !strcmp(q.session, "of-hls2") && vsrv_play_poll(v, 1, &p) == 0, "the other one comes");
+	vsrv_stopped(v, 0, &b, &q, 10000, 60000, false);
+	m_end(v);
+	OK(m_sound() > 0 && g_mixopen == n + 1, "and then the download: %d", g_mixopen - n);
+	m_again(v, &d);
 	vsrv_end(v);
 }
 
@@ -669,6 +810,9 @@ int main(void)
 		full_card(v);
 		tracks(v);
 		mixed(dir, sh);
+		g_mixaud = 1;
+		two(dir, sh);
+		tall(dir, sh);
 	}
 
 	{
@@ -678,8 +822,8 @@ int main(void)
 		struct timespec t0, t1;
 		FILE *f;
 
-		vsrv_stopped(v, &a, &p, 60000, 60000, true);
-		vsrv_stopped(v, &b, &p, 30000, 60000, false);
+		vsrv_stopped(v, 0, &a, &p, 60000, 60000, true);
+		vsrv_stopped(v, 0, &b, &p, 30000, 60000, false);
 		clock_gettime(CLOCK_MONOTONIC, &t0);
 		vsrv_end(v);
 		clock_gettime(CLOCK_MONOTONIC, &t1);

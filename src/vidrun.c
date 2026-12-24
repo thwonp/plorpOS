@@ -51,8 +51,9 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 	put(f, "slang", s->slang);
 	fprintf(f, "turn=%d\nabswap=%d\n", s->turn, s->abswap);
 	put(f, "status", s->status);
-	fprintf(f, "paused=%d\n", s->paused);
+	fprintf(f, "paused=%d\nsecond=%d\n", s->paused, s->second);
 	put(f, "notice", s->notice);
+	put(f, "next", s->next);
 	put_tracks(f, "atrack", s->auds, s->naud);
 	put_tracks(f, "strack", s->subs, s->nsub);
 	ok = !ferror(f);
@@ -67,6 +68,7 @@ bool vr_read(const char *path, vr_status *out)
 		{ "loading", VPL_LOADING }, { "playing", VPL_PLAYING }, { "paused", VPL_PAUSED },
 		{ "ended", VPL_ENDED }, { "failed", VPL_FAILED },
 	};
+	static const char *const E[] = { [VRE_TOP] = "top", [VRE_BOTTOM] = "bottom", [VRE_RIGHT] = "right" };
 	char l[512];
 	vr_status st = { 0 };
 	FILE *f = fopen(path, "re");
@@ -89,6 +91,11 @@ bool vr_read(const char *path, vr_status *out)
 		else if (!strcmp(l, "sub"))      st.sub = atoi(v);
 		else if (!strcmp(l, "swap"))     st.swap = atoi(v) != 0;
 		else if (!strcmp(l, "idle_ms"))  st.idle_ms = atol(v);
+		else if (!strcmp(l, "touches"))  st.touches = atoi(v);
+		else if (!strcmp(l, "edges"))    st.edges = atoi(v);
+		else if (!strcmp(l, "edge")) {
+			for (int i = VRE_TOP; i <= VRE_RIGHT; i++) if (!strcmp(v, E[i])) st.edge = (vr_edge)i;
+		}
 		else if (!strcmp(l, "why"))      snprintf(st.why, sizeof st.why, "%.159s", v);
 		else if (!strcmp(l, "alang"))    snprintf(st.alang, sizeof st.alang, "%.31s", v);
 		else if (!strcmp(l, "slang"))    snprintf(st.slang, sizeof st.slang, "%.31s", v);
