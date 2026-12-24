@@ -77,6 +77,7 @@ typedef struct {
 	bool (*over)(int *rc);           /* it has ended, and how */
 	void (*stop)(void);              /* ends it, and waits for that */
 	void (*say)(const char *msg);
+	bool (*autonext)(void);          /* the episode after follows, once the player has offered it (session.h, next) */
 } vpb_ops;
 
 typedef enum { VPB_OFF, VPB_ASKED, VPB_ON } vpb_state;
@@ -85,13 +86,14 @@ typedef enum { VPB_OFF, VPB_ASKED, VPB_ON } vpb_state;
 void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs *l, const vid_item *it, long start_ms,
               const char *sub, unsigned now);
 void vpb_tick(unsigned now);
-void vpb_slept(void);                /* one still asked for is shown paused: nothing plays by itself after a sleep */
+void vpb_hold(void);                 /* one still asked for is shown paused: it slept, or Muse began meanwhile */
 long vpb_stop(void);                 /* its place told; an ask forgotten. That place, -1 when none was on */
 /* The same, for it to go on elsewhere: *it and *start_ms ask for that very place.
  * The source's own is no help: a server keeps none near a film's start or end. */
 void vpb_take(vid_item *it, long *start_ms);
 bool vpb_has(const vid_src *s, const vid_item *it);      /* it is the one on */
 vpb_state vpb_is(void);
+const vid_item *vpb_next(void);      /* start's: the episode to offer at the end, NULL none */
 const vid_on *vpb_on(void);          /* what is on or asked for: it, st; NULL when off */
 
 #endif

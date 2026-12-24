@@ -256,12 +256,18 @@ void vpl_next(vid_on *o, const vid_item *it)
 /* ---- the play beside everything else ------------------------------------- */
 
 #define TICK_MS 90u
+#define NEXT_MS 500u                 /* a play that is ready waits this long to know the one after it */
 
 static struct {
 	const vpb_ops *ops;
 	vpb_state is;
 	bool busy;                       /* a call of ours is running: its muse_poll is not a tick */
 	unsigned at;
+	const vid_src *s;                /* the source itself: next_ask is not among beside's calls */
+	bool ready;                      /* asked for, and there */
+	unsigned ready_at;
+	int has;                         /* next: 0 waiting for it, 1 there, -1 none */
+	vid_item next;
 	vid_on o;
 } B;
 
@@ -271,15 +277,32 @@ static void vpb_off(void)
 	if (B.o.say) B.ops->say(B.o.say);
 }
 
-static void vpb_ask(void) { B.is = VPB_ASKED; vpl_ask(&B.o); }
+static void vpb_ask(void)
+{
+	B.is = VPB_ASKED;
+	B.ready = false;
+	if (!B.o.same) {
+		B.has = B.s->next_ask && B.o.it.kind == VK_EPISODE && B.ops->autonext() ? 0 : -1;
+		if (!B.has) B.s->next_ask(&B.o.it);
+	}
+	vpl_ask(&B.o);
+}
 
 static void vpb_over(int rc, unsigned now)
 {
 	if (vr_read(B.ops->status, &B.o.st)) B.o.any = true;
 	vpl_ended(&B.o);
-	/* No episode after it here yet: over too. */
-	if (vpl_result(&B.o, rc, false, now) == VPL_AGAIN) vpb_ask();
-	else vpb_off();
+	/* Never by itself: the player has offered the next one, and says so. */
+	switch (vpl_result(&B.o, rc, false, now)) {
+	case VPL_AGAIN: vpb_ask(); return;
+	case VPL_NEXT:
+		if (B.has != 1 || !B.ops->autonext()) break;
+		vpl_next(&B.o, &B.next);
+		vpb_ask();
+		return;
+	default: break;
+	}
+	vpb_off();
 }
 
 static void vpb_answered(int r, unsigned now)
@@ -300,6 +323,7 @@ void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs 
 	if (B.busy) return;
 	vpb_stop();
 	B.ops = ops;
+	B.s = s;
 	B.at = now;
 	vpl_begin(&B.o, s->beside, local, l, it, start_ms, sub);
 	vpb_ask();
@@ -313,13 +337,20 @@ void vpb_tick(unsigned now)
 	B.busy = true;
 	B.at = now;
 	if (B.is == VPB_ASKED) {
-		if ((r = B.o.s->play_poll(&B.o.p)) != 0) vpb_answered(r, now);
+		if (!B.ready && (r = B.o.s->play_poll(&B.o.p)) != 0) {
+			if (r < 0) vpb_answered(r, now);
+			else { B.ready = true; B.ready_at = now; }
+		}
+		if (B.is == VPB_ASKED && B.ready) {
+			if (!B.has) B.has = B.s->next_poll(&B.next);
+			if (B.has || now - B.ready_at >= NEXT_MS) vpb_answered(1, now);
+		}
 	} else if (B.ops->over(&r)) vpb_over(r, now);
 	else vpl_report(&B.o, B.ops->status, now);
 	B.busy = false;
 }
 
-void vpb_slept(void) { if (B.is == VPB_ASKED) B.o.paused = true; }
+void vpb_hold(void) { if (B.is == VPB_ASKED) B.o.paused = true; }
 
 long vpb_stop(void)
 {
@@ -357,6 +388,7 @@ void vpb_take(vid_item *it, long *start_ms)
 }
 
 vpb_state vpb_is(void) { return B.is; }
+const vid_item *vpb_next(void) { return B.has == 1 ? &B.next : NULL; }
 const vid_on *vpb_on(void) { return B.is == VPB_OFF ? NULL : &B.o; }
 
 #endif

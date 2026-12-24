@@ -64,7 +64,11 @@ static int subs(const vid_track **o) { *o = SUB; return g_two ? 2 : 0; }
 
 static const vid_src S2 = { .name = "X", .ready = ready, .why = why, .play_as = play_as, .play_poll = play_poll, .play_cancel = play_cancel,
                             .report = report, .stopped = stopped, .auds = auds, .subs = subs };
-static const vid_src S = { .name = "X", .ready = ready, .why = why, .play_as = play_as, .play_poll = play_poll, .play_cancel = play_cancel,
+static int g_next;                   /* next_poll's; its answer is the episode "e2" */
+static void next_ask(const vid_item *it) { note("next? %s;", it->id, 0); }
+static vid_item item(const char *id, vid_kind k);
+static int next_poll(vid_item *out) { if (g_next == 1) *out = item("e2", VK_EPISODE); return g_next; }
+static const vid_src S = { .next_ask = next_ask, .next_poll = next_poll, .name = "X", .ready = ready, .why = why, .play_as = play_as, .play_poll = play_poll, .play_cancel = play_cancel,
                            .report = report, .stopped = stopped, .auds = auds, .subs = subs, .beside = &S2 };
 
 /* The server a card file came from: its own play and the one beside it. */
@@ -121,7 +125,9 @@ static bool over(int *rc)
 }
 static void stop(void) { g_on = false; note("end%s;", "", 0); }
 static void say(const char *m) { snprintf(g_said, sizeof g_said, "%s", m); }
-static const vpb_ops OPS = { g_status, start, over, stop, say };
+static bool g_auto;
+static bool autonext(void) { return g_auto; }
+static const vpb_ops OPS = { g_status, start, over, stop, say, autonext };
 
 static char g_al[VPL_LANG], g_sl[VPL_LANG];
 static int g_kept;
@@ -295,6 +301,61 @@ static void beside(void)
 	OK(was("ask file 0;player file 0;at file 30000;also there 30000;stopped file 31000;also stopped there 31000;"), "both told");
 }
 
+/* The episode after it, which the player offers and the launcher asks for. */
+static void after(void)
+{
+	static const char END[] = "state=ended\nat_ms=100000\nlen_ms=100000\nnext=1\n";
+	vid_item it = item("e1", VK_EPISODE);
+
+#define E1() do { fresh(true); vpb_play(&OPS, &S, false, &LANGS, &it, 0, NULL, g_now); tick(); } while (0)
+	g_auto = true;
+	g_next = 1;
+	E1();
+	OK(vpb_is() == VPB_ON && vpb_next() && !strcmp(vpb_next()->id, "e2") && was("next? e1;ask e1 0;player e1 0;"), "known before it starts");
+	status("state=ended\nat_ms=100000\nlen_ms=100000\n");     /* offered */
+	tick();
+	OK(vpb_is() == VPB_ON && was(""), "nothing asked for while it is offered");
+	ends(END, 0);
+	OK(vpb_is() == VPB_ASKED && was("done e1 100000;next? e2;ask e2 0;") && !strcmp(vpb_on()->it.id, "e2"), "reported, then the next");
+	tick();
+	OK(was("player e2 0;") && !g_paused, "it plays");
+	E1();
+	ends("state=ended\nat_ms=100000\nlen_ms=100000\n", 0);
+	OK(vpb_is() == VPB_OFF && !strcmp(g_log, "next? e1;ask e1 0;player e1 0;done e1 100000;"), "cancelled: %s", g_log);
+	E1();
+	g_auto = false;                      /* turned off during it */
+	ends(END, 0);
+	OK(vpb_is() == VPB_OFF, "not wanted any more");
+	E1();
+	OK(!vpb_next() && was("ask e1 0;player e1 0;"), "off: not looked for");
+	g_auto = true;
+	g_next = 0;                          /* no answer to it */
+	E1();
+	OK(vpb_is() == VPB_ASKED, "waits a moment for it");
+	for (int i = 0; i < 6; i++) tick();
+	OK(vpb_is() == VPB_ON && !vpb_next(), "then goes without");
+	g_next = -1;
+	E1();
+	OK(vpb_is() == VPB_ON && !vpb_next(), "the last one");
+	g_next = 1;
+	E1();
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\n", 1);
+	g_log[0] = '\0';
+	tick();
+	OK(vpb_next() && was("player e1 45000;"), "a new conversion of it: still known");
+	fresh(true);
+	g_ready = 0;
+	vpb_play(&OPS, &S, false, &LANGS, &it, 0, NULL, g_now);
+	tick();
+	vpb_hold();                          /* slept, or Muse began */
+	g_ready = 1;
+	tick();
+	OK(vpb_is() == VPB_ON && g_paused, "held while it was asked for: paused");
+	g_auto = false;
+	fresh(true);
+#undef E1
+}
+
 /* What was on beside goes on full screen, and settings changed meanwhile stay. */
 static void beside_over(void)
 {
@@ -387,6 +448,7 @@ int main(void)
 	if (fd < 0) { printf("vidplay-check: could not start\n"); return 1; }
 	close(fd);
 	beside();
+	after();
 	beside_over();
 	screen();
 	unlink(g_status);

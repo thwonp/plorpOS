@@ -33,7 +33,7 @@ static void session(void)
 	vr_session v = { .title = "A=B\nurl=http://evil", .subtitle = NULL, .has_next = true, .sink = "",
 	                 .ca = "/c.pem", .alang = "en", .slang = "off", .status = "/tmp/st", .turn = 2, .abswap = true,
 	                 .auds = (vid_track[]){ { .id = "2", .label = "English (AAC)", .lang = "eng" }, { .id = "3", .label = "Track\n2", .on = true } },
-	                 .naud = 2, .paused = true, .notice = "a b", .second = true };
+	                 .naud = 2, .paused = true, .notice = "a b", .second = true, .next = "S1 E2 - B" };
 	static vp_session s;
 	static char big[6000];
 
@@ -49,7 +49,7 @@ static void session(void)
 	   !strcmp(s.slang, "off") && !strcmp(s.status, "/tmp/st") && s.turn == VP_RIGHT && s.abswap, "the rest");
 
 	OK(s.natrack == 2 && !s.nstrack && !s.atrack[0].on && !strcmp(s.atrack[0].lang, "eng") && !strcmp(s.atrack[0].name, "English (AAC)") &&
-	   s.atrack[1].on && !s.atrack[1].lang[0] && !strcmp(s.atrack[1].name, "Track 2") && s.paused && !strcmp(s.notice, "a b") && s.second, "the tracks");
+	   s.atrack[1].on && !s.atrack[1].lang[0] && !strcmp(s.atrack[1].name, "Track 2") && s.paused && !strcmp(s.notice, "a b") && s.second && !strcmp(s.next, "S1 E2 - B"), "the tracks");
 
 	put("title=x\nstart_ms=-5\n");
 	OK(!vp_session_read(path, &s) && s.start_ms == 0, "no url, but taken");

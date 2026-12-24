@@ -18,6 +18,9 @@
  *   paused=0|1          to be shown paused
  *   notice=             a few words to show over the first picture
  *   has_next=0|1        the menu offers Next Episode
+ *   next=               with second: the episode after, "S2 E6 - Name". At the end it
+ *                       is offered for 10 s (state ended); untouched it is left
+ *                       with next=1, touched or stopped, frozen or silenced without
  *   sub=  sub_on=0|1    a subtitle file to load beside it, and to show at once
  *   sink=               ALSA device, "" the default
  *   ca=                 certificate bundle
@@ -34,7 +37,7 @@
  *   state=loading|playing|paused|ended|failed
  *   at_ms=  len_ms=
  *   why=                failed: one short sentence, no address in it
- *   next=0|1            left through Next Episode
+ *   next=0|1            left through Next Episode, or for the one offered
  *   alang=  slang=  turn=   as last chosen, to be kept
  *   aud=  sub=          the atrack and strack chosen, from 1; 0 as it was
  *   swap=0|1            left for those: the launcher plays on with them, from at_ms

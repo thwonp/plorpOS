@@ -30,6 +30,7 @@ typedef struct {
 	char notice[80];
 	vp_track atrack[VP_ATRACKS], strack[VP_STRACKS];
 	int natrack, nstrack;
+	char next[256];              /* second: offered at the end */
 	bool second;                 /* on the RG DS's secondary, by touch */
 } vp_session;
 

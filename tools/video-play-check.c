@@ -30,6 +30,7 @@ typedef struct {
 	atomic_llong ahead;                /* the clock's, past the real one: ms */
 	atomic_bool serve, seeks;          /* a load, a seek is answered */
 	atomic_bool drop;                  /* the stream breaks, once */
+	atomic_bool eof;                   /* or ends, once */
 	atomic_bool dry;                   /* nothing comes: buffering */
 	atomic_int pos;                    /* the place, s */
 	atomic_int key;                    /* pressed next, + 1 */
@@ -80,11 +81,12 @@ mpv_event *mpv_wait_event(mpv_handle *h, double s)
 	clock_gettime(CLOCK_REALTIME, &t);
 	t.tv_nsec += (long)(s * 1e9);
 	if (t.tv_nsec >= 1000000000) { t.tv_sec++; t.tv_nsec -= 1000000000; }
-	while (F.in == F.out && !F.woken && !atomic_load(&W->drop))
+	while (F.in == F.out && !F.woken && !atomic_load(&W->drop) && !atomic_load(&W->eof))
 		if (pthread_cond_timedwait(&F.cv, &F.mu, &t) == ETIMEDOUT) break;
 	F.woken = false;
 	e = (mpv_event){ .data = &end };
-	if (atomic_exchange(&W->drop, false)) e.event_id = MPV_EVENT_END_FILE;
+	end.reason = atomic_load(&W->eof) ? MPV_END_FILE_REASON_EOF : MPV_END_FILE_REASON_ERROR;
+	if (atomic_exchange(&W->eof, false) || atomic_exchange(&W->drop, false)) e.event_id = MPV_EVENT_END_FILE;
 	else if (F.in != F.out) e.event_id = F.q[F.out++ % 64];
 	pthread_mutex_unlock(&F.mu);
 	return &e;
@@ -604,6 +606,43 @@ static void second(void)
 	end(&p);
 }
 
+/* Played to its end there, with an episode after it (plorpos-b94k.49). */
+static void offer(void)
+{
+	static const char *const how[] = { "a tap", "a swipe down", "Muse", "a sleep", "a stop", "time" };
+	play p;
+	FILE *f;
+
+	for (int k = 0; k < 6; k++) {
+		g_more = "second=1\nnext=S1 E2 - B\n";
+		begin(&p, 0, 7190000, false, true);
+		OK(until(&p, VPL_PLAYING), "plays");
+		atomic_store(&p.w->eof, true);
+		OK(until(&p, VPL_ENDED) && !over(&p) && !p.s.next && p.s.at_ms == 7200000, "offers it: %d at %ld", p.s.state, p.s.at_ms);
+		swipe(&p, 200, 500, 700, 500);
+		atomic_fetch_add(&p.w->ahead, 8000);
+		usleep(200000);
+		OK(!over(&p) && is(&p, VPL_ENDED), "for a while");
+		switch (k) {
+		case 0: swipe(&p, 500, 500, 500, 500); break;
+		case 1: swipe(&p, 500, 300, 500, 800); break;
+		case 2: if ((f = fopen(p.sound, "w"))) { fputs("-\t\n", f); fclose(f); } break;
+		case 3: freeze(&p); thaw(&p, 60000); break;
+		case 4: kill(p.pid, SIGTERM); break;
+		case 5: atomic_fetch_add(&p.w->ahead, 3000); break;
+		}
+		OK(until_over(&p) && p.s.state == VPL_ENDED && p.s.next == (k == 5) && WIFEXITED(p.rc) && !WEXITSTATUS(p.rc), "%s: next %d", how[k], p.s.next);
+		end(&p);
+	}
+	g_more = "second=1\n";
+	begin(&p, 0, 7190000, false, true);
+	OK(until(&p, VPL_PLAYING), "plays");
+	atomic_store(&p.w->eof, true);
+	OK(until_over(&p) && p.s.state == VPL_ENDED && !p.s.next, "none after it: over at once");
+	end(&p);
+	g_more = "";
+}
+
 /* The number that failed; *n more were run. */
 int play_check(int *n)
 {
@@ -622,6 +661,7 @@ int play_check(int *n)
 	place();
 	tracks_chosen();
 	second();
+	offer();
 	orphan(false);
 	orphan(true);
 	snprintf(cmd, sizeof cmd, "rm -rf %s", where);

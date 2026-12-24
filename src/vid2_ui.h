@@ -28,7 +28,7 @@ static void vid2_sound(void)
 	aout_state s;
 	const char *out;
 
-	if (muse && !muse_was) g_vid2_yields = true;
+	if (muse && !muse_was) { g_vid2_yields = true; vpb_hold(); }
 	if (vid && !vid_was) {
 		g_vid2_yields = false;
 		if (muse) musec_pause();
@@ -45,14 +45,20 @@ static bool vid2_player(vid_on *o)
 {
 	char elf[CFG_STR * 2];
 	char *argv[] = { elf, (char *)VID2_SESSION, NULL };
+	const vid_item *next = vpb_next();
+	char after[300];
 	vid_ses ses;
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
 	vid_ses_make(&ses, o, VID2_STATUS);
 	ses.s.second = true;
+	if (next) vm_episode(next, after, sizeof after);
+	ses.s.next = next ? after : NULL;
 	unlink(VID2_STATUS);
-	if (musec_playing()) musec_pause();
-	g_vid2_yields = false;
+	if (!o->paused) {                /* paused: Muse may have begun since it was asked for */
+		if (musec_playing()) musec_pause();
+		g_vid2_yields = false;
+	}
 	plat_child_audio_reset();
 	return vr_write(VID2_SESSION, &o->p, &ses.s) && plat_beside_start(argv, child_env, P_ROOT);
 }
@@ -65,6 +71,7 @@ static bool vid2_player_over(int *rc)
 
 static void vid2_player_stop(void) { plat_beside_stop(true); }
 static void vid2_say(const char *msg) { muse_toast(msg); }
+static bool vid2_autonext(void) { return V.autonext; }
 
 static const vid_on *vid2_on(void) { return vpb_on(); }
 
@@ -98,7 +105,7 @@ static void vid2_tick(void)
 	const vid_on *o;
 
 	/* Muse's dark ticks too: nothing starts there. */
-	if (plat_beside_slept()) { vpb_slept(); return; }
+	if (plat_beside_slept()) { vpb_hold(); return; }
 	vid2_sound();
 	/* What a server missed, in a game too, which ticks no source. */
 	if (g_vid2_ran && plat_now_ms() - sources >= 1000) { sources = plat_now_ms(); vid_tick_all(); }
@@ -115,7 +122,7 @@ static void vid2_tick(void)
 static void vid2_play(app *a, const vid_item *it)
 {
 	char elf[CFG_STR * 2];
-	static const vpb_ops OPS = { VID2_STATUS, vid2_player, vid2_player_over, vid2_player_stop, vid2_say };
+	static const vpb_ops OPS = { VID2_STATUS, vid2_player, vid2_player_over, vid2_player_stop, vid2_say, vid2_autonext };
 
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
 	if (access(elf, X_OK) != 0) { vid_say(a, NO_PLAYER); return; }

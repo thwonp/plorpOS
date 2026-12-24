@@ -53,6 +53,7 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 	put(f, "status", s->status);
 	fprintf(f, "paused=%d\nsecond=%d\n", s->paused, s->second);
 	put(f, "notice", s->notice);
+	put(f, "next", s->next);
 	put_tracks(f, "atrack", s->auds, s->naud);
 	put_tracks(f, "strack", s->subs, s->nsub);
 	ok = !ferror(f);

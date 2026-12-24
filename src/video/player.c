@@ -46,6 +46,7 @@
 #define OSD_MS      3000
 #define TOAST_MS    2000
 #define REST_MS     1500       /* X and Y: no other press for this long takes the track */
+#define OFFER_MS    10000      /* the next episode, as the launcher's own Up Next */
 #define GIVE_UP_MS  30000      /* to load, or to come back after a drop */
 #define STALE_MS    20000      /* asleep this long: the server's connection is not trusted */
 #define QUIET_SEEK_MS 5000     /* a conversion that sends nothing: see quiet() */
@@ -138,6 +139,7 @@ static struct {
 	long long t_take;              /* X or Y chose one: taken then */
 	bool swap;                     /* left for another conversion, with those */
 	bool next;
+	long long t_offer;             /* it has ended, and offers the next episode since then; 0 not */
 	bool over;                     /* the last status is written */
 	char what[64];                 /* "h264 1280x720", and frames dropped, for the log */
 	int64_t drops[2];
@@ -593,9 +595,14 @@ static void press(in_button b, int n)
 	}
 }
 
+/* The next episode offered: wanted, or not after all. */
+static void offered(bool yes) { c.next = yes; finish(VP_ENDED, VP_E_NONE); }
+
 /* On the second screen, where there is no menu and nothing else to press. */
 static void touched(vp_touch t)
 {
+	if (c.t_offer && (t == VP_T_TAP || t == VP_T_LEAVE)) { offered(false); return; }
+	if (c.t_offer && (t == VP_T_LEFT || t == VP_T_RIGHT)) return;
 	switch (t) {
 	case VP_T_TAP:   set_pause(!c.paused); break;
 	case VP_T_LEFT:  seek_by(-vp_seek_step(0)); break;
@@ -636,6 +643,7 @@ static void sound_tick(void)
 		snd.t_try = 0;
 		/* Muse took the sound, or the headset went: paused either way, and
 		 * it stays so, as Muse does. */
+		if (k.none && c.t_offer) { offered(false); return; }
 		if (k.none && !c.paused) { set_pause(true); c.menu_paused = false; }
 		else if (was_named && !k.named && !k.none) {
 			if (!c.paused || (c.menu && c.menu_paused)) { set_pause(true); c.menu_paused = false; }
@@ -686,7 +694,12 @@ static void on_end(const mpv_event_end_file *f)
 
 	if (f->reason == MPV_END_FILE_REASON_EOF && c.played) {
 		if (remote && vp_cut_short(c.at, c.len)) lost();
-		else finish(VP_ENDED, VP_E_NONE);
+		else if (ses.second && ses.next[0] && !vp_cut_short(c.at, c.len)) {
+			if (c.len > 0) c.at = c.len;
+			c.want = -1;
+			c.seeking = false;
+			c.t_offer = ms_now();
+		} else finish(VP_ENDED, VP_E_NONE);
 	} else if (f->reason == MPV_END_FILE_REASON_ERROR || f->reason == MPV_END_FILE_REASON_EOF) {
 		if (remote && c.played) lost();
 		else finish(VP_FAILED, !remote || c.err == VP_E_NONE ||
@@ -729,7 +742,8 @@ static void on_thaw(long asleep)
 {
 	/* Slept, or a screen of the launcher's was up: paused at the place, with
 	 * the bar to say so. Drawn a few times, as that screen may have drawn
-	 * over every buffer. */
+	 * over every buffer. Nothing plays by itself after it. */
+	if (c.t_offer) { offered(false); return; }
 	if (vp_remote(ses.url) && asleep > STALE_MS) c.stale = true;
 	/* Time asleep is not time waited. */
 	slept(&c.t_load, asleep);
@@ -848,6 +862,19 @@ static void draw(void)
 			                             turns[atomic_load(&turn)]);
 		}
 	}
+	if (c.t_offer) {
+		long long left = c.t_offer + OFFER_MS - ms_now();
+
+		o.bar = false;
+		o.busy = NULL;
+		o.title = "Up Next";
+		o.toast = "Tap: Cancel";
+		o.menu_n = 2;
+		o.menu_sel = -1;
+		o.menu[0].label = ses.next;
+		o.menu[1].label = "Plays in";
+		snprintf(o.menu[1].value, sizeof o.menu[1].value, "%d s", left > 0 ? (int)((left + 999) / 1000) : 0);
+	}
 	/* Subtitles stand clear of the bar while it is up, and on an upright panel
 	 * right under the picture: those that are text, as the others have their
 	 * place in it. */
@@ -893,7 +920,7 @@ static void say(void)
 {
 	static vp_status last = { .state = -1 };
 	static long long next;
-	vp_status s = { c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
+	vp_status s = { c.t_offer ? VP_ENDED : c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
 	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "", false, atomic_load(&turn), 0,
 	                served_new(false), served_new(true), false, c.touches, c.edges, c.edge };
 
@@ -948,7 +975,7 @@ static void *control(void *arg)
 		case MPV_EVENT_SHUTDOWN: got_term = 1; break;
 		default: break;
 		}
-		if (got_term) finish(c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE);
+		if (got_term) finish(c.t_offer ? VP_ENDED : c.paused ? VP_PAUSED : VP_PLAYING, VP_E_NONE);
 		/* This thread can be the first to run after a freeze. The window's has
 		 * queued the thaw once its clock moves again; till then no wait is
 		 * judged, or the time asleep would count as waited. */
@@ -965,7 +992,8 @@ static void *control(void *arg)
 		}
 		if (c.over) break;
 		if (awake && c.t_take && now >= c.t_take) { swap_now(); break; }
-		if (awake && now >= next) { next = now + 100; watch(now); }
+		if (awake && c.t_offer && now - c.t_offer >= OFFER_MS) { offered(true); break; }
+		if (awake && !c.t_offer && now >= next) { next = now + 100; watch(now); }
 		if (c.over) break;
 		sound_tick();
 		draw();
