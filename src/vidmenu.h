@@ -16,6 +16,9 @@ void vm_episode(const vid_item *it, char *out, size_t n);
 /* "2 h 16 min", "24 min", "45 s". */
 void vm_time(long ms, char *out, size_t n);
 
+/* The words are for a finger, not the buttons: the lists on the RG DS's second
+ * screen, where a tap on an empty list's message does what it says. */
+extern bool vm_touch;
 /* The empty list: a line a phrase (text_wrap). */
 typedef enum { VSRC_LOCAL, VSRC_PLEX, VSRC_JELLYFIN, VSRC_COUNT } vm_src;
 const char *vm_src_name(vm_src s);

@@ -30040,7 +30040,7 @@ static void vid_on_secondary(app *a, void (*tick)(void))
 
 	if (!sec_begin(a, tick, &ss)) return;
 	fprintf(stderr, "video: lists on the secondary%s\n", tick ? " beside a game" : "");
-	g_vid_sec = true;
+	g_vid_sec = vm_touch = true;
 	g_vid_sec_over = false;
 	g_shelf_under = vid_draw;
 	g_shelf_under_ctx = NULL;
@@ -30048,7 +30048,7 @@ static void vid_on_secondary(app *a, void (*tick)(void))
 	g_shelf_under = was_under;
 	g_shelf_under_ctx = was_ctx;
 	vid_textures_forget();
-	g_vid_sec = false;
+	g_vid_sec = vm_touch = false;
 	sec_end(a, tick, &ss);
 	/* A port's Details are drawn once, on the shelf: over the lists now. */
 	if (tick && tick != on_game_tick && !g_dual_muse) details_tick(a);

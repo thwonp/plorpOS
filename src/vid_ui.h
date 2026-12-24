@@ -451,6 +451,8 @@ static void vid_describe(app *a, gl_list *L)
 	}
 }
 
+#define VID_HIT_EMPTY 900                 /* the empty list's message; under GL_HIT_TAB */
+
 /* Video's list: its own frame, and what its menus and panels stand over. */
 static void vid_draw(app *a, void *ctx)
 {
@@ -471,6 +473,8 @@ static void vid_draw(app *a, void *ctx)
 		ui_glow(a->r, &r, VIDEO_ACCENT, 100, 2.3f);
 	}
 	gl_draw(a, &L);
+	if (vm_touch && V.n == 0 && L.empty && L.empty[0])
+		ui_hit_id(&(SDL_Rect){ 0, TORTOS_SCREEN_H / 8, TORTOS_SCREEN_W, TORTOS_SCREEN_H / 2 }, VID_HIT_EMPTY);
 }
 
 /* ---- menus --------------------------------------------------------------- */
@@ -1275,6 +1279,11 @@ static void vid_screen(app *a)
 		if (in_repeat(in, IN_R2)) t = (V.tab + 1) % vid_tabs();
 		if (t >= 0) { V.moved = true; vid_tab_set(t); continue; }
 		if (in->pressed[IN_MENU]) { vid_menu(a); ui_redraw_now(); continue; }
+		if (hit == VID_HIT_EMPTY && n == 0) {        /* as its message says */
+			if (V.src != VSRC_LOCAL && !vid_cur()->ready()) in->pressed[IN_ACCEPT] = true;
+			else if (V.favs && V.st == VS_DONE && !vid_cur()->why()[0]) { vid_fav_hold(); continue; }
+			else in->pressed[IN_X] = true;
+		}
 
 		if (n > 0) {
 			int page;
