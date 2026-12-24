@@ -74,9 +74,11 @@ the 640x480 screen looks like the RG35XX H's.
 ### Ports
 
 The **Ports** shelf (just before Muse+) opens with **PortMaster**. Run it on
-Wi-Fi; ports install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/` folder,
-so you can also copy them on. Support is unofficial: report problems to plorpOS,
-not the PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
+Wi-Fi; ports install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/`
+folder, so you can also copy them on. A copied port that needs a runtime
+downloads it at its first start: do that on Wi-Fi (the screen stays black
+meanwhile). Support is unofficial: report problems to plorpOS, not the
+PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 
 - 32-bit ports are slow (software graphics). box86 ports (Braid, Shovel Knight)
   don't work.
@@ -105,7 +107,7 @@ not the PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
-| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 ### Copy them to the card
 

@@ -90,7 +90,9 @@ Both screens are touchscreens. The one plorpOS is on does what the buttons do:
 | Touch | Does |
 |---|---|
 | tap | selects; A on the selected item |
-| swipe | d-pad (longer goes further, a flick coasts) |
+| drag a menu or list | scrolls it, a flick coasts |
+| swipe sideways on a menu row | changes its value, one step |
+| swipe elsewhere | d-pad (longer goes further, a flick coasts) |
 | swipe in from the left or right edge | B |
 | swipe down from the top edge | Muse+ (or what Select Shortcut says) |
 | swipe up from the bottom edge | Recent games (or what Menu Hold says) |
@@ -157,7 +159,7 @@ report problems to plorpOS, not the PortMaster team. How ports run:
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
-| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 Leave `plorpOS/` as it is.
 

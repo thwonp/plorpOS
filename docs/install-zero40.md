@@ -51,7 +51,9 @@ The 480x800 screen is portrait, and so is plorpOS:
 | Touch | Does |
 |---|---|
 | tap | selects what is under it; tap again for A |
-| swipe | moves along the shelf or list |
+| drag a menu or list | scrolls it, a flick coasts |
+| swipe sideways on a menu row | changes its value, one step |
+| swipe elsewhere | moves along the shelf |
 | swipe in from the left or right edge | B |
 | swipe down from the top edge | Muse+ (or what **Select Shortcut (Top Swipe)** says), in a game too |
 | swipe up from the bottom edge | game switcher (or what **Menu Hold (Bottom Swipe)** says), in a game too |
@@ -97,9 +99,10 @@ In a DS game, touches go to the lower screen.
 
 The **Ports** shelf (just before Muse+) opens with **PortMaster**. Run it on
 Wi-Fi; ports install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/`
-folder, so you can also copy them on. Support is unofficial: report problems to
-plorpOS, not the PortMaster team. How ports run:
-[how-it-works](how-it-works.md#ports).
+folder, so you can also copy them on. A copied port that needs a runtime
+downloads it at its first start: do that on Wi-Fi (the screen stays black
+meanwhile). Support is unofficial: report problems to plorpOS, not the
+PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 
 - Most ports fit the width, black above and below. A few stretch (6 Feet Under,
   Ren'Py games) or draw past the edge (Cave Story).
@@ -124,6 +127,8 @@ Pairing and use: [guide](guide.md#bluetooth).
 - Native PICO-8 needs your own `pico8_64` and `pico8.dat` in `Bios/`. Without
   them, PICO-8 carts play on fake08.
 - Plex downloads each track before playing it.
+- The battery percentage can read far too low until the battery has been
+  charged to full once.
 - No rewind on the DS, the Saturn, the Nintendo 64, the Dreamcast or the PSP.
 - The Nintendo 64 builds its graphics programs the first time a game needs
   them: the very first N64 game shows a black screen for about 5 seconds, and
@@ -141,7 +146,7 @@ Pairing and use: [guide](guide.md#bluetooth).
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
-| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)) |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 ### Copy them to the card
 
