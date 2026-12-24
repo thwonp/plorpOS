@@ -165,6 +165,35 @@ LOG=$LOGS_PATH/tortos.log
 	[ -f "$LOG.prev" ] && mv -f "$LOG.prev" "$LOG.1"
 ) &
 
+# Charging (plorpos-d98.11): whenever the USB port leaves device mode - a DAC
+# plugged in or out, or the USB Debugging write above - the kernel drops the
+# AXP2202's input limit to its 100 mA floor and leaves it there until the
+# charger is plugged in again: less than the board draws, so it drains while it
+# says Charging. (oakMOSS's patch 137 is the cure in the kernel; this one works
+# on any image.) On power and still at the floor 5 s on, it gets the 2500 mA the
+# driver itself gives a charger. A computer that has claimed the port reads
+# 500 mA and is left alone, as is every other value; a weak supply is protected
+# by the chip, which draws less when its input sags to 4 V. The path is the
+# check for the chip and its address. sysfs counts the register's top bit in
+# (0x80 reads 6500); a kernel with the patch reads 100.
+AXP_USB=/sys/bus/i2c/devices/6-0034/axp2202-usb-power-supply.0
+if [ "$(hexdump -v -e '4/1 "%02x"' $AXP_USB/of_node/pmu_usbad_cur 2> /dev/null)" = 000009c4 ]; then
+	(
+		at_floor() {
+			local on= limit=
+			read on < $AXP_USB/power_supply/axp2202-usb/online
+			read limit < $AXP_USB/power_supply/axp2202-usb/input_current_limit
+			[ "$on" = 1 ] && { [ "$limit" = 6500 ] || [ "$limit" = 100 ]; } &&
+				[ "$(i2cget -f -y 6 0x34 0x17)" = 0x80 ]
+		}
+		while sleep 30; do
+			at_floor 2> /dev/null && sleep 5 && at_floor 2> /dev/null || continue
+			i2cset -f -y 6 0x34 0x17 0xb0 || { echo "charging: the input limit cannot be set"; exit; }
+			echo "charging: input limit was stuck at 100 mA, set to 2500"
+		done
+	) >> "$LOG" 2>&1 &
+fi
+
 [ -x "$TORTOS_DIR/ssh.sh" ] && [ "$SSH" = "1" ] && sh "$TORTOS_DIR/ssh.sh" start &
 
 # PowerVR GE8300 (plorpos-0spp.12.1.1): the driver re-compiles busy shaders on

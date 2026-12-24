@@ -577,9 +577,8 @@ Any USB audio device the kernel knows: dongle DAC, USB headset, desktop DAC.
 - Unplugged, sound falls back to the jack or speaker; Muse+ pauses first.
 - Which port: your install guide (Brick: the top port; Zero 28 / Zero 40: the
   OTG port with USB Debugging off).
-- **Known issue, Zero 40:** a DAC plugged in or out with a charger connected
-  can slow charging to a trickle. Re-plug the charger. Fixed on the Zero 28
-  image; the Zero 40 fix comes with a new image.
+- Zero 40, Zero 28: a DAC plugged in or out with a charger connected can slow
+  charging for up to 40 s. It then recovers by itself.
 
 ### Bluetooth
 

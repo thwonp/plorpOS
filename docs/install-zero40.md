@@ -89,9 +89,8 @@ In a DS game, touches go to the lower screen.
   is gone.
 - After sleep the DAC takes about 5 s to come back; sound before then plays on
   the speaker.
-- **Known issue:** plugging a DAC in or out with a charger connected can slow
-  charging to a trickle, or drain the battery on the charger. Re-plug the
-  charger ([guide](guide.md#usb-dac)).
+- Plugging a DAC in or out with a charger connected can slow charging for up to
+  40 s. It then recovers by itself.
 
 ### Ports
 
