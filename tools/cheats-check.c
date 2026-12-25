@@ -175,6 +175,24 @@ int main(void)
 	form("ppsspp", "PSP", "_L 0x20123456 0x0000270F _L 0x10000000 0x00000001",
 	     "_L 0x20123456 0x0000270F _L 0x10000000 0x00000001");
 	form("ppsspp", "PSP", "_L 0x20123456", "-");
+	form("fake08", "PICO8", "lives=9", "lives=9");
+	form("fake08", "PICO8", "if (p) p.hp+=1 name=\"x\" -- 2; 3", "if (p) p.hp+=1 name=\"x\" -- 2; 3");
+	form("fake08", "PICO8", "if (btn(❎)) t[1]=#u", "if (btn(❎)) t[1]=#u");
+	form("fake08", "PICO8", " ", "-");
+	{
+		char text[1100] = "cheat0_code = \"";
+		size_t n = strlen(text);
+
+		memset(text + n, 'x', 1001);
+		strcpy(text + n + 1001, "\"\n");
+		load(&l, text, "fake08", "PICO8");
+		ck(!l.n && l.skipped == 1, "fake08: a line of 1001 letters is not offered");
+		cheats_free(&l);
+		strcpy(text + n + 1000, "\"\n");
+		load(&l, text, "fake08", "PICO8");
+		ck(l.n == 1 && strlen(l.e[0].codes) == 1000, "fake08: one of 1000 is");
+		cheats_free(&l);
+	}
 	form("dsperate", "NDS", "0202F2E0 00000063", "-");
 	form("fbneo", "ARCADE", "SXIOPO", "-");
 	ck(cheats_kind("dsperate", "NDS", &max) == CHT_NONE && cheats_kind("flycastrophe", "DC", &max) == CHT_NONE &&
@@ -227,6 +245,8 @@ int main(void)
 		ck(cheats_find(dir, "NES", "Game (USA).zip", got, sizeof got) && !strcmp(got, d), "the game's name without its extension");
 		ck(cheats_find(dir, "NES", "Game (USA)/Game (USA).m3u", got, sizeof got) && !strcmp(got, d), "a game in its own folder too");
 		ck(!cheats_find(dir, "NES", "Game.zip", got, sizeof got), "another game's is not it");
+		ck(cheats_find(dir, "NES", "Game (USA).p8.png", got, sizeof got) && !strcmp(got, d), "a PICO-8 cart's extension is .p8.png");
+		ck(!cheats_find(dir, "NES", "Game (USA).v2.zip", got, sizeof got), "no other is taken off twice");
 		snprintf(d, sizeof d, "%s/NES/Game (USA).zip.cht", dir);
 		put(d, "", 0);
 		ck(cheats_find(dir, "NES", "Game (USA).zip", got, sizeof got) && !strcmp(got, d), "or with it, which comes first");

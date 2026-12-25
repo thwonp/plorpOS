@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -17,12 +18,13 @@
 #define INDEX_MAX 100000
 #define DESC_MAX  160
 #define ANY_MAX   4096                  /* Diatom's own bound */
+#define LUA_MAX   1000                  /* one line typed by hand; the core compiles it */
 
 /* ---------- which core reads what ------------------------------------------ */
 
 /* Read from each core's retro_cheat_set at the version shipped. A core that is
  * not here has an empty one: DSperate, PokeDaisy DS, FBNeo, Flycast, both Neo
- * Geo Pocket cores, fake-08. Snes9x's table has 150 places and no check. */
+ * Geo Pocket cores. Snes9x's table has 150 places and no check. */
 static const struct { const char *core; cheat_kind kind; int max; } CORES[] = {
 	{ "fceumm",             CHT_NES,     ANY_MAX },
 	{ "snes9x2010",         CHT_SNES,    150 },
@@ -38,6 +40,7 @@ static const struct { const char *core; cheat_kind kind; int max; } CORES[] = {
 	{ "arq_n64",            CHT_N64,     ANY_MAX },
 	{ "yabanjin",           CHT_SATURN,  ANY_MAX },
 	{ "ppsspp",             CHT_PSP,     ANY_MAX },
+	{ "fake08",             CHT_LUA,     ANY_MAX },
 };
 
 cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes)
@@ -220,7 +223,14 @@ static char *convert(cheat_kind k, const char *code, int *lines)
 {
 	text t = { 0 };
 
-	if (k == CHT_PSP) convert_psp(code, &t);
+	if (k == CHT_LUA) {
+		/* As it is: only Lua can tell what is wrong with it, and the core
+		 * turns such a cheat off. */
+		size_t n = strlen(code);
+
+		if (n > LUA_MAX) return NULL;
+		if (code[strspn(code, " \t")]) { put(&t, code, n); t.lines = 1; }
+	} else if (k == CHT_PSP) convert_psp(code, &t);
 	else if (k == CHT_GBA || k == CHT_GBA_CB || k == CHT_PS || k == CHT_N64 || k == CHT_SATURN)
 		convert_pairs(k, code, &t);
 	else convert_singles(k, code, &t);
@@ -242,6 +252,10 @@ bool cheats_find(const char *dir, const char *folder, const char *game, char *ou
 	if (dot && dot != base) {
 		snprintf(out, n, "%s/%s/%.*s.cht", dir, folder, (int)(dot - base), base);
 		if (access(out, R_OK) == 0) return true;
+		if (dot - base > 3 && !strncasecmp(dot - 3, ".p8", 3)) {
+			snprintf(out, n, "%s/%s/%.*s.cht", dir, folder, (int)(dot - 3 - base), base);
+			if (access(out, R_OK) == 0) return true;
+		}
 	}
 	if (n) out[0] = '\0';
 	return false;

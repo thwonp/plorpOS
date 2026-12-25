@@ -33,6 +33,7 @@ typedef enum {
 	CHT_N64,       /* GameShark 8+4 */
 	CHT_SATURN,    /* Action Replay 8+4 */
 	CHT_PSP,       /* CWCheat, _L 0x... 0x... */
+	CHT_LUA,       /* PICO-8: a line of Lua, run in the cart (plorpos-4k08.3) */
 } cheat_kind;
 
 typedef struct {
@@ -57,7 +58,7 @@ typedef struct {
 cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes);
 
 /* The game's file, <dir>/<folder>/<game>.cht with the game's extension kept or
- * not. False: there is none. */
+ * not (a PICO-8 cart's is .p8.png). False: there is none. */
 bool cheats_find(const char *dir, const char *folder, const char *game, char *out, size_t n);
 
 /* False: the file cannot be read; the list is empty then. A broken file gives

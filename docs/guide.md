@@ -425,9 +425,10 @@ RetroArch `.cht` files, one a game:
 | Genesis, Sega CD, 32X | Game Genie, Action Replay |
 | Master System, Game Gear | Game Genie only |
 | TurboGrafx-16, PlayStation, Nintendo 64, Saturn, PSP | the collection's |
+| PICO-8 (fake-08) | a line of Lua, written by you: [below](#pico-8-cheats) |
 
-Not on Arcade, Neo Geo, Neo Geo Pocket, Nintendo DS, Dreamcast, PICO-8 or
-ports. The RG Nano has its own Cheats menu.
+Not on Arcade, Neo Geo, Neo Geo Pocket, Nintendo DS, Dreamcast, native PICO-8
+or ports. The RG Nano has its own Cheats menu.
 
 - A cheat the system cannot use is left out; the list says how many. Codes with
   `??` need a value: put one in the file.
@@ -435,6 +436,26 @@ ports. The RG Nano has its own Cheats menu.
   Turn it off, then Reset, if a game misbehaves.
 - Achievements still count: plorpOS earns them in softcore, where
   RetroAchievements allows cheats.
+
+#### PICO-8 cheats
+
+There is no collection for PICO-8: a cheat is a line of the cart's own language,
+Lua, that runs before each frame of the game. Find the name of what you want to
+change in the cart's code (**Code** under the cart on lexaloffle.com, or the
+`.p8` file in a text editor). For `Roms/Pico-8/My Cart.p8.png`, write
+`Cheats/Pico-8/My Cart.cht`:
+
+```
+cheat0_desc = "9 lives"
+cheat0_code = "lives=9"
+cheat1_desc = "Full health"
+cheat1_code = "if (player) player.hp=5"
+```
+
+- A name the code declares with `local` cannot be reached.
+- `if (player)`: for something the game makes later. A cheat with an error turns
+  itself off until you turn a cheat on or off, load a state or Reset.
+- One line, 1000 characters at most.
 
 ### Hotkeys
 
