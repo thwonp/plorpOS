@@ -39,12 +39,14 @@ static const char *const FCEUMM[] = {
 
 /* Each core's color correction option as the shipped cores declare it: the
  * key, then every value (2.0.3, read from the .so files' option tables). */
-static const struct { const char *core, *key, *vals[5]; } CC[] = {
-	{ "gambatte",      "gambatte_gbc_color_correction", { "GBC only", "always", "disabled" } },
-	{ "gpsp",          "gpsp_color_correction",         { "enabled", "disabled" } },
-	{ "armgba",        "arq_gba_color_correction",      { "disabled", "enabled" } },
-	{ "pokedaisy_gba", "arq_gba_color_correction",      { "disabled", "enabled" } },
-	{ "mgba",          "mgba_color_correction",         { "OFF", "GBA", "GBC", "Auto" } },
+static const struct { const char *tag, *core, *key, *vals[5]; } CC[] = {
+	{ "GBC", "gambatte",      "gambatte_gbc_color_correction", { "GBC only", "always", "disabled" } },
+	{ "GBA", "gpsp",          "gpsp_color_correction",         { "enabled", "disabled" } },
+	{ "GB",  "armgba",        "arq_gba_gb_color_correction",   { "disabled", "enabled" } },
+	{ "GBC", "armgba",        "arq_gba_gb_color_correction",   { "disabled", "enabled" } },
+	{ "GBA", "armgba",        "arq_gba_color_correction",      { "disabled", "enabled" } },
+	{ "GBA", "pokedaisy_gba", "arq_gba_color_correction",      { "disabled", "enabled" } },
+	{ "GBC", "mgba",          "mgba_color_correction",         { "OFF", "GBA", "GBC", "Auto" } },
 };
 
 static int declared(const char *v)
@@ -68,31 +70,45 @@ int main(void)
 	ck(!strcmp(gbpal_label(GBPAL_COUNT), "Auto"), "out of range reads Auto");
 
 	printf("options:\n");
-	ck(gbpal_opts(0, 0, p, sizeof p, c, sizeof c) &&
+	ck(gbpal_opts(0, "mgba", p, sizeof p, c, sizeof c) &&
 	   !strcmp(p, "mgba_gb_colors_preset=1") &&
 	   !strcmp(c, "mgba_gb_colors=GBC Dark Green →A"),
 	   "Auto: the GBC table, Dark Green where a game is not in it");
-	ck(gbpal_opts(3, 0, p, sizeof p, c, sizeof c) &&
+	ck(gbpal_opts(3, "mgba", p, sizeof p, c, sizeof c) &&
 	   !strcmp(p, "mgba_gb_colors_preset=0") &&
 	   !strcmp(c, "mgba_gb_colors=GB Pocket"),
 	   "a fixed palette turns the table off");
-	ck(!gbpal_opts(1, 0, p, 8, c, sizeof c), "too small does not fit");
-	ck(gbpal_opts(0, 1, p, sizeof p, c, sizeof c) &&
+	ck(!gbpal_opts(1, "mgba", p, 8, c, sizeof c), "too small does not fit");
+	ck(gbpal_opts(0, "gambatte", p, sizeof p, c, sizeof c) &&
 	   !strcmp(p, "gambatte_gb_colorization=auto"),
 	   "Gambatte's Auto: its own per-game table");
-	ck(gbpal_opts(3, 1, p, sizeof p, c, sizeof c) &&
+	ck(gbpal_opts(3, "gambatte", p, sizeof p, c, sizeof c) &&
 	   !strcmp(p, "gambatte_gb_colorization=internal") &&
 	   !strcmp(c, "gambatte_gb_internal_palette=GB - Pocket"),
 	   "the same label is the same palette on Gambatte (plorpos-ssa)");
 	for (i = 1; i < GBPAL_COUNT; i++) {
-		gbpal_opts(i, 1, p, sizeof p, c, sizeof c);
+		gbpal_opts(i, "gambatte", p, sizeof p, c, sizeof c);
 		snprintf(what, sizeof what, "%-16s %s", gbpal_label(i), c);
 		ck(!strncmp(c, "gambatte_gb_internal_palette=G", 30), what);
 	}
 
+	printf("arqGBA (2.4 declares grayscale, measured, pocket measured, light):\n");
+	{
+		static const char *const SCREEN[] = { "grayscale", "measured", "pocket measured", "light" };
+		int first, n = gbpal_range("armgba", &first);
+
+		ck(n == 4 && gbpal_range("gambatte", &j) == GBPAL_COUNT && j == 0, "its list is the four screens alone");
+		for (i = 0; i < n; i++) {
+			ck(gbpal_opts(first + i, "armgba", p, sizeof p, c, sizeof c) && !c[0] &&
+			   !strncmp(p, "arq_gba_gb_screen=", 18) && !strcmp(p + 18, SCREEN[i]), gbpal_label(first + i));
+		}
+		ck(gbpal_opts(6, "armgba", p, sizeof p, c, sizeof c) && !strcmp(p, "arq_gba_gb_screen=grayscale"),
+		   "a palette it has not is grayscale");
+	}
+
 	printf("every entry:\n");
 	for (i = 0; i < GBPAL_COUNT; i++) {
-		gbpal_opts(i, 0, p, sizeof p, c, sizeof c);
+		gbpal_opts(i, "pokedaisy_gbc", p, sizeof p, c, sizeof c);
 		snprintf(what, sizeof what, "%-16s %s", gbpal_label(i), c + strlen("mgba_gb_colors="));
 		ck(declared(c + strlen("mgba_gb_colors=")) && gbpal_find(gbpal_label(i)) == i, what);
 		for (j = 0; j < i; j++)
@@ -123,16 +139,16 @@ int main(void)
 	printf("color correction:\n");
 	for (i = 0; i < (int)(sizeof CC / sizeof CC[0]); i++)
 		for (j = 0; j < 2; j++) {
-			const char *o = colorcorr_opt(CC[i].core, j);
+			const char *o = colorcorr_opt(CC[i].tag, CC[i].core, j);
 			size_t k, len = strlen(CC[i].key);
 			int hit = 0;
 
 			for (k = 0; o && k < 5 && CC[i].vals[k]; k++)
 				hit |= !strncmp(o, CC[i].key, len) && o[len] == '=' && !strcmp(o + len + 1, CC[i].vals[k]);
 			snprintf(what, sizeof what, "%-14s %s %s", CC[i].core, j ? "on " : "off", o ? o : "(none)");
-			ck(hit && strcmp(colorcorr_opt(CC[i].core, 0), colorcorr_opt(CC[i].core, 1)) != 0, what);
+			ck(hit && strcmp(colorcorr_opt(CC[i].tag, CC[i].core, 0), colorcorr_opt(CC[i].tag, CC[i].core, 1)) != 0, what);
 		}
-	ck(!colorcorr_opt("fceumm", 1) && !colorcorr_opt("pokedaisy_gbc", 1) && !colorcorr_opt("", 0),
+	ck(!colorcorr_opt("NES", "fceumm", 1) && !colorcorr_opt("GBC", "pokedaisy_gbc", 1) && !colorcorr_opt("GBC", "", 0),
 	   "a core with no such option has none");
 
 	printf(fails ? "%d FAILED\n" : "ALL PASS\n", fails);

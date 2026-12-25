@@ -131,6 +131,11 @@ static const db_default library_defaults[] = {
 	{ "coreopt.GBA.arq_gba_l2_r2",            "off" },
 	{ "coreopt.GBA.arq_gba_l3_button",        "off" },
 	{ "coreopt.GBA.arq_gba_fast_flash_saves", "enabled" },
+	/* The same buttons on the shelves where arqGBA is a choice (plorpos-ov4a). */
+	{ "coreopt.GB.arq_gba_l2_r2",             "off" },
+	{ "coreopt.GB.arq_gba_l3_button",         "off" },
+	{ "coreopt.GBC.arq_gba_l2_r2",            "off" },
+	{ "coreopt.GBC.arq_gba_l3_button",        "off" },
 	/* snes9x2010 ships with frameskip disabled. Star Fox (Super FX) runs at
 	 * 91.6% on the Flip without it; auto drops only the drawing of a late
 	 * frame, never emulation or the Super FX clock (plorpos-f1p.28). */
