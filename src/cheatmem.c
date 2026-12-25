@@ -9,38 +9,6 @@
 
 /* ---------- memory --------------------------------------------------------- */
 
-/* Read from each core's retro_get_memory_data and memory map at the version
- * shipped: what is here is the memory the game itself uses. Not here:
- * arqN64 (a swapped copy), Yabanjin (shows none), and the cores whose systems
- * have no such cheats. */
-static const struct { const char *core; unsigned size; } MEMORY[] = {
-	{ "flycastrophe",       16u << 20 },
-	{ "fbneo",              MEM_ANY },
-	{ "mednafen_ngp",       16u << 10 },
-	{ "race",               16u << 10 },
-	{ "fceumm",             2u << 10 },
-	{ "mednafen_pce_fast",  8u << 10 },
-	{ "pcsx_rearmed",       2u << 20 },
-	{ "ppsspp",             MEM_ANY },
-	{ "snes9x2010",         128u << 10 },
-	{ "snes9x2005_plus",    128u << 10 },
-	{ "arq_snes",           MEM_ANY },
-	{ "mednafen_supafaust", 128u << 10 },
-	{ "gambatte",           MEM_ANY },
-};
-
-unsigned mem_size(const char *core, const char *tag)
-{
-	size_t i;
-
-	if (!core || !tag) return 0;
-	if (!strcmp(core, "picodrive"))
-		return !strcmp(tag, "SMS") || !strcmp(tag, "GG") ? 8u << 10 : 64u << 10;
-	for (i = 0; i < sizeof MEMORY / sizeof MEMORY[0]; i++)
-		if (!strcmp(cheats_core(core), MEMORY[i].core)) return MEMORY[i].size;
-	return 0;
-}
-
 bool mem_field(mem_entry *m, const char *field, const char *value)
 {
 	const struct { const char *name; unsigned *to; } F[] = {

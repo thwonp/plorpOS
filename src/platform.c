@@ -2728,34 +2728,50 @@ static void d_put_back(void)
 	d_back_n = 0;
 }
 
-bool plat_resident_disc(int *index, int *count, int timeout_ms)
+/* Diatom's next line that starts with `want`, or NULL when none came in time. */
+static char *d_answer(const char *want, int timeout_ms)
 {
 	unsigned t0 = SDL_GetTicks();
-	bool got = false;
-	char *l;
+	char *l = NULL;
 
-	if (dsock < 0) return false;
-	for (;;) {
+	while (dsock >= 0) {
 		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
 
-		if (left <= 0 || !(l = dline(left))) break;
+		l = left > 0 ? dline(left) : NULL;
+		if (!l || strncmp(l, want, strlen(want)) == 0) break;
 		/* A refused SETDISC says ERROR and then DISC anyway, so the ERROR
 		 * is logged and the wait goes on for the state it leaves. */
-		if (strncmp(l, "DISC\t", 5) == 0) {
-			const char *i = strstr(l, "\tindex="), *n = strstr(l, "\tcount=");
-			*index = i ? atoi(i + 7) : 0;
-			*count = n ? atoi(n + 7) : 0;
-			got = true;
-			break;
-		}
 		if (strncmp(l, "ERROR\t", 6) == 0) fprintf(stderr, "resident: %s\n", l);
 		else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
 		else if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 		else d_keep_back(l);
+		l = NULL;
 	}
 	d_put_back();
-	return got;
+	return l;
+}
+
+bool plat_resident_disc(int *index, int *count, int timeout_ms)
+{
+	const char *l = d_answer("DISC\t", timeout_ms), *i, *n;
+
+	if (!l) return false;
+	i = strstr(l, "\tindex=");
+	n = strstr(l, "\tcount=");
+	*index = i ? atoi(i + 7) : 0;
+	*count = n ? atoi(n + 7) : 0;
+	return true;
+}
+
+bool plat_resident_cheats(char *failed, size_t n, int timeout_ms)
+{
+	const char *l = d_answer("CHEATS\t", timeout_ms), *f;
+
+	if (!l) return false;
+	f = strstr(l, "\tfailed=");
+	snprintf(failed, n, "%s", f ? f + 8 : "");
+	return true;
 }
 
 static void d_apply_levels(void)

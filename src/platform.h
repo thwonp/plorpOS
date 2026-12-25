@@ -447,6 +447,9 @@ bool plat_resident_saved(const char *path, int timeout_ms);
  * DISC or a SETDISC (plorpos-gkd.47). index is 0-based; count 0 means the core
  * has no disc to swap. False on a timeout or no Diatom at all. */
 bool plat_resident_disc(int *index, int *count, int timeout_ms);
+/* The same for its CHEATS line, the answer to a CHEATS or a SETCHEATS: which
+ * of the codes that are on the core turned off over an error, "0,2", or "". */
+bool plat_resident_cheats(char *failed, size_t n, int timeout_ms);
 
 void plat_request_poweroff(void);
 void plat_leds_off(void);

@@ -1075,10 +1075,15 @@ static struct {
 
 static void cheats_label(void)
 {
-	int n = cheats_on(&g_cht.list);
+	const cheat_list *l = &g_cht.list;
+	int i, n = 0, bad = 0;
 
+	for (i = 0; i < l->n; i++) {
+		n   += l->e[i].on && !l->e[i].failed;
+		bad += l->e[i].failed;
+	}
 	if (n) snprintf(g_cht.label, sizeof g_cht.label, "%d on", n);
-	else   snprintf(g_cht.label, sizeof g_cht.label, "Off");
+	else   snprintf(g_cht.label, sizeof g_cht.label, bad ? "Error" : "Off");
 }
 
 /* Shelves with a second libretro core the owner can pick in the system
@@ -1205,12 +1210,15 @@ static void arqgba_states_copy(const app *a)
 
 /* A Saves folder for every shelf that keeps its saves there, so saves from another device have somewhere to go before a game
  * has run here: a new card has them (mk/plorpos-files.sh), one updated from an older version does not (plorpos-me34). PSP
- * saves go one deeper, in SAVEDATA, which PPSSPP makes only when a game saves. */
-static void save_dirs_ensure(const app *a)
+ * saves go one deeper, in SAVEDATA, which PPSSPP makes only when a game saves. And a Cheats folder for every shelf whose
+ * core takes any, on a new card too. */
+static void card_dirs_ensure(const app *a)
 {
 	char d[LIB_PATH * 2];
 
 	snprintf(d, sizeof d, "%s/Saves", P_CARD);
+	mkdir(d, 0755);
+	snprintf(d, sizeof d, "%s/Cheats", P_CARD);
 	mkdir(d, 0755);
 	for (int i = 0; i < a->sys.count; i++) {
 		const system_cfg *s = &a->sys.systems[i];
@@ -1218,6 +1226,10 @@ static void save_dirs_ensure(const app *a)
 		if (!s->folder[0] || is_ports(s) || is_muse(s) || !strcmp(s->tag, "FAV")) continue;
 		snprintf(d, sizeof d, "%s/Saves/%s", P_CARD, s->folder);
 		mkdir(d, 0755);
+		if (cheats_core(s->core, s->tag)) {
+			snprintf(d, sizeof d, "%s/Cheats/%s", P_CARD, s->folder);
+			mkdir(d, 0755);
+		}
 		if (strcmp(s->tag, "PSP")) continue;
 		snprintf(d, sizeof d, "%s/Saves/%s/SAVEDATA", P_CARD, s->folder);
 		mkdir(d, 0755);
@@ -8578,7 +8590,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 
 	for (i = 0; i < n; i++)
 		if (rows[i].value && !ROW_IS_NOTE(rows[i])) two_col = true;
-	for (i = 0; i < n; i++) {
+	for (i = 0; i < n && fixed_w <= 0; i++) {
 		int w;
 
 		if (!rows[i].label) continue;          /* a rule measures nothing */
@@ -10148,6 +10160,9 @@ static Uint32 menu_fingerprint(const char *heading, const menu_row *rows,
 	int i;
 
 	for (i = 0; i < n; i++) {
+		/* A list of thousands (Cheats): what is near the cursor, and the
+		 * footer. The rest is not on the screen. */
+		if (n > 512 && sel >= 0 && abs(i - sel) > 64 && i < n - 2) continue;
 		h = fnv_str(h, rows[i].label);
 		h = fnv_str(h, rows[i].value);
 		h = (h ^ (rows[i].live ? 1u : 2u)) * 16777619u;
@@ -10158,12 +10173,13 @@ static Uint32 menu_fingerprint(const char *heading, const menu_row *rows,
 static int menu_std_width(app *a);
 
 /* Left and right, or L1 and R1, `page` rows at a time and no further than
- * either end. */
+ * either end. L2 and R2 a twentieth of the list, where that is more. */
 static int menu_page(const menu_row *rows, int n, int sel, int page, in_state *in)
 {
 	int d = in_repeat(in, IN_RIGHT) || in_repeat(in, IN_R1) ? +1
 	      : in_repeat(in, IN_LEFT) || in_repeat(in, IN_L1) ? -1 : 0, i;
 
+	if (page && !d && (d = in_repeat(in, IN_R2) - in_repeat(in, IN_L2)) && n / 20 > page) page = n / 20;
 	for (i = sel + d; d && page > 0 && i >= 0 && i < n; i += d)
 		if (rows[i].live) { sel = i; page--; }
 	return sel;
@@ -25706,12 +25722,11 @@ static bool cheats_read(app *a, int sys, const game_entry *g, bool only_on)
 	char key[sizeof g_cht.key], path[sizeof g_cht.path], dir[LIB_PATH], *saved;
 	struct stat st;
 	unsigned t0 = plat_now_ms();
-	int max;
 
 	snprintf(key, sizeof key, "cheats.%s.%s", s->tag, base ? base + 1 : g->file);
 	snprintf(dir, sizeof dir, "%s/Cheats", P_CARD);
 	if (only_on && !db_has(db_lib(), key)) path[0] = '\0';
-	else if (cheats_kind(core, s->tag, &max) == CHT_NONE ||
+	else if (!cheats_core(core, s->tag) ||
 	         !cheats_find(dir, s->folder, g->file, path, sizeof path) || stat(path, &st) != 0) path[0] = '\0';
 	if (!only_on && !strcmp(path, g_cht.path) && !strcmp(key, g_cht.key) &&
 	    (!path[0] || (st.st_mtime == g_cht.mtime && st.st_size == g_cht.size))) return false;
@@ -25723,8 +25738,8 @@ static bool cheats_read(app *a, int sys, const game_entry *g, bool only_on)
 		g_cht.mtime = st.st_mtime;
 		g_cht.size  = st.st_size;
 		cheats_load(&g_cht.list, path, core, s->tag);
-		if ((saved = malloc(CHEATS_MAX * 9 + 1))) {
-			db_get_str(db_lib(), key, saved, CHEATS_MAX * 9 + 1, "");
+		if ((saved = malloc(CHEATS_ON_MAX * 9 + 1))) {
+			db_get_str(db_lib(), key, saved, CHEATS_ON_MAX * 9 + 1, "");
 			cheats_restore(&g_cht.list, saved);
 			free(saved);
 		}
@@ -25735,6 +25750,19 @@ static bool cheats_read(app *a, int sys, const game_entry *g, bool only_on)
 	return true;
 }
 
+/* A PICO-8 cheat is a line of Lua the player wrote, and only running it shows
+ * a mistake in it; the core then turns it off and Diatom says which. */
+static void cheats_hear(void)
+{
+	char failed[512];
+
+	/* With none on as well: an answer left unread is taken for the next one's. */
+	if (!g_cht.list.core || g_cht.list.core->kind != CHT_LUA ||
+	    !plat_resident_cheats(failed, sizeof failed, 150)) return;
+	cheats_failed(&g_cht.list, failed);
+	cheats_label();
+}
+
 static void cheats_send(void)
 {
 	char active[LIB_PATH * 2];
@@ -25742,6 +25770,7 @@ static void cheats_send(void)
 	/* The whole list again, or none: with none on Diatom tells the core
 	 * nothing more. */
 	plat_resident_line("SETCHEATS\tpath=%s", cheats_active(active, sizeof active) ? active : "");
+	cheats_hear();
 }
 
 /* As the in-game menu opens: a file put on the card since the launch is
@@ -25752,14 +25781,21 @@ static void cheats_look(app *a)
 	int had = cheats_on(&g_cht.list);
 
 	if (!sv->list.count) return;
-	if (cheats_read(a, shelf_owner(a, a->sys_cursor, sv->cursor), &sv->list.items[sv->cursor], false) &&
-	    (had || cheats_on(&g_cht.list))) cheats_send();
+	if (cheats_read(a, shelf_owner(a, a->sys_cursor, sv->cursor), &sv->list.items[sv->cursor], false)) {
+		if (had || cheats_on(&g_cht.list)) cheats_send();
+	} else if (cheats_on(&g_cht.list) && g_cht.list.core->kind == CHT_LUA) {
+		plat_resident_line("CHEATS");
+		cheats_hear();
+	}
 }
 
 /* The in-game Cheats list (plorpos-4a6l): the game's .cht file, a cheat a row,
- * A turns one on or off in the paused game. */
+ * A turns one on or off in the paused game. A file can have thousands, so the
+ * rows are made again only after a change. */
 typedef struct {
 	gm_ctx *gm;
+	int    *order;         /* row -> cheat: those on as the list opened first. NULL: the file's */
+	int     rows;          /* made; 0: make them */
 	bool    full;          /* the last one asked for did not fit */
 	char    note[64];
 } cht_ctx;
@@ -25768,21 +25804,26 @@ static int cht_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	cht_ctx *c = ctx;
 	const cheat_list *l = &g_cht.list;
-	int i, n = 0;
+	int i, n = 0, bad = 0;
 
 	*heading = "Cheats";
-	for (i = 0; i < l->n && n < max - 2; i++)
-		rows[n++] = (menu_row){ l->e[i].desc, l->e[i].on ? "On" : "Off", true };
+	if (c->rows) return c->rows;
+	for (i = 0; i < l->n && n < max - 2; i++) {
+		const cheat *e = &l->e[c->order ? c->order[i] : i];
+
+		rows[n++] = (menu_row){ e->desc, e->failed ? "Error" : e->on ? "On" : "Off", true };
+		bad += e->failed;
+	}
 	c->note[0] = '\0';
 	if (c->full) snprintf(c->note, sizeof c->note, "No more fit: turn one off first");
 	else if (!l->n) snprintf(c->note, sizeof c->note, "None of this file's cheats work here");
-	else if (l->more) snprintf(c->note, sizeof c->note, "The first %d are listed", l->n);
+	else if (bad) snprintf(c->note, sizeof c->note, "Error: a mistake in it keeps it off");
 	else if (l->skipped) snprintf(c->note, sizeof c->note, "%d more do not work here", l->skipped);
 	if (c->note[0]) {
 		if (n) rows[n++] = MENU_RULE;
 		rows[n++] = MENU_NOTE(c->note);
 	}
-	return n;
+	return c->rows = n;
 }
 
 static menu_result cht_key(app *a, void *ctx, in_button key, int sel)
@@ -25792,7 +25833,8 @@ static menu_result cht_key(app *a, void *ctx, in_button key, int sel)
 
 	(void)a;
 	if (key != IN_ACCEPT || sel >= g_cht.list.n) return MENU_STAY;
-	c->full = !cheats_toggle(&g_cht.list, sel);
+	c->full = !cheats_toggle(&g_cht.list, c->order ? c->order[sel] : sel);
+	c->rows = 0;
 	if (c->full) return MENU_STAY;
 	cheats_label();
 	cheats_send();
@@ -25810,15 +25852,22 @@ static menu_result cht_power(app *a, void *ctx) { return gm_power(a, ((cht_ctx *
 
 static void cheats_screen(app *a, gm_ctx *gm)
 {
-	cht_ctx c = { .gm = gm };
+	const cheat_list *l = &g_cht.list;
+	cht_ctx c = { .gm = gm, .order = malloc((size_t)(l->n + 1) * sizeof(int)) };
 	menu_style st = gm->st;
+	int i, on, n = 0;
+
+	for (on = 1; c.order && on >= 0; on--)
+		for (i = 0; i < l->n; i++)
+			if (l->e[i].on == on) c.order[n++] = i;
 
 	st.fixed_w  = menu_std_width(a);
 	st.backdrop = cht_backdrop;
 	st.on_power = cht_power;
-	st.max_rows = CHEATS_MAX + 2;
+	st.max_rows = l->n + 2;
 	st.page     = 8;
 	menu_run(a, &st, cht_build, cht_key, &c);
+	free(c.order);
 }
 
 static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
@@ -31405,7 +31454,7 @@ int main(int argc, char *argv[])
 		lib_cache_use(true);
 	}
 #endif
-	save_dirs_ensure(&a);   /* before the scan, which drops the shelves with no games */
+	card_dirs_ensure(&a);   /* before the scan, which drops the shelves with no games */
 	scan_all(&a, true);
 	lib_cache_use(false);
 	t_mark("library scan");

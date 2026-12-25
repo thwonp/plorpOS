@@ -2,8 +2,8 @@
 /* What a .cht file becomes (plorpos-4a6l): the names a player sees and the
  * strings each core is given.
  *
- * Links src/cheats.c, src/cheatmem.c and src/cheats_ds.c alone. The forms are each core's own retro_cheat_set at
- * the version shipped; a string a core cannot read is not an error anywhere -
+ * Links src/cheats.c, src/cheatmem.c and src/cheats_ds.c alone. The forms are
+ * each core's own retro_cheat_set at the version shipped; a string a core cannot read is not an error anywhere -
  * the row says On and nothing happens, or worse. The names and codes here are
  * made up. */
 #include "../src/cheats.h"
@@ -72,7 +72,7 @@ int main(void)
 {
 	cheat_list l;
 	char *saved;
-	int i, max;
+	int i;
 
 	if (!mkdtemp(dir)) { perror(dir); return 1; }
 	snprintf(path, sizeof path, "%s/a.cht", dir);
@@ -125,11 +125,22 @@ int main(void)
 	{
 		char *big = malloc(4 * 1024 * 1024), *p = big;
 
-		for (i = 0; i < 1500; i++)
-			p += sprintf(p, "cheat%d_desc = \"Number %d\"\ncheat%d_code = \"%04X:01\"\n", i, i, i, i);
+		for (i = 0; i < 40000; i++)   /* the database's largest file has 30,911 */
+			p += sprintf(p, "cheat%d_desc = \"Number %d\"\ncheat%d_code = \"%04X:%02X\"\n", i, i, i, i & 0x7FFF, i >> 15);
 		load(&l, big, "fceumm", "NES");
-		ck(l.n == CHEATS_MAX && l.more == 500, "1500 cheats: the first 1000, and it knows of the rest");
-		ck(l.n == CHEATS_MAX && !strcmp(l.e[999].desc, "Number 999"), "in the file's order");
+		ck(l.n == 40000 && !strcmp(l.e[999].desc, "Number 999") && !strcmp(l.e[39999].codes, "1C3F:01"),
+		   "40,000 cheats are all listed, in the file's order");
+		for (i = 0; i < CHEATS_ON_MAX && cheats_toggle(&l, l.n - 1 - i); i++) ;
+		ck(i == CHEATS_ON_MAX && !cheats_toggle(&l, 0), "as many go on as Diatom takes");
+		saved = cheats_saved(&l);
+		cheats_restore(&l, "");
+		cheats_restore(&l, saved);
+		ck(cheats_on(&l) == CHEATS_ON_MAX && l.e[39999].on && !l.e[0].on, "and are found again");
+		free(saved);
+		cheats_free(&l);
+		sprintf(big, "cheat%d_code = \"0010:05\"\ncheat%d_code = \"0010:05\"\n", CHEATS_MAX - 1, CHEATS_MAX);
+		load(&l, big, "fceumm", "NES");
+		ck(l.n == 1, "a number past any file's is not read");
 		cheats_free(&l);
 		p = big + sprintf(big, "cheat0_desc = \"");
 		memset(p, 'x', 1000000);
@@ -242,7 +253,7 @@ int main(void)
 		cheats_free(&l);
 	}
 	form("fbneo", "ARCADE", "SXIOPO", "-");
-	ck(cheats_kind("melondsds", "NDS", &max) == CHT_NONE && cheats_kind("new_core", "NES", &max) == CHT_NONE,
+	ck(!cheats_core("melondsds", "NDS") && !cheats_core("new_core", "NES"),
 	   "a core that takes no codes, or is not known, gets no menu");
 
 	printf("memory entries:\n");
@@ -303,7 +314,7 @@ int main(void)
 		   !strcmp(l.e[2].codes, "0,92BFF6,FF,1,10,7"), "with more, a row each");
 		ck(l.n == 4 && !strcmp(l.e[3].desc, "From b") && !strcmp(l.e[3].codes, "0,20,2"), "another file's come along once, from this folder alone");
 		ck(l.skipped >= 6, "one that is broken, or not a plain write, is counted");
-		ck(cheats_load(&l, d, "fbneo_cps12", "ARCADE") && l.n == 4 && mem_size("fbneo_neogeo", "NEOGEO") == mem_size("fbneo", "NEOGEO"),
+		ck(cheats_load(&l, d, "fbneo_cps12", "ARCADE") && l.n == 4 && cheats_core("fbneo_neogeo", "NEOGEO") == cheats_core("fbneo", "NEOGEO"),
 		   "the Flip's family cores read the same");
 		cheats_toggle(&l, 0); cheats_toggle(&l, 1); cheats_toggle(&l, 2);
 		ck(l.e[0].on && !l.e[1].on && l.e[2].on, "one weapon at a time");
@@ -347,6 +358,18 @@ int main(void)
 		cheats_free(&l);
 		free(big);
 	}
+
+	load(&l, "cheat0_code = \"a=1\"\ncheat1_code = \"b=(\"\ncheat2_code = \"c=1\"\ncheat3_code = \"d=(\"\n", "fake08", "PICO8");
+	cheats_toggle(&l, 0); cheats_toggle(&l, 1); cheats_toggle(&l, 3);
+	cheats_failed(&l, "1,2");
+	ck(!l.e[0].failed && l.e[1].failed && !l.e[2].failed && l.e[3].failed, "Diatom's failed=1,2 is the second and third of those on");
+	cheats_toggle(&l, 1);
+	ck(!l.e[1].on && !l.e[1].failed, "one with an error goes off as any other");
+	cheats_failed(&l, "");
+	ck(!l.e[3].failed && l.e[3].on, "none failed is none");
+	cheats_failed(&l, "9,x");
+	ck(!l.e[0].failed && !l.e[3].failed, "nor does a number that is no cheat's mark one");
+	cheats_free(&l);
 
 	printf("where it is:\n");
 	{

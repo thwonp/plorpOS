@@ -17,65 +17,59 @@
 #include "cheats_ds.h"
 
 #define FILE_MAX  (16u * 1024 * 1024)   /* the database's largest is 3 MB */
-#define INDEX_MAX 100000
 #define DESC_MAX  160
-#define ANY_MAX   4096                  /* Diatom's own bound */
 #define LUA_MAX   1000                  /* one line typed by hand; the core compiles it */
 
-/* ---------- which core reads what ------------------------------------------ */
+/* ---------- which core takes what ------------------------------------------ */
 
-/* Read from each core's retro_cheat_set at the version shipped. A core that is
- * not here has an empty one. Flycast's and both Neo Geo Pocket cores' are empty
- * too, but their memory can be written (cheatmem.c). Snes9x's table has 150
- * places and no check. */
-static const struct { const char *core; cheat_kind kind; int max; } CORES[] = {
-	{ "fceumm",             CHT_NES,     ANY_MAX },
-	{ "snes9x2010",         CHT_SNES,    150 },
-	{ "snes9x2005_plus",    CHT_SNES,    150 },
-	{ "arq_snes",           CHT_SNES,    ANY_MAX },
-	{ "mednafen_supafaust", CHT_SNES_GG, ANY_MAX },
-	{ "gambatte",           CHT_GB,      ANY_MAX },
-	{ "armgba",             CHT_GBA,     ANY_MAX },
-	{ "pokedaisy_gba",      CHT_GBA,     ANY_MAX },
-	{ "gpsp",               CHT_GBA_CB,  20 },
-	{ "mednafen_pce_fast",  CHT_PCE,     ANY_MAX },
-	{ "pcsx_rearmed",       CHT_PS,      ANY_MAX },
-	{ "arq_n64",            CHT_N64,     ANY_MAX },
-	{ "yabanjin",           CHT_SATURN,  ANY_MAX },
-	{ "ppsspp",             CHT_PSP,     ANY_MAX },
-	{ "dsperate",           CHT_DS,      ANY_MAX },
-	{ "pokedaisy_ds",       CHT_DS,      ANY_MAX },
-	{ "fbneo",              CHT_FBNEO,   ANY_MAX },
-	{ "flycastrophe",       CHT_MEMORY,  ANY_MAX },
-	{ "mednafen_ngp",       CHT_NGP,     ANY_MAX },
-	{ "race",               CHT_NGP,     ANY_MAX },
-	{ "fake08",             CHT_LUA,     ANY_MAX },
+/* Read from each core's source or disassembly at the version shipped. `kind`
+ * is what its retro_cheat_set reads; `max` how many it holds: Snes9x's table
+ * has 150 places and no check. `mem` is the memory it shows, if that is the
+ * memory the game itself uses (cheatmem.h): not arqN64's, a swapped copy, nor
+ * Yabanjin's, which shows none, nor where RetroArch's files have no such
+ * cheats. A core that is not here has nothing for either.
+ *
+ * `tag` is for a core of two machines, the special one first. */
+static const cheat_core CORES[] = {
+	{ "fceumm",             NULL,  CHT_NES,     CHEATS_ON_MAX, 2u << 10 },
+	{ "snes9x2010",         NULL,  CHT_SNES,    150,           128u << 10 },
+	{ "snes9x2005_plus",    NULL,  CHT_SNES,    150,           128u << 10 },
+	{ "arq_snes",           NULL,  CHT_SNES,    CHEATS_ON_MAX, MEM_ANY },
+	{ "mednafen_supafaust", NULL,  CHT_SNES_GG, CHEATS_ON_MAX, 128u << 10 },
+	{ "gambatte",           NULL,  CHT_GB,      CHEATS_ON_MAX, MEM_ANY },
+	{ "mgba",               "GBA", CHT_GBA,     CHEATS_ON_MAX, 0 },
+	{ "mgba",               NULL,  CHT_GB,      CHEATS_ON_MAX, 0 },
+	{ "pokedaisy_gbc",      "GBA", CHT_GBA,     CHEATS_ON_MAX, 0 },
+	{ "pokedaisy_gbc",      NULL,  CHT_GB,      CHEATS_ON_MAX, 0 },
+	{ "armgba",             NULL,  CHT_GBA,     CHEATS_ON_MAX, 0 },
+	{ "pokedaisy_gba",      NULL,  CHT_GBA,     CHEATS_ON_MAX, 0 },
+	{ "gpsp",               NULL,  CHT_GBA_CB,  20,            0 },
+	{ "picodrive",          "SMS", CHT_SMS,     CHEATS_ON_MAX, 8u << 10 },
+	{ "picodrive",          "GG",  CHT_SMS,     CHEATS_ON_MAX, 8u << 10 },
+	{ "picodrive",          NULL,  CHT_MD,      CHEATS_ON_MAX, 64u << 10 },
+	{ "mednafen_pce_fast",  NULL,  CHT_PCE,     CHEATS_ON_MAX, 8u << 10 },
+	{ "pcsx_rearmed",       NULL,  CHT_PS,      CHEATS_ON_MAX, 2u << 20 },
+	{ "arq_n64",            NULL,  CHT_N64,     CHEATS_ON_MAX, 0 },
+	{ "yabanjin",           NULL,  CHT_SATURN,  CHEATS_ON_MAX, 0 },
+	{ "flycastrophe",       NULL,  CHT_MEMORY,  CHEATS_ON_MAX, 16u << 20 },
+	{ "ppsspp",             NULL,  CHT_PSP,     CHEATS_ON_MAX, MEM_ANY },
+	{ "dsperate",           NULL,  CHT_DS,      CHEATS_ON_MAX, 0 },
+	{ "pokedaisy_ds",       NULL,  CHT_DS,      CHEATS_ON_MAX, 0 },
+	{ "fbneo",              NULL,  CHT_FBNEO,   CHEATS_ON_MAX, MEM_ANY },
+	{ "mednafen_ngp",       NULL,  CHT_NGP,     CHEATS_ON_MAX, 16u << 10 },
+	{ "race",               NULL,  CHT_NGP,     CHEATS_ON_MAX, 16u << 10 },
+	{ "fake08",             NULL,  CHT_LUA,     CHEATS_ON_MAX, 0 },
 };
 
-/* The Flip's FBNeo is three cores, fbneo and fbneo_<family> (shelf_core). */
-const char *cheats_core(const char *core)
+const cheat_core *cheats_core(const char *core, const char *tag)
 {
-	return !strncmp(core, "fbneo_", 6) ? "fbneo" : core;
-}
-
-cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes)
-{
-	bool gba = tag && !strcmp(tag, "GBA");
 	size_t i;
 
-	*max_codes = ANY_MAX;
-	if (!core || !tag) return CHT_NONE;
-	/* One core, two machines. */
-	if (!strcmp(core, "picodrive"))
-		return !strcmp(tag, "SMS") || !strcmp(tag, "GG") ? CHT_SMS : CHT_MD;
-	if (!strcmp(core, "mgba") || !strcmp(core, "pokedaisy_gbc"))
-		return gba ? CHT_GBA : CHT_GB;
-	for (i = 0; i < sizeof CORES / sizeof CORES[0]; i++) {
-		if (strcmp(cheats_core(core), CORES[i].core)) continue;
-		*max_codes = CORES[i].max;
-		return CORES[i].kind;
-	}
-	return CHT_NONE;
+	if (!core || !tag) return NULL;
+	if (!strncmp(core, "fbneo_", 6)) core = "fbneo";   /* the Flip's three builds of it (shelf_core) */
+	for (i = 0; i < sizeof CORES / sizeof CORES[0]; i++)
+		if (!strcmp(core, CORES[i].name) && (!CORES[i].tag || !strcmp(tag, CORES[i].tag))) return &CORES[i];
+	return NULL;
 }
 
 /* ---------- a code, in the core's form ------------------------------------- */
@@ -241,18 +235,25 @@ static char *convert(cheat_kind k, const char *code, int *lines)
 {
 	text t = { 0 };
 
-	if (k == CHT_DS) { *lines = 1; return cheats_ds_code(code); }
-	if (k == CHT_LUA) {
+	switch (k) {
+	case CHT_DS:
+		*lines = 1;
+		return cheats_ds_code(code);
+	case CHT_LUA:
 		/* As it is: only Lua can tell what is wrong with it, and the core
 		 * turns such a cheat off. */
-		size_t n = strlen(code);
-
-		if (n > LUA_MAX) return NULL;
-		if (code[strspn(code, " \t")]) { put(&t, code, n); t.lines = 1; }
-	} else if (k == CHT_PSP) convert_psp(code, &t);
-	else if (k == CHT_GBA || k == CHT_GBA_CB || k == CHT_PS || k == CHT_N64 || k == CHT_SATURN)
+		t.bad = strlen(code) > LUA_MAX;
+		if (code[strspn(code, " \t")]) { put(&t, code, strlen(code)); t.lines = 1; }
+		break;
+	case CHT_PSP:
+		convert_psp(code, &t);
+		break;
+	case CHT_GBA: case CHT_GBA_CB: case CHT_PS: case CHT_N64: case CHT_SATURN:
 		convert_pairs(k, code, &t);
-	else convert_singles(k, code, &t);
+		break;
+	default:
+		convert_singles(k, code, &t);
+	}
 	if (t.bad || !t.lines) { free(t.s); return NULL; }
 	*lines = t.lines;
 	return t.s;
@@ -263,22 +264,24 @@ static char *convert(cheat_kind k, const char *code, int *lines)
 bool cheats_find(const char *dir, const char *folder, const char *game, char *out, size_t n)
 {
 	const char *base = strrchr(game, '/'), *dot;
+	int len, i;
 
 	base = base ? base + 1 : game;
-	snprintf(out, n, "%s/%s/%s.cht", dir, folder, base);
-	if (access(out, R_OK) == 0) return true;
 	dot = strrchr(base, '.');
-	if (dot && dot != base) {
-		snprintf(out, n, "%s/%s/%.*s.cht", dir, folder, (int)(dot - base), base);
-		if (access(out, R_OK) == 0) return true;
-		if (dot - base > 3 && !strncasecmp(dot - 3, ".p8", 3)) {
-			snprintf(out, n, "%s/%s/%.*s.cht", dir, folder, (int)(dot - 3 - base), base);
+	len = dot && dot != base ? (int)(dot - base) : 0;
+	{
+		const struct { int len; const char *ext; } name[] = {
+			{ (int)strlen(base), ".cht" },
+			{ len, ".cht" },
+			{ len > 3 && !strncasecmp(base + len - 3, ".p8", 3) ? len - 3 : 0, ".cht" },
+			{ len, ".ini" },
+		};
+
+		for (i = 0; i < 4; i++) {
+			if (!name[i].len) continue;
+			snprintf(out, n, "%s/%s/%.*s%s", dir, folder, name[i].len, base, name[i].ext);
 			if (access(out, R_OK) == 0) return true;
 		}
-	}
-	if (dot && dot != base) {
-		snprintf(out, n, "%s/%s/%.*s.ini", dir, folder, (int)(dot - base), base);
-		if (access(out, R_OK) == 0) return true;
 	}
 	if (n) out[0] = '\0';
 	return false;
@@ -378,17 +381,53 @@ static unsigned hash_of(const char *desc, const char *code)
 	return h;
 }
 
+/* The place in `at` of the cheat `id`, or the free one where it goes. */
+static int *place(const cheat_list *l, unsigned id)
+{
+	unsigned i = id & (l->places - 1);
+
+	while (l->at[i] && l->e[l->at[i] - 1].id != id) i = (i + 1) & (l->places - 1);
+	return &l->at[i];
+}
+
+/* Room for one more, in `e` and in `at`, which is kept half empty. */
+static bool grow(cheat_list *l)
+{
+	unsigned places = l->places ? l->places * 2 : 64;
+	cheat *e;
+	int *at, i;
+
+	if ((unsigned)l->n < l->places / 2) return true;
+	if (l->n >= CHEATS_MAX || !(e = realloc(l->e, places / 2 * sizeof *e))) return false;
+	l->e = e;
+	if (!(at = calloc(places, sizeof *at))) return false;
+	free(l->at);
+	l->at = at;
+	l->places = places;
+	for (i = 0; i < l->n; i++) *place(l, l->e[i].id) = i + 1;
+	return true;
+}
+
 void cheats_add(cheat_list *l, const char *desc, const char *code, int index, char *codes, int n, int group)
 {
 	cheat c = { .codes = codes, .n = n, .id = hash_of(desc, code), .group = group };
-	int j;
+	int *at;
 
-	/* The same cheat twice is one: they could not be remembered apart. */
-	for (j = 0; j < l->n && l->e[j].id != c.id; j++) ;
-	if (j < l->n) { free(codes); return; }
-	if (l->n == CHEATS_MAX) { l->more++; free(codes); return; }
-	if (!(c.desc = clean_desc(desc, index))) { free(codes); return; }
+	if (!grow(l) || !(c.desc = clean_desc(desc, index))) { free(codes); return; }
+	while (*(at = place(l, c.id))) {
+		const cheat *e = &l->e[*at - 1];
+
+		/* The same cheat twice is one. Two that only share a number are
+		 * not, which happens among tens of thousands: the next is free. */
+		if (!strcmp(e->codes, codes) && (!desc || !*desc || !strcmp(e->desc, c.desc))) {
+			free(c.desc);
+			free(codes);
+			return;
+		}
+		c.id++;
+	}
 	l->e[l->n++] = c;
+	*at = l->n;
 }
 
 typedef struct { char *desc, *code; bool poke, seen; mem_entry mem; } raw;
@@ -436,16 +475,13 @@ bool cheats_load(cheat_list *l, const char *path, const char *core, const char *
 	char *buf, *p, *next;
 	raw *r = NULL;
 	int cap = 0, top = 0, i;
-	unsigned size = mem_size(core, tag);
 
 	memset(l, 0, sizeof *l);
-	l->kind = cheats_kind(core, tag, &l->max_codes);
-	if (l->kind == CHT_NONE || !(buf = cheats_read_all(path, &len))) return false;
+	if (!(l->core = cheats_core(core, tag)) || !(buf = cheats_read_all(path, &len))) return false;
 	for (i = 0; (size_t)i < len; i++) if (!buf[i]) buf[i] = ' ';   /* a binary: no line ends early */
 
-	if (!(l->e = calloc(CHEATS_MAX, sizeof *l->e))) { free(buf); return false; }
 	if ((dot = strrchr(path, '.')) && !strcmp(dot, ".ini")) {
-		if (l->kind == CHT_FBNEO) ini_load(l, buf, path);
+		if (l->core->kind == CHT_FBNEO) ini_load(l, buf, path);
 		free(buf);
 		return true;
 	}
@@ -460,7 +496,7 @@ bool cheats_load(cheat_list *l, const char *path, const char *core, const char *
 		p += strspn(p, " \t\xEF\xBB\xBF");
 		if (strncmp(p, "cheat", 5) || !isdigit((unsigned char)p[5]) || !(eq = strchr(p, '='))) continue;
 		at = strtol(p + 5, &field, 10);
-		if (*field != '_' || at < 0 || at >= INDEX_MAX) continue;
+		if (*field != '_' || at < 0 || at >= CHEATS_MAX) continue;
 		field++;
 		*eq = '\0';
 		for (end = eq; end > field && isspace((unsigned char)end[-1]); ) *--end = '\0';
@@ -486,7 +522,7 @@ bool cheats_load(cheat_list *l, const char *path, const char *core, const char *
 		char *codes;
 
 		if (!r[i].seen) continue;
-		codes = r[i].poke ? memory_cheat(r, top, &i, size, &n) : r[i].code ? convert(l->kind, r[i].code, &n) : NULL;
+		codes = r[i].poke ? memory_cheat(r, top, &i, l->core->mem, &n) : r[i].code ? convert(l->core->kind, r[i].code, &n) : NULL;
 		if (!codes) l->skipped++;
 		else cheats_add(l, r[first].desc, r[first].poke ? codes : r[first].code, first, codes, n, 0);
 	}
@@ -501,18 +537,11 @@ void cheats_free(cheat_list *l)
 
 	for (i = 0; i < l->n; i++) { free(l->e[i].desc); free(l->e[i].codes); }
 	free(l->e);
+	free(l->at);
 	memset(l, 0, sizeof *l);
 }
 
 /* ---------- on and off ----------------------------------------------------- */
-
-static int codes_on(const cheat_list *l)
-{
-	int i, n = 0;
-
-	for (i = 0; i < l->n; i++) if (l->e[i].on) n += l->e[i].n;
-	return n;
-}
 
 int cheats_on(const cheat_list *l)
 {
@@ -527,11 +556,32 @@ bool cheats_toggle(cheat_list *l, int i)
 	int j;
 
 	if (i < 0 || i >= l->n) return false;
-	if (!l->e[i].on && codes_on(l) + l->e[i].n > l->max_codes) return false;
+	if (!l->e[i].on && l->codes + l->e[i].n > l->core->max) return false;
 	l->e[i].on = !l->e[i].on;
+	l->e[i].failed = false;
+	l->codes += l->e[i].on ? l->e[i].n : -l->e[i].n;
 	for (j = 0; l->e[i].on && l->e[i].group && j < l->n; j++)
-		if (j != i && l->e[j].group == l->e[i].group) l->e[j].on = false;
+		if (j != i && l->e[j].on && l->e[j].group == l->e[i].group) {
+			l->e[j].on = false;
+			l->codes -= l->e[j].n;
+		}
 	return true;
+}
+
+void cheats_failed(cheat_list *l, const char *which)
+{
+	int i, line = 0;
+	char *end;
+
+	for (i = 0; i < l->n; i++) {
+		l->e[i].failed = false;
+		if (!l->e[i].on) continue;
+		line += l->e[i].n;
+		while (isdigit((unsigned char)*which) && strtol(which, &end, 10) < line) {
+			l->e[i].failed = true;
+			which = end + (*end == ',');
+		}
+	}
 }
 
 char *cheats_saved(const cheat_list *l)
@@ -552,13 +602,14 @@ void cheats_restore(cheat_list *l, const char *saved)
 	int i;
 
 	for (i = 0; i < l->n; i++) l->e[i].on = false;
-	while (p && *p) {
+	l->codes = 0;
+	while (l->n && p && *p) {
 		char *end;
 		unsigned id = (unsigned)strtoul(p, &end, 16);
 
 		if (end == p) return;
-		for (i = 0; i < l->n; i++)
-			if (l->e[i].id == id && !l->e[i].on) { cheats_toggle(l, i); break; }
+		i = *place(l, id) - 1;
+		if (i >= 0 && !l->e[i].on) cheats_toggle(l, i);
 		p = *end == ',' ? end + 1 : end;
 	}
 }

@@ -127,7 +127,7 @@ Network Services, System Settings, UI Settings, Game Settings, Controls, About.
 1. **MENU > Network Services > Over The Hare** shows an address and a PIN.
 2. Open the address in a browser on the same network and type the PIN.
 3. Drag games into their console's folder, albums into `Music/`, books into
-   `Audiobooks/`.
+   `Audiobooks/`, [cheat files](#cheats) into their console's folder in `Cheats/`.
 
 - The PIN is new every time.
 - What you sent is on the shelf when you leave the screen.
@@ -402,64 +402,69 @@ time you start the game. The Brick, Zero 40 and Zero 28 start Dreamcast at 320x2
 
 ### Cheats
 
-RetroArch `.cht` files, one a game:
+One file a game, in `Cheats/<system>/`, the same folder name as in `Roms/`.
 
-1. Get the game's file. RetroArch's collection has most games: download
-   [libretro-database](https://github.com/libretro/libretro-database), folder
-   `cht/`.
-2. Copy it to `Cheats/<system>/`, the same folder name as in `Roms/`, and name
-   it as the game: `Roms/NES/My Game.zip` takes `Cheats/NES/My Game.cht`
-   (`My Game.zip.cht` works too). Files there often end in `(Game Genie)` or
-   `(Action Replay)`: rename them.
+1. Get the game's file:
+   - Most systems: RetroArch's collection,
+     [libretro-database](https://github.com/libretro/libretro-database), folder
+     `cht/`.
+   - Arcade and Neo Geo:
+     [FBNeo-cheats](https://github.com/finalburnneo/FBNeo-cheats), folder
+     `cheats/`.
+   - PICO-8: [write it](#pico-8-cheats).
+2. Name it as the game and copy it over, by card reader or
+   [Over The Hare](#over-the-hare):
+
+   | Game | Its cheats |
+   |---|---|
+   | `Roms/NES/My Game.zip` | `Cheats/NES/My Game.cht` |
+   | `Roms/Arcade/1944.zip` | `Cheats/Arcade/1944.ini` (already named so) |
+   | `Roms/Pico-8/My Cart.p8.png` | `Cheats/Pico-8/My Cart.cht` |
+
+   The collection's names often end in `(Game Genie)` or `(Action Replay)`:
+   take that off.
 3. In the game: MENU > **Cheats**. A turns a cheat on or off, at once. LEFT and
-   RIGHT skip 8 rows.
+   RIGHT skip 8 rows, L2 and R2 a twentieth of a long list. Those that are on
+   come first the next time you open it.
 
-- All are off until you turn them on. Your choice is kept for that game.
-- Turning a cheat off does not always undo it (a stopped clock can stay
-  stopped): use Reset or load a save from before.
-- No **Cheats** row: no file with the game's name, or a system without cheats.
+All are off until you turn them on. Your choice is kept for that game.
 
 | Works on | Codes |
 |---|---|
-| NES, SNES | Game Genie, Pro Action Replay (SNES with Supafaust: Game Genie, and Pro Action Replay codes for RAM) |
-| Game Boy, Game Boy Color | Game Genie, GameShark |
+| NES | Game Genie, memory |
+| SNES | Game Genie, Pro Action Replay, memory (Supafaust: Action Replay codes for RAM only) |
+| Game Boy, Game Boy Color | Game Genie, GameShark, memory |
 | Game Boy Advance | CodeBreaker, GameShark, Action Replay (Mini Flip: CodeBreaker only) |
-| Genesis, Sega CD, 32X | Game Genie, Action Replay |
-| Master System, Game Gear | Game Genie, Action Replay |
-| TurboGrafx-16, PlayStation, Nintendo 64, Saturn, PSP | the collection's |
-| Nintendo DS (both cores) | Action Replay DS; some stay on until Reset |
-| Dreamcast | the collection's (RetroArch memory cheats) |
-| Neo Geo Pocket, Color | the collection's, or RetroArch memory cheats |
-| Arcade, Neo Geo | FBNeo `.ini` files: [below](#cheats-arcade) |
-| PICO-8 (fake-08) | a line of Lua, written by you: [below](#pico-8-cheats) |
+| Nintendo 64 | GameShark |
+| Nintendo DS | Action Replay DS |
+| Genesis, Sega CD, 32X, Master System, Game Gear | Game Genie, Action Replay, memory |
+| Saturn | Action Replay |
+| Dreamcast | memory |
+| TurboGrafx-16, PlayStation, PSP | the collection's, memory |
+| Neo Geo Pocket, Color | the collection's, memory |
+| Arcade, Neo Geo | FBNeo `.ini`, memory |
+| PICO-8 (fake-08) | a line of Lua |
 
-Not on native PICO-8 or ports. The RG Nano has its own Cheats menu.
+"Memory" is RetroArch's own kind, which its Cheat Search makes. Not on native
+PICO-8 or ports. The RG Nano has its own Cheats menu.
 
-<a id="cheats-arcade"></a>
-**Arcade and Neo Geo**: download
-[FBNeo-cheats](https://github.com/finalburnneo/FBNeo-cheats) and copy its
-`cheats/*.ini` to `Cheats/Arcade/` and `Cheats/Neo Geo/`. They already have the
-games' names (`1944.zip` takes `1944.ini`). A cheat with several values has a
-row for each; turning one on turns the others off. `.cht` files work too, and
-come first if a game has both.
-
-**Memory cheats** you made in RetroArch (Cheat Search) work in the systems above
-except Nintendo 64, Saturn and Game Boy Advance.
-
+- **Off does not undo what a cheat already changed**: lives and items stay, a
+  stopped clock can stay stopped, and some DS cheats work on until **Reset**. A
+  save made with a cheat on keeps the change. If a game misbehaves, turn the
+  cheat off, then Reset or load a save from before.
+- No **Cheats** row: no file with the game's name, or a system without cheats.
 - A cheat the system cannot use is left out; the list says how many. Codes with
   `??` need a value: put one in the file.
-- A cheat can break a game, and a save made with it on keeps what it changed.
-  Turn it off, then Reset, if a game misbehaves.
+- An arcade cheat with several values has a row for each, one on at a time.
 - Achievements still count: plorpOS earns them in softcore, where
   RetroAchievements allows cheats.
 
 #### PICO-8 cheats
 
-There is no collection for PICO-8: a cheat is a line of the cart's own language,
-Lua, that runs before each frame of the game. Find the name of what you want to
-change in the cart's code (**Code** under the cart on lexaloffle.com, or the
-`.p8` file in a text editor). For `Roms/Pico-8/My Cart.p8.png`, write
-`Cheats/Pico-8/My Cart.cht`:
+A cheat is a line of the cart's own language, Lua, that runs before each frame.
+Find the name of what you want to change in the cart's code (**Code** under the
+cart on lexaloffle.com, or the `.p8` file in a text editor) and write the `.cht`
+file:
 
 ```
 cheat0_desc = "9 lives"
@@ -469,8 +474,10 @@ cheat1_code = "if (player) player.hp=5"
 ```
 
 - A name the code declares with `local` cannot be reached.
-- `if (player)`: for something the game makes later. A cheat with an error turns
-  itself off until you turn a cheat on or off, load a state or Reset.
+- `if (player)`: for something the game makes later.
+- **Error** instead of On: the line has a mistake, or used something that was not
+  there yet, and the game goes on without it. It is tried again when you turn a
+  cheat on or off, load a state or Reset.
 - One line, 1000 characters at most.
 
 ### Hotkeys

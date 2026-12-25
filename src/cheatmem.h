@@ -22,12 +22,11 @@ typedef struct {
 /* cheat<N>_<field> = value. False: not a field of these. */
 bool mem_field(mem_entry *m, const char *field, const char *value);
 
-/* The bytes of memory `core` shows to be written: 0 for none (or a copy, as
- * arqN64's is), MEM_ANY when the size is the game's. */
+/* A core's memory (cheat_core.mem) when the size is the game's. */
 #define MEM_ANY 0xFFFFFFFFu
-unsigned mem_size(const char *core, const char *tag);
 
-/* The entry's line, in at most MEM_LINE bytes. False: it cannot work. */
+/* The entry's line, in at most MEM_LINE bytes. False: it cannot work in `size`
+ * bytes of memory. */
 #define MEM_LINE 112
 bool mem_line(const mem_entry *m, unsigned size, char *out);
 static inline bool mem_is_condition(const mem_entry *m) { return m->type >= 4; }

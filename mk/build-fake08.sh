@@ -45,11 +45,11 @@
 #   of Lua, run in the cart's own environment before each _update; an error or
 #   an endless loop turns it off (plorpos-4k08.3). It adds nothing to _G: eris
 #   numbers the globals, and one more would break every older save state. Its
-#   tests are in thwonp/fake-08, branch feat/204-cheats-p8 (test/cheattests.cpp).
+#   tests are in thwonp/fake-08, branch feat/204-cheats-all (test/cheattests.cpp).
 #
 # The pin is the commit ROCKNIX ships (fake08-lr package.mk), which is also
 # upstream master as of 2026-10-01 (still master on 2026-12-17). Pinned sha
-# 8dbec6fc is the build WITH all five patches (c7214400: without fake08-cheats).
+# 53d83702 is the build WITH all five patches (c7214400: without fake08-cheats).
 # z8lua is a submodule.
 #
 # Needs: docker, and the tortos-toolchain image (mk/toolchain.Dockerfile).
@@ -57,7 +57,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-/tmp/tortos-fake08}
 PIN=814991a2571ad3970e386cef48f3b148aa1c27b9   # jtothebell/fake-08 master, 2026-06-13
-SHA=8dbec6fc200ae9f51a333bac825e9bfd0bf7eaeb0c61c00618e70ce8a138ad04
+SHA=53d83702c8998bb292d3e15c174d3437e8de6ffb559a353d56cb11936afa4922
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 

@@ -14,12 +14,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* The most cheats a game lists: 2 files in 1000 of libretro's database for the
- * systems here hold more, up to 30,911. */
-#define CHEATS_MAX 1000
+/* The most cheats read from a file, against a broken one: the largest of
+ * libretro's database has 30,911. */
+#define CHEATS_MAX 100000
+/* The most codes on at once: Diatom's own bound. */
+#define CHEATS_ON_MAX 4096
 
 typedef enum {
-	CHT_NONE,      /* the core takes no codes */
 	CHT_NES,       /* Game Genie, Pro Action Replay, xxxx:xx */
 	CHT_SNES,      /* Game Genie xxxx-xxxx, Pro Action Replay xxxxxxxx */
 	CHT_SNES_GG,   /* the first of the two; of the second what is work RAM, by cheatmem.h */
@@ -40,12 +41,21 @@ typedef enum {
 	CHT_LUA,       /* PICO-8: a line of Lua, run in the cart (plorpos-4k08.3) */
 } cheat_kind;
 
+/* What a core takes: the table is in cheats.c. */
+typedef struct {
+	const char *name, *tag; /* tag: only for this system's games; NULL: any */
+	cheat_kind  kind;
+	int         max;        /* codes it holds at once */
+	unsigned    mem;        /* bytes of memory that can be written, 0 for none; MEM_ANY (cheatmem.h) */
+} cheat_core;
+
 typedef struct {
 	char    *desc;
 	char    *codes;   /* a line each: retro_cheat_set strings, or Diatom's @poke */
 	int      n;       /* how many */
 	unsigned id;      /* of its words and code: what is remembered */
 	bool     on;
+	bool     failed;  /* on, and the core turned it off over an error in it */
 	int      group;   /* of these only one is on; 0: its own */
 } cheat;
 
@@ -53,15 +63,14 @@ typedef struct {
 	cheat     *e;
 	int        n;
 	int        skipped;   /* in the file, and not for this core */
-	int        more;      /* past CHEATS_MAX */
-	cheat_kind kind;
-	int        max_codes; /* the most the core holds at once */
+	int        codes;     /* of the cheats that are on */
+	const cheat_core *core;
+	int       *at;        /* by id: its place in e, from 1 */
+	unsigned   places;    /* of `at`, a power of two; e has room for half */
 } cheat_list;
 
-/* What `core` reads for a game of the system `tag`, and the most codes it
- * holds. CHT_NONE for a core not listed. */
-const char *cheats_core(const char *core);
-cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes);
+/* What `core` takes for a game of the system `tag`; NULL: nothing. */
+const cheat_core *cheats_core(const char *core, const char *tag);
 
 /* The game's file, <dir>/<folder>/<game>.cht with the game's extension kept or
  * not (a PICO-8 cart's is .p8.png), or <game>.ini, FBNeo's. False: there is
@@ -83,6 +92,10 @@ int  cheats_on(const cheat_list *l);
 /* Turns one over, and the others of its group off. False: the core has no room
  * for it. */
 bool cheats_toggle(cheat_list *l, int i);
+/* Marks those of the cheats that are on which the core turned off over an
+ * error: `which` is Diatom's failed= list, "0,2", counted over cheats_write's
+ * lines. */
+void  cheats_failed(cheat_list *l, const char *which);
 /* The codes that are on, for Diatom. */
 bool cheats_write(const cheat_list *l, const char *path);
 
