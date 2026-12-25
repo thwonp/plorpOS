@@ -1,0 +1,80 @@
+diff --git a/src/burner/libretro/libretro.cpp b/src/burner/libretro/libretro.cpp
+index d62ef55..4c9c4b2 100644
+--- a/src/burner/libretro/libretro.cpp
++++ b/src/burner/libretro/libretro.cpp
+@@ -761,6 +761,26 @@ void ReinitialiseVideo()
+ 	Reinitialise();
+ }
+ 
++// Cheats from the frontend (retro_cheat_set): bytes written before each frame through the cpu's own cheat
++// interface, as CheatApply does with the core's cheat files.
++struct FrontendCheat { unsigned nCPU, nAddress, nValue; };
++static std::vector<FrontendCheat> frontend_cheats;
++
++static void frontend_cheats_apply()
++{
++	for (size_t i = 0; i < frontend_cheats.size(); i++)
++	{
++		const FrontendCheat *c = &frontend_cheats[i];
++		cheat_core *cpu = GetCpuCheatRegister(c->nCPU);
++		// Not every cpu checks the address itself; one has no size to go by
++		if (cpu->cpuconfig == NULL || (cpu->cpuconfig->nMemorySize && c->nAddress >= cpu->cpuconfig->nMemorySize))
++			continue;
++		cpu->cpuconfig->open(cpu->nCPU);
++		cpu->cpuconfig->write(c->nAddress, c->nValue);
++		cpu->cpuconfig->close();
++	}
++}
++
+ static void ForceFrameStep()
+ {
+ #ifdef FBNEO_DEBUG
+@@ -772,6 +792,7 @@ static void ForceFrameStep()
+ 	if (pBurnDraw != NULL)
+ 		nFramesRendered++;
+ #endif
++	frontend_cheats_apply();
+ 	BurnDrvFrame();
+ }
+ 
+@@ -1528,8 +1549,30 @@ void retro_run()
+ 	}
+ }
+ 
+-void retro_cheat_reset() {}
+-void retro_cheat_set(unsigned, bool, const char *) {}
++void retro_cheat_reset() { frontend_cheats.clear(); }
++
++// Several writes to a string, "cpu,address,byte" over and over, address and byte in hex. All or nothing.
++void retro_cheat_set(unsigned, bool enabled, const char *code)
++{
++	std::vector<FrontendCheat> cheats;
++
++	if (!enabled || !code)
++		return;
++	for (const char *p = code; ; p++)
++	{
++		FrontendCheat c;
++		int nLen = 0;
++		if (sscanf(p, "%1u,%8x,%2x%n", &c.nCPU, &c.nAddress, &c.nValue, &nLen) != 3 || c.nCPU > 7)
++			return;
++		cheats.push_back(c);
++		p += nLen;
++		if (*p == '\0')
++			break;
++		if (*p != ',')
++			return;
++	}
++	frontend_cheats.insert(frontend_cheats.end(), cheats.begin(), cheats.end());
++}
+ 
+ void retro_get_system_av_info(struct retro_system_av_info *info)
+ {
+@@ -2639,6 +2682,7 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
+ 
+ void retro_unload_game(void)
+ {
++	frontend_cheats.clear();
+ 	if (nBurnDrvActive != ~0U)
+ 	{
+ #ifdef BUILD_PGM2
