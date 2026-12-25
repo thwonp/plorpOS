@@ -378,6 +378,7 @@ MENU in a game:
 | **Color Correction** | Game Boy Color, Game Boy Advance |
 | **Frame Skip** | PSP: `Off`, `1`, `2`. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed |
 | **Disc** | multi-disc games |
+| **Cheats** | games with a cheat file: [below](#cheats) |
 | **Achievements** | the game's list |
 | **Hotkeys** | below |
 | **Stylus Stick** | DS on a two-stick unit: which stick moves the stylus |
@@ -398,6 +399,42 @@ time you start the game. The Brick, Zero 40 and Zero 28 start Dreamcast at 320x2
 - Native PICO-8: Continue, Display Mode, Reset, Splore, Quit. Its Display Mode
   applies at the next Reset ("Reset game to apply").
 - Over a port: Continue, Reset, Quit.
+
+### Cheats
+
+RetroArch `.cht` files, one a game:
+
+1. Get the game's file. RetroArch's collection has most games: download
+   [libretro-database](https://github.com/libretro/libretro-database), folder
+   `cht/`.
+2. Copy it to `Cheats/<system>/`, the same folder name as in `Roms/`, and name
+   it as the game: `Roms/NES/My Game.zip` takes `Cheats/NES/My Game.cht`
+   (`My Game.zip.cht` works too). Files there often end in `(Game Genie)` or
+   `(Action Replay)`: rename them.
+3. In the game: MENU > **Cheats**. A turns a cheat on or off, at once. LEFT and
+   RIGHT skip 8 rows.
+
+- All are off until you turn them on. Your choice is kept for that game.
+- No **Cheats** row: no file with the game's name, or a system without cheats.
+
+| Works on | Codes |
+|---|---|
+| NES, SNES | Game Genie, Pro Action Replay (SNES with Supafaust: Game Genie only) |
+| Game Boy, Game Boy Color | Game Genie, GameShark |
+| Game Boy Advance | CodeBreaker, GameShark, Action Replay (Mini Flip: CodeBreaker only) |
+| Genesis, Sega CD, 32X | Game Genie, Action Replay |
+| Master System, Game Gear | Game Genie only |
+| TurboGrafx-16, PlayStation, Nintendo 64, Saturn, PSP | the collection's |
+
+Not on Arcade, Neo Geo, Neo Geo Pocket, Nintendo DS, Dreamcast, PICO-8 or
+ports. The RG Nano has its own Cheats menu.
+
+- A cheat the system cannot use is left out; the list says how many. Codes with
+  `??` need a value: put one in the file.
+- A cheat can break a game, and a save made with it on keeps what it changed.
+  Turn it off, then Reset, if a game misbehaves.
+- Achievements still count: plorpOS earns them in softcore, where
+  RetroAchievements allows cheats.
 
 ### Hotkeys
 

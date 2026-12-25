@@ -13,6 +13,7 @@
  */
 #include "abswap.h"
 #include "atomic.h"
+#include "cheats.h"
 #include "cheevos.h"
 #include "config.h"
 #include "bt.h"
@@ -1061,6 +1062,24 @@ static void disc_save(app *a, int sys, const game_entry *g, int i)
 
 /* What diatom said when the in-game menu opened: count 0 = no Disc row. */
 static struct { int index, count; char label[24]; } g_disc;
+
+/* The running game's cheats (plorpos-4a6l): the file read, and which are on.
+ * `path` is empty with no file or a core that takes no codes, which is no
+ * Cheats row. The file's time and size say whether it must be read again. */
+static struct {
+	cheat_list list;
+	char       path[LIB_PATH * 2], key[LIB_PATH + CFG_STR + 16], label[16];
+	time_t     mtime;
+	off_t      size;
+} g_cht;
+
+static void cheats_label(void)
+{
+	int n = cheats_on(&g_cht.list);
+
+	if (n) snprintf(g_cht.label, sizeof g_cht.label, "%d on", n);
+	else   snprintf(g_cht.label, sizeof g_cht.label, "Off");
+}
 
 /* Shelves with a second libretro core the owner can pick in the system
  * menu's Core row (plorpos-3yv.80), the shelf's own core first. Only cores
@@ -9990,6 +10009,11 @@ typedef struct {
 	/* Muse's passing word (muse_toast) over the panel: Network Services says
 	 * how a Check for update ended that way (plorpos-koo). */
 	bool     toasts;
+	/* The most rows the build makes, when that is more than MENU_RUN_ROWS. */
+	int      max_rows;
+	/* Left and right (and L1 and R1) move this many rows, for a long list
+	 * whose rows do not use them; 0: they go to the screen. */
+	int      page;
 } menu_style;
 
 /* SELECT: Muse, over whatever is on screen. Declared here, after menu_style,
@@ -10133,11 +10157,22 @@ static Uint32 menu_fingerprint(const char *heading, const menu_row *rows,
 
 static int menu_std_width(app *a);
 
+/* Left and right, or L1 and R1, `page` rows at a time and no further than
+ * either end. */
+static int menu_page(const menu_row *rows, int n, int sel, int page, in_state *in)
+{
+	int d = in_repeat(in, IN_RIGHT) || in_repeat(in, IN_R1) ? +1
+	      : in_repeat(in, IN_LEFT) || in_repeat(in, IN_L1) ? -1 : 0, i;
+
+	for (i = sel + d; d && page > 0 && i >= 0 && i < n; i += d)
+		if (rows[i].live) { sel = i; page--; }
+	return sel;
+}
+
 static menu_exit menu_run_body(app *a, const menu_style *st,
                                menu_build_fn build, menu_key_fn on_key,
-                               void *ctx)
+                               void *ctx, menu_row *rows, int max)
 {
-	menu_row rows[MENU_RUN_ROWS];
 	const char *heading = NULL;
 	int sel = st->start, n = 0, b;
 	ui_pace pace = {0};
@@ -10147,8 +10182,8 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	const int std0 = st->fixed_w > 0 ? menu_std_width(a) : 0;
 
 	while (a->running && !want_quit) {
-		n = build(ctx, rows, MENU_RUN_ROWS, &heading);
-		if (n > MENU_RUN_ROWS) n = MENU_RUN_ROWS;
+		n = build(ctx, rows, max, &heading);
+		if (n > max) n = max;
 		if (n <= 0) return MENU_LEFT_GONE;
 
 		/* The list is rebuilt every frame and can shrink under the cursor -
@@ -10189,6 +10224,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 
 		if (in_repeat(&a->in, IN_UP))   sel = menu_step_sel(rows, n, sel, -1);
 		if (in_repeat(&a->in, IN_DOWN)) sel = menu_step_sel(rows, n, sel, +1);
+		if (st->page) sel = menu_page(rows, n, sel, st->page, &a->in);
 
 		/* Volume and brightness keep working here, as they do everywhere.
 		 *
@@ -10206,10 +10242,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * row whose value cycles can be held down. Everything else is edge
 		 * triggered: holding A on a row that opens a screen should open it
 		 * once. Sent before the press loop below, which skips them. */
-		if (on_key && in_repeat(&a->in, IN_LEFT))
+		if (on_key && !st->page && in_repeat(&a->in, IN_LEFT))
 			if ((g_snap_dirty = true, on_key(a, ctx, IN_LEFT, sel)) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
-		if (on_key && in_repeat(&a->in, IN_RIGHT))
+		if (on_key && !st->page && in_repeat(&a->in, IN_RIGHT))
 			if ((g_snap_dirty = true, on_key(a, ctx, IN_RIGHT, sel)) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 		if (!a->running) return MENU_LEFT_GONE;
@@ -10272,6 +10308,11 @@ static menu_exit menu_run(app *a, const menu_style *st,
                           menu_build_fn build, menu_key_fn on_key, void *ctx)
 {
 	menu_exit how;
+	menu_row few[MENU_RUN_ROWS], *rows = few;
+	int max = MENU_RUN_ROWS;
+
+	if (st->max_rows > max && (rows = malloc((size_t)st->max_rows * sizeof *rows))) max = st->max_rows;
+	if (!rows) rows = few;
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -10279,7 +10320,8 @@ static menu_exit menu_run(app *a, const menu_style *st,
 #if defined(PLATFORM_MIYOO)
 	g_snap_depth++;
 #endif
-	how = menu_run_body(a, st, build, on_key, ctx);
+	how = menu_run_body(a, st, build, on_key, ctx, rows, max);
+	if (rows != few) free(rows);
 #if defined(PLATFORM_MIYOO)
 	if (--g_snap_depth == 0 && g_snap) { SDL_DestroyTexture(g_snap); g_snap = NULL; }
 #endif
@@ -17896,6 +17938,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 	}
 #endif
 	u.disc   = g_disc.count > 1 ? g_disc.label : NULL;
+	u.cheats = g_cht.path[0] ? g_cht.label : NULL;
 	u.earned = chv_earned();
 	u.total  = chv_count();
 	return gm_rows(&u, out, b);
@@ -24990,6 +25033,12 @@ static int gm_width(app *a)
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
+	if (rows[GM_CHEATS].live) {
+		int mw;
+		rows[GM_CHEATS].value = "888 on";
+		mw = gm_measure(rows);
+		if (mw > w) w = mw;
+	}
 	return w;
 }
 
@@ -25632,6 +25681,146 @@ static void disc_screen(app *a, gm_ctx *gm)
 	menu_run(a, &st, disc_build, disc_key_cb, &c);
 }
 
+/* What Diatom is handed: the codes that are on, rewritten at each change.
+ * Runtime scratch, as cheevos-active.set is. */
+static void cheats_active_path(char *out, size_t n)
+{
+	snprintf(out, n, "%s/cheats-active.txt", P_USERDATA);
+}
+
+/* Writes them. False: none is on, or the file would not write. */
+static bool cheats_active(char *out, size_t n)
+{
+	cheats_active_path(out, n);
+	return cheats_on(&g_cht.list) > 0 && cheats_write(&g_cht.list, out);
+}
+
+/* The game's file and the choices kept for it, by file name in the library
+ * database as its disc and palette are; read again only when the file is
+ * another one. At a launch `only_on`: a game with nothing on is not even
+ * looked for on the card. True: what is on may have changed. */
+static bool cheats_read(app *a, int sys, const game_entry *g, bool only_on)
+{
+	const system_cfg *s = &a->sys.systems[sys];
+	const char *core = shelf_core(a, sys, g->file), *base = strrchr(g->file, '/');
+	char key[sizeof g_cht.key], path[sizeof g_cht.path], dir[LIB_PATH], *saved;
+	struct stat st;
+	unsigned t0 = plat_now_ms();
+	int max;
+
+	snprintf(key, sizeof key, "cheats.%s.%s", s->tag, base ? base + 1 : g->file);
+	snprintf(dir, sizeof dir, "%s/Cheats", P_CARD);
+	if (only_on && !db_has(db_lib(), key)) path[0] = '\0';
+	else if (cheats_kind(core, s->tag, &max) == CHT_NONE ||
+	         !cheats_find(dir, s->folder, g->file, path, sizeof path) || stat(path, &st) != 0) path[0] = '\0';
+	if (!only_on && !strcmp(path, g_cht.path) && !strcmp(key, g_cht.key) &&
+	    (!path[0] || (st.st_mtime == g_cht.mtime && st.st_size == g_cht.size))) return false;
+
+	cheats_free(&g_cht.list);
+	snprintf(g_cht.key, sizeof g_cht.key, "%s", key);
+	snprintf(g_cht.path, sizeof g_cht.path, "%s", path);
+	if (path[0]) {
+		g_cht.mtime = st.st_mtime;
+		g_cht.size  = st.st_size;
+		cheats_load(&g_cht.list, path, core, s->tag);
+		if ((saved = malloc(CHEATS_MAX * 9 + 1))) {
+			db_get_str(db_lib(), key, saved, CHEATS_MAX * 9 + 1, "");
+			cheats_restore(&g_cht.list, saved);
+			free(saved);
+		}
+		fprintf(stderr, "cheats: %s: %d, %d on, %d not for %s (%u ms)\n", path, g_cht.list.n,
+		        cheats_on(&g_cht.list), g_cht.list.skipped, core, plat_now_ms() - t0);
+	}
+	cheats_label();
+	return true;
+}
+
+static void cheats_send(void)
+{
+	char active[LIB_PATH * 2];
+
+	/* The whole list again, or none: with none on Diatom tells the core
+	 * nothing more. */
+	plat_resident_line("SETCHEATS\tpath=%s", cheats_active(active, sizeof active) ? active : "");
+}
+
+/* As the in-game menu opens: a file put on the card since the launch is
+ * found, and one gone or replaced takes its codes with it. */
+static void cheats_look(app *a)
+{
+	sysview *sv = &a->view[a->sys_cursor];
+	int had = cheats_on(&g_cht.list);
+
+	if (!sv->list.count) return;
+	if (cheats_read(a, shelf_owner(a, a->sys_cursor, sv->cursor), &sv->list.items[sv->cursor], false) &&
+	    (had || cheats_on(&g_cht.list))) cheats_send();
+}
+
+/* The in-game Cheats list (plorpos-4a6l): the game's .cht file, a cheat a row,
+ * A turns one on or off in the paused game. */
+typedef struct {
+	gm_ctx *gm;
+	bool    full;          /* the last one asked for did not fit */
+	char    note[64];
+} cht_ctx;
+
+static int cht_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	cht_ctx *c = ctx;
+	const cheat_list *l = &g_cht.list;
+	int i, n = 0;
+
+	*heading = "Cheats";
+	for (i = 0; i < l->n && n < max - 2; i++)
+		rows[n++] = (menu_row){ l->e[i].desc, l->e[i].on ? "On" : "Off", true };
+	c->note[0] = '\0';
+	if (c->full) snprintf(c->note, sizeof c->note, "No more fit: turn one off first");
+	else if (!l->n) snprintf(c->note, sizeof c->note, "None of this file's cheats work here");
+	else if (l->more) snprintf(c->note, sizeof c->note, "The first %d are listed", l->n);
+	else if (l->skipped) snprintf(c->note, sizeof c->note, "%d more do not work here", l->skipped);
+	if (c->note[0]) {
+		if (n) rows[n++] = MENU_RULE;
+		rows[n++] = MENU_NOTE(c->note);
+	}
+	return n;
+}
+
+static menu_result cht_key(app *a, void *ctx, in_button key, int sel)
+{
+	cht_ctx *c = ctx;
+	char *saved;
+
+	(void)a;
+	if (key != IN_ACCEPT || sel >= g_cht.list.n) return MENU_STAY;
+	c->full = !cheats_toggle(&g_cht.list, sel);
+	if (c->full) return MENU_STAY;
+	cheats_label();
+	cheats_send();
+	/* Kept at once: a game can end from here by the power button. */
+	if (plat_save_overrides() && (saved = cheats_saved(&g_cht.list))) {
+		if (*saved) db_set_str(db_lib(), g_cht.key, saved);
+		else db_del(db_lib(), g_cht.key);
+		free(saved);
+	}
+	return MENU_STAY;
+}
+
+static void cht_backdrop(app *a, void *ctx) { gm_backdrop(a, ((cht_ctx *)ctx)->gm); }
+static menu_result cht_power(app *a, void *ctx) { return gm_power(a, ((cht_ctx *)ctx)->gm); }
+
+static void cheats_screen(app *a, gm_ctx *gm)
+{
+	cht_ctx c = { .gm = gm };
+	menu_style st = gm->st;
+
+	st.fixed_w  = menu_std_width(a);
+	st.backdrop = cht_backdrop;
+	st.on_power = cht_power;
+	st.max_rows = CHEATS_MAX + 2;
+	st.page     = 8;
+	menu_run(a, &st, cht_build, cht_key, &c);
+}
+
 static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 {
 	gm_ctx *c = ctx;
@@ -25738,6 +25927,9 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	case GM_DISC:
 		disc_screen(a, c);
+		break;
+	case GM_CHEATS:
+		cheats_screen(a, c);
 		break;
 	case GM_CHEEVOS:
 		cheevos_screen(a, c->bg, false);
@@ -25860,6 +26052,7 @@ static void game_menu(app *a, bool muse_only)
 		}
 	}
 	disc_query(a);
+	cheats_look(a);
 	/* Measured across every mode label, so cycling Display does not resize
 	 * the panel underneath the cursor. */
 	c.st.fixed_w     = gm_width(a);
@@ -27470,7 +27663,9 @@ static void launch_one(app *a)
 		 * the in-game menu, which is drawn HERE now, over the frame the
 		 * emulator hands us on the way into its pause. */
 		aout_before_launch();
-		char shf[1024];
+		char shf[1024], chts[LIB_PATH * 2];
+		/* Before RUN, so nothing of the last game's is left to send. */
+		cheats_read(a, o, &v->list.items[v->cursor], true);
 		preview_path(a, o, &v->list.items[v->cursor], apv, sizeof apv);
 		plat_game g = {
 			.tag = s->tag, .core = core, .rom = rom,
@@ -27479,6 +27674,7 @@ static void launch_one(app *a)
 			.resume = gs_auto_resume() ? st : NULL, .older = older, .exit_state = st,
 			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
+			.cheats = cheats_active(chts, sizeof chts) ? chts : NULL,
 			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL, ccp },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
