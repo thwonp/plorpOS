@@ -398,6 +398,9 @@ time you start the game. The Brick, Zero 40 and Zero 28 start Dreamcast at 320x2
 - Native PICO-8: Continue, Display Mode, Reset, Splore, Quit. Its Display Mode
   applies at the next Reset ("Reset game to apply").
 - Over a port: Continue, Reset, Quit.
+- A game that hangs (while starting, playing or quitting) shows no menu. Hold
+  MENU: once it has not answered for 15 seconds (30 while quitting) it is ended
+  and the shelf comes back.
 
 ### Hotkeys
 

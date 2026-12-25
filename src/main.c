@@ -26041,7 +26041,12 @@ static void respawn_resident(app *a)
 	argv[7] = (char *)"--system"; argv[8] = bios;
 	argv[9] = NULL;
 	fprintf(stderr, "resident emulator is gone, starting diatom\n");
+	/* The display is this side's: a Diatom starting wipes and pans it unless
+	 * told it follows another, as when it restarts itself. The shelf went
+	 * black under it (plorpos-0spp.58). */
+	setenv("DIATOM_RECYCLED", "1", 1);
 	plat_spawn_detached(argv, child_env, P_ROOT);
+	unsetenv("DIATOM_RECYCLED");
 }
 
 /* Hand the display to a child and take it back when it ends: the one-shot
@@ -27188,6 +27193,23 @@ static void launch(app *a)
 	gpuf_follow(false, 0);   /* the game is over, however it ended: no grace period */
 }
 
+/* A line over the shelf for two seconds. */
+static void shelf_notice(app *a, const char *msg)
+{
+	unsigned t0 = plat_now_ms();
+	ui_pace pace = {0};
+
+	while (a->running && plat_now_ms() - t0 < 2000) {
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) break;
+		if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		draw_shelf(a);
+		toast_draw(a, msg, MENU_ACCENT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+}
+
 static void launch_one(app *a)
 {
 	sysview *v = &a->view[a->sys_cursor];
@@ -27218,7 +27240,7 @@ static void launch_one(app *a)
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
-	bool resident = false, ended = false, want_menu, native;
+	bool resident = false, ended = false, gave_up = false, want_menu, native;
 	char pico8[CFG_STR * 2];
 	int n = 0;
 
@@ -27672,6 +27694,7 @@ static void launch_one(app *a)
 			 * as though it had run. */
 			if (!resident) {
 				ended = plat_resident_told_stop();
+				gave_up = plat_resident_gave_up();
 				fprintf(stderr, "resident emulator stopped answering, %s\n",
 				        ended ? "the game was ending anyway" : "falling back");
 				/* The old emulator is SIGKILLed but may not be gone yet (a
@@ -27699,17 +27722,8 @@ static void launch_one(app *a)
 						plat_present(a->r);
 					}
 					if (!gone) {
-						t0 = plat_now_ms();
 						fprintf(stderr, "resident emulator will not die, not starting a second game\n");
-						while (a->running && plat_now_ms() - t0 < 2000) {
-							plat_input_poll(&a->in);
-							if (a->in.quit_requested) break;
-							if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
-							draw_shelf(a);
-							toast_draw(a, "Game would not close", MENU_ACCENT);
-							draw_chrome(a->r);
-							plat_present(a->r);
-						}
+						shelf_notice(a, "Game would not close");
 					}
 				}
 				replace_restore(P_USERDATA);   /* what it was saving when it was killed */
@@ -27903,6 +27917,12 @@ static void launch_one(app *a)
 	 * port (plorpos-bbw.2). Rotate: 14 ms either way, so no gain there, no cost. */
 	playing_clear();
 	plat_leds_off();
+	/* It hung and Menu ended it: a new resident for the next game, which is
+	 * up before the notice is over (plorpos-0spp.58). */
+	if (gave_up && plat_resident_cleared()) {
+		respawn_resident(a);
+		shelf_notice(a, "Game stopped responding");
+	}
 }
 
 /* ---------- input --------------------------------------------------------- */
