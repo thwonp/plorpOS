@@ -131,7 +131,10 @@ static const db_default library_defaults[] = {
 	{ "coreopt.GBA.arq_gba_l2_r2",            "off" },
 	{ "coreopt.GBA.arq_gba_l3_button",        "off" },
 	{ "coreopt.GBA.arq_gba_fast_flash_saves", "enabled" },
-	/* The same buttons on the shelves where arqGBA is a choice (plorpos-ov4a). */
+	/* The same buttons on the shelves where arqGBA is a choice (plorpos-ov4a), and no start-up logo: it is six
+	 * seconds of its own boot ROM, where Gambatte starts the game at once. */
+	{ "coreopt.GB.arq_gba_gb_boot_rom",       "disabled" },
+	{ "coreopt.GBC.arq_gba_gb_boot_rom",      "disabled" },
 	{ "coreopt.GB.arq_gba_l2_r2",             "off" },
 	{ "coreopt.GB.arq_gba_l3_button",         "off" },
 	{ "coreopt.GBC.arq_gba_l2_r2",            "off" },
