@@ -7,6 +7,7 @@
  * the row says On and nothing happens, or worse. The names and codes here are
  * made up. */
 #include "../src/cheats.h"
+#include "../src/cheatmem.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -252,6 +253,8 @@ int main(void)
 		   !strcmp(l.e[2].codes, "0,92BFF6,FF,1,10,7"), "with more, a row each");
 		ck(l.n == 4 && !strcmp(l.e[3].desc, "From b") && !strcmp(l.e[3].codes, "0,20,2"), "another file's come along once, from this folder alone");
 		ck(l.skipped >= 6, "one that is broken, or not a plain write, is counted");
+		ck(cheats_load(&l, d, "fbneo_cps12", "ARCADE") && l.n == 4 && mem_size("fbneo_neogeo", "NEOGEO") == mem_size("fbneo", "NEOGEO"),
+		   "the Flip's family cores read the same");
 		cheats_toggle(&l, 0); cheats_toggle(&l, 1); cheats_toggle(&l, 2);
 		ck(l.e[0].on && !l.e[1].on && l.e[2].on, "one weapon at a time");
 		cheats_toggle(&l, 2);

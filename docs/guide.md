@@ -415,6 +415,8 @@ RetroArch `.cht` files, one a game:
    RIGHT skip 8 rows.
 
 - All are off until you turn them on. Your choice is kept for that game.
+- Turning a cheat off does not always undo it (a stopped clock can stay
+  stopped): use Reset or load a save from before.
 - No **Cheats** row: no file with the game's name, or a system without cheats.
 
 | Works on | Codes |

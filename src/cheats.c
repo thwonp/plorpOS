@@ -46,6 +46,12 @@ static const struct { const char *core; cheat_kind kind; int max; } CORES[] = {
 	{ "race",               CHT_NGP,     ANY_MAX },
 };
 
+/* The Flip's FBNeo is three cores, fbneo and fbneo_<family> (shelf_core). */
+const char *cheats_core(const char *core)
+{
+	return !strncmp(core, "fbneo_", 6) ? "fbneo" : core;
+}
+
 cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes)
 {
 	bool gba = tag && !strcmp(tag, "GBA");
@@ -59,7 +65,7 @@ cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes)
 	if (!strcmp(core, "mgba") || !strcmp(core, "pokedaisy_gbc"))
 		return gba ? CHT_GBA : CHT_GB;
 	for (i = 0; i < sizeof CORES / sizeof CORES[0]; i++) {
-		if (strcmp(core, CORES[i].core)) continue;
+		if (strcmp(cheats_core(core), CORES[i].core)) continue;
 		*max_codes = CORES[i].max;
 		return CORES[i].kind;
 	}

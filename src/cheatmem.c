@@ -37,7 +37,7 @@ unsigned mem_size(const char *core, const char *tag)
 	if (!strcmp(core, "picodrive"))
 		return !strcmp(tag, "SMS") || !strcmp(tag, "GG") ? 8u << 10 : 64u << 10;
 	for (i = 0; i < sizeof MEMORY / sizeof MEMORY[0]; i++)
-		if (!strcmp(core, MEMORY[i].core)) return MEMORY[i].size;
+		if (!strcmp(cheats_core(core), MEMORY[i].core)) return MEMORY[i].size;
 	return 0;
 }
 

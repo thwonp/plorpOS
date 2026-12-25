@@ -58,6 +58,7 @@ typedef struct {
 
 /* What `core` reads for a game of the system `tag`, and the most codes it
  * holds. CHT_NONE for a core not listed. */
+const char *cheats_core(const char *core);
 cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes);
 
 /* The game's file, <dir>/<folder>/<game>.cht with the game's extension kept or
