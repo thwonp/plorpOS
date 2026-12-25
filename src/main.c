@@ -779,15 +779,19 @@ static void game_dmode_save(app *a, int sys, const game_entry *g, int k)
 	db_set_str(db_dev(), key, DMODES[k].name);
 }
 
-/* A game's own Resolution or Edge Coverage (res.<TAG>.<rom> / edge.<TAG>.<rom>, device db): the core's value, kept only
+/* A core setting's per-game key, before ".<TAG>.<rom>". */
+static const char *coreset_kind(const core_setting *cs) { return cs->res ? "res" : cs->skip ? "frameskip" : "edge"; }
+
+/* A game's own Resolution, Edge Coverage or Frame Skip (coreset_kind's key, device db): the core's value, kept only
  * while the list knows it. NULL: the shelf's. Launch sends it after the shelf's rows (core_setting_game_opt), so it wins. */
 static const char *game_res_value(app *a, int sys, const game_entry *g, const core_setting *cs)
 {
 	static char v[32];
 	char key[LIB_PATH + 48];
 
-	ovr_key(key, sizeof key, cs && cs->res ? "res" : "edge", a, sys, g);
-	return cs && db_get_str(db_dev(), key, v, sizeof v, NULL) && core_setting_index(cs, v) >= 0 ? v : NULL;
+	if (!cs) return NULL;
+	ovr_key(key, sizeof key, coreset_kind(cs), a, sys, g);
+	return db_get_str(db_dev(), key, v, sizeof v, NULL) && core_setting_index(cs, v) >= 0 ? v : NULL;
 }
 
 static int game_shader(app *a, int sys, const game_entry *g)
@@ -993,7 +997,10 @@ static const char *coreset_value(const core_setting *cs)
 
 static void coreset_step(const core_setting *cs, int d)
 {
-	db_set_str(db_lib(), cs->key, core_setting_step(cs, coreset_stored(cs), d));
+	const char *v = core_setting_step(cs, coreset_stored(cs), d);
+
+	if (cs->skip && !strcmp(v, cs->dflt)) db_del(db_lib(), cs->key);   /* Off sends nothing */
+	else db_set_str(db_lib(), cs->key, v);
 	plat_coreopts_reload();   /* the launch after this one passes it */
 }
 
@@ -9540,10 +9547,12 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.palette    = palette_tag(sc->tag) ? pal_label(sc->tag, palette_default_of(sc->tag)) : NULL;
 		u.color      = colorcorr_label(colorcorr_default_of(sc->tag, shelf_core(a, sys, NULL)));
 		{
-			const core_setting *res = core_setting_res(sc->tag), *edge = core_setting_other(sc->tag);
+			const core_setting *res = core_setting_res(sc->tag), *edge = core_setting_other(sc->tag),
+			                   *skip = core_setting_skip(sc->tag);
 
 			u.res  = res ? coreset_value(res) : NULL;
 			u.edge = edge ? coreset_value(edge) : NULL;
+			u.skip = skip ? coreset_value(skip) : NULL;
 		}
 		u.overrides  = !is_ports(sc);
 		u.ports      = is_ports(sc);
@@ -9779,6 +9788,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_TURBO]   = { { "turbomap" }, '/', true },
 	[SR_RES]     = { { "res", "edge" }, '.', false },
 	[SR_COLOR]   = { { "colorcorr" }, '.', true },
+	[SR_SKIP]    = { { "frameskip" }, '.', false },
 };
 
 /* The file names a kind's rows are for, collected by db_each_prefix. */
@@ -11875,7 +11885,7 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, res, edge, fill, shader, gov, pal, color;
+	int core, dmode, res, edge, skip, fill, shader, gov, pal, color;
 	bool hotkeys, turbo, pal_shown, color_shown;
 	go_row ids[GO_ROWS];
 } go_ctx;
@@ -11906,6 +11916,8 @@ static void go_refresh(go_ctx *c)
 		c->res = core_setting_index(cs, game_res_value(a, c->owner, g, cs));   /* -1: Shelf Default */
 		cs = core_setting_other(s->tag);
 		c->edge = core_setting_index(cs, game_res_value(a, c->owner, g, cs));
+		cs = core_setting_skip(s->tag);
+		c->skip = core_setting_index(cs, game_res_value(a, c->owner, g, cs));
 	}
 	ovr_key(key, sizeof key, "dsswap", a, c->owner, g);
 	if (c->dmode < 0 && is_nds_tag(s->tag) && db_has(db_dev(), key)) c->dmode = game_dmode(a, c->owner, g);
@@ -11950,6 +11962,9 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 		cs = core_setting_other(s->tag);
 		u.edge_shown = cs != NULL;
 		u.edge = cs && c->edge >= 0 ? cs->name[c->edge] : NULL;
+		cs = core_setting_skip(s->tag);
+		u.skip_shown = cs != NULL;
+		u.skip = cs && c->skip >= 0 ? cs->name[c->skip] : NULL;
 	}
 	u.fill_shown = ds_fill_shown(s->tag);
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
@@ -12013,14 +12028,16 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	}
 	case GO_RES:
-	case GO_EDGE: {
-		bool res = c->ids[sel] == GO_RES;
-		const core_setting *cs = res ? core_setting_res(s->tag) : core_setting_other(s->tag);
+	case GO_EDGE:
+	case GO_SKIP: {
+		go_row r = c->ids[sel];
+		const core_setting *cs = r == GO_RES ? core_setting_res(s->tag) : r == GO_SKIP ? core_setting_skip(s->tag)
+		                                                                : core_setting_other(s->tag);
 
 		if (!cs) break;
 		for (n = 0; n < cs->n; n++) opts[n] = n;
-		v = go_step(opts, n, res ? c->res : c->edge, d);
-		ovr_key(key_, sizeof key_, res ? "res" : "edge", a, c->owner, g);
+		v = go_step(opts, n, r == GO_RES ? c->res : r == GO_SKIP ? c->skip : c->edge, d);
+		ovr_key(key_, sizeof key_, coreset_kind(cs), a, c->owner, g);
 		if (v >= 0) db_set_str(db_dev(), key_, cs->val[v]);
 		else db_del(db_dev(), key_);
 		break;
@@ -13061,6 +13078,7 @@ static int menu_shelf_width(app *a)
 				      : ids[j] == SD_COLOR ? 2
 				      : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->n
+				      : ids[j] == SD_SKIP ? core_setting_skip(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_CORE ? (c >= 0 ? alt_n(c) : is_pico8(&a->sys.systems[i]) ? 2 : 0) : 0;
 				const char *keep = d[j].value;
 
@@ -13073,6 +13091,7 @@ static int menu_shelf_width(app *a)
 					           : ids[j] == SD_COLOR ? colorcorr_label(k)
 					           : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->name[k]
 					           : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->name[k]
+					           : ids[j] == SD_SKIP ? core_setting_skip(a->sys.systems[i].tag)->name[k]
 					           : c >= 0 ? alt_core_label(c, k) : ENGINE_LABEL(k);
 					mw = menu_measure(d, dn, dh);
 					if (mw > w) w = mw;
@@ -16686,8 +16705,10 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 		colorcorr_default_step(sc->tag, shelf_core(a, sys, NULL));
 		break;
 	case SD_RES:
-	case SD_EDGE: {
-		const core_setting *cs = c->ids[sel] == SD_RES ? core_setting_res(sc->tag) : core_setting_other(sc->tag);
+	case SD_EDGE:
+	case SD_SKIP: {
+		const core_setting *cs = c->ids[sel] == SD_RES ? core_setting_res(sc->tag)
+		                       : c->ids[sel] == SD_SKIP ? core_setting_skip(sc->tag) : core_setting_other(sc->tag);
 
 		if (cs) coreset_step(cs, d ? d : 1);
 		break;
@@ -17726,7 +17747,7 @@ static void game_switch(app *a)
 /* What the in-game menu changed in this session but did not keep, with Save
  * Per-Game Overrides off (plorpos-bn9.4): -1 = nothing, the saved one shows.
  * Emptied at every launch. The display mode needs no slot: diatom says it. */
-static struct { int fill, shader, pal, color; } g_sess = { -1, -1, -1, -1 };
+static struct { int fill, shader, pal, color, skip; } g_sess = { -1, -1, -1, -1, -1 };
 
 /* Change the mode, keep it, tell the running game, and take back the rect so
  * the backdrop behind the menu redraws where the game is about to be. */
@@ -17799,6 +17820,38 @@ static void gm_color_step(app *a)
 	} else g_sess.color = on;
 }
 
+/* The paused game's Frame Skip, an index into core_setting_skip's list (its own, else the shelf's); -1: not a PSP game. */
+static int gm_skip_now(app *a, int sys, const game_entry *g)
+{
+	const core_setting *cs = core_setting_skip(a->sys.systems[sys].tag);
+	const char *v;
+	int i;
+
+	if (!cs) return -1;
+	if (g_sess.skip >= 0) return g_sess.skip;
+	if (!(v = game_res_value(a, sys, g, cs))) v = coreset_stored(cs);
+	i = core_setting_index(cs, v);
+	return i < 0 ? 0 : i;
+}
+
+/* As gm_color_step: for this game alone, and at once - PPSSPP reads the option as the game runs. */
+static void gm_skip_step(app *a, int d)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+	const core_setting *cs = core_setting_skip(a->sys.systems[sys].tag);
+	char key[LIB_PATH + 48];
+	int i;
+
+	if (!cs) return;
+	i = (gm_skip_now(a, sys, g) + d + cs->n) % cs->n;
+	plat_resident_line("SETOPT\tkey=%s\tvalue=%s", strrchr(cs->key, '.') + 1, cs->val[i]);
+	if (plat_save_overrides()) {
+		ovr_key(key, sizeof key, coreset_kind(cs), a, sys, g);
+		db_set_str(db_dev(), key, cs->val[i]);
+	} else g_sess.skip = i;
+}
+
 /* What the in-game menu needs from the app, handed to gm_rows to become rows.
  * Same split as everywhere else - see ADR-0001. */
 static int gm_build(app *a, menu_row *out, gm_bufs *b)
@@ -17818,6 +17871,11 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		           ? FILL_LABEL[g_sess.fill >= 0 ? g_sess.fill : game_fill(a, sys, g)] : NULL;
 		u.shader = a->shaders.e[g_sess.shader >= 0 ? g_sess.shader : game_shader(a, sys, g)].name;
 		u.color  = colorcorr_label(gm_color_now(a, sys, g));
+		{
+			int k = gm_skip_now(a, sys, g);
+
+			u.skip = k < 0 ? NULL : core_setting_skip(a->sys.systems[sys].tag)->name[k];
+		}
 	}
 	u.shaders = a->shaders.count > 1;
 	{
@@ -25607,6 +25665,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		gm_color_step(a);
 		return MENU_STAY;
 	}
+	if (sel == GM_SKIP && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		gm_skip_step(a, key == IN_LEFT ? -1 : 1);
+		return MENU_STAY;
+	}
 	/* Which stick is the stylus (plorpos-reo.21.7): saved and sent now, so the
 	 * game under this menu uses it when it resumes. */
 	if (sel == GM_STYLUS && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
@@ -27163,7 +27225,7 @@ static void launch_one(app *a)
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
 	if (v->list.count == 0) return;
-	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.color = -1;   /* a new session (plorpos-bn9.4) */
+	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.color = g_sess.skip = -1;   /* a new session (plorpos-bn9.4) */
 #if defined(PLAT_STILL)
 	g_still_up = false;                  /* a video's, long drawn over */
 #endif
@@ -27194,6 +27256,10 @@ static void launch_one(app *a)
 		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), resp, sizeof resp);
 		cs = core_setting_other(s->tag);
 		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), edgp, sizeof edgp);
+		/* Frame Skip goes in the same place: no system has both. */
+		cs = core_setting_skip(s->tag);
+		if (cs) core_setting_skip_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs),
+		                              coreopt_value(s->tag, strrchr(cs->key, '.') + 1), edgp, sizeof edgp);
 	}
 	disc = disc_of(a, o, &v->list.items[v->cursor]);
 	/* Each shelf's saves in a folder named as its Roms folder, so the same

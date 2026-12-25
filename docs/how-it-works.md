@@ -266,6 +266,7 @@ makers|Arcade|Nintendo|Sega|...
 | Core | `engine.<TAG>` | `engine.<TAG>/<rom>` | device |
 | Resolution (N64, DC, PSP, PS1 on RG DS/GKD) | `coreopt.<TAG>.<option>` (library) | `res.<TAG>.<rom>` = the core's value | device |
 | Edge Coverage (N64) | `coreopt..arq_n64_gl_coverage` (library) | `edge.<TAG>.<rom>` = the core's value | device |
+| Frame Skip (PSP) | `coreopt.PSP.ppsspp_frameskip` (library; no row = Off) | `frameskip.<TAG>.<rom>` = the core's value | device |
 | Hotkeys + Button Mapping | `hotkey.<TAG>`, `btnmap.<TAG>` | `ghotkey.<TAG>/<rom>` + `gbtnmap.<TAG>/<rom>` (written together) | library |
 | Palette | `palettedef.<TAG>` (Auto; NES: Default) | `palette.<TAG>.<rom>` | library |
 | Color Correction | `colorcorrdef.<TAG>` (off) | `colorcorr.<TAG>.<rom>` | library |
