@@ -37,6 +37,15 @@ static int has(const char *dir, const char *name, const char *text)
 	return !strcmp(b, text);
 }
 
+static long when(const char *dir, const char *name)
+{
+	char p[600];
+	struct stat st;
+
+	snprintf(p, sizeof p, "%s/%s", dir, name);
+	return stat(p, &st) ? -1 : (long)st.st_mtime;
+}
+
 static void fresh(void)
 {
 	char cmd[700];
@@ -88,11 +97,12 @@ int main(void)
 	fresh(); rmdir(to);   /* to does not exist yet */
 	snprintf(from, sizeof from, "%s/armgba", root); mkdir(root, 0755); mkdir(from, 0755);
 	snprintf(to, sizeof to, "%s/arqgba", root);
-	put(from, "g.gba.auto.state", "S", 100); put(from, "g.gba.auto.bmp", "B", 100); put(from, "g.gba.1.state", "1", 100);
+	put(from, "g.gba.auto.state", "S", 100); put(from, "g.gba.auto.bmp", "B", 100); put(from, "g.gba.1.state", "1", 200);
 	ck(statemig_copy_once("/nonexistent", to, ".m") == -1, "no source: -1");
 	ck(statemig_copy_once(from, to, ".m") == 3, "three copied");
 	ck(has(to, "g.gba.auto.state", "S") && has(to, "g.gba.auto.bmp", "B"), "arrived");
 	ck(has(from, "g.gba.auto.state", "S") && has(from, "g.gba.1.state", "1"), "source untouched");
+	ck(when(to, "g.gba.auto.state") == 100 && when(to, "g.gba.1.state") == 200, "with their times");
 	ck(statemig_copy_once(from, to, ".m") == -1, "second run: marked, nothing");
 	{ char p[700]; snprintf(p, sizeof p, "%s/g.gba.1.state", to); unlink(p); }
 	ck(statemig_copy_once(from, to, ".m") == -1 && access(to, F_OK) == 0, "a deleted state does not come back");
