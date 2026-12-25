@@ -62,8 +62,11 @@ done
 # RetroArch ports call /usr/bin/retroarch (raloc is /usr/bin for ROCKNIX):
 # Diatom stands in, where nothing that works is already (plorpos-3yv.86.6). A
 # dangling link is replaced: an upgraded card's still names TortOS/
-# (plorpos-7ny.44.10.1).
-[ -e /usr/bin/retroarch ] || ln -sfn "$HERE/retroarch" /usr/bin/retroarch
+# (plorpos-7ny.44.10.1). BaseOS's root is read-only since 1.6: opened for the
+# link alone, once (plorpos-7ny.53).
+RA=/usr/bin/retroarch
+[ -e $RA ] || ln -sfn "$HERE/retroarch" $RA 2>/dev/null ||
+	{ mount -o remount,rw / && ln -sfn "$HERE/retroarch" $RA; mount -o remount,ro /; }
 
 # PortMaster's GUI is not a port: control.txt names the system to it
 # as it is, not as ROCKNIX.
