@@ -419,15 +419,28 @@ RetroArch `.cht` files, one a game:
 
 | Works on | Codes |
 |---|---|
-| NES, SNES | Game Genie, Pro Action Replay (SNES with Supafaust: Game Genie only) |
+| NES, SNES | Game Genie, Pro Action Replay (SNES with Supafaust: Game Genie, and Pro Action Replay codes for RAM) |
 | Game Boy, Game Boy Color | Game Genie, GameShark |
 | Game Boy Advance | CodeBreaker, GameShark, Action Replay (Mini Flip: CodeBreaker only) |
 | Genesis, Sega CD, 32X | Game Genie, Action Replay |
-| Master System, Game Gear | Game Genie only |
+| Master System, Game Gear | Game Genie, Action Replay |
 | TurboGrafx-16, PlayStation, Nintendo 64, Saturn, PSP | the collection's |
+| Dreamcast | the collection's (RetroArch memory cheats) |
+| Neo Geo Pocket, Color | the collection's, or RetroArch memory cheats |
+| Arcade, Neo Geo | FBNeo `.ini` files: [below](#cheats-arcade) |
 
-Not on Arcade, Neo Geo, Neo Geo Pocket, Nintendo DS, Dreamcast, PICO-8 or
-ports. The RG Nano has its own Cheats menu.
+Not on Nintendo DS, PICO-8 or ports. The RG Nano has its own Cheats menu.
+
+<a id="cheats-arcade"></a>
+**Arcade and Neo Geo**: download
+[FBNeo-cheats](https://github.com/finalburnneo/FBNeo-cheats) and copy its
+`cheats/*.ini` to `Cheats/Arcade/` and `Cheats/Neo Geo/`. They already have the
+games' names (`1944.zip` takes `1944.ini`). A cheat with several values has a
+row for each; turning one on turns the others off. `.cht` files work too, and
+come first if a game has both.
+
+**Memory cheats** you made in RetroArch (Cheat Search) work in the systems above
+except Nintendo 64, Saturn and Game Boy Advance.
 
 - A cheat the system cannot use is left out; the list says how many. Codes with
   `??` need a value: put one in the file.
