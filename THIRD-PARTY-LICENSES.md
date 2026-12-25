@@ -100,13 +100,14 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
 release v1.9.3 (tag v1.9.3, commit 88239f407d94553fd067ec7e863e2712631d5125) with its Arqulators submodule
 (https://github.com/Arqulation/Arqulators, commit 759487aefd092e8451ccda057ad2dd98f5639a37), built by
-`mk/build-arqn64-core.sh` with eight changes of ours, applied as the patches
+`mk/build-arqn64-core.sh` with nine changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (PowerVR fixes) and
 `mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
 `mk/patches/arqn64-cache-write-early.patch` (exit no longer compiles the queued programs),
 `mk/patches/arqn64-fill-below-scissor.patch` (a crash on a fill below the scissor),
 `mk/patches/arqn64-drawn-rows-kept.patch` (drawing lost after a CPU write above it),
-`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU) and
+`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU),
+`mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise) and
 `mk/patches/arqulators-gl-mali-g52-samplers.patch` (no lost picture blocks on Arm's Mali-G52 driver);
 all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
