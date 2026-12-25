@@ -1937,9 +1937,12 @@ bool plat_resident_send(const plat_game *g)
 {
 	const char *tag = g->tag;
 #if defined(PLATFORM_RGDS)
-	extern bool rgds_game_top;
+	extern bool rgds_game_top, rgds_game_touch;
+	const char *core = g->core ? strrchr(g->core, '/') : NULL;
 
 	rgds_game_top = tag && !strcmp(tag, "NDS");   /* a DS game keeps the top panel */
+	core = core ? core + 1 : g->core;
+	rgds_game_touch = core && !strncmp(core, "pokedaisy", 9);
 #endif
 
 	run_power_pressed = false;
@@ -3097,8 +3100,9 @@ int plat_resident_wait(void)
 	if (d_dead) pw_kill_wait(d_peer_pid, 1000);
 #if defined(PLATFORM_RGDS)
 	{
-		extern bool rgds_game_top;
+		extern bool rgds_game_top, rgds_game_touch;
 
+		if (r != RES_PAUSED) rgds_game_touch = false;   /* a port's hold is Menu again */
 		if (r != RES_PAUSED && rgds_game_top) {
 			rgds_game_top = false;   /* over: the launcher's panels again */
 			/* And a secondary kept dark lit only for the DS game goes dark
