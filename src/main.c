@@ -1071,6 +1071,7 @@ static struct {
 	char       path[LIB_PATH * 2], key[LIB_PATH + CFG_STR + 16], label[16];
 	time_t     mtime;
 	off_t      size;
+	bool       unsent;   /* the file for Diatom would not write: none is on */
 } g_cht;
 
 static void cheats_label(void)
@@ -25708,7 +25709,8 @@ static void cheats_active_path(char *out, size_t n)
 static bool cheats_active(char *out, size_t n)
 {
 	cheats_active_path(out, n);
-	return cheats_on(&g_cht.list) > 0 && cheats_write(&g_cht.list, out);
+	g_cht.unsent = cheats_on(&g_cht.list) > 0 && !cheats_write(&g_cht.list, out);
+	return cheats_on(&g_cht.list) > 0 && !g_cht.unsent;
 }
 
 /* The game's file and the choices kept for it, by file name in the library
@@ -25750,17 +25752,43 @@ static bool cheats_read(app *a, int sys, const game_entry *g, bool only_on)
 	return true;
 }
 
+/* The choices for this game. */
+static void cheats_keep(void)
+{
+	char *saved;
+
+	if (!plat_save_overrides() || !(saved = cheats_saved(&g_cht.list))) return;
+	if (*saved) db_set_str(db_lib(), g_cht.key, saved);
+	else db_del(db_lib(), g_cht.key);
+	free(saved);
+}
+
 /* A PICO-8 cheat is a line of Lua the player wrote, and only running it shows
- * a mistake in it; the core then turns it off and Diatom says which. */
+ * a mistake in it; the core then turns it off and Diatom says which. One that
+ * ran for too long is not on at the next start: it held the game up. */
+static void cheats_mark(const char *failed, const char *stopped)
+{
+	if (cheats_failed(&g_cht.list, failed, stopped)) cheats_keep();
+	cheats_label();
+}
+
 static void cheats_hear(void)
 {
-	char failed[512];
+	char failed[512], stopped[512];
 
 	/* With none on as well: an answer left unread is taken for the next one's. */
 	if (!g_cht.list.core || g_cht.list.core->kind != CHT_LUA ||
-	    !plat_resident_cheats(failed, sizeof failed, 150)) return;
-	cheats_failed(&g_cht.list, failed);
-	cheats_label();
+	    !plat_resident_cheats(failed, stopped, sizeof failed, 150)) return;
+	cheats_mark(failed, stopped);
+}
+
+/* The game has ended, maybe without a menu since a cheat was stopped. */
+static void cheats_end(void)
+{
+	char failed[512], stopped[512];
+
+	if (g_cht.list.core && g_cht.list.core->kind == CHT_LUA &&
+	    plat_resident_cheats_end(failed, stopped, sizeof failed)) cheats_mark(failed, stopped);
 }
 
 static void cheats_send(void)
@@ -25816,6 +25844,7 @@ static int cht_build(void *ctx, menu_row *rows, int max, const char **heading)
 	}
 	c->note[0] = '\0';
 	if (c->full) snprintf(c->note, sizeof c->note, "No more fit: turn one off first");
+	else if (g_cht.unsent) snprintf(c->note, sizeof c->note, "None is on: the card is full or read-only");
 	else if (!l->n) snprintf(c->note, sizeof c->note, "None of this file's cheats work here");
 	else if (bad) snprintf(c->note, sizeof c->note, "Error: a mistake in it keeps it off");
 	else if (l->skipped) snprintf(c->note, sizeof c->note, "%d more do not work here", l->skipped);
@@ -25829,7 +25858,6 @@ static int cht_build(void *ctx, menu_row *rows, int max, const char **heading)
 static menu_result cht_key(app *a, void *ctx, in_button key, int sel)
 {
 	cht_ctx *c = ctx;
-	char *saved;
 
 	(void)a;
 	if (key != IN_ACCEPT || sel >= g_cht.list.n) return MENU_STAY;
@@ -25839,11 +25867,7 @@ static menu_result cht_key(app *a, void *ctx, in_button key, int sel)
 	cheats_label();
 	cheats_send();
 	/* Kept at once: a game can end from here by the power button. */
-	if (plat_save_overrides() && (saved = cheats_saved(&g_cht.list))) {
-		if (*saved) db_set_str(db_lib(), g_cht.key, saved);
-		else db_del(db_lib(), g_cht.key);
-		free(saved);
-	}
+	cheats_keep();
 	return MENU_STAY;
 }
 
@@ -27858,6 +27882,7 @@ static void launch_one(app *a)
 				break;
 			}
 			a->game_on = false;
+			cheats_end();
 			sleep_timer_game(false);
 			resident = (r == RES_EXIT);
 

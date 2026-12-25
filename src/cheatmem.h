@@ -35,6 +35,7 @@ static inline bool mem_writes(const mem_entry *m) { return m->type >= 1 && m->ty
 /* A RAM code that `kind` does not read, as such a line:
  *   Master System, Game Gear  00AA-AAVV, Action Replay
  *   SNES with Supafaust       7EAAAAVV, Pro Action Replay
+ *   Game Boy with Gambatte    9BVVaaAA, GameShark, into bank B
  *   Neo Geo Pocket            AAAA:VV, from the start of its RAM */
 bool mem_code(cheat_kind kind, const char *s, size_t n, char *out);
 

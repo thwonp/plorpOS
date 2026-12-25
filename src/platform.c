@@ -2764,14 +2764,28 @@ bool plat_resident_disc(int *index, int *count, int timeout_ms)
 	return true;
 }
 
-bool plat_resident_cheats(char *failed, size_t n, int timeout_ms)
+static bool d_cheats(const char *l, char *failed, char *stopped, size_t n)
 {
-	const char *l = d_answer("CHEATS\t", timeout_ms), *f;
+	const char *f = strstr(l, "\tfailed="), *s = strstr(l, "\tstopped=");
 
-	if (!l) return false;
-	f = strstr(l, "\tfailed=");
 	snprintf(failed, n, "%s", f ? f + 8 : "");
+	snprintf(stopped, n, "%s", s ? s + 9 : "");
 	return true;
+}
+
+bool plat_resident_cheats(char *failed, char *stopped, size_t n, int timeout_ms)
+{
+	const char *l = d_answer("CHEATS\t", timeout_ms);
+
+	return l && d_cheats(l, failed, stopped, n);
+}
+
+/* Diatom's last CHEATS line in a game that nobody waited for. */
+static char d_cheats_line[900];
+
+bool plat_resident_cheats_end(char *failed, char *stopped, size_t n)
+{
+	return d_cheats_line[0] && d_cheats(d_cheats_line, failed, stopped, n);
 }
 
 static void d_apply_levels(void)
@@ -2885,7 +2899,8 @@ static int diatom_wait(void)
 		plat_mute_poll(false);
 		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
 		while ((l = dline(100))) {
-			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
+			if      (strncmp(l, "RUNNING", 7) == 0) { d_got_running = 1; d_cheats_line[0] = '\0'; }
+			else if (strncmp(l, "CHEATS\t", 7) == 0) snprintf(d_cheats_line, sizeof d_cheats_line, "%s", l);
 			else if (strncmp(l, "STOPPING", 8) == 0) stopping = true;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
 				/* A sleep's PAUSE overtaken by a hold's STOP: the game is

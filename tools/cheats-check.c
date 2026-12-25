@@ -55,7 +55,7 @@ static void form(const char *core, const char *tag, const char *code, const char
 }
 
 /* What cheats_write puts in the file. */
-static const char *written(const cheat_list *l)
+static const char *written(cheat_list *l)
 {
 	static char buf[65536];
 	size_t n;
@@ -99,8 +99,8 @@ int main(void)
 	         "cheat2_desc = \"Memory\"\ncheat2_code = \"0010:05\"\ncheat2_handler = \"1\"\n"
 	         "cheat3_desc = \"Pick a value\"\ncheat3_code = \"0010:??\"\n"
 	         "cheat4_desc = \"Good\"\ncheat4_code = \"0010:05\"\n", "fceumm", "NES");
-	ck(l.n == 1 && l.skipped == 4 && !strcmp(l.e[0].desc, "Good"),
-	   "no code, a memory entry with no address and unfilled ?? are counted, not offered");
+	ck(l.n == 1 && l.skipped == 2 && !strcmp(l.e[0].desc, "Good"),
+	   "a memory entry with no address and unfilled ?? are counted, not offered; a heading is neither");
 	cheats_free(&l);
 
 	{
@@ -172,6 +172,21 @@ int main(void)
 	form("mednafen_supafaust", "SFC", "00200009", "-");    /* registers */
 	form("gambatte", "GB", "01FF56D0;00A-17B-C49", "01FF56D0\n00A-17B-C49");
 	form("mgba", "GBC", "3EA-CDF", "3EA-CDF");
+	/* 9x: Gambatte runs type 01 alone, so into its memory map, in its order. */
+	form("gambatte", "GBC", "916412CB", "@poke 1 3 0 2834 100 1 1 0 0");
+	form("gambatte", "GBC", "91FFEAD6+01FF56D0", "@poke 1 3 0 5866 255 1 1 0 0\n01FF56D0");
+	form("gambatte", "GBC", "90724ED9", "@poke 1 3 0 6478 114 1 1 0 0");
+	form("gambatte", "GBC", "920100D0", "@poke 1 3 0 8320 1 1 1 0 0");
+	form("gambatte", "GBC", "9701FFDF", "@poke 1 3 0 32895 1 1 1 0 0");
+	form("gambatte", "GBC", "910180FF", "@poke 1 3 0 8192 1 1 1 0 0");
+	form("gambatte", "GBC", "91092BB0", "-");              /* the cartridge */
+	form("gambatte", "GBC", "910100E0", "-");
+	form("gambatte", "GBC", "980100D0", "-");
+	form("gambatte", "GBC", "10606ED5", "-");              /* nor a type it leaves alone */
+	form("gambatte", "GB", "0049A4C7+01FF56D0", "-");
+	form("mgba", "GBC", "916412CB+97897BC3+91FFEAD6", "916412CB\n97897BC3\n91FFEAD6");   /* read as 01 */
+	form("pokedaisy_gbc", "GBC", "9206BBD4", "-");         /* and that is not bank 2 */
+	form("mgba", "GBC", "0049A4C7", "-");
 	form("mgba", "GBA", "82025BD4 270F", "82025BD4+270F");
 	form("armgba", "GBA", "82025BD4270F+4A5C8D1E 9B3F0A72", "82025BD4+270F+4A5C8D1E+9B3F0A72");
 	form("armgba", "GBA", "82025BD4", "-");
@@ -195,6 +210,10 @@ int main(void)
 	form("mednafen_pce_fast", "PCE", "1F0052:09+F82053:09", "1F0052:09\nF82053:09");
 	form("pcsx_rearmed", "PS", "D00A1234 0100 + 800A5678 03E7", "D00A1234+0100+800A5678+03E7");
 	form("pcsx_rearmed", "PS", "00000000+0000", "-");
+	form("pcsx_rearmed", "PS", "800A5678+03E7+740A5678+0001", "-");
+	form("pcsx_rearmed", "PS", "C20A5678+0010+740B0000+0000+500002FF+0001+300C0000+0009", "C20A5678+0010+740B0000+0000+500002FF+0001+300C0000+0009");
+	form("pcsx_rearmed", "PS", "C20A5678+0010+000B0000+0000", "-");
+	form("pcsx_rearmed", "PS", "1f800010 0001 e00a5678 0001 300a5679 0002", "1f800010+0001+e00a5678+0001+300a5679+0002");
 	form("arq_n64", "N64", "81112233 03E7;8011223403E8", "81112233 03E7+80112234 03E8");
 	form("yabanjin", "SATURN", "F6000914+C305+160123450+0063", "-");
 	form("yabanjin", "SATURN", "F6000914+C305+16012345+0063+360123460063", "16012345 0063\n36012346 0063");
@@ -238,6 +257,7 @@ int main(void)
 	form("fake08", "PICO8", "if (p) p.hp+=1 name=\"x\" -- 2; 3", "if (p) p.hp+=1 name=\"x\" -- 2; 3");
 	form("fake08", "PICO8", "if (btn(❎)) t[1]=#u", "if (btn(❎)) t[1]=#u");
 	form("fake08", "PICO8", " ", "-");
+	form("fake08", "PICO8", "@poke 1 3 0 0 1 1 1 0 0", "-");
 	{
 		char text[1100] = "cheat0_code = \"";
 		size_t n = strlen(text);
@@ -321,6 +341,19 @@ int main(void)
 		cheats_toggle(&l, 2);
 		ck(l.e[0].on && !l.e[1].on && !l.e[2].on, "or none");
 		cheats_free(&l);
+		{
+			char many[1000], text[64], *p = many;
+
+			for (i = 0; i < 40; i++) {
+				snprintf(got, sizeof got, "%s/FBN/n%d.ini", dir, i);
+				put(got, text, (size_t)sprintf(text, "cheat \"%d\"\n1 \"Enabled\", 0, 0x20, 2\n", i));
+				p += sprintf(p, "include \"n%d\"\n", i);
+			}
+			snprintf(got, sizeof got, "%s/FBN/many.ini", dir);
+			put(got, many, strlen(many));
+			ck(cheats_load(&l, got, "fbneo", "ARCADE") && l.n == 16, "no more than 16 are read: one that includes itself would not end");
+			cheats_free(&l);
+		}
 		ck(cheats_load(&l, d, "fceumm", "NES") && !l.n, "and it is nothing to another core");
 		cheats_free(&l);
 	}
@@ -361,14 +394,34 @@ int main(void)
 
 	load(&l, "cheat0_code = \"a=1\"\ncheat1_code = \"b=(\"\ncheat2_code = \"c=1\"\ncheat3_code = \"d=(\"\n", "fake08", "PICO8");
 	cheats_toggle(&l, 0); cheats_toggle(&l, 1); cheats_toggle(&l, 3);
-	cheats_failed(&l, "1,2");
+	written(&l);
+	ck(!cheats_failed(&l, "1,2", ""), "an error is no reason to forget the choice");
 	ck(!l.e[0].failed && l.e[1].failed && !l.e[2].failed && l.e[3].failed, "Diatom's failed=1,2 is the second and third of those on");
 	cheats_toggle(&l, 1);
 	ck(!l.e[1].on && !l.e[1].failed, "one with an error goes off as any other");
-	cheats_failed(&l, "");
+	cheats_failed(&l, "", "");
 	ck(!l.e[3].failed && l.e[3].on, "none failed is none");
-	cheats_failed(&l, "9,x");
+	cheats_failed(&l, "9,x", "7,");
 	ck(!l.e[0].failed && !l.e[3].failed, "nor does a number that is no cheat's mark one");
+	cheats_toggle(&l, 1);   /* on: 0, 1, 3 */
+	saved = cheats_saved(&l);
+	written(&l);
+	ck(cheats_failed(&l, "0,1", "1") && l.e[1].failed && l.e[1].on, "one that ran for too long shows as an error too");
+	ck(!cheats_failed(&l, "1", "1") && l.e[1].stopped && !l.e[0].stopped && !l.e[3].failed, "and is the same one when Diatom says it again");
+	ck(!strcmp(written(&l), "a=1\nd=(\n"), "but is not sent again with the others");
+	{
+		char *kept = cheats_saved(&l);
+
+		ck(strlen(saved) == 26 && strlen(kept) == 17 && !strncmp(saved, kept, 8) && !strcmp(saved + 18, kept + 9),
+		   "nor kept for the next start");
+		free(kept);
+	}
+	free(saved);
+	ck(!cheats_failed(&l, "1", "") && !l.e[0].failed && l.e[1].failed && l.e[3].failed, "the others are counted without it");
+	cheats_toggle(&l, 1);
+	cheats_toggle(&l, 1);
+	ck(!l.e[1].failed && !strcmp(written(&l), "a=1\nb=(\nd=(\n"), "turned on again it is tried again");
+	ck(!cheats_write(&l, "/dev/full"), "a card with no room is no list");
 	cheats_free(&l);
 
 	printf("where it is:\n");

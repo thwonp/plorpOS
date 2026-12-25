@@ -448,8 +448,11 @@ bool plat_resident_saved(const char *path, int timeout_ms);
  * has no disc to swap. False on a timeout or no Diatom at all. */
 bool plat_resident_disc(int *index, int *count, int timeout_ms);
 /* The same for its CHEATS line, the answer to a CHEATS or a SETCHEATS: which
- * of the codes that are on the core turned off over an error, "0,2", or "". */
-bool plat_resident_cheats(char *failed, size_t n, int timeout_ms);
+ * of the codes that are on the core turned off over an error, "0,2", or "", and
+ * which of those for running too long. */
+bool plat_resident_cheats(char *failed, char *stopped, size_t n, int timeout_ms);
+/* The same line as Diatom sent it unasked in the game that has ended. */
+bool plat_resident_cheats_end(char *failed, char *stopped, size_t n);
 
 void plat_request_poweroff(void);
 void plat_leds_off(void);

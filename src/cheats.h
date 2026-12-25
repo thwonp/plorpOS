@@ -55,14 +55,16 @@ typedef struct {
 	int      n;       /* how many */
 	unsigned id;      /* of its words and code: what is remembered */
 	bool     on;
+	bool     sent;    /* among those last written for Diatom */
 	bool     failed;  /* on, and the core turned it off over an error in it */
+	bool     stopped; /* that was running too long: neither sent again nor kept, until turned on anew */
 	int      group;   /* of these only one is on; 0: its own */
 } cheat;
 
 typedef struct {
 	cheat     *e;
 	int        n;
-	int        skipped;   /* in the file, and not for this core */
+	int        skipped;   /* in the file with a code, and not for this core */
 	int        codes;     /* of the cheats that are on */
 	const cheat_core *core;
 	int       *at;        /* by id: its place in e, from 1 */
@@ -93,10 +95,11 @@ int  cheats_on(const cheat_list *l);
  * for it. */
 bool cheats_toggle(cheat_list *l, int i);
 /* Marks those of the cheats that are on which the core turned off over an
- * error: `which` is Diatom's failed= list, "0,2", counted over cheats_write's
- * lines. */
-void  cheats_failed(cheat_list *l, const char *which);
+ * error: `which` is Diatom's failed= list, "0,2", counted over the lines
+ * cheats_write last wrote, and `stopped` those of them that ran for too long. True: there is a new
+ * one of these, so what cheats_saved gives has changed. */
+bool  cheats_failed(cheat_list *l, const char *which, const char *stopped);
 /* The codes that are on, for Diatom. */
-bool cheats_write(const cheat_list *l, const char *path);
+bool cheats_write(cheat_list *l, const char *path);
 
 #endif

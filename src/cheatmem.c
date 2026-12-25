@@ -81,6 +81,18 @@ bool mem_code(cheat_kind kind, const char *s, size_t n, char *out)
 		else if (!(at & 0x40E000)) at &= 0x1FFF;   /* the first 8 KB, in most banks */
 		else return false;                         /* ROM: nothing to write */
 		size = 128u << 10;
+	} else if (kind == CHT_GB && n == 8 && s[0] == '9' && s[1] <= '7' && hex(s + 1, 7) >= 0) {
+		/* The order of Gambatte's map: C000, bank 1, FF80, the other banks,
+		 * which a Game Boy game does not have. */
+		const long bank = s[1] - '0';
+
+		at = hex(s + 6, 2) << 8 | hex(s + 4, 2);
+		value = hex(s + 2, 2);
+		if (at >= 0xFF80 && at < 0xFFFF) at += 0x2000 - 0xFF80;
+		else if (at < 0xC000 || at > 0xDFFF) return false;   /* the cartridge, or registers */
+		else if (at >= 0xD000 && bank > 1) at += 0x2080 + (bank - 2) * 0x1000 - 0xD000;
+		else at -= 0xC000;                                   /* bank 0 is 1 there */
+		size = 0x8080;
 	} else if (kind == CHT_NGP && n == 7 && s[4] == ':') {
 		at = hex(s, 4);
 		value = hex(s + 5, 2);
@@ -106,6 +118,7 @@ bool mem_code(cheat_kind kind, const char *s, size_t n, char *out)
 
 #define INI_WRITES 512          /* the core's own bound, an option */
 #define INI_DEPTH  2
+#define INI_FILES  16           /* included by one, all told: against a file that includes itself */
 
 /* The "quoted" text at *p, ended in place; *p after it. */
 static char *quoted(char **p)
@@ -158,7 +171,7 @@ static void ini_option(cheat_list *l, ini_cheat *c, const char *option, char *co
 	cheats_add(l, desc, codes, l->n, codes, 1, group);
 }
 
-static void ini_text(cheat_list *l, char *text, const char *path, int *group, int depth)
+static void ini_text(cheat_list *l, char *text, const char *path, int *group, int depth, int *files)
 {
 	ini_cheat c = { 0 };
 	char *p, *next, *q;
@@ -177,10 +190,11 @@ static void ini_text(cheat_list *l, char *text, const char *path, int *group, in
 			ini_flush(l, &c);
 			c.name = NULL;
 			/* A file beside this one, and no further. */
-			if (depth == INI_DEPTH || !(q = quoted(&p)) || strchr(q, '/')) continue;
+			if (depth == INI_DEPTH || !(q = quoted(&p)) || strchr(q, '/') || !*files) continue;
+			--*files;
 			snprintf(file, sizeof file, "%.*s%s.ini", slash ? (int)(slash - path) + 1 : 0, path, q);
 			if ((more = cheats_read_all(file, &len))) {
-				ini_text(l, more, file, group, depth + 1);
+				ini_text(l, more, file, group, depth + 1, files);
 				free(more);
 			}
 		} else if (!strncmp(p, "cheat", 5) && isspace((unsigned char)p[5])) {
@@ -209,7 +223,7 @@ static void ini_text(cheat_list *l, char *text, const char *path, int *group, in
 
 void ini_load(cheat_list *l, char *text, const char *path)
 {
-	int group = 0;
+	int group = 0, files = INI_FILES;
 
-	ini_text(l, text, path, &group, 0);
+	ini_text(l, text, path, &group, 0, &files);
 }

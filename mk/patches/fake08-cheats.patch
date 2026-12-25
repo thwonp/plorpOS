@@ -1,8 +1,8 @@
 diff --git a/platform/libretro/libretro.cpp b/platform/libretro/libretro.cpp
-index 130b510..741036c 100644
+index 130b510..3b55814 100644
 --- a/platform/libretro/libretro.cpp
 +++ b/platform/libretro/libretro.cpp
-@@ -780,10 +780,23 @@ EXPORT bool retro_unserialize(const void *data, size_t size)
+@@ -780,10 +780,24 @@ EXPORT bool retro_unserialize(const void *data, size_t size)
  
  EXPORT void retro_cheat_reset()
  {
@@ -19,14 +19,15 @@ index 130b510..741036c 100644
 +}
 +
 +// Not libretro's: whether the code given as the index-th since the last reset
-+// was turned off by an error of its own, for a frontend that looks for it.
-+EXPORT bool retro_cheat_failed(unsigned index)
++// was turned off by an error of its own (1) or for running too long (2), for a
++// frontend that looks for it.
++EXPORT int retro_cheat_failed(unsigned index)
 +{
 +    return _vm->CheatFailed(index);
  }
  
  EXPORT bool retro_load_game(struct retro_game_info const *info)
-@@ -831,6 +844,7 @@ EXPORT bool retro_load_game_special(unsigned game_type,
+@@ -831,6 +845,7 @@ EXPORT bool retro_load_game_special(unsigned game_type,
  
  EXPORT void retro_unload_game()
  {
@@ -35,10 +36,58 @@ index 130b510..741036c 100644
  }
  
 diff --git a/source/vm.cpp b/source/vm.cpp
-index f01df8b..b196d0d 100644
+index f01df8b..51fcb5d 100644
 --- a/source/vm.cpp
 +++ b/source/vm.cpp
-@@ -614,6 +614,9 @@ void Vm::deserializeCartDataToMemory(std::string cartDataStr) {
+@@ -38,11 +38,47 @@ using namespace z8;
+ static const char DefaultCartName[] = "__FAKE08-DEFAULT.p8";
+ static const char SettingsCartName[] = "__FAKE08-SETTINGS.p8";
+ 
++//What all cheats of a frame may run together, in Lua instructions: more than
++//they need, and a few ms at most on a slow handheld. Counted in steps, and a
++//coroutine resumed costs one step more, so many short ones are no way round it.
++static const int CheatInstructionLimit = 100000;
++static const int CheatInstructionStep = 100;
++static bool cheatRunning = false;
++static int cheatInstructions = 0; //left in this frame
++static lua_CFunction luaResume = nullptr;
++
++static void cheatHook(lua_State* L, lua_Debug* ar) {
++    if (cheatRunning && (cheatInstructions -= CheatInstructionStep) <= 0) {
++        luaL_error(L, "endless loop");
++    }
++}
++
++//coroutine.resume. It gives an error of the coroutine back as a value, the
++//hook's too: without the check here a cheat went on after its limit, one
++//coroutine after another. A coroutine also keeps the hook it was made with,
++//which the cart does not need when it resumes a cheat's.
++static int boundedResume(lua_State* L) {
++    lua_State* co = lua_tothread(L, 1);
++    if (co) {
++        lua_sethook(co, cheatRunning ? cheatHook : nullptr, LUA_MASKCOUNT, CheatInstructionStep);
++    }
++    int count = luaResume(L);
++    cheatHook(L, nullptr);
++    return count;
++}
++
+ bool _initializeLuaState(lua_State* luaState) {
+     // initialize Lua interpreter
+     
+     // load Lua base libraries (print / math / etc)
+     luaL_openlibs(luaState);
++    lua_getglobal(luaState, "coroutine");
++    lua_getfield(luaState, -1, "resume");
++    luaResume = lua_tocfunction(luaState, -1);
++    lua_pop(luaState, 1);
++    lua_pushcfunction(luaState, boundedResume);
++    lua_setfield(luaState, -2, "resume");
++    lua_pop(luaState, 1);
+     lua_pushglobaltable(luaState);
+ 
+     //system
+@@ -614,6 +650,9 @@ void Vm::deserializeCartDataToMemory(std::string cartDataStr) {
  bool Vm::Step(){
      _picoFrameCount++;
      bool ret = false;
@@ -48,31 +97,20 @@ index f01df8b..b196d0d 100644
      lua_getglobal(_luaState, "__z8_tick");
      int status = lua_pcall(_luaState, 0, 1, 0);
      if (status != LUA_OK)
-@@ -1538,3 +1541,80 @@ void Vm::deserializeLuaState(const char* src, size_t len) {
+@@ -1538,3 +1577,77 @@ void Vm::deserializeLuaState(const char* src, size_t len) {
  	lua_pop(_luaState, 1);
  }
  
-+//more than a cheat needs, and a few ms at most on a slow handheld
-+static const int CheatInstructionLimit = 100000;
-+static bool cheatRunning = false;
-+
-+static void cheatHook(lua_State* L, lua_Debug* ar) {
-+    //a coroutine made by a cheat keeps the hook when the cart resumes it later
-+    if (cheatRunning) {
-+        luaL_error(L, "endless loop");
-+    }
-+}
-+
 +bool Vm::AddCheat(string luaString) {
 +    string p8String = charset::utf8_to_pico8(luaString);
 +    if (luaL_loadbufferx(_luaState, p8String.c_str(), p8String.length(), "=cheat", "t") != LUA_OK) {
 +        fprintf(stderr, "fake08: cheat off: %s: %s\n", luaString.c_str(), lua_tostring(_luaState, -1));
 +        lua_pop(_luaState, 1);
-+        _cheats.push_back({LUA_NOREF, luaString});
++        _cheats.push_back({LUA_NOREF, false, luaString});
 +        return false;
 +    }
 +    //kept in the registry and not in _G, where save states would pick it up
-+    _cheats.push_back({luaL_ref(_luaState, LUA_REGISTRYINDEX), luaString});
++    _cheats.push_back({luaL_ref(_luaState, LUA_REGISTRYINDEX), false, luaString});
 +    return true;
 +}
 +
@@ -83,8 +121,11 @@ index f01df8b..b196d0d 100644
 +    _cheats.clear();
 +}
 +
-+bool Vm::CheatFailed(size_t index) {
-+    return index < _cheats.size() && _cheats[index].ref == LUA_NOREF;
++int Vm::CheatFailed(size_t index) {
++    if (index >= _cheats.size() || _cheats[index].ref != LUA_NOREF) {
++        return 0;
++    }
++    return _cheats[index].endless ? 2 : 1;
 +}
 +
 +void Vm::runCheats() {
@@ -103,6 +144,7 @@ index f01df8b..b196d0d 100644
 +    bool skip = lua_isnil(_luaState, -2) && !lua_isnil(_luaState, -1) && _picoFrameCount % 2;
 +    lua_pop(_luaState, 2);
 +
++    cheatInstructions = CheatInstructionLimit;
 +    for (Cheat& cheat : _cheats) {
 +        if (skip || cheat.ref == LUA_NOREF) {
 +            continue;
@@ -111,7 +153,7 @@ index f01df8b..b196d0d 100644
 +        lua_pushvalue(_luaState, -2);
 +        lua_setupvalue(_luaState, -2, 1); //_ENV
 +
-+        lua_sethook(_luaState, cheatHook, LUA_MASKCOUNT, CheatInstructionLimit);
++        lua_sethook(_luaState, cheatHook, LUA_MASKCOUNT, CheatInstructionStep);
 +        cheatRunning = true;
 +        int status = lua_pcall(_luaState, 0, 0, 0);
 +        cheatRunning = false;
@@ -125,20 +167,25 @@ index f01df8b..b196d0d 100644
 +        lua_pop(_luaState, 1);
 +        luaL_unref(_luaState, LUA_REGISTRYINDEX, cheat.ref);
 +        cheat.ref = LUA_NOREF;
++        cheat.endless = cheatInstructions <= 0;
++        if (cheat.endless) {
++            break; //the others run again from the next frame
++        }
 +    }
 +
 +    lua_pop(_luaState, 1);
 +}
 diff --git a/source/vm.h b/source/vm.h
-index c221d5e..fbf1518 100644
+index c221d5e..3295fec 100644
 --- a/source/vm.h
 +++ b/source/vm.h
-@@ -57,7 +57,14 @@ class Vm {
+@@ -57,7 +57,15 @@ class Vm {
  
      vector<string> _cartList;
  
 +    struct Cheat {
 +        int ref; //of the compiled function, in the lua registry; LUA_NOREF: an error turned it off
++        bool endless; //and that was the limit on what they run in a frame
 +        string code;
 +    };
 +    vector<Cheat> _cheats;
@@ -148,14 +195,14 @@ index c221d5e..fbf1518 100644
      void vm_reload(int destaddr, int sourceaddr, int len, Cart* cart);
  
  
-@@ -105,6 +112,11 @@ class Vm {
+@@ -105,6 +113,11 @@ class Vm {
  
      bool ExecuteLua(string luaString, string callbackFunction);
  
 +    //lua to run in the cart's environment before each _update
 +    bool AddCheat(string luaString);
 +    void ClearCheats();
-+    bool CheatFailed(size_t index);
++    int CheatFailed(size_t index); //1: an error turned it off, 2: it ran for too long
 +
      PicoRam* getPicoRam();
  

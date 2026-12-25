@@ -451,7 +451,10 @@ PICO-8 or ports. The RG Nano has its own Cheats menu.
 - **Off does not undo what a cheat already changed**: lives and items stay, a
   stopped clock can stay stopped, and some DS cheats work on until **Reset**. A
   save made with a cheat on keeps the change. If a game misbehaves, turn the
-  cheat off, then Reset or load a save from before.
+  cheat off, then Reset or load a save from before. In an Arcade or Neo Geo
+  game, quit it and start it again: Reset does not undo every cheat there.
+- PSP: with a cheat on, PPSSPP's own cheat file for that game (`<disc ID>.ini`)
+  is overwritten.
 - No **Cheats** row: no file with the game's name, or a system without cheats.
 - A cheat the system cannot use is left out; the list says how many. Codes with
   `??` need a value: put one in the file.
@@ -478,6 +481,8 @@ cheat1_code = "if (player) player.hp=5"
 - **Error** instead of On: the line has a mistake, or used something that was not
   there yet, and the game goes on without it. It is tried again when you turn a
   cheat on or off, load a state or Reset.
+- A cheat that runs too long, such as an endless loop, is stopped and shows
+  **Error** too. It stays off until you turn it off and on again.
 - One line, 1000 characters at most.
 
 ### Hotkeys

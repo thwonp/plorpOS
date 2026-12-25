@@ -125,7 +125,10 @@ static bool single_ok(cheat_kind k, const char *s, size_t n)
 	case CHT_SNES_GG:
 		return is_shape(s, n, "xxxx-xxxx");
 	case CHT_GB:
-		return is_shape(s, n, "xxxxxxxx") || is_shape(s, n, "xxx-xxx-xxx") || is_shape(s, n, "xxx-xxx");
+		/* GameShark: 01 is a write, 9x one into a bank (mem_code), and
+		 * Gambatte takes any other type and does nothing. */
+		return (is_shape(s, n, "xxxxxxxx") && s[0] == '0' && s[1] == '1') ||
+		       is_shape(s, n, "xxx-xxx-xxx") || is_shape(s, n, "xxx-xxx");
 	case CHT_MD:
 		/* Not xxxxxx:xx: PicoDrive always reads four digits after the colon. */
 		return is_shape(s, n, "****-****") || is_shape(s, n, "xxxxxx:xxxx");
@@ -141,11 +144,22 @@ static bool single_ok(cheat_kind k, const char *s, size_t n)
 	}
 }
 
+/* mGBA reads a GameShark code of any type as 01, which writes into the bank the
+ * game has switched in, as its 01 codes do. That is what 9x means for the first
+ * 4 KB, and as good as an 01 for bank 1; for the banks after it, it would
+ * write into another one. It shows Diatom no memory to do better. */
+static bool gb_bank_ok(const char *s, size_t n)
+{
+	return is_shape(s, n, "xxxxxxxx") && s[0] == '9' &&
+	       (toupper((unsigned char)s[6]) == 'C' ? s[1] <= '7' : toupper((unsigned char)s[6]) == 'D' && s[1] <= '1');
+}
+
 /* Codes that each stand alone, joined by the file with + or ;. One line each:
  * Snes9x reads only one at a time. All or nothing, because half a cheat is
  * not the cheat its name says. */
-static void convert_singles(cheat_kind k, const char *code, text *t)
+static void convert_singles(const cheat_core *core, const char *code, text *t)
 {
+	const cheat_kind k = core->kind;
 	const char *p = code;
 
 	for (;;) {
@@ -156,12 +170,25 @@ static void convert_singles(cheat_kind k, const char *code, text *t)
 		p += strspn(p, "+;, \t");
 		if (!*p) return;
 		n = strcspn(p, "+;, \t");
-		if (!(own = single_ok(k, p, n)) && !mem_code(k, p, n, poke)) { t->bad = true; return; }
+		own = single_ok(k, p, n) || (k == CHT_GB && !core->mem && gb_bank_ok(p, n));
+		if (!own && (!core->mem || !mem_code(k, p, n, poke))) { t->bad = true; return; }
 		if (t->n) put(t, "\n", 1);
 		put(t, own ? p : poke, own ? n : strlen(poke));
 		t->lines++;
 		p += n;
 	}
+}
+
+/* The types PCSX has a case for (libpcsxcore/cheat.h); it takes the others and
+ * does nothing. */
+static bool ps_type(const char *addr)
+{
+	static const char types[] = "30 80 10 11 1F 20 21 50 C2 D0 D1 D2 D3 D4 E0 E1 E2 E3";
+	size_t i;
+
+	for (i = 0; i < sizeof types; i += 3)
+		if (types[i] == toupper((unsigned char)addr[0]) && types[i + 1] == toupper((unsigned char)addr[1])) return true;
+	return false;
 }
 
 /* Codes of an address and a value, where one may decide the next, so a cheat
@@ -171,7 +198,7 @@ static void convert_singles(cheat_kind k, const char *code, text *t)
 static void convert_pairs(cheat_kind k, const char *code, text *t)
 {
 	const char *p = code;
-	bool any = false;
+	bool any = false, data = false;
 
 	for (;;) {
 		char digits[17], addr[9];
@@ -191,7 +218,9 @@ static void convert_pairs(cheat_kind k, const char *code, text *t)
 		addr[8] = '\0';
 		/* A line the core skips is no line: with none left the PlayStation's
 		 * refuses the cheat and loses its place in the list. */
-		if (k == CHT_PS && addr[0] == '0') continue;
+		if (k == CHT_PS && addr[0] == '0' && !data) continue;
+		if (k == CHT_PS && (data ? addr[0] == '0' : !ps_type(addr))) { t->bad = true; return; }
+		data = !data && !strncasecmp(addr, "C2", 2);   /* copy: the next line is where to, of any type */
 		if (k == CHT_SATURN && !strchr("13Dd", addr[0])) continue;
 		if (any) put(t, k == CHT_SATURN ? "\n" : "+", 1);
 		put(t, addr, 8);
@@ -231,8 +260,9 @@ static void convert_psp(const char *code, text *t)
 }
 
 /* NULL: nothing this core can use. */
-static char *convert(cheat_kind k, const char *code, int *lines)
+static char *convert(const cheat_core *core, const char *code, int *lines)
 {
+	const cheat_kind k = core->kind;
 	text t = { 0 };
 
 	switch (k) {
@@ -242,7 +272,7 @@ static char *convert(cheat_kind k, const char *code, int *lines)
 	case CHT_LUA:
 		/* As it is: only Lua can tell what is wrong with it, and the core
 		 * turns such a cheat off. */
-		t.bad = strlen(code) > LUA_MAX;
+		t.bad = strlen(code) > LUA_MAX || !strncmp(code, "@poke ", 6);   /* Diatom's own */
 		if (code[strspn(code, " \t")]) { put(&t, code, strlen(code)); t.lines = 1; }
 		break;
 	case CHT_PSP:
@@ -252,7 +282,7 @@ static char *convert(cheat_kind k, const char *code, int *lines)
 		convert_pairs(k, code, &t);
 		break;
 	default:
-		convert_singles(k, code, &t);
+		convert_singles(core, code, &t);
 	}
 	if (t.bad || !t.lines) { free(t.s); return NULL; }
 	*lines = t.lines;
@@ -522,7 +552,9 @@ bool cheats_load(cheat_list *l, const char *path, const char *core, const char *
 		char *codes;
 
 		if (!r[i].seen) continue;
-		codes = r[i].poke ? memory_cheat(r, top, &i, l->core->mem, &n) : r[i].code ? convert(l->core->kind, r[i].code, &n) : NULL;
+		/* A heading: there is nothing to say about it. */
+		if (!r[i].poke && (!r[i].code || !r[i].code[strspn(r[i].code, "+;, \t")])) continue;
+		codes = r[i].poke ? memory_cheat(r, top, &i, l->core->mem, &n) : convert(l->core, r[i].code, &n);
 		if (!codes) l->skipped++;
 		else cheats_add(l, r[first].desc, r[first].poke ? codes : r[first].code, first, codes, n, 0);
 	}
@@ -558,7 +590,7 @@ bool cheats_toggle(cheat_list *l, int i)
 	if (i < 0 || i >= l->n) return false;
 	if (!l->e[i].on && l->codes + l->e[i].n > l->core->max) return false;
 	l->e[i].on = !l->e[i].on;
-	l->e[i].failed = false;
+	l->e[i].failed = l->e[i].stopped = false;
 	l->codes += l->e[i].on ? l->e[i].n : -l->e[i].n;
 	for (j = 0; l->e[i].on && l->e[i].group && j < l->n; j++)
 		if (j != i && l->e[j].on && l->e[j].group == l->e[i].group) {
@@ -568,20 +600,33 @@ bool cheats_toggle(cheat_list *l, int i)
 	return true;
 }
 
-void cheats_failed(cheat_list *l, const char *which)
+/* Whether `which`, "0,2", has a number below `line`; those are taken off it. */
+static bool named(const char **which, int line)
 {
-	int i, line = 0;
+	bool yes = false;
 	char *end;
 
-	for (i = 0; i < l->n; i++) {
-		l->e[i].failed = false;
-		if (!l->e[i].on) continue;
-		line += l->e[i].n;
-		while (isdigit((unsigned char)*which) && strtol(which, &end, 10) < line) {
-			l->e[i].failed = true;
-			which = end + (*end == ',');
-		}
+	while (isdigit((unsigned char)**which) && strtol(*which, &end, 10) < line) {
+		yes = true;
+		*which = end + (*end == ',');
 	}
+	return yes;
+}
+
+bool cheats_failed(cheat_list *l, const char *which, const char *stopped)
+{
+	int i, line = 0;
+	bool more = false;
+
+	for (i = 0; i < l->n; i++) {
+		cheat *e = &l->e[i];
+
+		if (!e->sent) continue;
+		line += e->n;
+		e->failed = named(&which, line);
+		if (named(&stopped, line)) { more |= !e->stopped; e->stopped = true; }
+	}
+	return more;
 }
 
 char *cheats_saved(const cheat_list *l)
@@ -592,7 +637,7 @@ char *cheats_saved(const cheat_list *l)
 	if (!s) return NULL;
 	*p = '\0';
 	for (i = 0; i < l->n; i++)
-		if (l->e[i].on) p += sprintf(p, "%s%08x", p == s ? "" : ",", l->e[i].id);
+		if (l->e[i].on && !l->e[i].stopped) p += sprintf(p, "%s%08x", p == s ? "" : ",", l->e[i].id);
 	return s;
 }
 
@@ -614,14 +659,16 @@ void cheats_restore(cheat_list *l, const char *saved)
 	}
 }
 
-bool cheats_write(const cheat_list *l, const char *path)
+bool cheats_write(cheat_list *l, const char *path)
 {
 	FILE *f = fopen(path, "we");
 	bool ok = f != NULL;
 	int i;
 
 	if (!f) return false;
-	for (i = 0; i < l->n; i++)
-		if (l->e[i].on && fprintf(f, "%s\n", l->e[i].codes) < 0) ok = false;
+	for (i = 0; i < l->n; i++) {
+		l->e[i].sent = l->e[i].on && !l->e[i].stopped;
+		if (l->e[i].sent && fprintf(f, "%s\n", l->e[i].codes) < 0) ok = false;
+	}
 	return fclose(f) == 0 && ok;
 }
