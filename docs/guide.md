@@ -401,6 +401,9 @@ time you start the game. The Brick, Zero 40 and Zero 28 start Dreamcast at 320x2
 - A game that hangs (while starting, playing or quitting) shows no menu. Hold
   MENU: once it has not answered for 15 seconds (30 while quitting) it is ended
   and the shelf comes back.
+- After an N64, PSP or Dreamcast game, a game started while the last one is still
+  being saved waits for it. After a second the shelf says "Saving the last game…";
+  B gives up the start.
 
 ### Hotkeys
 

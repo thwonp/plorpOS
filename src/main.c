@@ -26023,7 +26023,7 @@ static void respawn_resident(app *a)
 	char *argv[10];
 	(void)a;
 
-	if (plat_resident_ready()) return;
+	if (plat_resident_ready() || plat_resident_saving()) return;   /* saving: it comes back itself */
 
 	/* The resident is Diatom. It maps every core in the directory it is given
 	 * and keeps them (its ADR-0006), so the directory is the only thing handed
@@ -27215,6 +27215,35 @@ static void shelf_notice(app *a, const char *msg)
 	}
 }
 
+/* The last game's state is still on its way to the card and Diatom comes back
+ * after it: started now, a game would run in a second one, and the same game
+ * from the state before (plorpos-0spp.60). Said after a second; B gives up the
+ * start. False: do not start. */
+static bool last_save_wait(app *a)
+{
+	unsigned t0 = plat_now_ms();
+	ui_pace pace = {0};
+
+	while (plat_resident_saving()) {
+		unsigned el = plat_now_ms() - t0;
+
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested || a->in.pressed[IN_BACK]) return false;
+		if (el > 60000u) {
+			fprintf(stderr, "resident emulator still saving after %u ms, not starting a second\n", el);
+			shelf_notice(a, "Game would not close");
+			return false;
+		}
+		if (el < 1000u || !screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		draw_shelf(a);
+		toast_draw(a, "Saving the last game…", MENU_ACCENT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+	if (plat_now_ms() - t0 >= 100) fprintf(stderr, "launch: waited %u ms for the last game's state\n", plat_now_ms() - t0);
+	return true;
+}
+
 static void launch_one(app *a)
 {
 	sysview *v = &a->view[a->sys_cursor];
@@ -27364,6 +27393,11 @@ static void launch_one(app *a)
 		return;
 	}
 	native |= is_ports(s);   /* run by the launcher too, never the resident */
+	if (!native && !last_save_wait(a)) {
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		return;
+	}
 
 	/* It needs both screens: a video on the other one ends, its place kept.
 	 * From the switcher in a game too, which does not pass launch(). */

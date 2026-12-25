@@ -34,6 +34,7 @@
 #include <string.h>
 #include <poll.h>
 #include <stdarg.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -1829,6 +1830,22 @@ bool plat_resident_ready(void)
 bool plat_resident_ready_wait(void)
 {
 	return dconnect_within(6000, 8000);
+}
+
+/* After a game on the GPU (N64, PSP, Dreamcast) Diatom starts itself again: its
+ * socket goes at once, and comes back once that game's state is on the card.
+ * It holds this lock while it writes (its save.c). A socket that is there needs
+ * no wait here: a RUN waits for the write itself. */
+bool plat_resident_saving(void)
+{
+	bool held;
+	int fd;
+
+	if (access(plat_resident_socket(), F_OK) == 0) return false;
+	if ((fd = open("/tmp/diatom.saving", O_RDWR | O_CLOEXEC)) < 0) return false;
+	held = flock(fd, LOCK_EX | LOCK_NB) != 0;
+	close(fd);
+	return held;
 }
 
 
