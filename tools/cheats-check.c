@@ -2,11 +2,12 @@
 /* What a .cht file becomes (plorpos-4a6l): the names a player sees and the
  * strings each core is given.
  *
- * Links src/cheats.c and src/cheats_ds.c alone. The forms are each core's own retro_cheat_set at
+ * Links src/cheats.c, src/cheatmem.c and src/cheats_ds.c alone. The forms are each core's own retro_cheat_set at
  * the version shipped; a string a core cannot read is not an error anywhere -
  * the row says On and nothing happens, or worse. The names and codes here are
  * made up. */
 #include "../src/cheats.h"
+#include "../src/cheatmem.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,7 +100,7 @@ int main(void)
 	         "cheat3_desc = \"Pick a value\"\ncheat3_code = \"0010:??\"\n"
 	         "cheat4_desc = \"Good\"\ncheat4_code = \"0010:05\"\n", "fceumm", "NES");
 	ck(l.n == 1 && l.skipped == 4 && !strcmp(l.e[0].desc, "Good"),
-	   "no code, RetroArch's own memory writes and unfilled ?? are counted, not offered");
+	   "no code, a memory entry with no address and unfilled ?? are counted, not offered");
 	cheats_free(&l);
 
 	{
@@ -154,7 +155,10 @@ int main(void)
 	form("snes9x2010", "SFC", "7E0DBF09+junk", "-");
 	form("snes9x2010", "SFC", "00FFC04C5F48F0", "-");   /* Gold Finger: it reads no value from one */
 	form("mednafen_supafaust", "SFC", "DD62-3DAD", "DD62-3DAD");
-	form("mednafen_supafaust", "SFC", "7E0DBF09", "-");    /* ends the emulator */
+	form("mednafen_supafaust", "SFC", "7E0DBF09+7FFFFF01", "@poke 1 3 0 3519 9 1 1 0 0\n@poke 1 3 0 131071 1 1 1 0 0");
+	form("mednafen_supafaust", "SFC", "001FFF02", "@poke 1 3 0 8191 2 1 1 0 0");   /* work RAM seen in bank 0 */
+	form("mednafen_supafaust", "SFC", "00800009", "-");    /* ROM: given to the core it ends the emulator */
+	form("mednafen_supafaust", "SFC", "00200009", "-");    /* registers */
 	form("gambatte", "GB", "01FF56D0;00A-17B-C49", "01FF56D0\n00A-17B-C49");
 	form("mgba", "GBC", "3EA-CDF", "3EA-CDF");
 	form("mgba", "GBA", "82025BD4 270F", "82025BD4+270F");
@@ -165,7 +169,18 @@ int main(void)
 	form("picodrive", "MD", "AJDA-AA4L+FFFE12:0009", "AJDA-AA4L\nFFFE12:0009");
 	form("picodrive", "MD", "FFFE12:09", "-");             /* read as four digits, two of them noise */
 	form("picodrive", "SMS", "3EA-CDF-E66", "3EA-CDF-E66");
-	form("picodrive", "GG", "00C0-2505", "-");             /* would patch the ROM */
+	form("picodrive", "GG", "00C0-2505", "@poke 1 3 0 37 5 1 1 0 0");   /* given to the core it patches the ROM */
+	form("picodrive", "SMS", "00DF-FF09+3EA-CDF-E66", "@poke 1 3 0 8191 9 1 1 0 0\n3EA-CDF-E66");
+	form("picodrive", "SMS", "00FF-FF09", "@poke 1 3 0 8191 9 1 1 0 0");
+	form("picodrive", "SMS", "00BF-FF09", "-");
+	form("picodrive", "SMS", "01C0-2505", "-");
+	form("picodrive", "GG", "00C0-25??", "-");
+	form("picodrive", "MD", "00C0-2505", "00C0-2505");     /* a Game Genie code there */
+	form("mednafen_ngp", "NGPC", "2B3F:09", "@poke 1 3 0 11071 9 1 1 0 0");
+	form("race", "NGP", "3FFF:63+0000:01", "@poke 1 3 0 16383 99 1 1 0 0\n@poke 1 3 0 0 1 1 1 0 0");
+	form("mednafen_ngp", "NGPC", "4000:09", "-");
+	form("mednafen_ngp", "NGPC", "0B3F:??", "-");
+	form("flycastrophe", "DC", "SXIOPO", "-");
 	form("mednafen_pce_fast", "PCE", "1F0052:09+F82053:09", "1F0052:09\nF82053:09");
 	form("pcsx_rearmed", "PS", "D00A1234 0100 + 800A5678 03E7", "D00A1234+0100+800A5678+03E7");
 	form("pcsx_rearmed", "PS", "00000000+0000", "-");
@@ -209,9 +224,77 @@ int main(void)
 	form("dsperate", "NDS", "C0000000+00000FFF+02101000+00000001+DC000000+00000004+D2000000+00000000",
 	     "C0000000+00000FFF+02101000+00000001+DC000000+00000004+D2000000+00000000");
 	form("fbneo", "ARCADE", "SXIOPO", "-");
-	ck(cheats_kind("melondsds", "NDS", &max) == CHT_NONE && cheats_kind("flycastrophe", "DC", &max) == CHT_NONE &&
-	   cheats_kind("mednafen_ngp", "NGP", &max) == CHT_NONE && cheats_kind("new_core", "NES", &max) == CHT_NONE,
+	ck(cheats_kind("melondsds", "NDS", &max) == CHT_NONE && cheats_kind("new_core", "NES", &max) == CHT_NONE,
 	   "a core that takes no codes, or is not known, gets no menu");
+
+	printf("memory entries:\n");
+	{
+#define AT(i, d, a, v) "cheat" i "_desc = \"" d "\"\ncheat" i "_handler = \"1\"\ncheat" i "_address = \"" a "\"\ncheat" i "_value = \"" v "\"\n"
+		load(&l, AT("0", "Lives", "1234", "9") "cheat0_big_endian = \"false\"\ncheat0_cheat_type = \"1\"\n"
+		         "cheat0_memory_search_size = \"5\"\ncheat0_repeat_count = \"3\"\ncheat0_repeat_add_to_address = \"4\"\n"
+		         "cheat0_repeat_add_to_value = \"2\"\ncheat0_address_bit_position = \"0\"\ncheat0_code = \"\"\n"
+		         "cheat0_rumble_type = \"0\"\ncheat0_enable = \"true\"\n" AT("1", "Defaults", "0x10", "1"),
+		     "flycastrophe", "DC");
+		ck(l.n == 2 && !strcmp(l.e[0].codes, "@poke 1 5 0 1234 9 3 4 2 0"), "every field goes along");
+		ck(l.n == 2 && !strcmp(l.e[1].codes, "@poke 1 3 0 16 1 1 1 0 0") && !cheats_on(&l), "RetroArch's values for those not given, and all off");
+		cheats_free(&l);
+
+		load(&l, AT("0", "Health", "10", "1") AT("1", "Health (Continued)", "20", "2") AT("2", "Health (Continued)", "30", "3")
+		         AT("3", "In a race", "40", "5") "cheat3_cheat_type = 4\n" AT("4", "Time", "50", "6") AT("5", "Time", "60", "7"),
+		     "flycastrophe", "DC");
+		ck(l.n == 3 && l.e[0].n == 3 && !strcmp(l.e[0].desc, "Health") &&
+		   !strcmp(l.e[0].codes, "@poke 1 3 0 10 1 1 1 0 0\n@poke 1 3 0 20 2 1 1 0 0\n@poke 1 3 0 30 3 1 1 0 0"), "(Continued) is one cheat");
+		ck(l.n == 3 && !strcmp(l.e[1].codes, "@poke 4 3 0 40 5 1 1 0 0\n@poke 1 3 0 50 6 1 1 0 0") && l.e[2].n == 1,
+		   "a condition takes the entry it decides about, and no more");
+		cheats_free(&l);
+
+		load(&l, AT("0", "Off in the file", "1", "1") "cheat0_cheat_type = 0\n" AT("1", "Beyond", "16777216", "1")
+		         AT("2", "Hangs over", "16777213", "1") "cheat2_memory_search_size = 5\n" AT("3", "Size", "1", "1") "cheat3_memory_search_size = 9\n"
+		         AT("4", "Endless", "1", "1") "cheat4_repeat_count = 4294967295\n" AT("5", "Words", "here", "1")
+		         AT("6", "Half", "1", "1") AT("7", "Half (Continued)", "16777216", "1") AT("8", "Fine", "16777215", "255")
+		         AT("9", "Nothing after", "1", "1") "cheat9_cheat_type = 5\n", "flycastrophe", "DC");
+		ck(l.n == 1 && l.skipped == 8 && !strcmp(l.e[0].desc, "Fine"), "disabled, out of its memory, broken or half: counted, not offered");
+		cheats_free(&l);
+		load(&l, AT("0", "A", "1", "1"), "arq_n64", "N64");
+		ck(!l.n && l.skipped == 1, "nor any for a core whose memory is a copy");
+		cheats_free(&l);
+		load(&l, AT("0", "A", "2047", "1") AT("1", "B", "2048", "1") "cheat2_desc = \"C\"\ncheat2_code = \"SXIOPO\"\n", "fceumm", "NES");
+		ck(l.n == 2 && !strcmp(l.e[1].codes, "SXIOPO"), "beside codes, where the core takes both");
+		cheats_free(&l);
+	}
+
+	printf("FBNeo's files:\n");
+	{
+		static const char ini[] =
+			"cheat \"Infinite Credits\"\r\ndefault 0\r\n0 \"Disabled\"\r\n1 \"Enabled\", 0, 0x921D51, 0x09\r\n\r\n"
+			"cheat \" \"\n\ncheat \"Weapon\"\ndefault 0\n0 \"Disabled\"\n1 \"Shot\", 0, 0x92BFF6, 0x00\n2 \"Laser\", 0, 0x92BFF6, 0xFF, 1, 0x10, 7 // both\n"
+			"3 \"No address\", 0, 0, 1\n4 \"Short\", 0, 0x10\n5 \"CPU\", 9, 0x10, 1\n6 \"Wide\", 0, 0x10, 0x100\n7 \"Letters\", 0, 0x10, x\n"
+			"cheat \"Once\"\ntype 1\n1 \"Enabled\", 0, 0x10, 1\ninclude \"b\"\ninclude \"../b\"\ninclude \"a\"\nnonsense \"\n1 \"stray\", 0, 1, 1";
+		char d[300], got[300];
+
+		snprintf(d, sizeof d, "%s/FBN", dir);
+		mkdir(d, 0755);
+		snprintf(d, sizeof d, "%s/FBN/b.ini", dir);
+		put(d, "cheat \"From b\"\n1 \"Enabled\", 0, 0x20, 2\n", 40);
+		snprintf(d, sizeof d, "%s/FBN/a.ini", dir);
+		put(d, ini, sizeof ini - 1);
+		ck(cheats_find(dir, "FBN", "a.zip", got, sizeof got) && !strcmp(got, d), "found by the set's name");
+		ck(cheats_load(&l, d, "fbneo", "ARCADE") && l.n >= 4 && !strcmp(l.e[0].desc, "Infinite Credits") &&
+		   !strcmp(l.e[0].codes, "0,921D51,9") && !cheats_on(&l), "a cheat with one choice is a row, off");
+		ck(l.n >= 4 && !strcmp(l.e[1].desc, "Weapon: Shot") && !strcmp(l.e[2].desc, "Weapon: Laser") &&
+		   !strcmp(l.e[2].codes, "0,92BFF6,FF,1,10,7"), "with more, a row each");
+		ck(l.n == 4 && !strcmp(l.e[3].desc, "From b") && !strcmp(l.e[3].codes, "0,20,2"), "another file's come along once, from this folder alone");
+		ck(l.skipped >= 6, "one that is broken, or not a plain write, is counted");
+		ck(cheats_load(&l, d, "fbneo_cps12", "ARCADE") && l.n == 4 && mem_size("fbneo_neogeo", "NEOGEO") == mem_size("fbneo", "NEOGEO"),
+		   "the Flip's family cores read the same");
+		cheats_toggle(&l, 0); cheats_toggle(&l, 1); cheats_toggle(&l, 2);
+		ck(l.e[0].on && !l.e[1].on && l.e[2].on, "one weapon at a time");
+		cheats_toggle(&l, 2);
+		ck(l.e[0].on && !l.e[1].on && !l.e[2].on, "or none");
+		cheats_free(&l);
+		ck(cheats_load(&l, d, "fceumm", "NES") && !l.n, "and it is nothing to another core");
+		cheats_free(&l);
+	}
 
 	printf("on and off:\n");
 	load(&l, "cheat0_desc = \"A\"\ncheat0_code = \"0010:01\"\ncheat1_desc = \"B\"\ncheat1_code = \"0010:02+0011:02\"\n"

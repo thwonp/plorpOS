@@ -22,26 +22,30 @@ typedef enum {
 	CHT_NONE,      /* the core takes no codes */
 	CHT_NES,       /* Game Genie, Pro Action Replay, xxxx:xx */
 	CHT_SNES,      /* Game Genie xxxx-xxxx, Pro Action Replay xxxxxxxx */
-	CHT_SNES_GG,   /* the first of the two */
+	CHT_SNES_GG,   /* the first of the two; of the second what is work RAM, by cheatmem.h */
 	CHT_GB,        /* Game Genie xxx-xxx(-xxx), GameShark xxxxxxxx */
 	CHT_GBA,       /* CodeBreaker 8+4, GameShark and Action Replay 8+8 */
 	CHT_GBA_CB,    /* 8+4 */
 	CHT_MD,        /* Game Genie xxxx-xxxx, xxxxxx:xxxx */
-	CHT_SMS,       /* Game Genie xxx-xxx(-xxx) */
+	CHT_SMS,       /* Game Genie xxx-xxx(-xxx); Action Replay 00xx-xxxx by cheatmem.h */
 	CHT_PCE,       /* xxxxxx:xx */
 	CHT_PS,        /* GameShark 8+4 */
 	CHT_N64,       /* GameShark 8+4 */
 	CHT_SATURN,    /* Action Replay 8+4 */
 	CHT_PSP,       /* CWCheat, _L 0x... 0x... */
 	CHT_DS,        /* Action Replay DS 8+8, cheats_ds.h */
+	CHT_NGP,       /* xxxx:xx, written into memory (cheatmem.h) */
+	CHT_FBNEO,     /* the core's own files, <game>.ini (cheatmem.h) */
+	CHT_MEMORY,    /* no codes: RetroArch's memory entries alone */
 } cheat_kind;
 
 typedef struct {
 	char    *desc;
-	char    *codes;   /* retro_cheat_set strings, a line each */
+	char    *codes;   /* a line each: retro_cheat_set strings, or Diatom's @poke */
 	int      n;       /* how many */
 	unsigned id;      /* of its words and code: what is remembered */
 	bool     on;
+	int      group;   /* of these only one is on; 0: its own */
 } cheat;
 
 typedef struct {
@@ -55,10 +59,11 @@ typedef struct {
 
 /* What `core` reads for a game of the system `tag`, and the most codes it
  * holds. CHT_NONE for a core not listed. */
+const char *cheats_core(const char *core);
 cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes);
 
 /* The game's file, <dir>/<folder>/<game>.cht with the game's extension kept or
- * not. False: there is none. */
+ * not, or <game>.ini, FBNeo's. False: there is none. */
 bool cheats_find(const char *dir, const char *folder, const char *game, char *out, size_t n);
 
 /* False: the file cannot be read; the list is empty then. A broken file gives
@@ -73,7 +78,8 @@ char *cheats_saved(const cheat_list *l);
 void  cheats_restore(cheat_list *l, const char *saved);
 
 int  cheats_on(const cheat_list *l);
-/* Turns one over. False: the core has no room for it. */
+/* Turns one over, and the others of its group off. False: the core has no room
+ * for it. */
 bool cheats_toggle(cheat_list *l, int i);
 /* The codes that are on, for Diatom. */
 bool cheats_write(const cheat_list *l, const char *path);
