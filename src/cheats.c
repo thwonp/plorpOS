@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "cheats.h"
+#include "cheats_ds.h"
 
 #define FILE_MAX  (16u * 1024 * 1024)   /* the database's largest is 3 MB */
 #define INDEX_MAX 100000
@@ -21,8 +22,8 @@
 /* ---------- which core reads what ------------------------------------------ */
 
 /* Read from each core's retro_cheat_set at the version shipped. A core that is
- * not here has an empty one: DSperate, PokeDaisy DS, FBNeo, Flycast, both Neo
- * Geo Pocket cores, fake-08. Snes9x's table has 150 places and no check. */
+ * not here has an empty one: FBNeo, Flycast, both Neo Geo Pocket cores,
+ * fake-08. Snes9x's table has 150 places and no check. */
 static const struct { const char *core; cheat_kind kind; int max; } CORES[] = {
 	{ "fceumm",             CHT_NES,     ANY_MAX },
 	{ "snes9x2010",         CHT_SNES,    150 },
@@ -38,6 +39,8 @@ static const struct { const char *core; cheat_kind kind; int max; } CORES[] = {
 	{ "arq_n64",            CHT_N64,     ANY_MAX },
 	{ "yabanjin",           CHT_SATURN,  ANY_MAX },
 	{ "ppsspp",             CHT_PSP,     ANY_MAX },
+	{ "dsperate",           CHT_DS,      ANY_MAX },
+	{ "pokedaisy_ds",       CHT_DS,      ANY_MAX },
 };
 
 cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes)
@@ -220,6 +223,7 @@ static char *convert(cheat_kind k, const char *code, int *lines)
 {
 	text t = { 0 };
 
+	if (k == CHT_DS) { *lines = 1; return cheats_ds_code(code); }
 	if (k == CHT_PSP) convert_psp(code, &t);
 	else if (k == CHT_GBA || k == CHT_GBA_CB || k == CHT_PS || k == CHT_N64 || k == CHT_SATURN)
 		convert_pairs(k, code, &t);

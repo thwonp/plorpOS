@@ -2,7 +2,7 @@
 /* What a .cht file becomes (plorpos-4a6l): the names a player sees and the
  * strings each core is given.
  *
- * Links src/cheats.c alone. The forms are each core's own retro_cheat_set at
+ * Links src/cheats.c and src/cheats_ds.c alone. The forms are each core's own retro_cheat_set at
  * the version shipped; a string a core cannot read is not an error anywhere -
  * the row says On and nothing happens, or worse. The names and codes here are
  * made up. */
@@ -175,9 +175,41 @@ int main(void)
 	form("ppsspp", "PSP", "_L 0x20123456 0x0000270F _L 0x10000000 0x00000001",
 	     "_L 0x20123456 0x0000270F _L 0x10000000 0x00000001");
 	form("ppsspp", "PSP", "_L 0x20123456", "-");
-	form("dsperate", "NDS", "0202F2E0 00000063", "-");
+
+	/* Action Replay DS. Both cores do whatever a code says, so what is broken
+	 * must not get there. */
+	form("dsperate", "NDS", "0202f2e0 00000063", "0202F2E0+00000063");
+	form("pokedaisy_ds", "NDS", "94000130+FFFB0000;2202F2E0 00000063, D200000000000000",
+	     "94000130+FFFB0000+2202F2E0+00000063+D2000000+00000000");   /* while SELECT is held */
+	form("dsperate", "NDS", "B2101234+00000000+10000040+0000270F+D9000000+02101000+C0000000+0000000F+D7000000+00000044+DC000000+00000002+D2000000+00000000",
+	     "B2101234+00000000+10000040+0000270F+D9000000+02101000+C0000000+0000000F+D7000000+00000044+DC000000+00000002+D2000000+00000000");
+	form("dsperate", "NDS", "E2002000+0000000A+E3A00001+E12FFF1E+00004770+00000000",
+	     "E2002000+0000000A+E3A00001+E12FFF1E+00004770+00000000");       /* new instructions, ten bytes in two lines */
+	form("dsperate", "NDS", "D3000000+02101000+F2102000+00000100", "D3000000+02101000+F2102000+00000100");
+	form("dsperate", "NDS", "0202F2E0+00000063+00000000+00000000", "0202F2E0+00000063+00000000+00000000");
+	form("dsperate", "NDS", "0202F2E0", "-");
+	form("dsperate", "NDS", "0202F2E0+0063", "-");
+	form("dsperate", "NDS", "0202F2E0+000000??", "-");
+	form("dsperate", "NDS", "master+00000000+023F0000", "-");
+	form("dsperate", "NDS", "00000000+023FE000+00000000+02380010+00000000+00000001", "-");  /* the cartridge's hook */
+	form("dsperate", "NDS", "0202F2E0+00000063+04000208+00000000", "-");    /* a register: turns the interrupts off */
+	form("dsperate", "NDS", "1300410A+0000E3A0", "-");
+	form("dsperate", "NDS", "D3000000+04000000+10000208+00000000", "-");    /* the same, by the offset */
+	form("dsperate", "NDS", "22FFFFFF+00000001", "22FFFFFF+00000001");
+	form("dsperate", "NDS", "02FFFFFE+00000001", "-");
+	form("dsperate", "NDS", "94000130+FFFB0000+D2000000+00000000", "-");    /* does nothing */
+	form("dsperate", "NDS", "C2000000+00000008+E3A00001+E12FFF1E+0202F2E0+00000001", "-");
+	form("dsperate", "NDS", "0202F2E0+00000001+DE000000+00000000", "-");
+	form("dsperate", "NDS", "E2002000+00000011+E3A00001+E12FFF1E", "-");    /* ends before its data does */
+	form("dsperate", "NDS", "E2002000+FFFFFFFF+E3A00001+E12FFF1E", "-");
+	form("dsperate", "NDS", "D3000000+02000000+F2100000+C0000000", "-");    /* 3 GB a frame */
+	form("dsperate", "NDS", "C0000000+FFFFFFFF+02101000+00000001+D1000000+00000000", "-");
+	form("dsperate", "NDS", "D3000000+02000000+C0000000+00000FFF+F2100000+00001000+D2000000+00000000", "-");
+	form("dsperate", "NDS", "C0000000+00FFFFFF+52000000+00000000+C0000000+00000001+D0000000+00000000+02101000+00000001+D1000000+00000000", "-");
+	form("dsperate", "NDS", "C0000000+00000FFF+02101000+00000001+DC000000+00000004+D2000000+00000000",
+	     "C0000000+00000FFF+02101000+00000001+DC000000+00000004+D2000000+00000000");
 	form("fbneo", "ARCADE", "SXIOPO", "-");
-	ck(cheats_kind("dsperate", "NDS", &max) == CHT_NONE && cheats_kind("flycastrophe", "DC", &max) == CHT_NONE &&
+	ck(cheats_kind("melondsds", "NDS", &max) == CHT_NONE && cheats_kind("flycastrophe", "DC", &max) == CHT_NONE &&
 	   cheats_kind("mednafen_ngp", "NGP", &max) == CHT_NONE && cheats_kind("new_core", "NES", &max) == CHT_NONE,
 	   "a core that takes no codes, or is not known, gets no menu");
 

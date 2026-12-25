@@ -33,6 +33,7 @@ typedef enum {
 	CHT_N64,       /* GameShark 8+4 */
 	CHT_SATURN,    /* Action Replay 8+4 */
 	CHT_PSP,       /* CWCheat, _L 0x... 0x... */
+	CHT_DS,        /* Action Replay DS 8+8, cheats_ds.h */
 } cheat_kind;
 
 typedef struct {
