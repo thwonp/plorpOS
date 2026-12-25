@@ -2,6 +2,7 @@
 #include "vid.h"
 
 #include "platform.h"
+#include "vidhw.h"
 
 /* What each device's CPU decodes without dropping frames, and its panel
  * (plorpos-b94k). One table, one row a build: every device of a build has the
@@ -91,6 +92,13 @@
 #define H264_KBPS 12000                 /* guess: 10000 measured */
 #define HEVC_KBPS 5000                  /* guess at 720: 2200 measured */
 #endif
+/* The A133P's video engine, where it can be used (vidhw.h), 8-bit H.264 and
+ * HEVC. Measured on the Brick Pro and the Zero 28 on 2026-12-25: 1080 at 24 fps
+ * and 35 Mbit/s with 17 % of the CPU, and HEVC at 26; at 60 fps all 60, with
+ * B-frames or without, H.264 at 20 and HEVC at 26 Mbit/s (28 to 36 %), and at
+ * 30 Mbit/s H.264 lost ten pictures in twenty seconds. */
+#define HW_KBPS 36000
+#define HW60_KBPS 26000
 
 #ifndef H264_60                         /* no */
 #define H264_60 0
@@ -153,6 +161,8 @@ const vid_caps_t *vid_caps_device(void)
 	c.h264_60_kbps = H264_60_KBPS;
 	c.hevc_60_h = HEVC_60;
 	c.hevc_ten_h = HEVC_TEN;
+	c.hw_kbps = vid_hw() ? HW_KBPS : 0;
+	c.hw60_kbps = c.hw_kbps ? HW60_KBPS : 0;
 	return &c;
 }
 
@@ -164,7 +174,7 @@ const vid_caps_t *vid_caps(void)
 	c = *vid_caps_device();
 	if (cv != VCV_NEEDED) {
 		c.h264_h = c.hevc_h = cv == VCV_ALWAYS ? 0 : VN_NO_LIMIT;
-		c.hevc_ten_h = 0;
+		c.hevc_ten_h = c.hw_kbps = c.hw60_kbps = 0;
 	}
 	return &c;
 }

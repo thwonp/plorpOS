@@ -4,6 +4,7 @@
  * (src/vidrun.c). */
 #include "../src/vidmenu.h"
 #include "../src/vidname.h"
+#include "../src/vidhw.h"
 #include "../src/vidrun.h"
 
 #include <stdio.h>
@@ -281,6 +282,21 @@ static void caps(void)
 	vid_caps_choose(VCV_NEEDED, VCQ_SCREEN);
 }
 
+/* The videos kept from the video engine. */
+static void kept(void)
+{
+	char l[VID_HW_LIST] = "", id[32];
+
+	OK(!vid_hw_listed(l, "film 0"), "none yet");
+	for (int i = 0; i < 9; i++) {
+		snprintf(id, sizeof id, "film %d", i);
+		vid_hw_add(l, id);
+		vid_hw_add(l, id);
+		OK(vid_hw_listed(l, id) && strlen(l) == (size_t)(i < 8 ? i + 1 : 8) * 9 - 1, "%s: [%s]", id, l);
+	}
+	OK(!vid_hw_listed(l, "film 0") && vid_hw_listed(l, "film 1"), "the oldest makes room: [%s]", l);
+}
+
 static void files(void)
 {
 	char dir[] = "/tmp/vidui-XXXXXX", p[64], q[64], b[4096];
@@ -326,6 +342,7 @@ int main(void)
 	queue();
 	season();
 	caps();
+	kept();
 	files();
 	if (fails) { printf("vidui-check: %d of %d FAILED\n", fails, runs); return 1; }
 	printf("vidui-check: %d cases\n", runs);

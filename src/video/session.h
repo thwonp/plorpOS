@@ -29,6 +29,8 @@
  *   abswap=0|1          Swap A and B in Menus (../abswap.h)
  *   second=0|1          on the RG DS's secondary beside the shelf or a game: a
  *                       window sway places, no pad, touch alone (vp_finger)
+ *   hw=0|1              the A133P's video engine may decode it (../vidhw.h); what
+ *                       it does not take is decoded in software
  *   status=             where the player writes its own file
  *
  * The player's status file, replaced whole by rename once a second and at
@@ -45,6 +47,8 @@
  *   touches=            second: fingers put down so far
  *   edges=  edge=top|bottom|right   second: swipes in from an edge, which are the
  *                       launcher's, so far; and the last one's
+ *   fast=0|1            wants the CPU at its full clock: more than 720 lines at 50 or
+ *                       60 fps in the video engine
  *   gone=0|1            failed: `url` is of no more use, as a conversion's after
  *                       a sleep. The launcher asks for a new one, from at_ms
  *

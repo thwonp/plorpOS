@@ -77,6 +77,7 @@
 #include "ui.h"
 #include "wifi_menu.h"
 #include "usbkeys.h"
+#include "vidhw.h"
 #include "vidmark.h"
 #include "vidmenu.h"
 #include "vidplay.h"

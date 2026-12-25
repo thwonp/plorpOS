@@ -717,6 +717,10 @@ static run_sound vid_tick(void *ctx)
 	const char *out = aout_device(&s);
 
 	muse_poll();
+	/* The video engine leaves the CPU so little to do that ondemand clocks it too
+	 * low for the drawing: 52 to 57 of 60 pictures in busy scenes on the Brick
+	 * Pro, 59 to 60 so, at 50 C (2026-12-25). */
+	g_game_gov = VR.st.fast ? GOV_PERFORMANCE : GOV_ONDEMAND;
 	cpu_gov_follow(true);                /* a menu over it sets the shelf's, Muse's powersave */
 #if defined(PLATFORM_RGDS)
 	plat_rgds_child_tick();
@@ -854,7 +858,8 @@ static int vid_run(app *a, bool has_next)
 	unlink(VID_STATUS);
 	vid_quiet_muse();
 	plat_child_audio_reset();
-	if (!vr_write(VID_SESSION, &VR.p, &ses.s)) return -2;
+	ses.s.hw = vid_hw_start(VR.it.id);
+	if (!vr_write(VID_SESSION, &VR.p, &ses.s)) { if (ses.s.hw) vid_hw_done(VR.it.id, false); return -2; }
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
 	/* As run_pico8: Diatom off the headset for as long as the player runs. */
 	g_pico8_runs = true;
@@ -874,6 +879,7 @@ static int vid_run(app *a, bool has_next)
 	g_vid_slept = 0;
 	g_vid_idle_from = plat_now_ms();
 	rc = run_alone(a, argv, vid_on_menu, vid_tick);
+	if (ses.s.hw) vid_hw_done(VR.it.id, rc == -1);
 	a->in_video = false;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
 	g_pico8_runs = false;

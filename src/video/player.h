@@ -31,6 +31,7 @@ typedef struct {
 	vp_track atrack[VP_ATRACKS], strack[VP_STRACKS];
 	int natrack, nstrack;
 	char next[256];              /* second: offered at the end */
+	bool hw;                     /* the video engine may be used */
 	bool second;                 /* on the RG DS's secondary, by touch */
 } vp_session;
 
@@ -60,6 +61,7 @@ typedef struct {
 	bool swap;                   /* left for them */
 	int touches, edges;          /* second: fingers put down, edge swipes */
 	int edge;                    /* the last of those: VP_T_TOP, _BOTTOM or _RIGHT_EDGE */
+	bool fast;                   /* wants the CPU at its full clock */
 } vp_status;
 
 bool vp_status_write(const char *path, const vp_status *s);

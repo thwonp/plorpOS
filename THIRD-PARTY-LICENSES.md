@@ -279,7 +279,11 @@ its Vulkan support is off. SDL2, ALSA and the C library are the device's, shared
 
 FFmpeg is configured with `--enable-version3 --enable-mbedtls` and nothing GPL
 or nonfree, and the build fails unless it reports "LGPL version 3 or later". The
-LGPL applies to those four components; plorpOS stays MIT. Portions of this
+LGPL applies to those four components; plorpOS stays MIT. On the Brick and
+Brick Pro its libavcodec has one file more, `mk/cedardec.c` (LGPL 2.1 or later,
+ours): it loads the video decoder in TrimUI's firmware (Allwinner's CedarC,
+closed, `/usr/lib/libvdecoder.so` and what it needs) while a film plays. plorpOS
+ships nothing of that decoder. Portions of this
 software are copyright The FreeType Project (www.freetype.org).
 
 **Relinking.** The LGPL gives you the right to run this program with your own

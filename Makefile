@@ -1170,10 +1170,10 @@ build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidmark.c
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidlocal-check.c src/vidlocal.c \
 	      src/vidmark.c src/vidparse.c src/rajson.c src/vidname.c src/db.c src/atomic.c -ldl -lpthread
 
-build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vidcaps.c src/vidname.c src/vid.h src/menu.h FORCE
+build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vidcaps.c src/vidhw.c src/vidhw.h src/vidname.c src/vid.h src/menu.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c \
-	      src/vidcaps.c src/vidname.c src/abswap.c $$(pkg-config --cflags sdl2)
+	      src/vidcaps.c src/vidhw.c src/vidname.c src/abswap.c $$(pkg-config --cflags sdl2)
 
 build-native/vid2-check: tools/vid2-check.c src/vid2_ui.h src/edge.h src/vidplay.c src/vidplay.h src/vidrun.c src/vidrun.h src/vid.h FORCE
 	@mkdir -p build-native
