@@ -425,7 +425,7 @@ RetroArch `.cht` files, one a game:
 | Genesis, Sega CD, 32X | Game Genie, Action Replay |
 | Master System, Game Gear | Game Genie only |
 | TurboGrafx-16, PlayStation, Nintendo 64, Saturn, PSP | the collection's |
-| Nintendo DS (both cores) | Action Replay DS |
+| Nintendo DS (both cores) | Action Replay DS; some stay on until Reset |
 
 Not on Arcade, Neo Geo, Neo Geo Pocket, Dreamcast, PICO-8 or
 ports. The RG Nano has its own Cheats menu.
