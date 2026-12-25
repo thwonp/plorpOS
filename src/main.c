@@ -25147,6 +25147,11 @@ static dark_end music_dark(app *a, unsigned *waited)
 			else if (grace && now - stopped >= grace) break;
 		}
 		plat_input_poll(&a->in);
+		/* SIGTERM ends the dark as a wake does, so the screen's brightness
+		 * is back and the caller's loop sees quit_requested on its next
+		 * poll. Music would otherwise hold the launcher here until the
+		 * SIGKILL (plorpos-lxzb.33). */
+		if (a->in.quit_requested) { end = DARK_WOKE; break; }
 		{
 			bool down = a->in.down[IN_POWER];
 #if defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)
