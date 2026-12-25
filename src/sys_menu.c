@@ -374,6 +374,7 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	/* N64, Dreamcast, PSP and the RG DS/GKD's PS1: the core's render size, read at the game's next launch. */
 	if (u->res) { ids[n] = SD_RES; out[n++] = (menu_row){ "Resolution", u->res, true }; }
 	if (u->edge) { ids[n] = SD_EDGE; out[n++] = (menu_row){ "Edge Coverage", u->edge, true }; }
+	if (u->skip) { ids[n] = SD_SKIP; out[n++] = (menu_row){ "Frame Skip", u->skip, true }; }
 	/* The DS's Display, only where the panel has more than one. */
 	if (u->fill) { ids[n] = SD_FILL; out[n++] = (menu_row){ "Display", u->fill, true }; }
 #if defined(PLATFORM_RGDS)
@@ -435,11 +436,11 @@ int sys_menu_reset_build(const sys_ui *u, const int *count, menu_row *out, sr_ro
 {
 	static const char *const L[SR_ROWS] = {
 		"Core", "Display Mode", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments", "Resolution",
-		"Color Correction"
+		"Color Correction", "Frame Skip"
 	};
 	/* A kind that can never be set here is left out, unless a card from
 	 * another build or an older one left rows of it behind. */
-	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL };
+	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL, u->skip != NULL };
 	int n = 0, k;
 
 	/* A shelf diatom does not play (Ports) resets its games' governors only. */
