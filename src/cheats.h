@@ -37,6 +37,7 @@ typedef enum {
 	CHT_NGP,       /* xxxx:xx, written into memory (cheatmem.h) */
 	CHT_FBNEO,     /* the core's own files, <game>.ini (cheatmem.h) */
 	CHT_MEMORY,    /* no codes: RetroArch's memory entries alone */
+	CHT_LUA,       /* PICO-8: a line of Lua, run in the cart (plorpos-4k08.3) */
 } cheat_kind;
 
 typedef struct {
@@ -63,7 +64,8 @@ const char *cheats_core(const char *core);
 cheat_kind cheats_kind(const char *core, const char *tag, int *max_codes);
 
 /* The game's file, <dir>/<folder>/<game>.cht with the game's extension kept or
- * not, or <game>.ini, FBNeo's. False: there is none. */
+ * not (a PICO-8 cart's is .p8.png), or <game>.ini, FBNeo's. False: there is
+ * none. */
 bool cheats_find(const char *dir, const char *folder, const char *game, char *out, size_t n);
 
 /* False: the file cannot be read; the list is empty then. A broken file gives

@@ -223,6 +223,24 @@ int main(void)
 	form("dsperate", "NDS", "C0000000+00FFFFFF+52000000+00000000+C0000000+00000001+D0000000+00000000+02101000+00000001+D1000000+00000000", "-");
 	form("dsperate", "NDS", "C0000000+00000FFF+02101000+00000001+DC000000+00000004+D2000000+00000000",
 	     "C0000000+00000FFF+02101000+00000001+DC000000+00000004+D2000000+00000000");
+	form("fake08", "PICO8", "lives=9", "lives=9");
+	form("fake08", "PICO8", "if (p) p.hp+=1 name=\"x\" -- 2; 3", "if (p) p.hp+=1 name=\"x\" -- 2; 3");
+	form("fake08", "PICO8", "if (btn(❎)) t[1]=#u", "if (btn(❎)) t[1]=#u");
+	form("fake08", "PICO8", " ", "-");
+	{
+		char text[1100] = "cheat0_code = \"";
+		size_t n = strlen(text);
+
+		memset(text + n, 'x', 1001);
+		strcpy(text + n + 1001, "\"\n");
+		load(&l, text, "fake08", "PICO8");
+		ck(!l.n && l.skipped == 1, "fake08: a line of 1001 letters is not offered");
+		cheats_free(&l);
+		strcpy(text + n + 1000, "\"\n");
+		load(&l, text, "fake08", "PICO8");
+		ck(l.n == 1 && strlen(l.e[0].codes) == 1000, "fake08: one of 1000 is");
+		cheats_free(&l);
+	}
 	form("fbneo", "ARCADE", "SXIOPO", "-");
 	ck(cheats_kind("melondsds", "NDS", &max) == CHT_NONE && cheats_kind("new_core", "NES", &max) == CHT_NONE,
 	   "a core that takes no codes, or is not known, gets no menu");
@@ -342,6 +360,8 @@ int main(void)
 		ck(cheats_find(dir, "NES", "Game (USA).zip", got, sizeof got) && !strcmp(got, d), "the game's name without its extension");
 		ck(cheats_find(dir, "NES", "Game (USA)/Game (USA).m3u", got, sizeof got) && !strcmp(got, d), "a game in its own folder too");
 		ck(!cheats_find(dir, "NES", "Game.zip", got, sizeof got), "another game's is not it");
+		ck(cheats_find(dir, "NES", "Game (USA).p8.png", got, sizeof got) && !strcmp(got, d), "a PICO-8 cart's extension is .p8.png");
+		ck(!cheats_find(dir, "NES", "Game (USA).v2.zip", got, sizeof got), "no other is taken off twice");
 		snprintf(d, sizeof d, "%s/NES/Game (USA).zip.cht", dir);
 		put(d, "", 0);
 		ck(cheats_find(dir, "NES", "Game (USA).zip", got, sizeof got) && !strcmp(got, d), "or with it, which comes first");
