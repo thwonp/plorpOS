@@ -3406,8 +3406,8 @@ static int diatom_wait(void)
 			unsigned now = plat_now_ms();
 			bool was = hung;
 
-			if (pd_menu_pressed() && !menu_at) menu_at = now | 1;
-			if (menu_at && !d_owed && now - menu_at >= HANG_ASK_MS && dsend("SPEED")) d_owe();
+			if (pd_menu_pressed() && !menu_at) menu_at = now ? now : 1;
+			if (menu_at && !d_owed && now - menu_at >= HANG_ASK_MS && dsend("SPEED")) { d_owe(); now = d_owed_at; }
 			hung = d_on_hung && d_got_running && menu_at && d_owed &&
 			       now - menu_at >= HANG_ASK_MS && now - d_owed_at >= HANG_MS;
 			if (hung != was) screen_yield(!hung);
