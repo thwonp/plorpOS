@@ -16,7 +16,10 @@ static int bad;
 #define OK(c) do { if (!(c)) { bad++; fprintf(stderr, "coredl-check:%d: %s\n", __LINE__, #c); } } while (0)
 
 static char asked[600];
-int net_spawn_get(const char *url, const char *out, const char *cfg, int timeout_s)
+static bool online = true;
+bool net_online(void) { return online; }
+/* A name with "exit-N" in it: curl ends with N. No such file: 22 and a 404. */
+int net_spawn_get(const char *url, const char *out, const char *cfg, const char *code, int timeout_s)
 {
 	pid_t pid;
 
@@ -24,7 +27,13 @@ int net_spawn_get(const char *url, const char *out, const char *cfg, int timeout
 	snprintf(asked, sizeof asked, "%s", url);
 	pid = fork();
 	if (pid == 0) {
-		execlp("cp", "cp", strrchr(url, '=') + 1, out, (char *)NULL);
+		const char *src = strrchr(url, '=') + 1, *e = strstr(src, "exit-");
+		FILE *f = fopen(code, "w");
+
+		if (f) { fputs(access(src, R_OK) == 0 ? "200" : "404", f); fclose(f); }
+		if (e) _exit(atoi(e + 5));
+		if (access(src, R_OK) != 0) _exit(22);
+		execlp("cp", "cp", src, out, (char *)NULL);
 		_exit(127);
 	}
 	return pid;
@@ -92,6 +101,29 @@ int main(void)
 	OK(run(&d, "size") == CDL_FAILED && coredl_state(coredl_find("size")) == CORE_NONE);
 	OK(run(&d, "hash") == CDL_FAILED && coredl_state(coredl_find("hash")) == CORE_NONE);
 	OK(run(&d, "none") == CDL_FAILED);
+	/* Why, and what to do. */
+	OK(!strncmp(d.err, "The server does not have", 24) && strchr(d.err, '\n'));
+	OK(access(d.code, F_OK) != 0 && access(d.cfg, F_OK) != 0);
+	online = false;
+	OK(run(&d, "none") == CDL_FAILED && !strncmp(d.err, "No network\n", 11));
+	online = true;
+	run(&d, "hash");
+	OK(!strncmp(d.err, "The file came damaged\n", 22));
+	{
+		static const char *const URL[] = { "exit-6", "exit-7", "exit-60", "exit-23", "exit-99" };
+		static const char *const WHY[] = { "The server was not found\n", "The server does not answer\n", "No secure connection\n",
+		                                   "The download could not be saved\n", "The download failed (99)\n" };
+		core_row c = *coredl_find("good"), big = c;
+
+		for (int i = 0; i < 5; i++) {
+			snprintf(c.url, sizeof c.url, "http://x/?f=%s", URL[i]);
+			coredl_start(&d, &c);
+			while (CDL_BUSY(&d)) { coredl_step(&d); usleep(1000); }
+			OK(!strncmp(d.err, WHY[i], strlen(WHY[i])));
+		}
+		big.size = 1LL << 60;                 /* no card holds it: not even begun */
+		OK(!coredl_start(&d, &big) && !strncmp(d.err, "Not enough space\nFree ", 22));
+	}
 	snprintf(p, sizeof p, "%s/hash_libretro.so.part", cores);
 	OK(access(p, F_OK) != 0);                     /* nothing half done is left */
 	snprintf(p, sizeof p, "%s/good_libretro.so.sha256", cores);

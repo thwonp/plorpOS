@@ -48,9 +48,10 @@ typedef struct {
 	const core_row *c;
 	cdl_phase phase;
 	long long got;                /* bytes in while fetching */
-	const char *err;              /* CDL_FAILED: what to say */
+	const char *err;              /* CDL_FAILED: what to say: why, and on a second line what to do */
+	char  msg[96];                /* err, where it has a number in it */
 	int   pid;
-	char  part[512], cfg[512];
+	char  part[512], cfg[512], code[520];
 	void *hash;
 } core_dl;
 bool coredl_start(core_dl *d, const core_row *c);

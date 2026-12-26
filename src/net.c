@@ -598,7 +598,7 @@ int net_async_http(void)
 int net_async_ms(void)   { return g_async_ms; }
 int net_async_exit(void) { return g_async_exit; }
 
-int net_spawn_get(const char *url, const char *out, const char *cfg, int timeout_s)
+int net_spawn_get(const char *url, const char *out, const char *cfg, const char *code, int timeout_s)
 {
 	const char *bin = curl_bin();
 	pid_t pid;
@@ -609,6 +609,7 @@ int net_spawn_get(const char *url, const char *out, const char *cfg, int timeout
 		int fd = open("/dev/null", O_RDWR);
 
 		if (fd >= 0) { dup2(fd, 0); dup2(fd, 1); }
+		if (code && (fd = open(code, O_WRONLY | O_CREAT | O_TRUNC, 0600)) >= 0) dup2(fd, 1);
 		execl(bin, bin, "-K", cfg, (char *)NULL);
 		_exit(127);
 	}

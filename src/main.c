@@ -8618,6 +8618,9 @@ static void menu_poll(app *a, menu_view *mv, const menu_row *rows, int n, int *s
 #define menu_view_next(mv)
 #endif
 
+#if defined(PLATFORM_ANDROID)
+static SDL_Rect g_menu_foot;   /* menu_draw's last row: menu_foot_tap */
+#endif
 static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
                          int n, int sel, int fixed_w, unsigned accent,
                          const unsigned *vcolors, bool visits_all, int loop_at)
@@ -9295,6 +9298,9 @@ placed:
 #endif
 		/* Centered in ITS OWN row, not in row_h: a note is shorter. */
 		ty = y + (ROW_H(rows[i]) - text_h) / 2 + ink_off;
+#if defined(PLATFORM_ANDROID)
+		if (i == n - 1) g_menu_foot = (SDL_Rect){ panel.x, y, panel.w, panel.y + panel.h - y };
+#endif
 		/* What a tap can select: a live row in the window, or the pinned
 		 * footer - not the spare row drawn half-clipped past either end. */
 		if (sel >= 0 && rows[i].label && (rows[i].live || visits_all) &&
@@ -9608,6 +9614,12 @@ placed:
 		}
 	}
 }
+
+#if defined(PLATFORM_ANDROID)
+/* A panel with nothing to choose: its last line, which names the button, just
+ * drawn, tapped is that button. */
+static void menu_foot_tap(in_button b) { ui_hit(&g_menu_foot, b, 1); }
+#endif
 
 static void menu_draw(app *a, const char *heading, const menu_row *rows, int n,
                       int sel, int fixed_w, unsigned accent)
@@ -10056,6 +10068,9 @@ static void note_panel(app *a, const char *heading, const menu_row *rows, int n)
 		SDL_RenderFillRect(a->r, NULL);
 		menu_view_next(&mv);
 		menu_draw(a, heading, rows, n, -1, 0, MENU_ACCENT);
+#if defined(PLATFORM_ANDROID)
+		menu_foot_tap(IN_ACCEPT);
+#endif
 		draw_chrome(a->r);
 		plat_present(a->r);
 	}
@@ -13621,6 +13636,9 @@ static void muse_hk_record(app *a, int act, int sel)
 		shelf_dim_cached(a, 120);
 		menu_view_next(g_mv_run);   /* the menu under it, as it stood */
 		menu_draw(a, heading, rows, n, sel, menu_std_width(a), MENU_ACCENT);
+#if defined(PLATFORM_ANDROID)
+		menu_foot_tap(IN_BACK);
+#endif
 		draw_chrome(a->r);
 		plat_present(a->r);
 	}
@@ -27493,8 +27511,9 @@ static bool slow_start(bool first)
 	if (!g_gave_up && screen_draw_due(a, &pace, 0)) {
 		panel_draw(a, v->list.items[v->cursor].title, rows, 3);
 		/* A tap beside a panel is B, and B ends the game here. No panel to
-		 * tap beside: a tap is then A, which does nothing. */
+		 * tap beside, only the line that says so. */
 		ui_hit_clear();
+		menu_foot_tap(IN_BACK);
 		ui_hit_frame();
 	}
 	return g_gave_up;
@@ -31264,14 +31283,22 @@ static long long core_bytes(const core_row *c)
 	return (coredl_state(c) != CORE_OK ? c->size : 0) + (x && coredl_state(x) != CORE_OK ? x->size : 0);
 }
 
-/* One line said until a button, for what cannot go on. */
+/* A line or two ("\n" between) said until a button, for what cannot go on. */
 static void core_say(app *a, const char *head, const char *msg)
 {
-	menu_row rows[3] = { MENU_NOTE(msg), MENU_RULE, MENU_NOTE(ab_text("A: OK")) };
+	const char *two = strchr(msg, '\n');
+	char one[96];
+	menu_row rows[4];
+	int n = 0;
 
+	snprintf(one, sizeof one, "%.*s", (int)strcspn(msg, "\n"), msg);
+	rows[n++] = MENU_NOTE(one);
+	if (two) rows[n++] = MENU_NOTE(two + 1);
+	rows[n++] = MENU_RULE;
+	rows[n++] = MENU_NOTE(ab_text("A: OK"));
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
-	note_panel(a, head, rows, 3);
+	note_panel(a, head, rows, n);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -31294,7 +31321,7 @@ static bool core_get(app *a, const char *head, const core_row *const *cores, int
 		if (coredl_state(cores[i]) != CORE_OK && n < COREDL_MAX) list[n++] = cores[i];
 	}
 
-	if (!net_online()) { core_say(a, head, "Downloading needs a network"); return false; }
+	if (!net_online()) { core_say(a, head, "No network\nConnect and try again"); return false; }
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	pd_keep_screen_on(true);
@@ -31324,6 +31351,7 @@ static bool core_get(app *a, const char *head, const core_row *const *cores, int
 			tick_tint(a);
 			shelf_dim_cached(a, 120);
 			menu_draw(a, head, rows, 4, -1, menu_std_width(a), MENU_ACCENT);
+			menu_foot_tap(IN_BACK);
 			draw_chrome(a->r);
 			plat_present(a->r);
 		}

@@ -71,7 +71,7 @@ static void dir_path(char *out, size_t n, const char *leaf)
 
 static bool get(ota_job *j, const char *url, const char *out, int timeout_s)
 {
-	j->pid = net_spawn_get(url, out, CFG, timeout_s);
+	j->pid = net_spawn_get(url, out, CFG, NULL, timeout_s);
 	return j->pid > 0;
 }
 

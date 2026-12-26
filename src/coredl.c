@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -253,10 +254,52 @@ static void fail(core_dl *d, const char *why)
 	if (h) { if (h->f) fclose(h->f); free(h); d->hash = NULL; }
 	unlink(d->part);
 	unlink(d->cfg);
+	unlink(d->code);
 	d->err = why;
 	d->phase = CDL_FAILED;
-	fprintf(stderr, "cores: %s: %s\n", d->c->id, why);
+	fprintf(stderr, "cores: %s: %.*s\n", d->c->id, (int)strcspn(why, "\n"), why);
 }
+
+/* Whether `dir`'s storage lacks room for `need` bytes more; then d->msg says so. */
+static bool no_room(core_dl *d, const char *dir, long long need)
+{
+	struct statvfs v;
+	long long room;
+
+	if (statvfs(dir, &v) != 0) return false;
+	room = (long long)v.f_bavail * (long long)v.f_frsize;
+	if (room >= need) return false;
+	snprintf(d->msg, sizeof d->msg, "Not enough space\nFree %lld MB and try again", (need - room) / 1000000 + 1);
+	return true;
+}
+
+/* A fetch that did not end well, by curl's exit status and the server's. */
+static const char *fetch_why(core_dl *d, int curl)
+{
+	int http = 0;
+	FILE *f = fopen(d->code, "r");
+
+	if (f) { if (fscanf(f, "%d", &http) != 1) http = 0; fclose(f); }
+	fprintf(stderr, "cores: %s: curl %d, http %d\n", d->c->id, curl, http);
+	if (curl == 23) return no_room(d, g_dir, d->c->size - d->got + 1000000) ? d->msg : "The download could not be saved\nTry again";
+	if (!net_online()) return "No network\nConnect and try again";
+	switch (curl) {
+	case 6:  return "The server was not found\nCheck the network, then try again";
+	case 7: case 28: return "The server does not answer\nTry again later";
+	case 18: case 52: case 55: case 56: case 92: return "The connection broke off\nTry again";
+	case 35: case 51: case 60: return "No secure connection\nCheck the date and the network";
+	case 22:
+		if (http == 404 || http == 410) return "The server does not have this file\nUpdate plorp or try again later";
+		snprintf(d->msg, sizeof d->msg, "The server refused it (%d)\nTry again later", http);
+		return d->msg;
+	}
+	snprintf(d->msg, sizeof d->msg, "The download failed (%d)\nTry again", curl);
+	return d->msg;
+}
+
+#define DAMAGED "The file came damaged\nTry again"
+#define UNREAD  "The download could not be read\nTry again"
+#define UNSAVED "The core could not be saved\nTry again"
 
 bool coredl_start(core_dl *d, const core_row *c)
 {
@@ -266,11 +309,13 @@ bool coredl_start(core_dl *d, const core_row *c)
 	d->c = c;
 	core_path(c, ".part", d->part, sizeof d->part);
 	snprintf(d->cfg, sizeof d->cfg, "%s/core-%ld.curl", PLAT_TMP, (long)getpid());
+	snprintf(d->code, sizeof d->code, "%s.code", d->cfg);
 	snprintf(url, sizeof url, "%s%s", strstr(c->url, "://") ? "" : g_base, c->url);
 	mkdir(g_dir, 0755);
 	unlink(d->part);
 	d->phase = CDL_FETCH;
-	if ((d->pid = net_spawn_get(url, d->part, d->cfg, 1800)) <= 0) { fail(d, "Could not start the download"); return false; }
+	if (no_room(d, g_dir, c->size + 1000000)) { fail(d, d->msg); return false; }
+	if ((d->pid = net_spawn_get(url, d->part, d->cfg, d->code, 1800)) <= 0) { fail(d, "The download did not start\nTry again"); return false; }
 	fprintf(stderr, "cores: %s from %s\n", c->id, url);
 	return true;
 }
@@ -285,15 +330,16 @@ static void fetch_step(core_dl *d)
 	r = waitpid(d->pid, &status, WNOHANG);
 	if (r == 0) {
 		/* A server sending more than was promised is not sending our file. */
-		if (d->got > d->c->size) { kill(d->pid, SIGKILL); waitpid(d->pid, &status, 0); fail(d, "The download was the wrong size"); }
+		if (d->got > d->c->size) { kill(d->pid, SIGKILL); waitpid(d->pid, &status, 0); fail(d, DAMAGED); }
 		return;
 	}
 	unlink(d->cfg);
-	if (r < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) { fail(d, "The download failed"); return; }
-	if (stat(d->part, &st) != 0 || st.st_size != d->c->size) { fail(d, "The download was the wrong size"); return; }
+	if (r < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) { fail(d, fetch_why(d, r > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1)); return; }
+	unlink(d->code);
+	if (stat(d->part, &st) != 0 || st.st_size != d->c->size) { fail(d, DAMAGED); return; }
 	d->got = st.st_size;
 	hashing *h = calloc(1, sizeof *h);
-	if (!h || !(h->f = fopen(d->part, "rb"))) { free(h); fail(d, "The download could not be read"); return; }
+	if (!h || !(h->f = fopen(d->part, "rb"))) { free(h); fail(d, UNREAD); return; }
 	sha256_init(&h->s);
 	d->hash = h;
 	d->phase = CDL_VERIFY;
@@ -326,7 +372,7 @@ static void unpack_begin(core_dl *d)
 		execlp("unzip", "unzip", "-o", "-q", d->part, "-d", g_bios, (char *)NULL);
 		_exit(127);
 	}
-	if (d->pid < 0) fail(d, "The files could not be unpacked");
+	if (d->pid < 0) fail(d, "The files could not be unpacked\nTry again");
 }
 
 static void unpack_step(core_dl *d)
@@ -335,7 +381,11 @@ static void unpack_step(core_dl *d)
 	pid_t r = waitpid(d->pid, &status, WNOHANG);
 
 	if (r == 0) return;
-	if (r < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) { fail(d, "The files could not be unpacked"); return; }
+	if (r < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+		/* A full card is said to be one: they take their own size again at least. */
+		fail(d, no_room(d, g_bios, d->c->size) ? d->msg : "The files could not be unpacked\nTry again");
+		return;
+	}
 	unlink(d->part);
 	record(d);
 }
@@ -353,9 +403,9 @@ static void verify_step(core_dl *d)
 		sha256_add(&h->s, buf, n);
 	}
 	if (n) return;
-	if (ferror(h->f)) { fail(d, "The download could not be read"); return; }
+	if (ferror(h->f)) { fail(d, UNREAD); return; }
 	sha256_hex(&h->s, hex);
-	if (strcmp(hex, d->c->sha256)) { fail(d, "The download was damaged"); return; }
+	if (strcmp(hex, d->c->sha256)) { fail(d, DAMAGED); return; }
 	rec_path(d->c, rec, sizeof rec);
 	if (coredl_is_assets(d->c)) {
 		fclose(h->f);
@@ -365,10 +415,10 @@ static void verify_step(core_dl *d)
 		unpack_begin(d);
 		return;
 	}
-	if (fchmod(fileno(h->f), 0444) != 0 || fsync(fileno(h->f)) != 0) { fail(d, "The core could not be saved"); return; }
+	if (fchmod(fileno(h->f), 0444) != 0 || fsync(fileno(h->f)) != 0) { fail(d, UNSAVED); return; }
 	core_path(d->c, "", to, sizeof to);
 	unlink(rec);
-	if (rename(d->part, to) != 0) { fail(d, "The core could not be saved"); return; }
+	if (rename(d->part, to) != 0) { fail(d, UNSAVED); return; }
 	fclose(h->f);
 	free(h);
 	d->hash = NULL;
