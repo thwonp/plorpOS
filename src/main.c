@@ -27481,7 +27481,7 @@ static bool slow_start(bool first)
 	app *a = g_droid;
 	sysview *v = &a->view[a->sys_cursor];
 	menu_row rows[] = { MENU_NOTE("Still starting…"), MENU_RULE,
-	                    MENU_NOTE("B or Menu: stop it") };
+	                    MENU_NOTE(ab_text("B or Menu: stop it")) };
 
 	if (first) {
 		plat_input_flush();

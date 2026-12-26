@@ -359,7 +359,7 @@ static void event(const SDL_Event *e, in_state *st)
 			break;
 		}
 		for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; i++)
-			if (keymap[i].k == k) set_btn(st, keymap[i].b, down);
+			if (keymap[i].k == k) set_btn_as(st, keymap[i].b, down);   /* a keyboard's, and Android's Back: no printed A or B */
 		break;
 	}
 	default:
