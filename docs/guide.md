@@ -573,10 +573,13 @@ Hotkeys**).
 - **START** is the console's Reset: many 2600 games begin with it. **SELECT**
   picks the game's variation.
 - Paddle games (Breakout, Kaboom!) turn with the D-pad or the left stick.
-- Folders from other firmwares work as they are when ours has no games:
-  `atari2600`, `A2600`, `Atari 2600 (A2600)` or `ATARI`; `atari7800`, `A7800`,
-  `Atari 7800 (A7800)` or `SEVENTYEIGHTHUNDRED`. Saves, states and cheats still
-  go under `Atari 2600` and `Atari 7800`.
+- Folders from other firmwares work as they are: `atari2600`, `A2600`,
+  `Atari 2600 (A2600)` or `ATARI`; `atari7800`, `A7800`, `Atari 7800 (A7800)` or
+  `SEVENTYEIGHTHUNDRED`. Saves, states and cheats still go under `Atari 2600` and
+  `Atari 7800`.
+- Keep all the games of a shelf in one folder. With even one game in our own
+  folder, the other firmware's folder is no longer read.
+- Save states do not pass between the Miyoo Mini Flip and the other devices.
 
 ### Nintendo DS
 

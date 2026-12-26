@@ -29509,16 +29509,31 @@ static void scanlog_add(scanlog *l, const char *fmt, ...)
 }
 
 /* A shelf's games: from its own folder, or with none there from the first of
- * its aliases that has some (cfg_romdir). */
-static void shelf_scan(const system_cfg *s, game_list *l)
+ * its aliases that has some (cfg_romdir). Another folder with games in it is
+ * not read, and the log says so: they look lost otherwise. What our own folder
+ * left out stays in the log too when no other has games (plorpos-lxzb.3.2). */
+static void shelf_scan(const system_cfg *s, game_list *l, scanlog *sl)
 {
 	char dir[CFG_STR];
-	const char *found = s->folder;
 
 	lib_scan(P_ROMS, s->folder, s->exts, l);
-	for (int n = 0; !l->count && cfg_alias(s, n, dir, sizeof dir); n++)
-		if (lib_scan(P_ROMS, dir, s->exts, l)) found = dir;
-	cfg_romdir_set(s->folder, found);
+	cfg_romdir_set(s->folder, s->folder);
+	for (int n = 0; cfg_alias(s, n, dir, sizeof dir); n++) {
+		game_list other = {0};
+
+		if (!lib_scan(P_ROMS, dir, s->exts, &other)) {
+			lib_free(&other);
+		} else if (!l->count) {
+			lib_free(l);
+			*l = other;
+			cfg_romdir_set(s->folder, dir);
+			scanlog_add(sl, "scan: %-16s read from %s\n", s->folder, dir);
+		} else {
+			scanlog_add(sl, "scan: %-16s %d game%s in %s not read: the shelf's are in %s, put them there too\n",
+			        s->folder, other.count, other.count == 1 ? "" : "s", dir, cfg_romdir(s->folder));
+			lib_free(&other);
+		}
+	}
 }
 
 static void scan_all(app *a, bool bg)
@@ -29532,7 +29547,7 @@ static void scan_all(app *a, bool bg)
 	for (int i = 0; i < a->sys.count; i++) {
 		sysview *v = &a->view[i];
 		t1 = SDL_GetTicks();
-		shelf_scan(&a->sys.systems[i], &v->list);
+		shelf_scan(&a->sys.systems[i], &v->list, &sl);
 		t_lib += SDL_GetTicks() - t1;
 		t1 = SDL_GetTicks();
 		ports_titles(&a->sys.systems[i], &v->list);
