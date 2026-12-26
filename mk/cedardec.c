@@ -126,6 +126,9 @@ static int api_ok;
  * CLOCK_BOOTTIME's ms, and 0 outside of one. One that stays has hung, with every thread that waits for this one. */
 extern atomic_llong cedar_since;
 atomic_llong cedar_since;
+/* And the packets the library has been given since the start. */
+extern atomic_int cedar_given;
+atomic_int cedar_given;
 
 static void enter(void)
 {
@@ -452,6 +455,7 @@ static int submit(AVCodecContext *avctx)
     if (s->pkt->pts != AV_NOPTS_VALUE)
         p.pts = av_rescale_q(s->pkt->pts, avctx->pkt_timebase, TIME_BASE_US) + PTS_BASE;
     ret = api.submit(s->dec, &p, 0);
+    atomic_fetch_add(&cedar_given, 1);
     av_packet_unref(s->pkt);
     s->have = 0;
     s->blind++;

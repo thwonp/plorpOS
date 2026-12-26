@@ -59,6 +59,7 @@
 
 /* mk/cedardec.c, in the players that have it: since when it is in the engine's library, in ms_now's time; 0 not. */
 extern atomic_llong cedar_since __attribute__((weak));
+extern atomic_int cedar_given __attribute__((weak));   /* packets it has been given */
 
 static vp_session ses;
 static mpv_handle *mpv;
@@ -771,7 +772,10 @@ static void on_thaw(long asleep)
 static void thin_out(void);
 static bool thin_wanted;               /* lighten() */
 
-/* The video engine did not take it, or gave up: what software needs then. */
+/* The video engine did not take it, or gave up: what software needs then. mpv is
+ * in software by itself. Told so, it opens the decoder again and seeks to the
+ * place, for the packets the engine had are gone: not where it never had any,
+ * as with VP9, or 10 bits, which plays on as it began. */
 static void in_software(void)
 {
 	char *by = mpv_get_property_string(mpv, "hwdec-current");
@@ -779,7 +783,7 @@ static void in_software(void)
 	if (by && !strcmp(by, "no")) {
 		fprintf(stderr, "video: not in the video engine\n");
 		ses.hw = false;
-		set("hwdec", "no");
+		if (thin_wanted || (&cedar_given && atomic_load(&cedar_given))) set("hwdec", "no");
 		if (thin_wanted) thin_out();
 	}
 	mpv_free(by);
@@ -1094,7 +1098,7 @@ static void mpv_setup(void)
 	opt("input-default-bindings", "no");
 	opt("input-vo-keyboard", "no");
 	opt("vo", "libmpv");
-	/* mk/cedardec.c. What it refuses or fails with mpv decodes in software, from the same packets on. */
+	/* mk/cedardec.c. What it refuses or fails with mpv decodes in software: in_software. */
 	opt("hwdec", ses.hw ? "cedar-copy" : "no");
 	opt("profile", "fast");
 	opt("idle", "yes");
