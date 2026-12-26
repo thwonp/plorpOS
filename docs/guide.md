@@ -179,6 +179,8 @@ devices. Not on the Miyoo Mini Flip.
 - Settings, saves, games and anything you added to `plorpOS/` stay.
 - If the new version won't start, the old one comes back and leaves a note in
   `plorpOS/update-failed.log`.
+- Miyoo Mini Flip: if the Miyoo logo stays for over 30 seconds, hold **POWER**
+  until it turns off, then start it again.
 - Full releases only, no pre-releases.
 - A release that needs a new card image isn't offered: flash it (see your
   install guide).
