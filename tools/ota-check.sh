@@ -78,6 +78,15 @@ ok "ok drops the old version"          '[ ! -e "$C/plorpOS.prev" ] && grep -q ne
 $OTA rollback "$C" > /dev/null 2>&1; rc=$?
 ok "  and then cannot roll back"       '[ $rc -ne 0 ] && grep -q new-elf "$C/plorpOS/tortos.elf"'
 
+# --- the card turned read-only after the swap: 0 would start the launch script again, for ever
+mkcard; mkdir -p "$C/plorpOS.prev" "$C/.ota/new" "$T/ro"; printf 'new\n1.10\n' > "$C/.ota/ready"
+for c in rm mv cp mkdir; do printf '#!/bin/sh\nexit 1\n' > "$T/ro/$c"; chmod +x "$T/ro/$c"; done
+PATH="$T/ro:$PATH" $OTA apply "$C" > /dev/null 2>&1; rc=$?
+ok "a read-only card still starts"     '[ $rc -ne 0 ]'
+rm -rf "$C/plorpOS.prev"
+PATH="$T/ro:$PATH" $OTA apply "$C" > /dev/null 2>&1; rc=$?
+ok "  also with nothing to finish"     '[ $rc -ne 0 ]'
+
 # --- the GKD: copy_to_sd/ is the card; system.d/ is not touched
 mkcard; mkzip plorpOS-v1.10-gkd.zip gkd; cp "$T/plorpOS-v1.10-gkd.zip" "$C/.ota/"
 stage plorpOS-v1.10-gkd.zip "$(sum "$T/plorpOS-v1.10-gkd.zip")"; rc=$?
