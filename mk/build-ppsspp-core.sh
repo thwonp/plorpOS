@@ -17,7 +17,8 @@
 # - mk/patches/ppsspp-memory-when-booted.patch: the PSP boots on a thread of its own, frames after the load, and its RAM
 #   is offered to the frontend (achievements) only once that is done, not while it is being mapped (plorpos-kvzz.1).
 # - mk/patches/ppsspp-scale-below-native.patch: the resolution option has 360x204 and 240x136, the game drawn at 0.75 or
-#   0.5 of the PSP's size and scaled up to 480x272, with 2D textures filtered so text keeps its strokes (plorpos-0spp.28).
+#   0.5 of the PSP's size and scaled up to 480x272, with 2D textures filtered so text keeps its strokes (plorpos-0spp.28),
+#   but not the games in compat.ini's TextureCLUTInShader (PoPoLoCrois), which stay at 480x272.
 #
 # PPSSPP calls GL directly, so the core is linked against libGLESv2.so.2 and libEGL.so.1 (every device above has
 # both); empty stand-ins with those names are enough to link, nothing of a device's driver is needed here.
@@ -34,7 +35,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-ppsspp}
 REPO=${PPSSPP_REPO:-https://github.com/hrydgard/ppsspp.git}
 PIN=267700baf996270cbc17dc8df31d6f817f6a25b2 # tag v2.0.1 (2026-12-16)
-SHA=${PPSSPP_SHA:-2a7af521912fe0adf2fdc7497ffd6188c62cdbb82ac7ce6cd6f47d6287656b9d} # PPSSPP_SHA=- builds unpinned
+SHA=${PPSSPP_SHA:-f50931883c441c55e7da2f4e57b6ddfc7bee06e15a54a414bc563afb05a77360} # PPSSPP_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
