@@ -158,6 +158,7 @@ typedef struct CedarContext {
                                     ///< for it, or it would go on with what follows a header it never saw
     int width, height;              ///< of the stream it was opened for
     int timed;                      ///< a packet had a time
+    int refs;                       ///< the most pictures it is to keep for later ones
     int coded_width, coded_height;  ///< and before its edges are cut off
     uint32_t start_code;            ///< the last bytes seen, for check_packet
     H264ParamSets h264;             ///< the headers so far
@@ -245,6 +246,17 @@ static int take_size(AVCodecContext *avctx, int coded_w, int coded_h, int w, int
     return ff_set_dimensions(avctx, w, h);
 }
 
+/* It has room for as many pictures as the first header says, and goes down with the player at more. */
+static int take_refs(AVCodecContext *avctx, int refs)
+{
+    CedarContext *s = avctx->priv_data;
+
+    if (s->dec && refs > s->refs)
+        return AVERROR_PATCHWELCOME;
+    s->refs = FFMAX(s->refs, refs);
+    return 0;
+}
+
 static int refuse(AVCodecContext *avctx)
 {
     av_log(avctx, AV_LOG_VERBOSE, "not a stream for the video engine\n");
@@ -252,7 +264,7 @@ static int refuse(AVCodecContext *avctx)
 }
 
 /* Whether the library can take what the headers so far announce: 8 bits, 4:2:0, no larger than 1080p, and no other size
- * than it was opened for. */
+ * or more pictures to keep than it was opened for. */
 static int check_headers(AVCodecContext *avctx)
 {
     CedarContext *s = avctx->priv_data;
@@ -265,7 +277,8 @@ static int check_headers(AVCodecContext *avctx)
             (sps->profile_idc != 66 && sps->profile_idc != 77 && sps->profile_idc != 100) ||
             take_size(avctx, 16 * sps->mb_width, 16 * sps->mb_height,
                       16 * sps->mb_width  - sps->crop_left - sps->crop_right,
-                      16 * sps->mb_height - sps->crop_top  - sps->crop_bottom))
+                      16 * sps->mb_height - sps->crop_top  - sps->crop_bottom) ||
+            take_refs(avctx, sps->ref_frame_count))
             return refuse(avctx);
         take_vui(avctx, &sps->vui);
     }
@@ -276,7 +289,8 @@ static int check_headers(AVCodecContext *avctx)
         if (sps->bit_depth != 8 || sps->bit_depth_chroma != 8 || sps->chroma_format_idc != 1 ||
             take_size(avctx, sps->width, sps->height,
                       sps->width  - sps->output_window.left_offset - sps->output_window.right_offset,
-                      sps->height - sps->output_window.top_offset  - sps->output_window.bottom_offset))
+                      sps->height - sps->output_window.top_offset  - sps->output_window.bottom_offset) ||
+            take_refs(avctx, sps->temporal_layer[FFMAX(sps->max_sub_layers - 1, 0)].max_dec_pic_buffering))
             return refuse(avctx);
         take_vui(avctx, &sps->vui.common);
     }
