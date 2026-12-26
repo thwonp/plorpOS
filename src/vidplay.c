@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 #if !defined(PLATFORM_MIYOO)
 #include "vidplay.h"
+#if defined(PLATFORM_ANDROID)
+#include "video/session.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -194,6 +197,17 @@ vpl_step vpl_result(vid_on *o, int rc, bool autonext, unsigned now)
 	const vr_status *st = &o->st;
 
 	if (rc == -2) { o->say = "The video could not be started"; return VPL_OVER; }
+#if defined(PLATFORM_ANDROID)
+	if (rc == VP_X_HUNG && !o->quit && !o->soft) {       /* on from its place, on the CPU */
+		o->was = o->want;
+		o->change = NULL;
+		o->notice = "Hardware decoding failed: it may stutter now";
+		o->start_ms = o->len > 6000 && o->at > o->len - 6000 ? o->len - 6000 : o->at;     /* later, the player starts over */
+		o->paused = st->state == VPL_PAUSED;
+		o->same = o->soft = true;
+		return VPL_AGAIN;
+	}
+#endif
 	/* The new tracks never came to a picture: the old ones, from the same place. */
 	if (o->change && st->state == VPL_FAILED && !o->shown && !o->quit) {
 		o->want = o->was;
@@ -248,6 +262,9 @@ void vpl_next(vid_on *o, const vid_item *it)
 	o->start_ms = it->at_ms;
 	o->again = 0;
 	o->same = o->paused = false;
+#if defined(PLATFORM_ANDROID)
+	o->soft = false;
+#endif
 	if (o->change) want_keep(o);
 	o->change = NULL;
 	want_next(&o->want);

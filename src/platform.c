@@ -1479,6 +1479,7 @@ int plat_run_video(const char *session, run_menu_fn on_menu, run_tick_fn on_tick
 		unsigned now = plat_now_ms();
 
 		if (now - ticked >= 100) { ticked = now; on_tick(ctx); }
+		if (!ending && pd_video_gone_back(ab_swapped())) { ending = true; pd_video_stop(); }
 		/* A tap of Menu is the player's; held alone it is the switcher. */
 		if (!pd_video_menu_held()) { held = 0; spent = false; }
 		else if (!held) held = now | 1;

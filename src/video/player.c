@@ -43,6 +43,9 @@
 #include "../abswap.h"
 #include "../platform.h"
 #include "player.h"
+#ifdef PLATFORM_ANDROID
+#include "session.h"
+#endif
 #ifdef VIDEO_HOST
 #include "host.h"
 #endif
@@ -73,6 +76,10 @@ static atomic_int win_w, win_h;
 static atomic_int redraws;             /* frames to draw again though mpv has none */
 static volatile sig_atomic_t got_term;
 static atomic_llong last_beat;         /* the window loop's clock before a freeze */
+#ifdef PLATFORM_ANDROID
+static atomic_llong last_round;        /* control's: old when mpv does not answer it */
+static atomic_bool hard;               /* the picture is MediaCodec's */
+#endif
 
 static long long ms_now(void)
 {
@@ -717,6 +724,32 @@ static void sound_tick(void)
 		mpv_free(ao);
 	}
 #endif
+#ifdef PLATFORM_ANDROID
+#ifdef PD_DEBUG
+	{                                  /* plorp's VideoTest: no device opens */
+		static bool was;
+		bool off = access(PLAT_TMP "/debug-sound", F_OK) == 0;
+
+		if (off != was) set("ao", off ? "null" : "aaudio");
+		if (off && !was) mpv_command_string(mpv, "ao-reload");
+		was = off;
+	}
+#endif
+	/* mpv follows a change of route by itself, but tries once: too early, and
+	 * it is silent from then on. */
+	if (c.st == PLAYING && !c.paused && !snd.none && ms_now() >= snd.t_try) {
+		char *ao = mpv_get_property_string(mpv, "current-ao");
+		bool null = ao && !strcmp(ao, "null");
+
+		if (null) {
+			if (!snd.tries) fprintf(stderr, "video: no sound, asking again\n");
+			mpv_command_string(mpv, "ao-reload");
+		}
+		snd.tries = null ? snd.tries + 1 : 0;
+		snd.t_try = ms_now() + (snd.tries < 10 ? 500 : 10000);
+		mpv_free(ao);
+	}
+#endif
 }
 
 /* ---- control: the loop ---- */
@@ -762,6 +795,7 @@ static void hard_or_soft(void)
 	char *hw = mpv_get_property_string(mpv, "hwdec-current");
 	bool soft = !hw || !hw[0] || !strcmp(hw, "no");
 
+	hard = !soft;
 	if (soft && atomic_exchange(&to_eight, false)) set("vf", "format=yuv420p");
 	if (!strstr(c.what, "ware")) {
 		size_t n = strlen(c.what);
@@ -769,6 +803,23 @@ static void hard_or_soft(void)
 		snprintf(c.what + n, sizeof c.what - n, soft ? " software" : " hardware");
 	}
 	vp_frame_rate(pd("container-fps"));
+	mpv_free(hw);
+}
+
+/* MediaCodec failed or was given up, and mpv decodes on the CPU by itself, but
+ * from the next key frame on: the packets before it are gone. Told so it goes
+ * back to the place. */
+static void now_soft(void)
+{
+	char *hw = mpv_get_property_string(mpv, "hwdec-current");
+	size_t n = strlen(c.what);
+
+	if (hw && !strcmp(hw, "no")) {
+		hard = false;
+		set("hwdec", "no");
+		snprintf(c.what + n, sizeof c.what - n, ", then software");
+		toast("%s", "Hardware decoding failed: it may stutter now");
+	}
 	mpv_free(hw);
 }
 #endif
@@ -846,6 +897,9 @@ static void watch(long long now)
 			finish(VP_FAILED, c.played ? VP_E_LOST : vp_remote(ses.url) ? VP_E_OPEN : VP_E_FORMAT);
 		return;
 	}
+#ifdef PLATFORM_ANDROID
+	if (hard) now_soft();
+#endif
 	if (!isnan(at) && !c.seeking) c.at = (long)(at * 1000);
 	c.drops[0] = pi("decoder-frame-drop-count", 0);
 	c.drops[1] = pi("frame-drop-count", 0);
@@ -1030,11 +1084,18 @@ static void *control(void *arg)
 	mpv_hook_add(mpv, 0, "on_preloaded", 0);
 	load(c.at);
 	while (!c.over) {
+#ifdef PLATFORM_ANDROID
+		mpv_event *e = mpv_wait_event(mpv, vp_held() ? 0.25 : 0.05);
+#else
 		mpv_event *e = mpv_wait_event(mpv, 0.05);
+#endif
 		vp_event ev;
 		long long now;
 		bool awake;
 
+#ifdef PLATFORM_ANDROID
+		atomic_store(&last_round, ms_now());
+#endif
 		switch (e->event_id) {
 		case MPV_EVENT_LOG_MESSAGE: on_log(e->data); break;
 		case MPV_EVENT_HOOK:                  /* on_preloaded, the only one */
@@ -1145,7 +1206,7 @@ static void mpv_setup(void)
 	opt("input-vo-keyboard", "no");
 	opt("vo", "libmpv");
 #ifdef PLATFORM_ANDROID
-	opt("hwdec", "mediacodec");        /* and what that cannot, on the CPU */
+	opt("hwdec", ses.soft ? "no" : "mediacodec");      /* and what that cannot, on the CPU */
 #else
 	opt("hwdec", "no");
 #endif
@@ -1368,6 +1429,8 @@ static void finger(const SDL_TouchFingerEvent *e, Uint32 type)
 }
 
 #ifdef PLATFORM_ANDROID
+static atomic_llong t_press, t_back;   /* a press, and one to leave, that control has not come round to since; 0 none */
+
 static void pointer(void)
 {
 	static bool was;
@@ -1384,7 +1447,63 @@ static void pointer(void)
 	} else if (is == 1) t = vp_finger_move(&fing, x, y);
 	else if (was && !is) t = vp_finger_up(&fing, x, y, w, h);
 	was = is == 1;
-	if (t != VP_T_NONE) q_put((vp_event){ E_TOUCH, IN_NONE, (int)t, (long)x << 16 | (long)y });
+	if (t == VP_T_NONE) return;
+	q_put((vp_event){ E_TOUCH, IN_NONE, (int)t, (long)x << 16 | (long)y });
+	atomic_store(&t_press, ms_now());
+	if (t == VP_T_LEAVE && !atomic_load(&t_back)) atomic_store(&t_back, ms_now());
+}
+#endif
+
+#ifdef PLATFORM_ANDROID
+#define SLOW_MS     1000       /* a call into MediaCodec: a few ms, 0.3 s to open it */
+#define DEAF_MS     1500       /* mpv, to B or Quit */
+#define HUNG_MS     6000       /* MediaCodec: pd_video.c gives it up after 3 s, where it can */
+#define DEAD_MS     30000      /* mpv, for whatever else */
+
+/* control waits for mpv, and mpv for MediaCodec (or the sound). The window's
+ * loop gives MediaCodec its pictures back, and waits for it too. While one of
+ * them hangs no press is acted on: a thread of its own sees to that. */
+static void watch_control(long long now, bool held, bool slept)
+{
+	static long long awake;
+	long long beat = atomic_load(&last_beat), round = atomic_load(&last_round), dec = vp_decoder_since();
+	vp_status s = { .state = c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
+	                .at_ms = c.want >= 0 ? c.want : c.at, .len_ms = c.len, .turn = atomic_load(&turn) };
+	int rc = 0;
+
+	if (held || slept) awake = now;
+	if (round > beat) round = beat;            /* the slower of the two */
+	if (held || atomic_load(&t_press) < round) atomic_store(&t_press, 0);
+	if ((held && !got_term) || atomic_load(&t_back) < round) atomic_store(&t_back, 0);
+	/* The window's loop does not come to read the pad. */
+	if (!atomic_load(&t_back) && (got_term || (!held && now - beat > 500 && vp_leave_asked()))) atomic_store(&t_back, now);
+	if (dec && (atomic_load(&t_press) || atomic_load(&t_back)) && now - dec > SLOW_MS) vp_decoder_drop();
+	if (!dec && hard) dec = beat;
+	if (atomic_load(&t_back) && now - atomic_load(&t_back) > DEAF_MS) s.why = "left";
+	else if (dec && now - (dec > awake ? dec : awake) > HUNG_MS) { s.why = "MediaCodec hangs"; rc = ses.soft ? 1 : VP_X_HUNG; }
+	else if (now - (round > awake ? round : awake) > DEAD_MS) { s.why = "nothing answers"; rc = 1; }
+	if (!s.why) return;
+	fprintf(stderr, "video: %s at %ld s, without an answer from mpv for %lld ms\n", s.why, s.at_ms / 1000, now - round);
+	s.why = NULL;
+	if (rc == 1) { s.state = VP_FAILED; s.why = "The player stopped answering."; }
+	snprintf(s.alang, sizeof s.alang, "%s", c.alang);
+	snprintf(s.slang, sizeof s.slang, "%s", c.slang);
+	vp_status_write(ses.status, &s);
+	_exit(rc);
+}
+
+static void *watcher(void *unused)
+{
+	long long was = ms_now(), now;
+
+	(void)unused;
+	for (; !atomic_load(&leaving); was = now) {
+		usleep(50000);
+		now = ms_now();
+		if (!atomic_load(&leaving)) watch_control(now, vp_held(), now - was > 500);
+	}
+	alarm(2);                          /* the window's loop may hang before it comes to its own */
+	return NULL;
 }
 #endif
 
@@ -1481,6 +1600,14 @@ int main(int argc, char **argv)
 	sigaddset(&cont, SIGCONT);
 	sigprocmask(SIG_BLOCK, &cont, NULL);
 
+#ifdef PLATFORM_ANDROID
+	c.at = ses.start_ms;
+	c.want = -1;
+	atomic_store(&last_beat, ms_now());
+	atomic_store(&last_round, ms_now());
+	if (pthread_create(&th, NULL, watcher, NULL) != 0) die("thread", strerror(errno));
+	pthread_detach(th);
+#endif
 	fonts();
 	mpv_setup();                       /* before SDL: it wants the C locale */
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
@@ -1504,6 +1631,9 @@ int main(int argc, char **argv)
 		atomic_store(&win_h, shown ? ww : wh);
 	}
 	atomic_store(&last_beat, ms_now());
+#ifdef PLATFORM_ANDROID
+	atomic_store(&last_round, ms_now());
+#endif
 	if (pthread_create(&th, NULL, control, NULL) != 0) die("thread", strerror(errno));
 
 	while (!atomic_load(&leaving)) {
@@ -1515,7 +1645,11 @@ int main(int argc, char **argv)
 		long long now;
 		bool frame;
 
+#ifdef PLATFORM_ANDROID
+		poll(&p, 1, held ? 100 : 15);
+#else
 		poll(&p, 1, 15);
+#endif
 		if (read(wake_fd, &v, sizeof v) < 0) { }
 		now = ms_now();                    /* first: frozen after this, it stays an old one */
 #ifdef PLATFORM_ANDROID
@@ -1539,14 +1673,23 @@ int main(int argc, char **argv)
 		atomic_store(&last_beat, now);
 		while (SDL_PollEvent(&e)) {
 			if (e.type == SDL_QUIT) { got_term = 1; mpv_wakeup(mpv); }
+#ifdef PLATFORM_ANDROID
+			if (e.type == SDL_WINDOWEVENT) atomic_store(&redraws, 2);
+#endif
 			if (ses.second && (e.type == SDL_FINGERDOWN || e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP))
 				finger(&e.tfinger, e.type);
 		}
 #ifdef PLATFORM_ANDROID
+		if (!held) {
+			pointer();
+			pad(&st);
+			for (int b = 0; b < IN_POWER; b++) if (st.pressed[b]) atomic_store(&t_press, now);
+			if (st.pressed[IN_BACK] && !atomic_load(&t_back)) atomic_store(&t_back, now);
+		}
 		if (held) continue;                /* nobody sees it, and a frame may never be taken */
-		pointer();
-#endif
+#else
 		if (!ses.second) pad(&st);
+#endif
 		/* Asked every time: under sway the window gets its size later. */
 		SDL_GL_GetDrawableSize(w, &ww, &wh);
 		atomic_store(&panel_up, wh > ww);

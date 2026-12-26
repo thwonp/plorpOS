@@ -42,6 +42,9 @@ typedef struct {
 	bool back;                       /* to those: the server may have saved the new ones */
 	const char *change, *notice;     /* that change, in words; it failed */
 	bool same, paused;               /* on in the same video; it was paused */
+#if defined(PLATFORM_ANDROID)
+	bool soft;                       /* MediaCodec hung in it */
+#endif
 	unsigned again;                  /* when a new conversion was last asked for */
 	const char *say;                 /* why it is over, for the user; NULL: nothing */
 } vid_on;

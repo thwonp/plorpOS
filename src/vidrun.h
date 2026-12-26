@@ -19,6 +19,9 @@ typedef struct {
 	const char *notice;                /* said over the first picture */
 	const char *next;                  /* with second: the episode to offer at the end */
 	bool second;                       /* on the RG DS's secondary, by touch: plat_beside_start */
+#if defined(PLATFORM_ANDROID)
+	bool soft;                         /* MediaCodec hung in it */
+#endif
 } vr_session;
 
 /* 0600, and new: a file or link already there is removed, never written

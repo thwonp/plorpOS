@@ -48,6 +48,9 @@
  *   gone=0|1            failed: `url` is of no more use, as a conversion's after
  *                       a sleep. The launcher asks for a new one, from at_ms
  *
- * Exit status: 0 left or ended, 1 failed (state says which). */
+ * plorp (Android) also has soft=0|1 in the session: not in MediaCodec.
+ *
+ * Exit status: 0 left or ended, 1 failed (state says which), or this one: */
+#define VP_X_HUNG 3    /* plorp: MediaCodec does not come back, nor mpv with it. To be gone on with, soft */
 
 #endif

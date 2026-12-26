@@ -32,6 +32,9 @@ typedef struct {
 	int natrack, nstrack;
 	char next[256];              /* second: offered at the end */
 	bool second;                 /* on the RG DS's secondary, by touch */
+#ifdef PLATFORM_ANDROID
+	bool soft;                   /* not in MediaCodec */
+#endif
 } vp_session;
 
 /* Reads the file and unlinks it, whether or not it was any good. */
@@ -146,6 +149,12 @@ bool vp_held(void);
 int  vp_pointer(float *x, float *y);
 /* Asked each time round: takes the audio focus when it is to be heard. */
 void vp_sink_playing(bool on);
+/* MediaCodec does not answer: since when, in ms_now's time, a call into it has not
+ * come back (0: none is on), and to go on without it as soon as it does. */
+long long vp_decoder_since(void);
+void vp_decoder_drop(void);
+/* B is down or was pressed, or Quit was asked, and nobody has read it yet. Reads nothing away. */
+bool vp_leave_asked(void);
 /* For the panel to follow, where it can without a blink. NAN: unknown. */
 void vp_frame_rate(double fps);
 static inline void explicit_bzero(void *p, size_t n)   /* not in Android's libc */
