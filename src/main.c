@@ -30144,8 +30144,8 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	/* Its taps in a set of their own: the screen under it on the primary
 	 * keeps its map for the finger that comes back (.18.3.8). */
 	ui_hit_set(1);
+	plat_bottom_band_taps(true);          /* its tabs: before the session, which hands over the tap */
 	plat_bottom_session(true, tick != NULL);
-	plat_bottom_band_taps(true);          /* its tabs */
 	plat_bottom_over(true);
 	if (tick) {
 		/* Beside a game the GPU is the game's: lines too long rest rather
