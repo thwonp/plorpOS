@@ -3,10 +3,15 @@
 # mk/flip-cores/build-arq_atr.sh, the same source): Arqulation/arqATR v1.3 (bf944c7) with its arqulators at fdff99f, plus
 #   mk/patches/arqatr-zip-name.patch   ours: a zipped 2600 game starts. The core tells the console by the file's extension and
 #                                      Diatom, which unpacks the zip, gives the zip's name. And a folder named for the
-#                                      2600 is believed over its guess, which takes Solaris for a 7800 game. Not
-#                                      offered upstream yet; drop it when a release has it
+#                                      2600 is believed over its guess, which takes Solaris for a 7800 game, also with
+#                                      folders in it; "SEVENTYEIGHTHUNDRED" is the 7800's
 #   mk/patches/arqatr-7800-ram.patch   ours: Summer Games and Winter Games in the common old dumps, whose headers leave out
 #                                      the cartridge's RAM, are drawn right: it comes from the core's own list of games
+#   mk/patches/arqatr-tv-type.patch    ours: a PAL 2600 game whose name doesn't say so runs at 50 Hz. The core told the TV by the
+#                                      first 40 frames, after Diatom took the frame rate; now it runs them before the game starts
+#   mk/patches/arqatr-damaged-files.patch  ours: cut-short or damaged games and states no longer read past their end, divide by
+#                                      zero or upset the sound buffer
+# None is offered upstream yet; drop each when a release has it.
 # It is one core for the 2600, 5200, 7800, Lynx and the 8-bit computers; we have shelves for the 2600 and the 7800.
 # Release build as upstream's, zlib built in, stripped, in the toolchain image with a host compiler that arqN64 uses
 # (mk/toolchain-arqn64.Dockerfile). GPL-2.0-or-later (THIRD-PARTY-LICENSES.md). Installed to vendor/cores-brick.
@@ -17,7 +22,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqatr}
 REPO=${ARQATR_REPO:-https://github.com/Arqulation/arqATR.git}
 PIN=bf944c764a36e4d9261ef7a36be070f6dc6d1c21 # v1.3 (2026-12-23); its arqulators submodule is fdff99f
-SHA=${ARQATR_SHA:-9cf89b266dfdab7c4d87a8f08fef347109da1647a5dc2b8793cb5adb82cb7b08} # ARQATR_SHA=- builds unpinned
+SHA=${ARQATR_SHA:-b55cf4c6aad25a5313eda2fb34680054c5162eb4303344550af6498786535670} # ARQATR_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -29,7 +34,7 @@ git -C "$SRC" checkout -q -f "$PIN"
 git -C "$SRC" submodule -q update --init --force
 git -C "$SRC" clean -qfdx
 git -C "$SRC/arqulators" clean -qfdx
-git -C "$SRC" apply "$ROOT/mk/patches/arqatr-zip-name.patch" "$ROOT/mk/patches/arqatr-7800-ram.patch"
+for p in zip-name 7800-ram tv-type damaged-files; do git -C "$SRC" apply "$ROOT/mk/patches/arqatr-$p.patch"; done
 
 docker run --rm -e GLIBC_MAX=$GLIBC_MAX -v "$SRC:/w:z" -w /w $IMAGE sh -c '
 set -e

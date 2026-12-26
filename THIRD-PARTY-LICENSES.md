@@ -162,12 +162,13 @@ at the commits the fork pins, built by `mk/build-pokedaisy-ds-core.sh`. The DS s
 A libretro core for Atari's consoles, loaded by Diatom and never linked into the launcher: arqATR,
 https://github.com/Arqulation/arqATR, release v1.3 (tag v1.3, commit bf944c764a36e4d9261ef7a36be070f6dc6d1c21, its `arqulators`
 submodule https://github.com/Arqulation/Arqulators at fdff99fe2fdef31cd3138cef0fa845e038821a63), built by `mk/build-arqatr-core.sh`
-(aarch64 ports) and `mk/flip-cores/build-arq_atr.sh` (the Flip) with two patches, `mk/patches/arqatr-zip-name.patch` (a zipped
-2600 game starts, and the 2600's folder is believed) and `mk/patches/arqatr-7800-ram.patch` (the cartridge RAM old headers
-leave out), GPL-2.0-or-later as the core.
+(aarch64 ports) and `mk/flip-cores/build-arq_atr.sh` (the Flip) with four patches, `mk/patches/arqatr-zip-name.patch` (a zipped
+2600 game starts, and the 2600's folder is believed), `mk/patches/arqatr-7800-ram.patch` (the cartridge RAM old headers
+leave out), `mk/patches/arqatr-tv-type.patch` (a PAL 2600 game is told before it starts) and
+`mk/patches/arqatr-damaged-files.patch` (damaged games and states), GPL-2.0-or-later as the core.
 **GPL-2.0-or-later**: its README says so and its `LICENSE` is the GPL-2.0 text, which every card with an Atari shelf ships as
 `LICENSE-arqatr.txt`. zlib, built in, is under the zlib licence. The Atari 2600 and Atari 7800 shelves' core
-(plorpos-lxzb.3.2). The source is at those commits plus the two patches.
+(plorpos-lxzb.3.2). The source is at those commits plus the four patches.
 
 ## Yabanjin (`yabanjin_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip and RG Nano)
 

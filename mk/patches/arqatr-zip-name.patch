@@ -1,9 +1,13 @@
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index ba610cc..6b74e65 100644
+index ba610cc..c741870 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -262,6 +262,18 @@ static const struct AtrCore* coreFor(const char* path, const uint8_t* data, size
- 		*slash = 0;
+@@ -259,16 +259,29 @@ static const struct AtrCore* coreFor(const char* path, const uint8_t* data, size
+ 	snprintf(folder, sizeof(folder), "%.*s", (int) length, path);
+ 	char* slash = strrchr(folder, '/');
+ 	if (slash) {
+-		*slash = 0;
++		slash[1] = 0;
  	}
  	const struct AtrCore* found = atrCoreFor(data, size, name);
 +	// A frontend that unpacks an archive itself may give the archive's own name: with nothing else to
@@ -13,11 +17,20 @@ index ba610cc..6b74e65 100644
 +		found = atrCoreFor(data, size, "game.bin");
 +	}
 +	// Solaris ends as a 7800 cartridge does: where only that says 7800, the 2600's folder is believed
-+	const char* last = strrchr(folder, '/');
++	// (also as EmulationStation's "atari", with folders in it)
++	bool in78 = pathHas(folder, "7800") || pathHas(folder, "seventyeighthundred");
 +	if (found == &a78Core && (size < 128 || memcmp(data + 1, "ATARI7800", 9)) && !(dot && pathHas(dot, ".a78"))
-+		&& (pathHas(folder, "2600") || (last && strlen(last) == 6 && pathHas(last, "/atari")))) {
++		&& (pathHas(folder, "2600") || (pathHas(folder, "/atari/") && !in78))) {
 +		return &a26Core;
 +	}
  	// The 8-bit computers' bare cartridges are .bin and .rom too
  	if (found != &a8Core && (pathHas(folder, "atari800") || pathHas(folder, "atarixe") || pathHas(folder, "xegs")
  		|| pathHas(folder, "atari 8") || pathHas(folder, "a800"))) {
+ 		return &a8Core;
+ 	}
+ 	if (found == &a26Core || !found) {
+-		if (pathHas(folder, "7800")) {
++		if (in78) {
+ 			return &a78Core;
+ 		}
+ 		if (pathHas(folder, "5200")) {

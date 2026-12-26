@@ -33,7 +33,7 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/fetch-armgba-core.sh` | Game Boy Advance | `vendor/cores-brick` |
 | `mk/fetch-arqsnes-core.sh` | SNES, second core (all but the Flip) | `vendor/cores-brick` |
 | `mk/build-pokedaisy-gba-core.sh`, `-gbc-core.sh`, `-ds-core.sh` | PokeDaisy | `vendor/cores-brick` |
-| `mk/build-arqatr-core.sh` | Atari 2600, Atari 7800 (arqATR + our zip and cartridge RAM patches) | `vendor/cores-brick` |
+| `mk/build-arqatr-core.sh` | Atari 2600, Atari 7800 (arqATR + our `arqatr-*.patch`) | `vendor/cores-brick` |
 | `mk/build-yabanjin-core.sh` | Saturn (Yabanjin) | `vendor/cores-brick` |
 | `mk/build-arqn64-core.sh` | Nintendo 64 (arqN64 + our PowerVR, cache-path and exit patches) | `vendor/cores-brick` |
 | `mk/build-flycastrophe-core.sh` | Dreamcast (Flycastrophe) | `vendor/cores-brick` |
