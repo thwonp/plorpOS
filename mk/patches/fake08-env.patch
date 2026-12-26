@@ -1,0 +1,152 @@
+diff --git a/source/p8GlobalLuaFunctions.h b/source/p8GlobalLuaFunctions.h
+index 4f9e629..a02ffbd 100644
+--- a/source/p8GlobalLuaFunctions.h
++++ b/source/p8GlobalLuaFunctions.h
+@@ -376,10 +376,6 @@ eris.restore_all = function(persisted)
+   for k,v in pairs(new_symbols) do
+     _G[k] = v
+   end
+-  -- __z8_run_cart registers the sandbox from inside the cart coroutine, which
+-  -- a restore replaces before it ever runs; without this the VM's nil-global
+-  -- fallback keeps reading the previous cart's sandbox (its _update60, say).
+-  rawset(debug.getregistry(), "__PICO8_SANDBOX", __cart_sandbox)
+ end
+ 
+ function __z8_strlen(s)
+@@ -516,6 +512,21 @@ end
+ 
+ __cart_sandbox = nil
+ 
++-- What a cart reaches with an _ENV of its own (the VM asks for it, see lvm.c).
++-- These and no others, print and the cart's own globals included, as read from
++-- native PICO-8. No new global here: save states number them.
++do
++    local api = {}
++    for name in string.gmatch([[
++        time sub chr ord tostr tonum add del deli clip color pal palt fillp
++        pget pset sget sset fget fset circ circfill rect rectfill oval ovalfill
++        line spr sspr mget mset tline peek poke peek2 poke2 peek4 poke4 memcpy
++        memset max min mid flr ceil cos sin atan2 srand band bor bxor bnot shl
++        shr lshr rotl rotr]], "%w+") do
++        api[name] = _ENV[name]
++    end
++    rawset(debug.getregistry(), "__PICO8_SANDBOX", api)
++end
+ 
+ 
+ -- copied directly from zepto 8 for the time being
+@@ -580,8 +591,6 @@ function __z8_run_cart(cart_code)
+         end
+ 
+         __cart_sandbox = create_sandbox()
+-        -- Store sandbox in registry for C fallback (used when _ENV is modified)
+-        rawset(debug.getregistry(), "__PICO8_SANDBOX", __cart_sandbox)
+         local code, ex = __z8_load_code(cart_code..glue_code, nil, nil,
+                                         __cart_sandbox)
+ 
+diff --git a/libs/z8lua/lvm.c b/libs/z8lua/lvm.c
+index 7943ea0b..9d3f9f18 100644
+--- a/libs/z8lua/lvm.c
++++ b/libs/z8lua/lvm.c
+@@ -575,6 +575,56 @@ void luaV_finishOp (lua_State *L) {
+ #define vmcase(l,b)	case l: {b}  break;
+ #define vmcasenb(l,b)	case l: {b}		/* nb = no break */
+ 
++/*
++** PICO-8 0.2.x still finds part of the API when a cart replaces _ENV (seen in
++** Ex-Terra, dated 2024-09-23); the host puts that part in the registry's
++** __PICO8_SANDBOX. Only for a missing global: when the table just indexed is an
++** upvalue or a local (e.g., in a for loop) named _ENV. A missing field of any
++** other table is nil.
++*/
++static void envfallback (lua_State *L, StkId ra) {
++  CallInfo *ci = L->ci;
++  const Proto *p = clLvalue(ci->func)->p;
++  TValue *k = p->k;
++  StkId base = ci->u.l.base;
++  Instruction i = *(ci->u.l.savedpc - 1);
++  const TValue *key = RKC(i);
++  const TValue *api, *res;
++  const char *name;
++  if (!ttisstring(key)) return;
++  api = luaH_getstr(hvalue(&G(L)->l_registry), luaS_newliteral(L, "__PICO8_SANDBOX"));
++  if (!ttistable(api)) return;
++  res = luaH_get(hvalue(api), key);
++  if (ttisnil(res)) return;
++  /* the name comes last: finding it is slow, and few keys get this far */
++  if (GET_OPCODE(i) == OP_GETTABUP) {
++    const TString *ts = p->upvalues[GETARG_B(i)].name;
++    name = ts ? getstr(ts) : NULL;
++  }
++  else
++    name = ttistable(RB(i)) ? luaF_getlocalname(p, GETARG_B(i) + 1, pcRel(ci->u.l.savedpc, p)) : NULL;
++  if (name && strcmp(name, LUA_ENV) == 0)
++    setobj2s(L, ra, res);
++}
++
++
++/* not in luaV_execute, which is built without optimization */
++static void gettablefallback (lua_State *L, const TValue *t, TValue *key, StkId ra) {
++  ptrdiff_t r;
++  if (ttistable(t)) {  /* the usual case: no second call for it */
++    const TValue *res = luaH_get(hvalue(t), key);
++    if (!ttisnil(res)) {
++      setobj2s(L, ra, res);
++      return;
++    }
++  }
++  r = savestack(L, ra);
++  luaV_gettable(L, t, key, ra);
++  ra = restorestack(L, r);  /* a metamethod may move the stack */
++  if (ttisnil(ra)) envfallback(L, ra);
++}
++
++
+ //turn off optimizations for this method.
+ //OP_FORLOOP doesn't correctly detect wrapping in certain cases if optimization is on and aggressive
+ #if __clang__
+@@ -636,42 +686,10 @@ void luaV_execute (lua_State *L) {
+       )
+       vmcase(OP_GETTABUP,
+         int b = GETARG_B(i);
+-        Protect(luaV_gettable(L, cl->upvals[b]->v, RKC(i), ra));
+-        // ATTN: I don't think this is actually what PICO-8 does, but I'm not sure
+-        // what PICO-8 is actually doing, and this appears to make carts compatible.
+-        // Essentially the behavior I observed in Ex-Terra was that the _ENV was modified
+-        // locally, but `circfill` was still accessible.
+-        // oddly enough, `rrect` was NOT accessible, but I suspect that is an oversight in
+-        // an allowlist or something. Again, not really sure, don't really love this 
+-        // solution, but I guess it works for now.
+-        // Note that this was observed in Jan 2026, PICO-8 version 0.2.7, Ex-Terra dated 2024-09-23 fucntion called draw_gbullets_old
+-        if (ttisnil(ra) && ttisstring(RKC(i))) {
+-          Table *reg = hvalue(&G(L)->l_registry);
+-          TString *sandboxKey = luaS_newliteral(L, "__PICO8_SANDBOX");
+-          const TValue *sandbox = luaH_getstr(reg, sandboxKey);
+-          if (ttistable(sandbox)) {
+-            const TValue *sandboxRes = luaH_get(hvalue(sandbox), RKC(i));
+-            if (!ttisnil(sandboxRes)) {
+-              setobj2s(L, ra, sandboxRes);
+-            }
+-          }
+-        }
++        Protect(gettablefallback(L, cl->upvals[b]->v, RKC(i), ra));
+       )
+       vmcase(OP_GETTABLE,
+-        Protect(luaV_gettable(L, RB(i), RKC(i), ra));
+-        // When _ENV is overridden (e.g., in a for loop), lookups use OP_GETTABLE instead of OP_GETTABUP
+-        // We need to check the sandbox fallback here as well
+-        if (ttisnil(ra) && ttisstring(RKC(i)) && ttistable(RB(i))) {
+-          Table *reg = hvalue(&G(L)->l_registry);
+-          TString *sandboxKey = luaS_newliteral(L, "__PICO8_SANDBOX");
+-          const TValue *sandbox = luaH_getstr(reg, sandboxKey);
+-          if (ttistable(sandbox)) {
+-            const TValue *sandboxRes = luaH_get(hvalue(sandbox), RKC(i));
+-            if (!ttisnil(sandboxRes)) {
+-              setobj2s(L, ra, sandboxRes);
+-            }
+-          }
+-        }
++        Protect(gettablefallback(L, RB(i), RKC(i), ra));
+       )
+       vmcase(OP_SETTABUP,
+         int a = GETARG_A(i);

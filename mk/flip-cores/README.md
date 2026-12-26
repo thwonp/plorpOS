@@ -52,7 +52,8 @@ Notes:
   lock. snes9x2010's recipe, buffer patch and PGO profile are in git history.
 - `fake08`: plorpOS's save state / rewind fixes (`../patches/fake08-states.patch`,
   `fake08-bound-lua.patch`, never merged upstream), `fake08-load.patch`,
-  `fake08-stderr.patch` and cheats (`fake08-cheats.patch`).
+  `fake08-stderr.patch`, cheats (`fake08-cheats.patch`), `fake08-env.patch`,
+  `fake08-fast-states.patch` and `fake08-sin.patch`.
 - `fceumm`: `HAVE_HDPACK=0`, as on the RG Nano.
 - `race` (both Neo Geo Pockets) ships the DrZ80 (ARM asm Z80) build.
 - `mednafen_ngp` (Beetle NeoPop): not in systems.cfg; the per-game alternative to RACE on the
