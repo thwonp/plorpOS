@@ -1967,11 +1967,8 @@ bool plat_resident_send(const plat_game *g)
 	const char *tag = g->tag;
 #if defined(PLATFORM_RGDS)
 	extern bool rgds_game_top, rgds_game_touch;
-	const char *core = g->core ? strrchr(g->core, '/') : NULL;
 
 	rgds_game_top = tag && !strcmp(tag, "NDS");   /* a DS game keeps the top panel */
-	core = core ? core + 1 : g->core;
-	rgds_game_touch = core && !strncmp(core, "pokedaisy", 9);
 #endif
 
 	run_power_pressed = false;
@@ -2198,6 +2195,15 @@ bool plat_resident_send(const plat_game *g)
 		dsend("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
 		/* Answered from the first turn of the game's loop: see diatom_wait. */
 		if (dsend("SPEED")) d_owe();
+#if defined(PLATFORM_RGDS)
+		/* Once the game is sent: plat_resident_wait takes it back. */
+		{
+			const char *core = g->core ? strrchr(g->core, '/') : NULL;
+
+			core = core ? core + 1 : g->core;
+			rgds_game_touch = core && !strncmp(core, "pokedaisy", 9);
+		}
+#endif
 		return true;
 	}
 
