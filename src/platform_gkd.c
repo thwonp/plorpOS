@@ -199,6 +199,7 @@ static Uint32 b_snap_t0;
 static SDL_Texture *b_snap;
 static SDL_Renderer *b_snap_r;
 static void snap_read(SDL_Renderer *r);
+static void rest_tap_give(void);
 #endif
 void plat_present(SDL_Renderer *r)
 {
@@ -213,6 +214,7 @@ void plat_present(SDL_Renderer *r)
 		SDL_RenderGetScale(r, &sx, &sy);
 		SDL_RenderSetScale(r, 1.0f, 1.0f);
 		if (b_snap_state == 1) { snap_read(r); b_snap_state = 2; }
+		rest_tap_give();
 		osd2_draw();
 		note_draw();
 		SDL_RenderSetScale(r, sx, sy);
@@ -454,6 +456,19 @@ static void held_give(float w, float h)
 		for (int i = 0; i < b_nheld; i++) touch_event(&b_held[i], w, h);
 	b_nheld = 0;
 }
+/* A whole tap that opens the resting Muse, lifted before the session began (the
+ * bottom band's always is). Muse drops what was tapped before its screen, so
+ * it waits for the first frame and lands on what that shows (plorpos-lxzb.42). */
+static SDL_Event b_rest_tap[2];
+static bool b_rest_wait;
+
+static void rest_tap_give(void)
+{
+	if (!b_rest_wait) return;
+	b_rest_wait = false;
+	touch_event(&b_rest_tap[0], bw, bh);
+	touch_event(&b_rest_tap[1], bw, bh);
+}
 static void bottom_touch(const SDL_Event *e);
 
 void plat_bottom_keep(bool on) { b_keep = on; }
@@ -638,6 +653,11 @@ void plat_bottom_session(bool on, bool game)
 	/* The finger that asked for the switch, carried on where it is - and
 	 * kept through the flushes the screens opening there make. */
 	b_carry_until = SDL_GetTicks() + HELD_MS;
+	b_rest_wait = on && b_band_taps && b_nheld == 2 && b_held[1].type == SDL_FINGERUP;
+	if (b_rest_wait) {
+		memcpy(b_rest_tap, b_held, sizeof b_rest_tap);
+		b_nheld = 0;
+	}
 	if (on) held_give(bw, bh);
 	else if (!game) held_give(plat_screen_w * plat_scale(), plat_screen_h * plat_scale());
 	else {
