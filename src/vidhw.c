@@ -22,6 +22,15 @@ bool vid_hw_listed(const char *list, const char *id)
 	return strstr(list, n) != NULL;
 }
 
+static void drop(char list[VID_HW_LIST], const char *n)
+{
+	char *at = strstr(list, n);
+
+	if (!at) return;
+	if (at[8]) memmove(at, at + 9, strlen(at + 9) + 1);
+	else at[at > list ? -1 : 0] = '\0';
+}
+
 static void add(char list[VID_HW_LIST], const char *n)
 {
 	size_t len = strlen(list);
@@ -42,12 +51,32 @@ void vid_hw_add(char list[VID_HW_LIST], const char *id)
 	add(list, n);
 }
 
+bool vid_hw_cut(char off[VID_HW_LIST], char once[VID_HW_LIST], const char *name)
+{
+	if (strlen(name) != 8 || strspn(name, "0123456789abcdef") != 8) return false;
+	if (strstr(once, name)) { drop(once, name); add(off, name); }
+	else add(once, name);
+	return true;
+}
+
+bool vid_hw_whole(char once[VID_HW_LIST], const char *id)
+{
+	char n[9];
+
+	name_of(id, n);
+	if (!strstr(once, n)) return false;
+	drop(once, n);
+	return true;
+}
+
 #if defined(PLATFORM_BRICK)
 #include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "atomic.h"
 #include "db.h"
+#include "platform.h"
 #include "rahash.h"
 
 /* What mk/cedardec.c loads, in this order, and the MD5 of them one after the
@@ -62,6 +91,8 @@ static const char *const TRIED[] = {
 #define ALL_MAX (4u << 20)                       /* 1.3 MB */
 
 static bool have;
+static char g_off[VID_HW_LIST];                  /* vid.hwoff */
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void look(void)
 {
@@ -81,6 +112,7 @@ static void look(void)
 	ra_md5_hex(b, n, sum);
 	free(b);
 	for (size_t i = 0; i < sizeof TRIED / sizeof *TRIED; i++) have |= !strcmp(sum, TRIED[i]);
+	if (have) db_get_str(db_dev(), "vid.hwoff", g_off, sizeof g_off, "");
 	if (!have) fprintf(stderr, "video: a decoder that is not known (%s): software\n", sum);
 }
 
@@ -92,35 +124,70 @@ bool vid_hw(void)
 	return have;
 }
 
-/* vid.hwrun is set for as long as a play uses the engine: found at the next
- * one, the device went down with it, or was cut off its power meanwhile. */
-bool vid_hw_start(const char *id)
+bool vid_hw_off(const char *id)
 {
-	char list[VID_HW_LIST], run[9], was[9];
+	bool is;
 
 	if (!vid_hw()) return false;
-	db_get_str(db_dev(), "vid.hwoff", list, sizeof list, "");
-	db_get_str(db_dev(), "vid.hwrun", was, sizeof was, "");
-	if (was[0]) {
-		add(list, was);
-		db_set_str(db_dev(), "vid.hwoff", list);
-		db_set_str(db_dev(), "vid.hwrun", "");
+	pthread_mutex_lock(&g_mu);
+	is = vid_hw_listed(g_off, id);
+	pthread_mutex_unlock(&g_mu);
+	return is;
+}
+
+static void keep_off(const char *off)
+{
+	pthread_mutex_lock(&g_mu);
+	snprintf(g_off, sizeof g_off, "%s", off);
+	pthread_mutex_unlock(&g_mu);
+	db_set_str(db_dev(), "vid.hwoff", off);
+}
+
+/* The mark is there for as long as a play uses the engine: found at the next
+ * one, the device went down with it, or was cut off its power meanwhile. A file
+ * of its own and not in the settings: those reach the card up to half a minute
+ * later, and this is on it before the engine has its first pictures. */
+static void mark(char *out, size_t n) { snprintf(out, n, "%s/vid.hwrun", P_USERDATA); }
+
+bool vid_hw_start(const char *id)
+{
+	char off[VID_HW_LIST], once[VID_HW_LIST], run[9], was[9] = "", path[1024];
+	FILE *f;
+
+	if (!vid_hw()) return false;
+	mark(path, sizeof path);
+	if ((f = fopen(path, "re"))) {
+		if (!fgets(was, sizeof was, f)) was[0] = '\0';
+		fclose(f);
+		unlink(path);
+		snprintf(off, sizeof off, "%s", g_off);      /* only this thread writes it */
+		db_get_str(db_dev(), "vid.hwonce", once, sizeof once, "");
+		if (vid_hw_cut(off, once, was)) {
+			keep_off(off);
+			db_set_str(db_dev(), "vid.hwonce", once);
+		}
 	}
-	if (vid_hw_listed(list, id)) return false;
+	if (vid_hw_off(id)) return false;
 	name_of(id, run);
-	db_set_str(db_dev(), "vid.hwrun", run);
+	if ((f = atomic_open(path, 0644))) {
+		fputs(run, f);
+		atomic_commit_lazy(f, path);
+	}
 	return true;
 }
 
 void vid_hw_done(const char *id, bool crashed)
 {
-	char list[VID_HW_LIST];
+	char off[VID_HW_LIST], once[VID_HW_LIST], path[1024];
 
-	db_set_str(db_dev(), "vid.hwrun", "");
+	mark(path, sizeof path);
+	unlink(path);
+	db_get_str(db_dev(), "vid.hwonce", once, sizeof once, "");
+	if (vid_hw_whole(once, id)) db_set_str(db_dev(), "vid.hwonce", once);
 	if (!crashed) return;
-	db_get_str(db_dev(), "vid.hwoff", list, sizeof list, "");
-	vid_hw_add(list, id);
-	db_set_str(db_dev(), "vid.hwoff", list);
+	snprintf(off, sizeof off, "%s", g_off);
+	vid_hw_add(off, id);
+	keep_off(off);
 	fprintf(stderr, "video: the player went down: this one in software from now on\n");
 }
 #endif

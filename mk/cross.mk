@@ -135,7 +135,7 @@ creds:
 	@cmp -s $(CREDS).new $(CREDS) 2>/dev/null || mv -f $(CREDS).new $(CREDS)
 	@rm -f $(CREDS).new
 
-$(BUILD)/tortos.elf: $(SRC) $(CREDS) $(wildcard src/*.h) $(TP_OBJ)
+$(BUILD)/tortos.elf: $(SRC) $(CREDS) $(wildcard src/*.h) src/video/session.h $(TP_OBJ)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(TP_OBJ) $(LDLIBS)
 

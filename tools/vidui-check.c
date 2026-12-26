@@ -295,6 +295,18 @@ static void kept(void)
 		OK(vid_hw_listed(l, id) && strlen(l) == (size_t)(i < 8 ? i + 1 : 8) * 9 - 1, "%s: [%s]", id, l);
 	}
 	OK(!vid_hw_listed(l, "film 0") && vid_hw_listed(l, "film 1"), "the oldest makes room: [%s]", l);
+
+	/* Cut off in a play: the second time, unless it was seen through between. */
+	char off[VID_HW_LIST] = "", once[VID_HW_LIST] = "", a[VID_HW_LIST] = "", b[VID_HW_LIST] = "";
+
+	vid_hw_add(a, "a");
+	vid_hw_add(b, "b");
+	OK(vid_hw_cut(off, once, a) && vid_hw_cut(off, once, b) && !off[0] && vid_hw_listed(once, "a"), "once: [%s]", once);
+	OK(vid_hw_whole(once, "a") && !strcmp(once, b) && !vid_hw_whole(once, "a"), "seen through: [%s]", once);
+	OK(vid_hw_cut(off, once, a) && !off[0], "once again");
+	OK(vid_hw_cut(off, once, b) && !strcmp(off, b) && !strcmp(once, a), "twice: [%s] [%s]", off, once);
+	OK(vid_hw_cut(off, once, a) && !once[0] && vid_hw_listed(off, "a"), "and the other: [%s]", off);
+	OK(!vid_hw_cut(off, once, "") && !vid_hw_cut(off, once, "1f2e3d4") && !vid_hw_cut(off, once, "1f2e3d4 ") && !once[0], "half a mark is none");
 }
 
 static void files(void)
