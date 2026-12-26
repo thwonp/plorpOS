@@ -1962,6 +1962,9 @@ static bool d_stopping;
 
 bool plat_resident_stopping(void) { return d_stopping; }
 
+/* Diatom's last CHEATS line in a game that nobody waited for. */
+static char d_cheats_line[900];
+
 bool plat_resident_send(const plat_game *g)
 {
 	const char *tag = g->tag;
@@ -1979,6 +1982,7 @@ bool plat_resident_send(const plat_game *g)
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
 	d_got_running = 0;
+	d_cheats_line[0] = '\0';   /* the last game's: this one may end before RUNNING */
 
 	{
 		char *l;
@@ -2818,11 +2822,9 @@ bool plat_resident_cheats(char *failed, char *stopped, size_t n, int timeout_ms)
 {
 	const char *l = d_answer("CHEATS\t", timeout_ms);
 
+	d_cheats_line[0] = '\0';   /* counted over the list before this one */
 	return l && d_cheats(l, failed, stopped, n);
 }
-
-/* Diatom's last CHEATS line in a game that nobody waited for. */
-static char d_cheats_line[900];
 
 bool plat_resident_cheats_end(char *failed, char *stopped, size_t n)
 {
@@ -2982,7 +2984,7 @@ static int diatom_wait(void)
 		plat_mute_poll(false);
 		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
 		while ((l = dline(100))) {
-			if      (strncmp(l, "RUNNING", 7) == 0) { d_got_running = 1; d_cheats_line[0] = '\0'; }
+			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
 			else if (strncmp(l, "CHEATS\t", 7) == 0) snprintf(d_cheats_line, sizeof d_cheats_line, "%s", l);
 			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_owe(); }
 			else if (strncmp(l, "SPEED\t", 6) == 0) d_owed = stopping || d_stopping;
