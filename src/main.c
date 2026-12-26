@@ -28149,7 +28149,10 @@ static void launch_one(app *a)
 		/* No emulator can run in this process: the service is asked for again
 		 * and the player told. */
 		pd_game_service_start();
-		if (g_gave_up) {
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) {
+			/* The app is closing, and Android's UI thread waits: no panel. */
+		} else if (g_gave_up) {
 			wait_panel(a, v->list.items[v->cursor].title, "Stopped: the game did not start");
 			SDL_Delay(1800);
 		} else if (!pd_game_service_up()) {
