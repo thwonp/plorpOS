@@ -1240,7 +1240,10 @@ static void vid_fav_tap(void)
 	const vid_item *it = &V.rows[V.cur];
 	const char *src = vid_cur()->name;
 
-	if (it->kind == VK_SEASON) { muse_toast(vm_touch ? "Hold a show or an episode to mark it" : "Y marks shows and episodes"); return; }
+#if defined(PLATFORM_ANDROID)
+	if (it->kind == VK_SEASON && vm_touch) { muse_toast("Hold a show or an episode to mark it"); return; }
+#endif
+	if (it->kind == VK_SEASON) { muse_toast("Y marks shows and episodes"); return; }
 	if (!vmk_set(src, it, VMK_FAV, !vmk_is(src, it, VMK_FAV))) muse_toast("The " VID_CARD " could not be written");
 	/* Unmarked among the favorites, it leaves them. */
 	if (vid_list_marks(V.lv[V.depth].kind) && V.tab != VT_WATCHLIST) vid_ask(false);
