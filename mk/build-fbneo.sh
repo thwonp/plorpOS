@@ -8,7 +8,7 @@
 # tops out at GLIBCXX_3.4.28, so libstdc++ links dynamically, like every other
 # C++ core on the card.
 #
-# Two patches. mk/patches/fbneo-rotate.patch, taken from NextUI's tg5050 build:
+# Three patches. mk/patches/fbneo-rotate.patch, taken from NextUI's tg5050 build:
 # vertical games (1943, Galaga) are rotated upright inside the core, and the
 # core never asks the frontend to rotate. diatom declines SET_ROTATION, and
 # without this a vertical game plays on its side.
@@ -19,6 +19,10 @@
 # SIGSEGV in the resident diatom (plorpos-gkd.83.11). Refresh only with a
 # driver loaded.
 #
+# And mk/patches/fbneo-cheats.patch: retro_cheat_set takes the writes of the
+# core's own cheat files, which the launcher reads (plorpos-4k08.1). As the
+# core does it itself, every cheat of a set is a core option.
+#
 # Long: thousands of drivers, about 20 minutes on four cores.
 #
 # Needs: docker, and the tortos-toolchain image (mk/toolchain.Dockerfile).
@@ -26,7 +30,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-/tmp/tortos-fbneo}
 PIN=a4012b161e48b33b94940f07987323574c237448   # libretro/FBNeo master, 2026-09-28
-SHA=082059ba970ff2c2d0bc263ae807d1539d06fed25ff7e4e0b6efba5c3eb4f4c9
+SHA=2345b0aa247135192f1f99db993d254bedfc47deb57343b29ccc4d451889dc14
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 
@@ -38,6 +42,7 @@ git fetch -q origin "$PIN" 2>/dev/null || git fetch -q origin
 git checkout -q -f "$PIN"
 git apply "$ROOT/mk/patches/fbneo-rotate.patch"
 git apply "$ROOT/mk/patches/fbneo-unloaded-port.patch"
+git apply "$ROOT/mk/patches/fbneo-cheats.patch"
 EPOCH=$(git log -1 --format=%ct)
 
 # Flags through the environment: the Makefile appends to CFLAGS and CXXFLAGS.

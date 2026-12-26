@@ -156,7 +156,7 @@ plorpos_rom_folders() {
 # there - named as its ROM folder (main.c), Ports not (a port keeps its own).
 # Made up front so saves brought from another device have somewhere to go
 # (plorpos-3yv.96). PSP saves go in its SAVEDATA (plorpos-me34; main.c
-# save_dirs_ensure makes the same on a card that was updated).
+# card_dirs_ensure makes the same on a card that was updated).
 plorpos_save_folders() {
 	awk -F'|' '$1=="sys"{gsub(/^[ \t]+|[ \t]+$/,"",$3); gsub(/^[ \t]+|[ \t]+$/,"",$4)
 		if ($4 != "portmaster") print $3 ($3 == "PSP" ? "/SAVEDATA" : "")}' "$1/systems.cfg"

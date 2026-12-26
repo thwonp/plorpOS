@@ -1384,7 +1384,7 @@ static void ingame_rows(void)
 	u.dmode = "Native"; u.earned = 12; u.total = 40;
 	u.nds = false; u.fill = NULL;
 	u.shader = "Real LCD"; u.shaders = true; u.palette = "GB Pocket"; u.color = "Off";
-	u.disc = "Disc 2"; u.stylus = NULL;
+	u.disc = "Disc 2"; u.stylus = NULL; u.cheats = "2 on";
 	n = gm_rows(&u, rows, &b);
 
 	printf("in-game menu, a game with a set:\n");
@@ -1431,6 +1431,8 @@ static void ingame_rows(void)
 	   "Disc is under both (plorpos-gkd.47)");
 	ck(!strcmp(val(&rows[GM_DISC]), "Disc 2"), "and carries the disc in the drive");
 	ck(rows[GM_DISC].live, "and is reachable on an .m3u game");
+	ck(GM_CHEATS == GM_DISC + 1 && !strcmp(rows[GM_CHEATS].label, "Cheats") &&
+	   !strcmp(val(&rows[GM_CHEATS]), "2 on") && rows[GM_CHEATS].live, "Cheats is under Disc and says how many are on (plorpos-4a6l)");
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "12 / 40"), "Achievements counts the set");
 	ck(rows[GM_CHEEVOS].live, "and is reachable");
 	ck(!strcmp(rows[GM_CHEEVOS + 1].label, "Hotkeys"),
@@ -1473,13 +1475,14 @@ static void ingame_rows(void)
 	{
 		int ids[GM_ROWS], i, m, shader = 0, palette = 0, disc = 0;
 
-		u.disc = NULL;
+		u.disc = NULL; u.cheats = NULL;
 		n = gm_rows(&u, rows, &b);
+		ck(!rows[GM_CHEATS].live, "Cheats does nothing on a game with no file of them");
 		ck(!strcmp(val(&rows[GM_DISC]), "None") && !rows[GM_DISC].live,
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 7, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Stylus Stick are not drawn at all");
+		ck(m == GM_ROWS - 8, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Cheats, Stylus Stick are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1496,21 +1499,21 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_PALETTE &&
+		ck(m == GM_ROWS - 6 && ids[GM_PALETTE - 1] == GM_PALETTE &&
 		   ids[GM_PALETTE] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Color Correction, Frame Skip and Disc");
 
 		u.palette = NULL; u.color = "On";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_COLOR && ids[GM_PALETTE] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 6 && ids[GM_PALETTE - 1] == GM_COLOR && ids[GM_PALETTE] == GM_CHEEVOS,
 		   "a Color game draws Color Correction where Palette would be");
 		u.color = NULL;
 
 		u.skip = "2";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_SKIP && ids[GM_PALETTE] == GM_CHEEVOS &&
+		ck(m == GM_ROWS - 6 && ids[GM_PALETTE - 1] == GM_SKIP && ids[GM_PALETTE] == GM_CHEEVOS &&
 		   !strcmp(rows[GM_PALETTE - 1].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 1]), "2"),
 		   "a PSP game draws Frame Skip there (plorpos-5usn)");
 		u.skip = NULL;
@@ -1518,9 +1521,15 @@ static void ingame_rows(void)
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_DISC &&
+		ck(m == GM_ROWS - 6 && ids[GM_PALETTE - 1] == GM_DISC &&
 		   !strcmp(rows[GM_PALETTE - 1].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
+
+		u.cheats = "Off";
+		n = gm_rows(&u, rows, &b);
+		m = gm_compact(rows, n, ids);
+		ck(m == GM_ROWS - 5 && ids[GM_PALETTE] == GM_CHEATS && ids[GM_PALETTE + 1] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
 	}
 }
 

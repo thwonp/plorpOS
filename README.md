@@ -66,6 +66,7 @@ has grown into its own project.
 - **Game switcher** for recent games from any screen.
 - **Auto-save and resume**, **rewind**, **fast-forward**, **turbo**, hotkeys and
   per-game settings.
+- **[Cheats](docs/guide.md#cheats)** from RetroArch and FBNeo cheat files.
 - **Sixteen shader presets** (not on the Mini Flip), Game Boy palettes, and Aspect, Stretch or Integer
   scaling (plus Integer Overscale on the square GKD and RG Rotate screens).
 - **RetroAchievements**, signed in on the device. Sets download once and work
