@@ -3,7 +3,8 @@
  * the kernel's capacity when it speaks, the cell's own counters or voltage when
  * it reads 0 or is absent, and the Battery node found by type when the named
  * one does not exist. Then plat_battery_low (plorpos-lxzb.28): a low gauge is
- * believed unless a plausible voltage contradicts it. Links src/battery.c only. */
+ * believed unless a plausible voltage contradicts it. Then supply_offline
+ * (plorpos-0spp.73). Links src/battery.c only. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 
 bool battery_read(const char *dir, int *pct, bool *charging);
 bool plat_battery_low(int pct, bool charging, int max_pct, int max_mv);
+bool supply_offline(const char *dir);
 
 static int fails;
 static char root[] = "build-native/battery-XXXXXX";
@@ -56,6 +58,16 @@ static void low(const char *what, const char *cap, const char *status, const cha
 	snprintf(hint, sizeof hint, "%s/%s", root, node);
 	bool got = battery_read(hint, &pct, &chg) && plat_battery_low(pct, chg, 5, 3600);
 	printf("  %s low: %s (%d)\n", got == want ? "ok  " : "FAIL", what, got);
+	if (got != want) fails++;
+}
+
+static void off(const char *what, const char *node, bool want)
+{
+	char dir[400];
+
+	snprintf(dir, sizeof dir, "%s/%s", root, node);
+	bool got = supply_offline(dir);
+	printf("  %s offline: %s (%d)\n", got == want ? "ok  " : "FAIL", what, got);
 	if (got != want) fails++;
 }
 
@@ -110,6 +122,12 @@ int main(void)
 	low("2%, voltage negative",             "2\n", "Discharging\n", "-22\n", true);
 	low("2%, voltage 8.4 V",                "2\n", "Discharging\n", "8400000\n", true);
 	low("2%, voltage not a number",         "2\n", "Discharging\n", "error\n", true);
+
+	put("in", "online", "1\n"); put("out", "online", "0\n"); put("none", "type", "USB\n");
+	off("cable in", "in", false);
+	off("cable out", "out", true);
+	off("no online file", "none", false);
+	off("no such supply", "nosuchdir", false);
 
 	setenv("TORTOS_FAKE_BATT", "42c", 1);
 	ck("TORTOS_FAKE_BATT still overrides", "a", true, 42, 42, 1);

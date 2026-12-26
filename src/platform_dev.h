@@ -58,6 +58,8 @@ bool plat_resident_stopping(void);
 /* The resident Diatom's pid, from the socket's peer; -1 if none. */
 pid_t diatom_pid(void);
 bool battery_read(const char *dir, int *pct, bool *charging);
+/* true: that power_supply directory says online 0. */
+bool supply_offline(const char *dir);
 /* Up to ms for a POWER press (1) or release (0) on fd_power; platform.c. */
 bool power_key_within(int ms, int value);
 #if defined(PLATFORM_H700)

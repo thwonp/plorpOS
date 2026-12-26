@@ -23,6 +23,7 @@
 bool battery_read(const char *hint, int *pct, bool *charging);
 int  plat_battery_mv(void);
 bool plat_battery_low(int pct, bool charging, int max_pct, int max_mv);
+bool supply_offline(const char *dir);
 
 static char node[512];   /* the scan's answer, "" before one */
 
@@ -140,6 +141,15 @@ bool battery_read(const char *hint, int *pct, bool *charging)
 		            (strncmp(st, "Charging", 8) == 0 || strncmp(st, "Full", 4) == 0);
 	}
 	return true;
+}
+
+/* The supply's `online` reads 0: no power at the port. False when it cannot be
+ * read, so a device without the node goes by the caller's other evidence. */
+bool supply_offline(const char *dir)
+{
+	long v;
+
+	return rd_long(dir, "online", &v) && v == 0;
 }
 
 /* The cell's voltage in millivolts, 0 when it is not known: no node (the Flip,
