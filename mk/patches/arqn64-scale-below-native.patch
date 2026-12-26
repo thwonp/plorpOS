@@ -1,5 +1,5 @@
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 2f8d7e6..aaaafaf 100644
+index 2f8d7e6..5b8205a 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
 @@ -174,7 +174,7 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
@@ -11,7 +11,17 @@ index 2f8d7e6..aaaafaf 100644
  	{ "arq_n64_widescreen", "Widescreen", NULL,
  	  "16:9 and 16:10 draw more at the sides (Library graphics); things just off the 4:3 edges may be missing. Picture Only: for games' own wide modes.",
  	  NULL, "video", { { "disabled", "Off" }, { "16:9", "16:9" }, { "16:10", "16:10" }, { "16:9-picture", "16:9 Picture Only" }, { "16:10-picture", "16:10 Picture Only" }, { NULL, NULL } }, "disabled" },
-@@ -483,6 +483,10 @@ static const char* settings(const char* name) {
+@@ -417,6 +417,9 @@ static int glScale(void) {
+ 	if (value && *value >= '1' && *value <= '8') {
+ 		return *value - '0';
+ 	}
++	if (value && *value == '0') {
++		return 1;
++	}
+ 	static int display;
+ 	if (!display) {
+ 		display = 1;
+@@ -483,6 +486,10 @@ static const char* settings(const char* name) {
  		return scale;
  	}
  	if (!strcmp(name, "N64_GL_SCALE")) {
@@ -22,7 +32,7 @@ index 2f8d7e6..aaaafaf 100644
  		scale[0] = (char) ('0' + glScale());
  		return scale;
  	}
-@@ -1040,12 +1044,12 @@ struct Crop {
+@@ -1040,12 +1047,12 @@ struct Crop {
  
  // The pixels hidden at each side of a picture made at k times its size (Crop Overscan): a thirtieth
  // of the picture each side, or each side's own amount with Custom.
@@ -37,7 +47,7 @@ index 2f8d7e6..aaaafaf 100644
  		return (struct Crop) { x, y, x, y };
  	}
  	static const char* const keys[4] = { "arq_n64_crop_left", "arq_n64_crop_top", "arq_n64_crop_right", "arq_n64_crop_bottom" };
-@@ -1081,7 +1085,7 @@ static void present(int width, int height) {
+@@ -1081,7 +1088,7 @@ static void present(int width, int height) {
  	int const w = width - c.left - c.right, h = height - c.top - c.bottom;
  	// With the GL renderer, a picture from RDRAM goes out at its scale too: the frontend's picture
  	// keeps its size when a game shows one and then the other.
@@ -46,7 +56,7 @@ index 2f8d7e6..aaaafaf 100644
  	setGeometry(w * up, h * up);
  	if (vulkanContext) {
  		// The GPU RDP doesn't run on Vulkan, so only the CPU's picture gets here.
-@@ -1148,7 +1152,7 @@ static void presentPicture(GfxTexture* picture, int width, int height) {
+@@ -1148,7 +1155,7 @@ static void presentPicture(GfxTexture* picture, int width, int height) {
  // Copies the GPU renderer's picture from its texture into the frontend's framebuffer (upside down for
  // GL) or image, at the renderer's scale. width and height are already scaled.
  static void presentGl(GfxTexture* picture, int x, int y, int width, int height) {
@@ -55,8 +65,18 @@ index 2f8d7e6..aaaafaf 100644
  	struct Crop c = overscan(width, height, k);
  	// Columns left of the framebuffer (a picture starting at the end of the row before) are cropped too
  	if (x * k + c.left < 0) {
+@@ -1166,7 +1173,8 @@ static void presentGl(GfxTexture* picture, int x, int y, int width, int height)
+ 	gl.BindFramebuffer(GL_READ_FRAMEBUFFER, pictureFramebuffer);
+ 	gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gfxGlTexture(picture), 0);
+ 	gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+-	gl.BlitFramebuffer(x * k + c.left, y * k + c.top, x * k + c.left + w, y * k + c.top + h, 0, flip ? h : 0, w, flip ? 0 : h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++	int const top = (int) (y * k + c.top + 0.5f); // the nearest row, or the picture sits lower below 1x
++	gl.BlitFramebuffer(x * k + c.left, top, x * k + c.left + w, top + h, 0, flip ? h : 0, w, flip ? 0 : h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+ 	glrForget(machine);
+ 	frontendShow((unsigned) w, (unsigned) h);
+ }
 diff --git a/src/glr.c b/src/glr.c
-index f0e7cec..abb2f65 100644
+index f0e7cec..4056e9e 100644
 --- a/src/glr.c
 +++ b/src/glr.c
 @@ -63,8 +63,8 @@ struct Target {
@@ -160,7 +180,7 @@ index f0e7cec..abb2f65 100644
  	}
  	gfxDestroyTexture(g->device, t->texture);
 -	t->texture = gfxCreateTexture(g->device, &(struct GfxTextureInfo) { (int) width * t->scale, t->height * t->scale, GFX_FORMAT_RGBA8,
-+	t->texture = gfxCreateTexture(g->device, &(struct GfxTextureInfo) { (int) (width * t->scale), (int) (t->height * t->scale), GFX_FORMAT_RGBA8,
++	t->texture = gfxCreateTexture(g->device, &(struct GfxTextureInfo) { (int) fmaxf(width * t->scale, 1), (int) (t->height * t->scale), GFX_FORMAT_RGBA8,
  	                                                                     GFX_TEXTURE_TARGET | GFX_TEXTURE_SAMPLED | (g->fetch ? GFX_TEXTURE_FETCHED : 0), 1 });
  	return t->texture != NULL;
  }
@@ -236,7 +256,45 @@ index f0e7cec..abb2f65 100644
  	// The RDP passes what is in front (for decals, what is no farther, within the depth slope), and
  	// anything over a cleared depth.
  	struct GfxState st = { 0 };
-@@ -1764,10 +1767,10 @@ static int sealOutline(const struct GlrCorners* q, float d, float out[6][10]) {
+@@ -1525,6 +1528,9 @@ static int blendShift(const struct RDP* r, int dz) {
+ 	return r->zAddr && r->zCompare ? 0 : enc < 11 ? 4 : 15 - enc;
+ }
+ 
++// v, as the RDP's arithmetic leaves it, times a target's scale.
++static int32_t scaled(uint32_t v, float k) { return (int32_t) (int64_t) ((double) (int32_t) v * k); }
++
+ // Works out a triangle's edges for draw.frag's coverage (rdp.c span) from its command's first words, at
+ // the target's scale k. On sub-line j of a GPU pixel row y (4 y + j, counted at k times the RDP's quarter
+ // lines), each edge lies at A + (4 y + j) D, in 2^-15 of a GPU pixel, wrapping as the RDP's arithmetic
+@@ -1532,7 +1538,7 @@ static int blendShift(const struct RDP* r, int dz) {
+ // low edge. Edge 6 holds the first sub-line the triangle and the scissor share, with the one past the
+ // last from bit 16. Edge 7 holds the low edge's first sub-line, which edge is left (bit 16) and the
+ // blender's shift (from bit 17).
+-static void coverEdges(struct Glr* g, const struct RDP* r, const uint64_t* w, int dz, int k) {
++static void coverEdges(struct Glr* g, const struct RDP* r, const uint64_t* w, int dz, float k) {
+ 	int32_t const yl = signedBits((uint32_t) (w[0] >> 32) & 0x3FFF, 14), ym = signedBits((uint32_t) (w[0] >> 16) & 0x3FFF, 14);
+ 	int32_t const yh = signedBits((uint32_t) w[0] & 0x3FFF, 14);
+ 	uint32_t x0[3], dx[3];
+@@ -1541,12 +1547,13 @@ static void coverEdges(struct Glr* g, const struct RDP* r, const uint64_t* w, in
+ 		x0[e] = (uint32_t) (signedBits((uint32_t) (word >> 32), 28) >> 1);
+ 		dx[e] = (uint32_t) (signedBits((uint32_t) word >> 2, 28) >> 1);
+ 	}
+-	uint32_t const K = (uint32_t) k, top = (uint32_t) (yh & ~3);
+-	g->edge[0] = (int32_t) (K * x0[0] - K * top * dx[0]), g->edge[1] = (int32_t) dx[0];
+-	g->edge[2] = (int32_t) (K * x0[1] - K * top * dx[1]), g->edge[3] = (int32_t) dx[1];
+-	g->edge[4] = (int32_t) (K * x0[2] - K * (uint32_t) ym * dx[2]), g->edge[5] = (int32_t) dx[2];
++	uint32_t const top = (uint32_t) (yh & ~3);
++	g->edge[0] = scaled(x0[0] - top * dx[0], k), g->edge[1] = (int32_t) dx[0];
++	g->edge[2] = scaled(x0[1] - top * dx[1], k), g->edge[3] = (int32_t) dx[1];
++	g->edge[4] = scaled(x0[2] - (uint32_t) ym * dx[2], k), g->edge[5] = (int32_t) dx[2];
+ 	int32_t const lo = yh > r->scissorY0 ? yh : r->scissorY0, hi = yl < r->scissorY1 ? yl : r->scissorY1;
+-	int32_t const first = lo * k, past = hi > lo ? hi * k : first, middle = ym * k < 0 ? 0 : ym * k > 0xFFFF ? 0xFFFF : ym * k;
++	int32_t const first = (int32_t) ceilf(lo * k), past = hi > lo ? (int32_t) ceilf(hi * k) : first;
++	int32_t const middle = ym < 0 ? 0 : ym * k > 0xFFFF ? 0xFFFF : (int32_t) ceilf(ym * k);
+ 	g->edge[6] = first | past << 16;
+ 	g->edge[7] = middle | (int32_t) ((w[0] >> 55) & 1) << 16 | blendShift(r, dz) << 17;
+ }
+@@ -1764,10 +1771,10 @@ static int sealOutline(const struct GlrCorners* q, float d, float out[6][10]) {
  // inside), taking its values from the corners' planes. It returns true in that case, meaning the parts of
  // an RDP triangle without the HLE's corners (rawCorners) that come after this one are drawn already.
  static bool triangle(struct N64* n, struct Glr* g, struct RDP* r, const struct GlrCorners* q) {
@@ -249,7 +307,7 @@ index f0e7cec..abb2f65 100644
  	                           : 0;
  	float const ex1 = q->v[1][0] - q->v[0][0], ey1 = q->v[1][1] - q->v[0][1], ex2 = q->v[2][0] - q->v[0][0], ey2 = q->v[2][1] - q->v[0][1];
  	float const area = ex1 * ey2 - ex2 * ey1;
-@@ -1811,7 +1814,7 @@ static bool triangle(struct N64* n, struct Glr* g, struct RDP* r, const struct G
+@@ -1811,7 +1818,7 @@ static bool triangle(struct N64* n, struct Glr* g, struct RDP* r, const struct G
  	// at the native scale), and the shade and depth, carried along, come from that corner. The texture
  	// coordinates stay where they were, because draw.frag already takes them half a pixel up and left. So
  	// each corner's S, T and 1/w (as draw.vert interpolates them) move back along their plane.
@@ -258,7 +316,7 @@ index f0e7cec..abb2f65 100644
  	float stq[3][3], slope[3] = { 0, 0, 0 };
  	for (int i = 0; i < 3; ++i) {
  		float const w = persp ? q->v[i][3] * k : 1;
-@@ -1976,7 +1979,7 @@ static void depthUpload(struct N64* n, struct Glr* g, int x0, int y0, int x1, in
+@@ -1976,7 +1983,7 @@ static void depthUpload(struct N64* n, struct Glr* g, int x0, int y0, int x1, in
  		return;
  	}
  	flushBatch(n, g);
@@ -267,7 +325,7 @@ index f0e7cec..abb2f65 100644
  	depthSize(n, g, (uint32_t) (x1 * k), y1 * k);
  	for (int y = 0; y < h; ++y) {
  		for (int x = 0; x < w; ++x) {
-@@ -2005,9 +2008,9 @@ static void depthUpload(struct N64* n, struct Glr* g, int x0, int y0, int x1, in
+@@ -2005,9 +2012,9 @@ static void depthUpload(struct N64* n, struct Glr* g, int x0, int y0, int x1, in
  	s.depthTest = s.depthWrite = true, s.depthCompare = GFX_ALWAYS;
  	gfxUse(d, g->depthProgram, &s);
  	gfxBindTexture(d, 0, g->zTexture, (struct GfxSampler) { 0 });
@@ -279,7 +337,7 @@ index f0e7cec..abb2f65 100644
  	gfxDraw(d, 3, 0);
  	gfxEndPass(d);
  }
-@@ -2226,9 +2229,10 @@ static void depthToRdram(struct N64* n, struct Glr* g, int rows) {
+@@ -2226,9 +2233,10 @@ static void depthToRdram(struct N64* n, struct Glr* g, int rows) {
  	}
  	// The depth words are at the native scale already; the GPU's own depth is read at the middle of each
  	// pixel's block.
@@ -292,7 +350,7 @@ index f0e7cec..abb2f65 100644
  	if ((uint32_t) (w * k) > g->depthWidth || rows <= 0 || (g->depthWords && !g->words)) {
  		return;
  	}
-@@ -2254,13 +2258,13 @@ static void depthToRdram(struct N64* n, struct Glr* g, int rows) {
+@@ -2254,13 +2262,13 @@ static void depthToRdram(struct N64* n, struct Glr* g, int rows) {
  		if (!g->zCopy || !g->zRead) {
  			return;
  		}
@@ -308,7 +366,7 @@ index f0e7cec..abb2f65 100644
  		gfxConstants(d, params, sizeof params);
  		gfxScissor(d, 0, 0, w, rows);
  		gfxDraw(d, 3, 0);
-@@ -2438,7 +2442,7 @@ static void draw(struct N64* n, struct RDP* r, const uint64_t* w, int op) {
+@@ -2438,7 +2446,7 @@ static void draw(struct N64* n, struct RDP* r, const uint64_t* w, int op) {
  			if (sx1 <= sx0 || sy1 <= sy0) {
  				return;
  			}
@@ -317,7 +375,7 @@ index f0e7cec..abb2f65 100644
  			// All of it with the fill's top half, then every odd column with the other where they differ.
  			for (int half = 0; half <= halves; ++half) {
  				uint32_t const f = r->fillColor, v = half ? f & 0xFFFF : f >> 16;
-@@ -2450,7 +2454,7 @@ static void draw(struct N64* n, struct RDP* r, const uint64_t* w, int op) {
+@@ -2450,11 +2458,15 @@ static void draw(struct N64* n, struct RDP* r, const uint64_t* w, int op) {
  					                     r->colorSize == 3 ? ((f >> 8) & 255) / 255.0f : ((v >> 1) & 31) / 31.0f,
  					                     g->cover ? (float) (cvg << 5 | COVER_DRAWN) / 255.0f : 1.0f };
  				if (!half) {
@@ -325,8 +383,17 @@ index f0e7cec..abb2f65 100644
 +					gfxClearRect(g->device, 0, (int) (sx0 * k), (int) (sy0 * k), (int) ceilf(sx1 * k) - (int) (sx0 * k), (int) ceilf(sy1 * k) - (int) (sy0 * k), color);
  					continue;
  				}
++				// The pixels whose middle is in the column: below 1x some columns have none.
  				for (int x = sx0 | 1; x < sx1; x += 2) {
-@@ -2684,7 +2688,7 @@ bool glrDrew(struct N64* n, uint32_t addr, uint32_t len) {
+-					gfxClearRect(g->device, 0, x * k, sy0 * k, k, (sy1 - sy0) * k, color);
++					int const left = (int) ceilf(x * k - 0.5f), right = (int) ceilf((x + 1) * k - 0.5f);
++					if (right > left) {
++						gfxClearRect(g->device, 0, left, (int) (sy0 * k), right - left, (int) ceilf(sy1 * k) - (int) (sy0 * k), color);
++					}
+ 				}
+ 			}
+ 			return;
+@@ -2684,7 +2696,7 @@ bool glrDrew(struct N64* n, uint32_t addr, uint32_t len) {
  // The VI's gamma on what a target holds (each channel the square root, as viGamma has it), in a
  // texture of the same size (blit.frag's gamma). Returns NULL if that texture can't be made.
  static GfxTexture* gammaPicture(struct Glr* g, struct Target* t) {
@@ -335,7 +402,7 @@ index f0e7cec..abb2f65 100644
  	if (w > g->gammaWidth || h > g->gammaHeight) {
  		endPass(g);
  		gfxDestroyTexture(g->device, g->gammaTexture);
-@@ -2753,7 +2757,7 @@ void glrField(struct N64* n) {
+@@ -2753,7 +2765,7 @@ void glrField(struct N64* n) {
  			continue;
  		}
  		GfxTexture* source = t->texture;
@@ -344,7 +411,7 @@ index f0e7cec..abb2f65 100644
  			blitRows(g, t, t->dirtyFrom, t->dirtyTo, false);
  			source = g->native;
  		}
-@@ -2839,11 +2843,11 @@ bool glrRead(struct N64* n, struct GfxTexture* picture, int x, int y, int w, int
+@@ -2839,11 +2851,11 @@ bool glrRead(struct N64* n, struct GfxTexture* picture, int x, int y, int w, int
  	if (!g || !picture || x < 0 || y < 0) {
  		return false;
  	}
@@ -358,7 +425,7 @@ index f0e7cec..abb2f65 100644
  	GfxReadback* r = readbackOf(g, size);
  	if (!r) {
  		return false;
-@@ -2962,7 +2966,7 @@ struct Glr* glrCreate(struct N64* n) {
+@@ -2962,7 +2974,7 @@ struct Glr* glrCreate(struct N64* n) {
  	GfxDevice* d = g->device;
  	const struct GfxCaps* caps = gfxCaps(d);
  	const char* scale = settingOf(n, "N64_GL_SCALE");
@@ -367,7 +434,7 @@ index f0e7cec..abb2f65 100644
  	// No larger than the GPU's images can be.
  	while (g->scale > 1 && 1024 * g->scale > caps->maxTextureSize) {
  		--g->scale;
-@@ -3006,7 +3010,7 @@ struct Glr* glrCreate(struct N64* n) {
+@@ -3006,7 +3018,7 @@ struct Glr* glrCreate(struct N64* n) {
  	g->variant = (g->simple ? 2u : 0u) | (g->fle ? 4u : 0u) | (uint32_t) g->filter << 3;
  	const char* background = settingOf(n, "N64_GL_BACKGROUND");
  	g->wait = background && *background == '0';
@@ -376,7 +443,7 @@ index f0e7cec..abb2f65 100644
  		g->native = gfxCreateTexture(d, &(struct GfxTextureInfo) { 1024, TARGET_ROWS, GFX_FORMAT_RGBA8, GFX_TEXTURE_SAMPLED, 1 });
  	}
  	// The combiner built four ways (with and without DEPTH and FETCH), the passes over a target, the
-@@ -3041,7 +3045,7 @@ struct Glr* glrCreate(struct N64* n) {
+@@ -3041,7 +3053,7 @@ struct Glr* glrCreate(struct N64* n) {
  	// Without it the RDP's decals into 8-bit images go without the GPU's depth.
  	g->depthRead = gfxCreateProgram(d, &(struct GfxProgramInfo) { .vertex = GFX_CODE(blit_vert), .fragment = GFX_CODE(depthread_frag),
  	                                                              .bindings = { GFX_BIND_TEXTURE }, .constantBytes = 16, .name = "depth read" });
@@ -503,3 +570,28 @@ index 99c95c7..637e559 100644
  	ivec4 tile[24];
  	ivec4 image[8];
  	ivec4 cover;
+diff --git a/tools/n64run.c b/tools/n64run.c
+index 54f1f88..6ba4ae1 100644
+--- a/tools/n64run.c
++++ b/tools/n64run.c
+@@ -135,14 +135,14 @@ static void writeGlPicture(struct N64* n, const char* path) {
+ 	if (!n64GlPicture(n, &glPicture, &gx, &gy, &gw, &gh)) {
+ 		return;
+ 	}
+-	int k = n->glrScale;
+-	uint32_t* image = malloc((size_t) gw * gh * k * k * 4);
++	int const w = (int) (gw * n->glrScale), h = (int) (gh * n->glrScale);
++	uint32_t* image = malloc((size_t) w * h * 4);
+ 	FILE* f = fopen(path, "wb");
+ 	if (image && f && glrRead(n, glPicture, gx, gy, gw, gh, image)) {
+-		fprintf(f, "P6\n%d %d\n255\n", gw * k, gh * k);
+-		for (int y = 0; y < gh * k; ++y) {
+-			for (int x = 0; x < gw * k; ++x) {
+-				uint32_t c = image[(size_t) y * gw * k + x];
++		fprintf(f, "P6\n%d %d\n255\n", w, h);
++		for (int y = 0; y < h; ++y) {
++			for (int x = 0; x < w; ++x) {
++				uint32_t c = image[(size_t) y * w + x];
+ 				fputc(c & 255, f), fputc((c >> 8) & 255, f), fputc((c >> 16) & 255, f);
+ 			}
+ 		}
