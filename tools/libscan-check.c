@@ -157,6 +157,20 @@ int main(void)
 	CHECK(l.count == 4 && find(&l, "Terranigma"), "a game copied into a subfolder is found");
 	lib_free(&l);
 
+	/* A folder cached as empty is read again although its mtime is the same: a
+	 * PC copies into a FAT folder without touching it (plorpos-qf26). */
+	snprintf(sub, sizeof sub, "%s/NES", roms);
+	mkdir(sub, 0755);
+	utime(sub, &t);
+	lib_scan(roms, "NES", "nes", &l);
+	CHECK(l.count == 0, "an empty folder: no games");
+	lib_free(&l);
+	touch("Roms/NES/Game.nes");
+	utime(sub, &t);
+	lib_scan(roms, "NES", "nes", &l);
+	CHECK(l.count == 1, "a game copied into it, its mtime unchanged, is found");
+	lib_free(&l);
+
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
 	if (system(cmd) != 0) { }
 	printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);

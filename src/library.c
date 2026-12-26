@@ -375,7 +375,9 @@ static void libc_save(const char *folder, const char *exts, time_t mtime, const 
 }
 
 /* True and `out` filled when the file matches; false on any doubt (the caller
- * then reads the card). */
+ * then reads the card). A folder that had no games is always read: Windows
+ * copies into a FAT folder without touching its mtime, and a system with no
+ * shelf has no Rescan Folder to press. */
 static bool libc_load(const char *sysdir, const char *folder, const char *exts, time_t mtime, game_list *out)
 {
 	char path[640];
@@ -396,7 +398,7 @@ static bool libc_load(const char *sysdir, const char *folder, const char *exts, 
 	f = NULL;
 	memcpy(&h, buf, sizeof h);
 	if (memcmp(h.magic, LIBC_MAGIC, 8) || h.mtime != (int64_t)mtime || h.exts != libc_hash(exts)
-	    || h.entry != sizeof(game_entry) || h.count > 200000 || h.skipped > 100000 || h.nsub > 100000) goto bad;
+	    || h.entry != sizeof(game_entry) || !h.count || h.count > 200000 || h.skipped > 100000 || h.nsub > 100000) goto bad;
 	p = buf + sizeof h;
 	end = buf + len;
 	memcpy(out->skipped_eg, p, sizeof out->skipped_eg);
