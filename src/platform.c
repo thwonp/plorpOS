@@ -3514,6 +3514,10 @@ bool plat_usb_host(void)
 		fclose(f);
 	}
 	globfree(&g);
+	/* Allwinner's UDC driver leaves "configured" standing after the cable is
+	 * pulled (plorpos-0spp.73). Its PMIC's online is power at the port,
+	 * charging or not. Other chips have no such node: the UDC alone. */
+	if (host && supply_offline("/sys/class/power_supply/axp2202-usb")) host = false;
 	if (host != was) {
 		fprintf(stderr, "power: usb host %s\n", host ? "attached" : "detached");
 		was = host;
