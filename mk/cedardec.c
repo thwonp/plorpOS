@@ -127,6 +127,7 @@ typedef struct CedarContext {
     int blind;                      ///< packets given since the last picture
     int stuck;                      ///< calls in a row that led nowhere
     int width, height;              ///< of the stream it was opened for
+    int coded_width, coded_height;  ///< and before its edges are cut off
 } CedarContext;
 
 #define TIME_BASE_US ((AVRational){ 1, 1000000 })
@@ -192,12 +193,29 @@ static void take_vui(AVCodecContext *avctx, const H2645VUI *vui)
     }
 }
 
+/* The size, from each header there is: the first is the one it is opened for. The library decodes the picture whole,
+ * so its limit is on that, whatever is shown of it. */
+static int take_size(AVCodecContext *avctx, int coded_w, int coded_h, int w, int h)
+{
+    CedarContext *s = avctx->priv_data;
+
+    if (w <= 0 || h <= 0 || coded_w > 1920 || coded_h > 1088)
+        return AVERROR_PATCHWELCOME;
+    if (s->width)
+        return w == s->width && h == s->height && coded_w == s->coded_width && coded_h == s->coded_height ?
+               0 : AVERROR_PATCHWELCOME;
+    s->coded_width  = coded_w;
+    s->coded_height = coded_h;
+    s->width  = w;
+    s->height = h;
+    return ff_set_dimensions(avctx, w, h);
+}
+
 /* Whether the library can take what these headers (extradata, or a packet that may hold some) announce: 8 bits, 4:2:0,
  * no larger than 1080p, and no other size than it was opened for. Headers there are none of say nothing. */
 static int check_headers(AVCodecContext *avctx, const uint8_t *data, int size)
 {
-    CedarContext *s = avctx->priv_data;
-    int a, b, w = 0, h = 0, ok = 1;
+    int a, b, ok = 1;
 
     if (avctx->codec_id == AV_CODEC_ID_H264) {
         H264ParamSets *ps = av_mallocz(sizeof(*ps));
@@ -211,9 +229,9 @@ static int check_headers(AVCodecContext *avctx, const uint8_t *data, int size)
                 continue;
             ok &= sps->bit_depth_luma == 8 && sps->bit_depth_chroma == 8 && sps->chroma_format_idc == 1 &&
                   (sps->profile_idc == 66 || sps->profile_idc == 77 || sps->profile_idc == 100);
-            w = 16 * sps->mb_width  - sps->crop_left - sps->crop_right;
-            h = 16 * sps->mb_height - sps->crop_top  - sps->crop_bottom;
-            ok &= w <= 1920 && h <= 1088 && (!s->width || (w == s->width && h == s->height));
+            ok = ok && !take_size(avctx, 16 * sps->mb_width, 16 * sps->mb_height,
+                                  16 * sps->mb_width  - sps->crop_left - sps->crop_right,
+                                  16 * sps->mb_height - sps->crop_top  - sps->crop_bottom);
             take_vui(avctx, &sps->vui);
         }
         ff_h264_ps_uninit(ps);
@@ -233,9 +251,9 @@ static int check_headers(AVCodecContext *avctx, const uint8_t *data, int size)
             if (!sps)
                 continue;
             ok &= sps->bit_depth == 8 && sps->bit_depth_chroma == 8 && sps->chroma_format_idc == 1;
-            w = sps->width  - sps->output_window.left_offset - sps->output_window.right_offset;
-            h = sps->height - sps->output_window.top_offset  - sps->output_window.bottom_offset;
-            ok &= w <= 1920 && h <= 1088 && (!s->width || (w == s->width && h == s->height));
+            ok = ok && !take_size(avctx, sps->width, sps->height,
+                                  sps->width  - sps->output_window.left_offset - sps->output_window.right_offset,
+                                  sps->height - sps->output_window.top_offset  - sps->output_window.bottom_offset);
             take_vui(avctx, &sps->vui.common);
         }
         ff_hevc_ps_uninit(ps);
@@ -246,11 +264,6 @@ static int check_headers(AVCodecContext *avctx, const uint8_t *data, int size)
     if (!ok) {
         av_log(avctx, AV_LOG_VERBOSE, "not a stream for the video engine\n");
         return AVERROR_PATCHWELCOME;
-    }
-    if (w > 0 && h > 0 && !s->width) {
-        s->width  = w;
-        s->height = h;
-        return ff_set_dimensions(avctx, w, h);
     }
     return 0;
 }
