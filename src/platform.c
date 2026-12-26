@@ -1783,33 +1783,99 @@ unsigned plat_resident_generation(void) { return d_generation; }
 /* The last connect's peer when it never said READY; 0: it closed the socket
  * instead; -1: there was none, or it is fine. */
 static pid_t d_silent;
-static void (*d_on_saving)(void);
-void plat_resident_on_saving(void (*fn)(void)) { d_on_saving = fn; }
+static bool (*d_on_saving)(bool first);
+void plat_resident_on_saving(bool (*fn)(bool first)) { d_on_saving = fn; }
+static bool (*d_on_slow)(bool first);
+void plat_resident_on_slow(bool (*fn)(bool first)) { d_on_slow = fn; }
 
-/* Before :game is ended: diatom holds this lock while it writes a save. 0: it
- * was not writing; 1: it was, and is done; -1: it still is after limit_ms, or
- * the app is closing, whose UI thread waits for this one. Passes count, not the
- * clock, which runs on while Android has both processes frozen (pdroid-e3k.62). */
-static int d_save_wait(unsigned limit_ms)
+/* How long an answer may be owed, and one to STOP or by a process that holds
+ * the lock. plorpOS's own (plorpos-0spp.58) ends a game when Menu is held; here
+ * a panel asks, for a held Back is Home on some devices. */
+#define HANG_MS       3000u
+#define HANG_STOP_MS  30000u
+#define HANG_ASK_MS   500u      /* past a tap: its answer must not land in the menu */
+static bool (*d_on_hung)(bool first);
+void plat_resident_on_hung(bool (*fn)(bool first)) { d_on_hung = fn; }
+
+/* diatom holds this lock from before a save until it is on the card, and says
+ * in it who it is and if a file is being written (its save.c). WRITING: by a
+ * process that runs, so it ends by itself and is never cut off. HELD: the core
+ * has not given its state yet, or the process is stopped; that may be a hang. */
+enum { SAVE_NONE, SAVE_HELD, SAVE_WRITING };
+static int d_saving(pid_t *pid)
 {
-	int fd = open(PLAT_TMP "/saving", O_RDWR | O_CLOEXEC), r = 0;
-	unsigned t0 = plat_now_ms(), ms = 0;
+	char b[16] = "", p[64], st[512] = "";
+	const char *q;
+	int fd = open(PLAT_TMP "/saving", O_RDWR | O_CLOEXEC), r = SAVE_HELD, holder;
 
-	while (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0) {
-		bool away = plat_android_pump();
+	if (pid) *pid = 0;
+	if (fd < 0) return SAVE_NONE;
+	if (flock(fd, LOCK_EX | LOCK_NB) == 0) { close(fd); return SAVE_NONE; }
+	if (pread(fd, b, sizeof b - 1, 0) >= 11 && (holder = atoi(b)) > 0) {
+		if (pid) *pid = holder;
+		if (b[10] == 'w') {
+			int f;
 
-		if (ms >= limit_ms || g_terminating) { r = -1; break; }
-		r = 1;
-		if (ms >= 1000 && !away && d_on_saving) d_on_saving();
-		usleep(50 * 1000);
-		ms += 50;
+			snprintf(p, sizeof p, "/proc/%d/stat", holder);
+			if ((f = open(p, O_RDONLY | O_CLOEXEC)) >= 0) {
+				if (read(f, st, sizeof st - 1) < 0) st[0] = '\0';
+				close(f);
+			}
+			q = strrchr(st, ')');   /* "pid (name) S ..." */
+			if (!q || (q[1] && q[2] != 'T' && q[2] != 't')) r = SAVE_WRITING;
+		}
 	}
-	if (fd >= 0) close(fd);
-	if (r && limit_ms) fprintf(stderr, "diatom: a save, %s after %u ms\n", r > 0 ? "done" : "NOT done", plat_now_ms() - t0);
+	close(fd);
 	return r;
 }
+
+/* Waits for a save on its way, under a panel after a second. 0: there was none;
+ * 1: it is done; -1: HANG_STOP_MS went by and nothing was being written, so it
+ * may be ended; -2: leave it alone, the player did not want to wait or the app
+ * is closing, whose UI thread waits for this one. Passes count, not the clock,
+ * which runs on while Android has both processes frozen (pdroid-e3k.62). */
+static int d_save_wait(void)
+{
+	unsigned t0 = plat_now_ms(), ms = 0, hung = 0;
+	bool shown = false;
+	int s, r = 0;
+
+	while ((s = d_saving(NULL)) != SAVE_NONE) {
+		unsigned step = ms < 200 ? 5 : 50;
+
+		if (g_terminating) { r = -2; break; }
+		if (hung >= HANG_STOP_MS) { r = -1; break; }
+		r = 1;
+		if (ms >= 1000 && d_on_saving) {
+			if (d_on_saving(!shown)) { r = -2; break; }
+			shown = true;
+		} else plat_android_pump();
+		usleep(step * 1000);
+		ms += step;
+		hung = s == SAVE_WRITING ? 0 : hung + step;
+	}
+	if (r) fprintf(stderr, "diatom: a save, %s after %u ms\n", r > 0 ? "done" : r == -1 ? "HUNG" : "left alone", plat_now_ms() - t0);
+	return r;
+}
+
+/* While a start waits for :game. False: no longer, the player gave up or the
+ * app is closing. Time in the background is not time waited: *t0 moves. */
+static bool d_starting, d_start_shown, d_start_off;
+static bool d_start_wait(unsigned *t0)
+{
+	unsigned t = plat_now_ms();
+
+	if (!d_starting || g_terminating) return false;
+	if (t - *t0 < 1500 || !d_on_slow) { plat_android_pump(); return true; }
+	d_start_off = d_on_slow(!d_start_shown);
+	d_start_shown = true;
+	if (plat_now_ms() - t > 1000) *t0 += plat_now_ms() - t;
+	return !d_start_off;
+}
+#define D_SLICE(left) (d_starting && (left) > 50 ? 50 : (left))
 #else
-static inline int d_save_wait(unsigned limit_ms) { (void)limit_ms; return 0; }
+#define D_SLICE(left) (left)
+static inline bool d_start_wait(unsigned *t0) { (void)t0; return false; }
 #endif
 
 /* Connect if not connected, and cope with what READY says. state=running
@@ -1878,19 +1944,27 @@ static bool dconnect_within(unsigned connect_ms, unsigned ready_ms)
 		if (errno == ECONNREFUSED && plat_now_ms() - t0 < connect_ms) {
 			close(dsock);
 			if ((dsock = socket(AF_UNIX, SOCK_STREAM, 0)) < 0) return false;
+			if (!d_start_wait(&t0)) { dclose(); return false; }
 			usleep(50 * 1000);
 			continue;
 		}
 #endif
 		if (errno != ENOENT || plat_now_ms() - t0 >= connect_ms) { dclose(); return false; }
+#if defined(PLATFORM_ANDROID)
+		/* A :game that starts afresh after a game (N64, PSP, Dreamcast) takes its file with it. */
+		if (d_starting && !d_start_wait(&t0)) { dclose(); return false; }
+#endif
 		usleep(50 * 1000);
 	}
 	if (plat_now_ms() - t0 >= 100)
 		fprintf(stderr, "diatom: socket up after %u ms\n", plat_now_ms() - t0);
 
 	t0 = plat_now_ms();
-	while (dsock >= 0 && (left = (int)(ready_ms - (plat_now_ms() - t0))) > 0 &&
-	       (l = dline(left))) {
+	while (dsock >= 0 && (left = (int)(ready_ms - (plat_now_ms() - t0))) > 0) {
+		if (!(l = dline(D_SLICE(left)))) {
+			if (!d_start_wait(&t0)) break;
+			continue;
+		}
 		if (strncmp(l, "READY", 5) == 0) {
 			if (plat_now_ms() - t0 >= 400)
 				fprintf(stderr, "diatom: ready after %u ms (still starting)\n",
@@ -1899,8 +1973,13 @@ static bool dconnect_within(unsigned connect_ms, unsigned ready_ms)
 				unsigned t0 = plat_now_ms();
 				fprintf(stderr, "diatom: had a game running; stopping it\n");
 				dsend("STOP");
-				while ((l = dline(500)) || plat_now_ms() - t0 < 4000)
+				while ((l = dline(D_SLICE(500))) || plat_now_ms() - t0 < 4000) {
 					if (l && strncmp(l, "EXIT", 4) == 0) break;
+#if defined(PLATFORM_ANDROID)
+					if (dsock < 0) break;
+					if (!l && d_starting && !d_start_wait(&t0)) { dclose(); return false; }
+#endif
+				}
 			}
 			return true;
 		}
@@ -1930,35 +2009,68 @@ void plat_resident_restart(void)
 }
 #endif
 
+#if defined(PLATFORM_ANDROID)
+/* A connection from the last game says nothing about the :game behind it. */
+static bool d_answers(unsigned ms)
+{
+	unsigned t0 = plat_now_ms();
+	char *l;
+
+	dsend("SPEED");
+	while (dsock >= 0 && plat_now_ms() - t0 < ms) {
+		if ((l = dline(50))) {
+			if (strncmp(l, "SPEED\t", 6) == 0) return true;
+		} else if (!d_start_wait(&t0)) break;
+	}
+	d_silent = dsock >= 0 ? diatom_pid() : 0;
+	dclose();
+	return false;
+}
+#endif
+
 bool plat_resident_ready_wait(void)
 {
 #if defined(PLATFORM_ANDROID)
-	/* A :game that takes the connection and says nothing for 8 s is stuck, and
+	/* First the last game's save, whatever the socket says: a :game about to
+	 * go (N64, PSP, Dreamcast) closes it while it still writes, and would be
+	 * taken for one that never came (pdroid-e3k.61).
+	 *
+	 * A :game that takes the connection and says nothing for 8 s is stuck, and
 	 * would fail every start until the app is force-stopped (pdroid-e3k.54): it
 	 * is ended, and its successor tried once. Idle, running and paused games
 	 * all answer within a frame; only a load or a save is silent, and the
 	 * longest load measured is 5.2 s. One that REFUSES is left alone: it is
-	 * starting, or has closed its socket and is still writing its exit state.
-	 * One that is saving is waited for, then asked once more. */
-	bool ended = false, asked = false;
-	unsigned ready = d_save_wait(0) ? 1000 : 8000;
+	 * starting. The player can give up before that (pdroid-e3k.58). */
+	bool ended = false, asked = false, ok = false;
+	int saved = d_save_wait();
+	pid_t holder;
 
+	if (saved == -2) return false;
+	if (saved == -1 && d_saving(&holder) == SAVE_HELD && holder > 0) {
+		fprintf(stderr, "diatom: pid %d hangs in a save, ending it\n", (int)holder);
+		pw_kill_wait(holder, 1000);
+		dclose();
+	}
+	d_starting = true;
+	d_start_shown = d_start_off = false;
 	for (int dying = 0; ; ) {
-		if (dconnect_within(6000, ready)) return true;
+		if ((ok = dconnect_within(6000, 8000) && d_answers(8000)) || g_terminating) break;
 		/* A process on its way out still takes a connection for a moment, then drops it. */
 		if (d_silent == 0 && dying++ < 20) {
 			fprintf(stderr, "diatom: closed before READY, trying again\n");
 			usleep(50 * 1000);
 			continue;
 		}
-		if (d_silent <= 0) return false;
-		int saved = d_save_wait(60000);
-		if (saved < 0 && g_terminating) return false;   /* not ended: it is saving */
-		if (!asked && (saved > 0 || (!saved && ready < 8000))) { asked = true; ready = 8000; continue; }
+		if (d_silent <= 0) break;
+		saved = d_save_wait();
+		if (saved == -2) break;
+		if (saved > 0 && !asked && !d_start_off) { asked = true; continue; }
 		fprintf(stderr, "diatom: pid %d never said READY, ending it\n", (int)d_silent);
-		if (!pw_kill_wait(d_silent, 1000) || ended) return false;
-		ended = true, ready = 8000;
+		if (!pw_kill_wait(d_silent, 1000) || ended || d_start_off) break;
+		ended = true;
 	}
+	d_starting = false;
+	return ok;
 #else
 	return dconnect_within(6000, 8000);
 #endif
@@ -2084,8 +2196,13 @@ static bool d_stopping;
 #if defined(PLATFORM_ANDROID)
 static unsigned d_run_at, d_stop_at;   /* RUN sent, STOP sent */
 #define SLOW_START_MS 8000   /* the longest healthy start measured: 5.2 s, an N64 game building its shaders */
-static bool (*d_on_slow)(bool first);
-void plat_resident_on_slow(bool (*fn)(bool first)) { d_on_slow = fn; }
+
+/* Diatom owes an answer, and since when (as plorpos-0spp.58). */
+static bool     d_owed;
+static unsigned d_owed_at;
+static bool     d_gave_up;      /* none to STOP: the game was ended */
+static void d_owe(void) { d_owed = true; d_owed_at = plat_now_ms(); }
+bool plat_resident_gave_up(void) { return d_gave_up; }
 #endif
 
 bool plat_resident_stopping(void) { return d_stopping; }
@@ -2102,6 +2219,9 @@ bool plat_resident_send(const plat_game *g)
 	run_power_pressed = false;
 	d_stopping = false;
 	d_told_stop = false;
+#if defined(PLATFORM_ANDROID)
+	d_gave_up = d_owed = false;
+#endif
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
@@ -2324,6 +2444,10 @@ bool plat_resident_send(const plat_game *g)
 		 * which here means a game started with the switch already down comes
 		 * up loud. Diatom's ADR-0031. */
 		dsend("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
+#if defined(PLATFORM_ANDROID)
+		/* Answered from the first turn of the game's loop: see diatom_wait. */
+		if (dsend("SPEED")) d_owe();
+#endif
 		return true;
 	}
 
@@ -2990,6 +3114,9 @@ gesture gesture_read(void) { return GESTURE_NONE; }
  * would not load; the resident is alive and idle, not saving, so it stays. */
 static pid_t d_peer_pid;
 static bool  d_peer_keep, d_dead;
+#if defined(PLATFORM_ANDROID)
+static bool  d_left;   /* it is saving, and nobody waits for it: not to be ended */
+#endif
 
 /* After a RES_DEAD: true once the old emulator is really gone, so a one-shot
  * may run. Each call while it is not sends SIGKILL again. */
@@ -3006,10 +3133,18 @@ static int diatom_wait(void)
 	int sent_stop = 0;
 	bool stopping = false;   /* Diatom said STOPPING: out of the frame loop, saving */
 	unsigned stop_at = 0, start = plat_now_ms();
+	(void)stop_at;
 	int autostop_s = getenv("TORTOS_AUTOSTOP_S") ? atoi(getenv("TORTOS_AUTOSTOP_S")) : 0;
 	bool pwr_down = false;   /* the button's level, not just its edges - see below */
 #if defined(PLATFORM_ANDROID)
 	bool slow = false;       /* d_on_slow has been called */
+	bool panel = false, hung = false;
+	unsigned menu_at = 0, turn = plat_now_ms(), stop_all = 0, stop_ms = 0;
+
+	/* Back from the menu's Save and Quit: the same limits as any other STOP
+	 * (pdroid-e3k.55). */
+	if (d_stopping) sent_stop = 1;
+	pd_menu_pressed();       /* from before */
 #endif
 
 	d_peer_pid = diatom_pid();
@@ -3051,7 +3186,7 @@ static int diatom_wait(void)
 				return RES_DEAD;   /* plat_resident_wait kills it */
 			}
 			slow = true;
-		} else plat_android_pump();
+		} else if (!panel && !hung) plat_android_pump();
 #endif
 		while ((l = dline(100))) {
 			if      (strncmp(l, "RUNNING", 7) == 0) {
@@ -3062,17 +3197,27 @@ static int diatom_wait(void)
 				if (first) {
 					screen_yield(true);   /* its first frame is there: over ours */
 					fprintf(stderr, "game: up %u ms after RUN\n", plat_now_ms() - d_run_at);
+					if (d_owed) d_owed_at = plat_now_ms();   /* the load was no silence */
 				}
 #else
 				d_got_running = 1;
 #endif
 			}
 			else if (strncmp(l, "STOPPING", 8) == 0) stopping = true;
+#if defined(PLATFORM_ANDROID)
+			else if (strncmp(l, "SPEED\t", 6) == 0) { d_owed = false; menu_at = 0; }
+#endif
 			else if (strncmp(l, "PAUSED", 6) == 0) {
+#if defined(PLATFORM_ANDROID)
+				d_owed = false;
+#endif
 				/* A sleep's PAUSE overtaken by a hold's STOP: the game is
 				 * ending, and its EXIT is what to wait for. */
 				if (d_sleep_asked && sent_stop) { d_sleep_asked = false; continue; }
 				if (d_gesture_asked && sent_stop) { d_gesture_asked = GESTURE_NONE; continue; }
+#if defined(PLATFORM_ANDROID)
+				if (sent_stop) continue;   /* the Menu taps of a game that woke up after the STOP */
+#endif
 				/* Menu held 700 ms in the game: Diatom's word for the
 				 * switcher, read the way a swipe's PAUSE is (plorpos-gl5.3). */
 				if (strstr(l, "\tfor=switcher") && d_gesture_asked == GESTURE_NONE)
@@ -3253,6 +3398,63 @@ static int diatom_wait(void)
 			dsend("STOP");
 		}
 
+#if defined(PLATFORM_ANDROID)
+		/* A game that froze in play: a Menu press it does not answer
+		 * brings a panel, which goes if it wakes up. The panel's B is a
+		 * STOP like any other: a game that was only slow still saves. */
+		if (!sent_stop) {
+			unsigned now = plat_now_ms();
+			bool was = hung;
+
+			if (pd_menu_pressed() && !menu_at) menu_at = now ? now : 1;
+			if (menu_at && !d_owed && now - menu_at >= HANG_ASK_MS && dsend("SPEED")) { d_owe(); now = d_owed_at; }
+			hung = d_on_hung && d_got_running && menu_at && d_owed &&
+			       now - menu_at >= HANG_ASK_MS && now - d_owed_at >= HANG_MS;
+			if (hung != was) screen_yield(!hung);
+			if (hung && d_on_hung(!was)) {
+				fprintf(stderr, "game: no answer for %u ms, told to stop\n", now - d_owed_at);
+				hung = false;
+				sent_stop = 1;
+				dsend("STOP");
+			}
+		} else {
+			/* As below, but a file being written is never cut off, and turns
+			 * count, not the clock (pdroid-e3k.62). */
+			int s = d_saving(NULL);
+			unsigned step = plat_now_ms() - turn;
+
+			if (step > 250) step = 250;
+			stop_all += step;
+			if (s != SAVE_WRITING) stop_ms += step;
+			if (stop_ms > (s || stopping ? HANG_STOP_MS : 5000u)) {
+				fprintf(stderr, "diatom: no EXIT %u ms after STOP, ending it\n", stop_all);
+				d_gave_up = true;
+				if (d_peer_pid > 0) kill(d_peer_pid, SIGKILL);
+				dclose();
+				return RES_DEAD;
+			}
+			if (!s && !stopping && stop_ms > 2500 && d_peer_pid > 0) kill(d_peer_pid, SIGTERM);
+			if (stop_all >= 1000) {
+				/* The app is closing: Android's UI thread waits for this
+				 * one, the save does not need it (pdroid-e3k.63). */
+				bool leave = g_terminating && (s || stopping);
+
+				if (!g_terminating && d_on_saving) {
+					/* The STOP still stands: it saves, then idles. One that
+					 * does not save is not left behind frozen. */
+					leave = d_on_saving(!panel) && (s || stopping);
+					panel = true;
+				}
+				if (leave) {
+					fprintf(stderr, "diatom: left to its save %u ms after STOP\n", stop_all);
+					d_left = true;
+					dclose();
+					return RES_DEAD;
+				}
+			}
+		}
+		turn = plat_now_ms();
+#else
 		/* STOP is a request; a core wedged inside retro_run cannot honor
 		 * it. Escalate on the clock: SIGTERM still flushes saves, SIGKILL
 		 * is the end of the line and reports the emulator dead.
@@ -3267,12 +3469,13 @@ static int diatom_wait(void)
 			unsigned waited = plat_now_ms() - stop_at;
 			pid_t pid = diatom_pid();
 			if (waited > (stopping ? 30000u : 5000u)) {
-				if (pid > 0 && !d_save_wait(0)) kill(pid, SIGKILL);   /* else plat_resident_wait does */
+				if (pid > 0) kill(pid, SIGKILL);
 				dclose();
 				return RES_DEAD;
 			}
 			if (!stopping && waited > 2500 && pid > 0) kill(pid, SIGTERM);
 		}
+#endif
 	}
 }
 
@@ -3294,7 +3497,10 @@ int plat_resident_wait(void)
 	 * while it lives is the display wedge. Anything slower is the caller's:
 	 * plat_resident_cleared, polled under a notice (plorpos-0spp.29). */
 	d_dead = r == RES_DEAD && !d_peer_keep && d_peer_pid > 0;
-	if (d_dead && d_save_wait(60000) < 0 && g_terminating) d_dead = false;   /* closing: left to its save */
+#if defined(PLATFORM_ANDROID)
+	if (d_dead && (d_left || d_save_wait() == -2)) d_dead = false;
+	d_left = false;
+#endif
 	if (d_dead) pw_kill_wait(d_peer_pid, 1000);
 #if defined(PLATFORM_RGDS)
 	{
