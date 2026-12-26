@@ -94,6 +94,38 @@ static bool have;
 static char g_off[VID_HW_LIST];                  /* vid.hwoff */
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 
+static void keep_off(const char *off)
+{
+	pthread_mutex_lock(&g_mu);
+	snprintf(g_off, sizeof g_off, "%s", off);
+	pthread_mutex_unlock(&g_mu);
+	db_set_str(db_dev(), "vid.hwoff", off);
+}
+
+/* The mark is there for as long as a play uses the engine: found at the start,
+ * the device went down with it, or was cut off its power meanwhile. A file
+ * of its own and not in the settings: those reach the card up to half a minute
+ * later, and this is on it before the engine has its first pictures. */
+static void mark(char *out, size_t n) { snprintf(out, n, "%s/vid.hwrun", P_USERDATA); }
+
+static void cut_off(void)
+{
+	char off[VID_HW_LIST], once[VID_HW_LIST], was[9] = "", path[1024];
+	FILE *f;
+
+	db_get_str(db_dev(), "vid.hwoff", off, sizeof off, "");
+	snprintf(g_off, sizeof g_off, "%s", off);
+	mark(path, sizeof path);
+	if (!(f = fopen(path, "re"))) return;
+	if (!fgets(was, sizeof was, f)) was[0] = '\0';
+	fclose(f);
+	unlink(path);
+	db_get_str(db_dev(), "vid.hwonce", once, sizeof once, "");
+	if (!vid_hw_cut(off, once, was)) return;
+	keep_off(off);
+	db_set_str(db_dev(), "vid.hwonce", once);
+}
+
 static void look(void)
 {
 	unsigned char *b;
@@ -112,8 +144,8 @@ static void look(void)
 	ra_md5_hex(b, n, sum);
 	free(b);
 	for (size_t i = 0; i < sizeof TRIED / sizeof *TRIED; i++) have |= !strcmp(sum, TRIED[i]);
-	if (have) db_get_str(db_dev(), "vid.hwoff", g_off, sizeof g_off, "");
-	if (!have) fprintf(stderr, "video: a decoder that is not known (%s): software\n", sum);
+	if (have) cut_off();
+	else fprintf(stderr, "video: a decoder that is not known (%s): software\n", sum);
 }
 
 bool vid_hw(void)
@@ -135,39 +167,13 @@ bool vid_hw_off(const char *id)
 	return is;
 }
 
-static void keep_off(const char *off)
-{
-	pthread_mutex_lock(&g_mu);
-	snprintf(g_off, sizeof g_off, "%s", off);
-	pthread_mutex_unlock(&g_mu);
-	db_set_str(db_dev(), "vid.hwoff", off);
-}
-
-/* The mark is there for as long as a play uses the engine: found at the next
- * one, the device went down with it, or was cut off its power meanwhile. A file
- * of its own and not in the settings: those reach the card up to half a minute
- * later, and this is on it before the engine has its first pictures. */
-static void mark(char *out, size_t n) { snprintf(out, n, "%s/vid.hwrun", P_USERDATA); }
-
 bool vid_hw_start(const char *id)
 {
-	char off[VID_HW_LIST], once[VID_HW_LIST], run[9], was[9] = "", path[1024];
+	char run[9], path[1024];
 	FILE *f;
 
-	if (!vid_hw()) return false;
+	if (!vid_hw() || vid_hw_off(id)) return false;
 	mark(path, sizeof path);
-	if ((f = fopen(path, "re"))) {
-		if (!fgets(was, sizeof was, f)) was[0] = '\0';
-		fclose(f);
-		unlink(path);
-		snprintf(off, sizeof off, "%s", g_off);      /* only this thread writes it */
-		db_get_str(db_dev(), "vid.hwonce", once, sizeof once, "");
-		if (vid_hw_cut(off, once, was)) {
-			keep_off(off);
-			db_set_str(db_dev(), "vid.hwonce", once);
-		}
-	}
-	if (vid_hw_off(id)) return false;
 	name_of(id, run);
 	if ((f = atomic_open(path, 0644))) {
 		fputs(run, f);
