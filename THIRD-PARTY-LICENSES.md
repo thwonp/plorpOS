@@ -49,7 +49,7 @@ carries its own; see Runtime libraries.
 | `picodrive_libretro.so` | Genesis, 32X, Sega CD, Master System, Game Gear | **Non-commercial** (PicoDrive's own MAME-style license) |
 | `mednafen_ngp_libretro.so` | Neo Geo Pocket, Neo Geo Pocket Color | GPL-2.0 (Beetle NeoPop, Mednafen-derived) |
 | `pcsx_rearmed_libretro.so` | PlayStation | GPL-2.0 (built from libretro/pcsx_rearmed source, `mk/build-pcsx-rearmed.sh`) |
-| `fake08_libretro.so` | PICO-8 | MIT, with components under their own terms (Lua MIT, Zepto 8 WTFPL 2, LodePNG custom, an oval routine CC BY-SA 3.0, others); full text in `LICENSE-fake08.md` (built from jtothebell/fake-08 source with five patches of ours, `mk/build-fake08.sh`; the patches are MIT) |
+| `fake08_libretro.so` | PICO-8 | MIT, with components under their own terms (Lua MIT, Zepto 8 WTFPL 2, LodePNG custom, an oval routine CC BY-SA 3.0, others); full text in `LICENSE-fake08.md` (built from jtothebell/fake-08 source with seven patches of ours, `mk/build-fake08.sh`; the patches are MIT) |
 | `fbneo_libretro.so` | Arcade, Neo Geo | **Non-commercial**, FBNeo's own license plus MAME's; full text in `LICENSE-FBNeo.txt` (built from libretro/FBNeo source with the patches in `mk/build-fbneo.sh`) |
 | `dsperate_libretro.so` | Nintendo DS | GPL-3.0 (DSperate, https://github.com/beebono/DSperate, in our libretro wrapper https://github.com/thwonp/dsperate-lr, pinned in `mk/build-dsperate-brick.sh`, v4.6.0-lr.1 with cheats connected in the wrapper, the one build every port ships; the frame skip (`dsperate_frameskip`) is nelynes's slotPlus design, https://github.com/nelynes/slotPlus, `cores/dsperate/wrapper-0001-frameskip.patch`, folded into the wrapper) |
 
@@ -501,7 +501,7 @@ GPL core is that tarball plus the patches named there), by
 | `mednafen_ngp_libretro.so` | Neo Geo Pocket (Color), per-game alternative to RACE | libretro/beetle-ngp-libretro @ a50d5ac | GPL-2.0 |
 | `fbneo_libretro.so`, `fbneo_cps12_libretro.so`, `fbneo_neogeo_libretro.so` | Arcade, Neo Geo (the launcher picks the build per set) | finalburnneo/FBNeo @ a836e52 + `mk/flip-cores/patches/fbneo-*.patch`, `mk/patches/fbneo-cheats.patch` | **Non-commercial** (FBNeo's licence plus MAME's; full text in `LICENSE-FBNeo.txt`) |
 | `pcsx_rearmed_libretro.so` | PlayStation | libretro/pcsx_rearmed @ 7b0e8f8 + `mk/patches/pcsx-rearmed-flip-tc.patch` | GPL-2.0 |
-| `fake08_libretro.so` | PICO-8 | jtothebell/fake-08 @ 814991a + `mk/patches/fake08-{load,states,bound-lua,stderr,cheats}.patch` | MIT, components under their own terms (`LICENSE-fake08.md`) |
+| `fake08_libretro.so` | PICO-8 | jtothebell/fake-08 @ 814991a + `mk/patches/fake08-{load,states,bound-lua,stderr,cheats,env,fast-states}.patch` | MIT, components under their own terms (`LICENSE-fake08.md`) |
 
 ## Network tools (Miyoo Mini Flip; Dropbear on the Zero 40 and Zero 28, Tailscale and Syncthing on every Wi-Fi device but the Flip, unzip on the Brick and Rotate)
 

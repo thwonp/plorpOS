@@ -1,0 +1,78 @@
+diff --git a/platform/libretro/libretro.cpp b/platform/libretro/libretro.cpp
+index 3b55814..0ba9f7d 100644
+--- a/platform/libretro/libretro.cpp
++++ b/platform/libretro/libretro.cpp
+@@ -557,11 +557,6 @@ EXPORT bool retro_serialize(void *data, size_t size)
+         log_cb(RETRO_LOG_INFO, "got size %d\n", size);
+     }
+ 
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "setting up lua state buffer\n");
+-    }
+-    memset(luaStateBuffer, 0, LUASTATEBUFFSIZE);
+-
+     if (log_cb) {
+         log_cb(RETRO_LOG_INFO, "serializing lua state\n");
+     }
+@@ -687,11 +682,6 @@ EXPORT bool retro_unserialize(const void *data, size_t size)
+         log_cb(RETRO_LOG_INFO, "lua deserialize\n");
+     }
+ 
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "setting up lua state buffer\n");
+-    }
+-    memset(luaStateBuffer, 0, LUASTATEBUFFSIZE);
+-
+     if (log_cb) {
+         log_cb(RETRO_LOG_INFO, "copying lua state from buffer to var\n");
+     }
+diff --git a/source/p8GlobalLuaFunctions.h b/source/p8GlobalLuaFunctions.h
+index a02ffbd..e74ef3f 100644
+--- a/source/p8GlobalLuaFunctions.h
++++ b/source/p8GlobalLuaFunctions.h
+@@ -341,7 +341,7 @@ eris.original_G = {}
+ eris.init_persist_all = function()
+   -- lua pairs is not sorted. The order is actually random, changes on every execution (wtf?)
+   
+-  eris.settings("path", true)
++  eris.settings("path", false)
+   
+   local keyset={}
+   local n=0
+diff --git a/libs/z8lua/eris.c b/libs/z8lua/eris.c
+index 0d8bcd3e..baf5aee3 100644
+--- a/libs/z8lua/eris.c
++++ b/libs/z8lua/eris.c
+@@ -489,10 +489,12 @@ write_uint16_t(Info *info, uint16_t value) {
+ 
+ static void
+ write_uint32_t(Info *info, uint32_t value) {
+-  write_uint8_t(info, value);
+-  write_uint8_t(info, value >> 8);
+-  write_uint8_t(info, value >> 16);
+-  write_uint8_t(info, value >> 24);
++  /* One write and not four: numbers and types are most of a state. */
++  const uint8_t bytes[4] = {
++    (uint8_t)value, (uint8_t)(value >> 8),
++    (uint8_t)(value >> 16), (uint8_t)(value >> 24)
++  };
++  WRITE_RAW(bytes, sizeof(bytes));
+ }
+ 
+ static void
+@@ -611,11 +613,10 @@ read_uint16_t(Info *info) {
+ 
+ static uint32_t
+ read_uint32_t(Info *info) {
+-  uint32_t value = (uint32_t)read_uint8_t(info);
+-  value |= (uint32_t)read_uint8_t(info) << 8;
+-  value |= (uint32_t)read_uint8_t(info) << 16;
+-  value |= (uint32_t)read_uint8_t(info) << 24;
+-  return value;
++  uint8_t bytes[4];
++  READ_RAW(bytes, sizeof(bytes));
++  return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
++         (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+ }
+ 
+ static uint64_t
