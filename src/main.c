@@ -31756,5 +31756,15 @@ done:
 	 *
 	 * A battery pull still leaves a WAL, which is what WAL recovery is for. */
 	db_shutdown();
+
+	/* The launch scripts cut the power, or restart, as soon as this returns:
+	 * not before the last game's state is on the card, 15 s at most. The
+	 * screen is dark by now (plorpos-0spp.60). */
+	if (access(TORTOS_POWEROFF_FLAG, F_OK) == 0 || access(TORTOS_REBOOT_FLAG, F_OK) == 0) {
+		int i;
+
+		for (i = 0; i < 150 && plat_resident_saving(); i++) usleep(100 * 1000);
+		if (i) fprintf(stderr, "power: waited %d ms for the last game's state\n", i * 100);
+	}
 	return 0;
 }
