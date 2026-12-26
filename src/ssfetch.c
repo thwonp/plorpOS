@@ -26,6 +26,8 @@
  * Skyscraper's platforms_idmap.csv, which agrees with every id above. */
 static const struct { const char *folder; int id; } SYS[] = {
 	{ "Arcade",               75 },
+	{ "Atari 2600",           26 },   /* Skyscraper's idmap, 2026-12-26 (plorpos-lxzb.3.2) */
+	{ "Atari 7800",           41 },
 	{ "NES",                   3 },
 	{ "Master System",         2 },
 	{ "Game Boy",              9 },

@@ -13,6 +13,8 @@ const char *const BM_SRC_LABEL[BM_SRC_N] = { "A", "B", "X", "Y", "L1", "R1", "L2
  * beetle-pce-fast A=I B=II; mednafen_ngp B=A A=B; fake08 B=O A=X; FBNeo's
  * Neo Geo on the plain joypad Diatom sets (its classic layout, every game)
  * B=A A=B Y=C X=D;
+ * arqATR 1.3 (2026-12-26, its libretro.c) on the 2600 B=fire, A=fire too (a Genesis pad's second
+ * button), L/R=difficulty L2=colour; on the 7800 B=left A=right X=Pause L/R=difficulty;
  * pcsx_rearmed the usual RetroPad-as-DualShock;
  * Yabanjin (2026-12-15, its libretro.c) B=A A=B R=C Y=X X=Y L=Z L2=L R2=R;
  * arqN64 1.7 (2026-12-17, its libretro.c) B=A Y=B A=C-Down X=C-Left L2=Z L=L R=R;
@@ -27,6 +29,10 @@ static const bm_row GBA[]   = { { "A", "a" }, { "B", "b" }, { "L", "l1" }, { "R"
 static const bm_row SMS[]   = { { "1", "b" }, { "2", "a" } };
 static const bm_row MD[]    = { { "A", "y" }, { "B", "b" }, { "C", "a" },
 	{ "X", "l1" }, { "Y", "x" }, { "Z", "r1" } };
+static const bm_row A2600[] = { { "Fire", "b" }, { "Fire 2", "a" }, { "Left Difficulty", "l1" },
+	{ "Right Difficulty", "r1" }, { "Color / B&W", "l2" } };
+static const bm_row A7800[] = { { "Left Button", "b" }, { "Right Button", "a" }, { "Pause", "x" },
+	{ "Left Difficulty", "l1" }, { "Right Difficulty", "r1" } };
 static const bm_row PCE[]   = { { "I", "a" }, { "II", "b" } };
 static const bm_row NGP[]   = { { "A", "b" }, { "B", "a" } };
 static const bm_row NEOGEO[] = { { "A", "b" }, { "B", "a" }, { "C", "y" }, { "D", "x" } };
@@ -44,6 +50,7 @@ static const bm_row PSP[]   = { { "Cross", "b" }, { "Circle", "a" }, { "Square",
 
 #define ROWS(t) t, (int)(sizeof t / sizeof t[0])
 static const struct { const char *tag; const bm_row *rows; int n; } SYSTEMS[] = {
+	{ "A2600", ROWS(A2600) }, { "A7800", ROWS(A7800) },
 	{ "NES", ROWS(TWO) }, { "GB", ROWS(TWO) }, { "GBC", ROWS(TWO) },
 	{ "GBA", ROWS(GBA) }, { "SFC", ROWS(SNES) }, { "NDS", ROWS(SNES) },
 	{ "SMS", ROWS(SMS) }, { "GG", ROWS(SMS) },

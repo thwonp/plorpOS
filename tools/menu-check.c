@@ -773,7 +773,7 @@ static void system_menu(void)
 	/* The governor table (plorpos-6u0z): ondemand where every core measured
 	 * clean, performance for the DS, PlayStation and anything not measured. */
 	{
-		static const char *const on[] = { "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD",
+		static const char *const on[] = { "A2600", "A7800", "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD",
 		                                  "PCE", "NGP", "NGPC", "NEOGEO", "ARCADE" };
 		static const char *const perf[] = { "NDS", "PS", "SEGACD", "32X", "SATURN", "DC", "PSP", "PORTS", "PICO8", "N64", "" };
 		bool ok = true;

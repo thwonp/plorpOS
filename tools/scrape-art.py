@@ -54,6 +54,8 @@ LIBRETRO = {
     # FBNeo's catalog second: it files every Neo Geo set as well, under
     # FBNeo's own names, and the Neo Geo one has 257 covers to its 6,456.
     "Neo Geo": ["SNK - Neo Geo", "FBNeo - Arcade Games"],
+    "Atari 2600": ["Atari - 2600"],
+    "Atari 7800": ["Atari - 7800"],
     "NES": ["Nintendo - Nintendo Entertainment System",
             "Nintendo - Family Computer Disk System"],
     "SNES": ["Nintendo - Super Nintendo Entertainment System"],
