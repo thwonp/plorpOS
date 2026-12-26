@@ -250,6 +250,10 @@ static bool sticks;
 /* L2 and R2: an axis past half way, a button, or both at once on pads that
  * send both; pressed while either is. */
 static bool trig_axis[2], trig_key[2];
+/* The pad that sends each as a key: its axis is left alone from then on. SDL
+ * holds a new pad's first pull back and sends it as the trigger lets go, a
+ * second press after the key's. */
+static SDL_JoystickID trig_pad[2] = { -1, -1 };
 
 #define STICK_PRESS   16384   /* half travel presses, a third lets go */
 #define STICK_RELEASE 10923
@@ -374,8 +378,12 @@ static void event(const SDL_Event *e, in_state *st)
 	 * axes alone, which a pad may declare and never move. */
 	case SDL_JOYBUTTONDOWN: case SDL_JOYBUTTONUP:
 		if (e->jbutton.button == 15 || e->jbutton.button == 16) {
-			trig_key[e->jbutton.button - 15] = e->type == SDL_JOYBUTTONDOWN;
-			trig(st, e->jbutton.button - 15);
+			int i = e->jbutton.button - 15;
+
+			trig_pad[i] = e->jbutton.which;
+			trig_axis[i] = false;
+			trig_key[i] = e->type == SDL_JOYBUTTONDOWN;
+			trig(st, i);
 		}
 		break;
 	case SDL_CONTROLLERAXISMOTION: {
@@ -386,8 +394,14 @@ static void event(const SDL_Event *e, in_state *st)
 		case SDL_CONTROLLER_AXIS_LEFTY:  axis(&stick_dir[2], v);  break;
 		case SDL_CONTROLLER_AXIS_RIGHTX: axis(&rstick_dir[0], v); break;
 		case SDL_CONTROLLER_AXIS_RIGHTY: axis(&rstick_dir[2], v); break;
-		case SDL_CONTROLLER_AXIS_TRIGGERLEFT:  trig_axis[0] = v > STICK_PRESS; trig(st, 0); break;
-		case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: trig_axis[1] = v > STICK_PRESS; trig(st, 1); break;
+		case SDL_CONTROLLER_AXIS_TRIGGERLEFT: case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: {
+			int i = e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
+
+			if (e->caxis.which == trig_pad[i]) break;
+			trig_axis[i] = v > STICK_PRESS;
+			trig(st, i);
+			break;
+		}
 		}
 		break;
 	}

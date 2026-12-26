@@ -107,6 +107,18 @@ static void vid_local_follow(void)
 	had = all;
 }
 
+#if defined(PLATFORM_ANDROID)
+/* Files come and go in other apps: looked for again when the app is back, and
+ * whenever Video opens. */
+static bool g_vid_look;
+static void vid_look(void)
+{
+	if (!g_vid_look) return;
+	g_vid_look = false;
+	vid_local_rescan();
+}
+#endif
+
 /* On the shelf: drawn again when the line changes. */
 static void vid_shelf_poll(void)
 {
@@ -117,6 +129,9 @@ static void vid_shelf_poll(void)
 
 	if (at && now - at < 500) return;
 	at = now ? now : 1;
+#if defined(PLATFORM_ANDROID)
+	vid_look();
+#endif
 	vid_local_follow();
 	line = vid_shelf_line();
 	if (!strcmp(line, was)) return;
@@ -1283,6 +1298,7 @@ static void vid_screen(app *a)
 		pass++;
 #if defined(PLATFORM_ANDROID)
 		vm_touch = !plat_two_sticks();           /* a phone, with no pad */
+		vid_look();
 #endif
 		g_menu_closing = false;
 		muse_screen_poll();
@@ -1385,6 +1401,9 @@ static void vid_open(app *a)
 
 	g_shelf_under = vid_draw;
 	g_shelf_under_ctx = NULL;
+#if defined(PLATFORM_ANDROID)
+	g_vid_look = true;
+#endif
 	vid_screen(a);
 	g_shelf_under = was_under;
 	g_shelf_under_ctx = was_ctx;
