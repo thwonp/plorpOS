@@ -31794,6 +31794,7 @@ static void android_background(bool entering)
 {
 	if (entering && g_droid) {
 		fprintf(stderr, "app: in the background\n");
+		g_vid_look = true;
 		if (!g_droid->game_on) remember_place(g_droid);
 		book_keep(true);
 		if (g_queue_file[0]) musec_queue_save(g_queue_file);
