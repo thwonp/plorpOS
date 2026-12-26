@@ -166,7 +166,8 @@ void plat_video_dim(bool dim);
  * ends the emulator (RES_DEAD). Nothing is ended by the clock. So too from
  * plat_resident_ready_wait, after 1.5 s without an answer. */
 void plat_resident_on_slow(bool (*fn)(bool first));
-/* fn the same way while a game does not answer the Menu button. */
+/* fn the same way while a game does not answer the Menu button; true tells it
+ * to STOP, and it is ended only if it does not answer that either. */
 void plat_resident_on_hung(bool (*fn)(bool first));
 /* fn the same way while a save holds up a start or the emulator's end; true
  * goes back to the shelf, and the save goes on. */

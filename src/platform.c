@@ -1950,6 +1950,10 @@ static bool dconnect_within(unsigned connect_ms, unsigned ready_ms)
 		}
 #endif
 		if (errno != ENOENT || plat_now_ms() - t0 >= connect_ms) { dclose(); return false; }
+#if defined(PLATFORM_ANDROID)
+		/* A :game that starts afresh after a game (N64, PSP, Dreamcast) takes its file with it. */
+		if (d_starting && !d_start_wait(&t0)) { dclose(); return false; }
+#endif
 		usleep(50 * 1000);
 	}
 	if (plat_now_ms() - t0 >= 100)
@@ -1969,8 +1973,13 @@ static bool dconnect_within(unsigned connect_ms, unsigned ready_ms)
 				unsigned t0 = plat_now_ms();
 				fprintf(stderr, "diatom: had a game running; stopping it\n");
 				dsend("STOP");
-				while ((l = dline(500)) || plat_now_ms() - t0 < 4000)
+				while ((l = dline(D_SLICE(500))) || plat_now_ms() - t0 < 4000) {
 					if (l && strncmp(l, "EXIT", 4) == 0) break;
+#if defined(PLATFORM_ANDROID)
+					if (dsock < 0) break;
+					if (!l && d_starting && !d_start_wait(&t0)) { dclose(); return false; }
+#endif
+				}
 			}
 			return true;
 		}
@@ -3188,6 +3197,7 @@ static int diatom_wait(void)
 				if (first) {
 					screen_yield(true);   /* its first frame is there: over ours */
 					fprintf(stderr, "game: up %u ms after RUN\n", plat_now_ms() - d_run_at);
+					if (d_owed) d_owed_at = plat_now_ms();   /* the load was no silence */
 				}
 #else
 				d_got_running = 1;
@@ -3205,6 +3215,9 @@ static int diatom_wait(void)
 				 * ending, and its EXIT is what to wait for. */
 				if (d_sleep_asked && sent_stop) { d_sleep_asked = false; continue; }
 				if (d_gesture_asked && sent_stop) { d_gesture_asked = GESTURE_NONE; continue; }
+#if defined(PLATFORM_ANDROID)
+				if (sent_stop) continue;   /* the Menu taps of a game that woke up after the STOP */
+#endif
 				/* Menu held 700 ms in the game: Diatom's word for the
 				 * switcher, read the way a swipe's PAUSE is (plorpos-gl5.3). */
 				if (strstr(l, "\tfor=switcher") && d_gesture_asked == GESTURE_NONE)
@@ -3387,7 +3400,8 @@ static int diatom_wait(void)
 
 #if defined(PLATFORM_ANDROID)
 		/* A game that froze in play: a Menu press it does not answer
-		 * brings a panel that can end it, and goes if it wakes up. */
+		 * brings a panel, which goes if it wakes up. The panel's B is a
+		 * STOP like any other: a game that was only slow still saves. */
 		if (!sent_stop) {
 			unsigned now = plat_now_ms();
 			bool was = hung;
@@ -3398,10 +3412,10 @@ static int diatom_wait(void)
 			       now - menu_at >= HANG_ASK_MS && now - d_owed_at >= HANG_MS;
 			if (hung != was) screen_yield(!hung);
 			if (hung && d_on_hung(!was)) {
-				fprintf(stderr, "game: no answer for %u ms, given up\n", now - d_owed_at);
-				d_told_stop = true;   /* as if told to stop: not started again */
-				dclose();
-				return RES_DEAD;      /* plat_resident_wait kills it */
+				fprintf(stderr, "game: no answer for %u ms, told to stop\n", now - d_owed_at);
+				hung = false;
+				sent_stop = 1;
+				dsend("STOP");
 			}
 		} else {
 			/* As below, but a file being written is never cut off, and turns

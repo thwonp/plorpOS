@@ -27503,13 +27503,13 @@ static void launch(app *a)
 static app *g_droid;             /* main's, for the hooks without one */
 static bool g_gave_up;           /* the player stopped a game that did not start */
 
-/* A panel that B or Menu ends. Its first call drops the presses from before
+/* A panel that B ends, and with `menu` Menu too. Its first call drops the presses from before
  * it, so nobody stops a game with a key meant for the shelf. */
-static bool stop_panel(bool first, const char *heading, const char *what, const char *keys)
+static bool stop_panel(bool first, const char *heading, const char *what, const char *keys, bool menu)
 {
 	static ui_pace pace;
 	app *a = g_droid;
-	menu_row rows[] = { MENU_NOTE(what), MENU_RULE, MENU_NOTE(ab_text(keys)) };
+	menu_row rows[] = { MENU_NOTE(what), MENU_RULE, MENU_NOTE(keys) };
 
 	if (first) {
 		plat_input_flush();
@@ -27517,7 +27517,7 @@ static bool stop_panel(bool first, const char *heading, const char *what, const 
 		pace = (ui_pace){0};
 	}
 	plat_input_poll(&a->in);
-	g_gave_up = a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU] || a->in.pressed[IN_SWITCHER];
+	g_gave_up = a->in.pressed[IN_BACK] || (menu && (a->in.pressed[IN_MENU] || a->in.pressed[IN_SWITCHER]));
 	if (!g_gave_up && screen_draw_due(a, &pace, 0)) {
 		panel_draw(a, heading, rows, 3);
 		/* A tap beside a panel is B, and B ends the game here. No panel to
@@ -27537,15 +27537,16 @@ static const char *game_title(void)
 }
 static bool slow_start(bool first)
 {
-	return stop_panel(first, game_title(), "Still starting…", "B or Menu: stop it");
+	return stop_panel(first, game_title(), "Still starting…", ab_text("B or Menu: stop it"), true);
 }
 static bool hung_panel(bool first)
 {
-	return stop_panel(first, game_title(), "The game does not respond", "B or Menu: stop it");
+	/* Not Menu: the player is tapping it already, for the game's menu. */
+	return stop_panel(first, game_title(), "The game does not respond", ab_text("B: stop it"), false);
 }
 static bool saving_panel(bool first)
 {
-	return stop_panel(first, "Please wait", "Saving the last game…", "B or Menu: back to the shelf");
+	return stop_panel(first, "Please wait", "Saving the last game…", ab_text("B or Menu: back to the shelf"), true);
 }
 #endif
 
