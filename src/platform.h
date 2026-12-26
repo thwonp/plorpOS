@@ -309,6 +309,8 @@ void plat_resident_on_toggle(void (*fn)(const char *name, bool on));
 
 /* The same, for Diatom's NOTICE (state-compat): its code ("state_compat_failed", "state_kept"). Unknown codes are the callback's to ignore. */
 void plat_resident_on_notice(void (*fn)(const char *code));
+/* The core works before its first picture: how far it is, up to 100. */
+void plat_resident_on_progress(void (*fn)(int percent));
 
 /* Called from inside plat_resident_wait roughly ten times a second, which is
  * the rate its socket poll already runs at. For work the launcher wants to do

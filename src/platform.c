@@ -1852,6 +1852,8 @@ static void (*d_on_shot)(bool ok, const char *path);
 void plat_resident_on_shot(void (*fn)(bool ok, const char *path)) { d_on_shot = fn; }
 static void (*d_on_notice)(const char *code);
 void plat_resident_on_notice(void (*fn)(const char *code)) { d_on_notice = fn; }
+static void (*d_on_progress)(int percent);
+void plat_resident_on_progress(void (*fn)(int percent)) { d_on_progress = fn; }
 static void (*d_on_toggle)(const char *name, bool on);
 void plat_resident_on_toggle(void (*fn)(const char *name, bool on)) { d_on_toggle = fn; }
 
@@ -3013,6 +3015,7 @@ static int diatom_wait(void)
 			else if (strncmp(l, "SHOT\t", 5) == 0) d_note_shot(l);
 			else if (strncmp(l, "TOGGLE\t", 7) == 0) d_note_toggle(l);
 			else if (strncmp(l, "NOTICE\t", 7) == 0) d_note_notice(l);
+			else if (strncmp(l, "PROGRESS\tpercent=", 17) == 0) { if (d_on_progress) d_on_progress(atoi(l + 17)); }
 			else if (strncmp(l, "EXIT", 4) == 0) {
 				/* A crash and a quit arrive on the SAME line, and only the
 				 * reason tells them apart. This threw the line away and
