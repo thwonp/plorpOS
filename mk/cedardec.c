@@ -450,8 +450,10 @@ static int submit(AVCodecContext *avctx)
     CedarPacket p = { .size = s->pkt->size, .pts = -1, .first = 1, .last = 1, .valid = 1 };
 
     s->timed |= s->pkt->pts != AV_NOPTS_VALUE;
-    /* H.264 in AVI has only the times to decode at, which the library does not hand on with the pictures. */
-    ret = s->refused = s->timed ? check_packet(avctx, s->pkt->data, s->pkt->size) : refuse(avctx);
+    /* H.264 in AVI has only the times to decode at, which the library does not hand on with the pictures. The first
+     * packet from Matroska comes from mpv without either. */
+    ret = s->refused = s->timed || s->pkt->dts == AV_NOPTS_VALUE ? check_packet(avctx, s->pkt->data, s->pkt->size) :
+                                                                  refuse(avctx);
     if (!ret && !s->dec)
         ret = s->width ? (s->refused = open_decoder(avctx)) : AVERROR_INVALIDDATA;  /* no header yet */
     if (ret < 0) {
