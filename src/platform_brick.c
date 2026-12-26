@@ -5,6 +5,10 @@
 #include "atomic.h"
 #include "db.h"
 #include "platform.h"
+#ifdef VID_STUB                 /* the host's alone: src/vidstub.c */
+void vidstub_poll(in_state *st);
+void vidstub_present(SDL_Renderer *r);
+#endif
 #include "audioout.h"
 
 #include <dlfcn.h>
@@ -35,6 +39,7 @@
 #include "platform_dev.h"
 #ifdef PLATFORM_ZERO40
 #include "touch.h"
+#include "fingers.h"
 #include "ui.h"       /* UI_TOUCH, ui_hit_frame */
 #endif
 
@@ -249,6 +254,10 @@ static bool hat_dir[4], stick_dir[4], rstick_dir[4];
  * (child_hide). */
 static bool raw_pad;
 
+/* The pad was grabbed since SDL's joystick was opened: it may have missed a
+ * release, and would hold that button down for good. */
+static bool joy_missed;
+
 /* TORTOS_INPUT_DEBUG=1 logs raw evdev codes and SDL button indices, so one
  * press tells you exactly which device a control arrives on. */
 static int dbg_input;
@@ -278,6 +287,9 @@ bool plat_video_init(void)
 		fprintf(stderr, "window: %s\n", SDL_GetError());
 		return false;
 	}
+#if defined(PLATFORM_OAKMOSS)
+	plat_still_show();                   /* after a child: two pages, both just cleared */
+#endif
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	if (!ren) {
 		fprintf(stderr, "renderer: %s\n", SDL_GetError());
@@ -359,6 +371,9 @@ void plat_present(SDL_Renderer *r)
 {
 #ifdef UI_TOUCH
 	ui_hit_frame();   /* a tap now means what this frame shows (the Zero 40) */
+#endif
+#ifdef VID_STUB
+	vidstub_present(r);
 #endif
 	SDL_RenderPresent(r);
 #ifdef __linux__
@@ -463,6 +478,8 @@ static void touch_open(void)
 	fprintf(stderr, "touch: axs_ts open, %dx%d\n", ts_max_x, ts_max_y);
 }
 
+static unsigned ts_at;             /* the report's own time, ms */
+
 static void touch_emit(int i, Uint32 type)
 {
 	SDL_Event e;
@@ -470,6 +487,7 @@ static void touch_emit(int i, Uint32 type)
 	memset(&e, 0, sizeof e);
 	e.type = type;
 	e.tfinger.fingerId = i;
+	e.tfinger.timestamp = ts_at;
 	e.tfinger.x = (float)ts[i].x / (float)ts_max_x;
 	e.tfinger.y = (float)ts[i].y / (float)ts_max_y;
 	touch_event(&e, plat_screen_w * plat_scale(), plat_screen_h * plat_scale());
@@ -508,6 +526,7 @@ static void touch_read(void)
 				q.code = ABS_MT_POSITION_Y;
 				if (ioctl(fd_touch, EVIOCGMTSLOTS(sizeof q), &q) == 0) ts[ts_slot].y = q.v[ts_slot];
 			}
+			ts_at = (unsigned)ev.time.tv_sec * 1000u + (unsigned)(ev.time.tv_usec / 1000);
 			for (i = 0; i < TS_SLOTS; i++) {
 				if (ts[i].down && !ts[i].was) touch_emit(i, SDL_FINGERDOWN);
 				else if (ts[i].down && ts[i].moved) touch_emit(i, SDL_FINGERMOTION);
@@ -517,6 +536,15 @@ static void touch_read(void)
 			}
 		}
 	}
+}
+
+float plat_density(void) { return 1.46f; }    /* 4 in, 480x800: 233 dpi */
+
+void plat_touch_wait(int ms)
+{
+	struct pollfd p = { fd_touch, POLLIN, 0 };
+
+	poll(&p, 1, ms);
 }
 
 /* Touches made while a game had the screen: thrown away with the rest of its
@@ -561,6 +589,8 @@ int gesture_fd(void)
 
 void gesture_tight(bool on) { g_tight = on; }
 
+static fingers_raw pinch;
+
 gesture gesture_read(void)
 {
 	struct input_event ev;
@@ -568,6 +598,8 @@ gesture gesture_read(void)
 
 	if (gesture_fd() < 0) return GESTURE_NONE;
 	while (read(fd_ges, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		/* Not in a DS game: its fingers are the game's too. */
+		if (fingers_read(&pinch, &ev, ts_max_x) == FINGERS_IN && !g_tight) { gs.fired = true; out = GESTURE_SWITCHER; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) continue;
@@ -608,6 +640,16 @@ gesture gesture_read(void)
 }
 #endif
 
+/* SDL's joystick is left open over a child (run_alone), as it is over a
+ * resident game: opening it took 150-190 ms of the way back to the list
+ * (plorpos-b94k.13). Opened again if the pad went, or was grabbed. */
+static bool joy_kept(void)
+{
+	if (!joy || joy_missed) return false;
+	SDL_JoystickUpdate();
+	return SDL_JoystickGetAttached(joy);
+}
+
 bool plat_input_init(void)
 {
 	char marker[512];
@@ -616,7 +658,9 @@ bool plat_input_init(void)
 	/* Under native PICO-8's menu the pad is grabbed and read raw (raw_pad):
 	 * SDL's joystick would see nothing, and starting it took 80-100 ms of
 	 * the menu's budget (plorpos-reo.8). */
-	if (!raw_pad) {
+	if (!raw_pad && !joy_kept()) {
+		plat_input_quit();
+		joy_missed = false;
 		if (SDL_InitSubSystem(SDL_INIT_JOYSTICK) != 0) {
 			fprintf(stderr, "joystick init: %s\n", SDL_GetError());
 			return false;
@@ -655,7 +699,7 @@ void plat_input_flush(void)
 	memset(stick_dir, 0, sizeof stick_dir);
 	memset(rstick_dir, 0, sizeof rstick_dir);
 	SDL_JoystickUpdate();
-	menu_filter_reset(joy && SDL_JoystickGetButton(joy, joy_sdl(JOY_MENU)));
+	menu_filter_reset(joy && !raw_pad && SDL_JoystickGetButton(joy, joy_sdl(JOY_MENU)));
 #ifdef PLATFORM_ZERO40
 	touch_reset();
 #ifdef __linux__
@@ -676,6 +720,7 @@ void plat_input_flush(void)
 
 void plat_input_quit(void)
 {
+	if (raw_pad || !SDL_WasInit(SDL_INIT_JOYSTICK)) return;   /* the menu over a child opened none */
 	if (joy) { SDL_JoystickClose(joy); joy = NULL; }
 	SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
 	/* keep the raw descriptors; they are display-independent */
@@ -732,7 +777,7 @@ bool child_hide(pid_t pid)
 		return false;
 	}
 	memset(hat_dir, 0, sizeof hat_dir);
-	raw_pad = true;
+	raw_pad = joy_missed = true;
 	return true;
 #else
 	return false;
@@ -837,6 +882,17 @@ static void set_dirs(in_state *st);
 static void stick_axis(bool *neg_pos, int v);
 
 #ifdef __linux__
+#ifndef PLATFORM_ZERO28
+/* An axis as SDL scales it: the node's own range spread over -32768..32767. */
+static int raw_axis(const struct input_event *ev)
+{
+	struct input_absinfo ai;
+
+	if (ioctl(fd_joy, EVIOCGABS(ev->code), &ai) != 0 || ai.maximum <= ai.minimum) return ev->value;
+	return (int)((ev->value - (long long)ai.minimum) * 65535 / ((long long)ai.maximum - ai.minimum) - 32768);
+}
+#endif
+
 /* The pad as SDL would have reported it, for while it is grabbed. SDL numbers
  * the buttons in ascending evdev-code order (see the JOY_ enum), so a code's
  * position in this list is its JOY_ index. */
@@ -881,11 +937,26 @@ static bool raw_pad_event(const struct input_event *ev, in_state *st)
 		set_btn(st, ev->code == ABS_Z ? IN_L2 : IN_R2, plat_abs_pressed(fd_joy, ev));
 		return true;
 	}
+	/* The left stick is a second d-pad here too: plat_input_poll's
+	 * SDL_JOYAXISMOTION, the Zero 40's turned one included. */
+	if (ev->type == EV_ABS && (ev->code == ABS_X || ev->code == ABS_Y)) {
+#ifdef PLATFORM_ZERO40
+		if (ev->code == ABS_X) stick_axis(&stick_dir[2], raw_axis(ev));
+		else stick_axis(&stick_dir[0], -raw_axis(ev));
+#else
+		stick_axis(&stick_dir[ev->code == ABS_X ? 0 : 2], raw_axis(ev));
+#endif
+		set_dirs(st);
+		return true;
+	}
 #endif
 	if (ev->type != EV_KEY || ev->value == 2) return false;
 	int code = raw_code(ev->code);
 
 	if (code < 0) return true;
+	/* The Zeros' volume keys are on this node: poll_raw_fd's to read, where
+	 * Menu held makes them brightness and the Menu a chord. */
+	if (code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN) return false;
 	for (i = 0; i < sizeof codes / sizeof codes[0]; i++)
 		if (code == codes[i]) {
 			int d = joy_dir((int)i);
@@ -973,6 +1044,22 @@ static void set_dirs(in_state *st)
 		set_btn(st, (in_button)(IN_SLEFT + i), stick_dir[i]);
 		set_btn(st, (in_button)(IN_RSLEFT + i), rstick_dir[i]);
 	}
+}
+
+/* Raw, as under native PICO-8's menu: SDL's joystick would cost a player its
+ * first 100 ms and say nothing more. */
+bool plat_pad_init(void)
+{
+	raw_pad = true;
+	return plat_input_init() && fd_joy >= 0;
+}
+
+void plat_pad_poll(in_state *st)
+{
+	memset(st->pressed, 0, sizeof st->pressed);
+	poll_raw_fd(fd_keys, st);
+	poll_raw_fd(fd_joy, st);
+	menu_filter(st);
 }
 
 void plat_input_poll(in_state *st)
@@ -1074,6 +1161,9 @@ void plat_input_poll(in_state *st)
 	touch_poll(st);      /* before menu_filter: three fingers are a Menu tap */
 #endif
 	menu_filter(st);
+#ifdef VID_STUB
+	vidstub_poll(st);
+#endif
 }
 
 #if defined(__linux__) && !defined(PLATFORM_OAKMOSS)   /* the LEDs' helpers */

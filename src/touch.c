@@ -10,18 +10,10 @@
 #include "platform.h"
 #include "platform_dev.h"
 #include "touch.h"
+#include "fingers.h"
 
 #include <math.h>
 #include <string.h>
-
-#if defined(PLATFORM_ANDROID)
-/* Swipes in from the top and bottom are Android's: a three-finger tap is Select
- * there and a pinch the game switcher (pd_touch.h). */
-#include "pd_touch.h"
-static pd_multi multi;
-static bool spread, taken;      /* taken: the last touch, by Android */
-bool touch_spread_take(void) { bool was = spread; spread = false; return was; }
-#endif
 
 #define TOUCH_SWIPE_PX  60     /* farther than this is a swipe: the first step */
 #define TOUCH_STEP_PX   200    /* then each this much farther, one more */
@@ -75,6 +67,15 @@ static struct {
 	vs_track track;
 #endif
 } touch;
+static fingers multi;              /* the same touch, all its fingers */
+static bool spread;
+#if defined(PLATFORM_ANDROID)
+static bool taken;                 /* the last touch, by Android */
+#else
+enum { taken = 0 };
+#endif
+
+bool touch_spread_take(void) { bool was = spread; spread = false; return was; }
 
 void plat_touch_free(bool on)
 {
@@ -114,9 +115,21 @@ void touch_scroll_get(vs_touch *t)
 	*t = (vs_touch){ .touched = touch.came, .down = touch.fingers > 0, .up = touch.sup };
 	touch.came = touch.sup = false;
 	if (t->up) { t->y = touch.sy; t->v = touch.sv; return; }
-	t->drag = touch.fingers == 1 && touch.most == 1 && !touch.held && !touch.edge && touch.lock == 1;
+	t->drag = touch.fingers == 1 && touch.most == 1 && !touch.held && !touch.edge && !touch.vedge && touch.lock == 1;
 	t->y = touch.y - touch.y0 - touch.slop;
 }
+#endif
+
+#if defined(PLATFORM_RGDS)
+int touch_scroll_hold(void)
+{
+	int ask = touch.how << 1 | touch.moving;
+
+	touch_scroll(0, false);
+	return ask;
+}
+
+void touch_scroll_back(int ask) { touch_scroll(ask >> 1, ask & 1); }
 #endif
 
 /* ---- touch: gestures as buttons (plorpos-3yv.10) ------------------------
@@ -134,8 +147,10 @@ void touch_scroll_get(vs_touch *t)
  *   rescan; fired while held - plorpos-3yv.22), two-finger tap = X on what
  *   is under it (a game's info), three-finger tap = Menu, swipe down from
  *   the top edge = Select (Muse, from anywhere - plorpos-3yv.46), swipe up
- *   from the bottom edge = the game switcher (plorpos-gl5). Start has
- *   nothing to do on the shelf.
+ *   from the bottom edge or two fingers pinched together = the game
+ *   switcher (plorpos-gl5), which two spread apart close. Start has
+ *   nothing to do on the shelf. On Android the swipes from the top and the
+ *   bottom are the system's, and a quick three-finger tap is Select.
  *
  * A touch that starts within TOUCH_EDGE_PX of a side is only ever back, and
  * one that starts that close to the top or bottom (sides win in the corners)
@@ -171,7 +186,7 @@ static void touch_step(int axis, float d)
 static void touch_drag(void)
 {
 	float dx = touch.x - touch.x0, dy = touch.y - touch.y0;
-	float ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, p, d, step = TOUCH_STEP_PX;
+	float ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, p, d;
 	unsigned now = plat_now_ms();
 
 #ifdef UI_VSCROLL
@@ -184,19 +199,19 @@ static void touch_drag(void)
 		touch.anchor = p < 0 ? -TOUCH_SWIPE_PX : TOUCH_SWIPE_PX;
 		touch.hn = 0;
 #ifdef UI_VSCROLL
-		/* Sideways in a menu changes a value: of the row under the finger, not of
-		 * the one in focus. Beside the menu it changes nothing. */
-		if (touch.axis == 0 && (touch.how & TOUCH_STEPS)) {
+		if (touch.axis == 0 && (touch.how & (TOUCH_STEPS | TOUCH_VALUE))) {
 			float s = plat_scale() > 0 ? plat_scale() : 1;
 			int b, n;
 			bool act;
 
-			switch (ui_hit_find((int)(touch.x0 / s), (int)(touch.y0 / s), &b, &n, &act)) {
-			case UI_HIT_ROW:     ui_hit_row_give(n); break;
-			case UI_HIT_NONE:             /* its title */
-			case UI_HIT_OUTSIDE: touch.held = true; return;
-			default:             break;
+			touch.held = true;            /* one step, whatever the finger does next */
+			if (touch.how & TOUCH_VALUE) {
+				/* On the title or outside the menu it changes nothing. */
+				if (ui_hit_find((int)(touch.x0 / s), (int)(touch.y0 / s), &b, &n, &act) != UI_HIT_ROW) return;
+				ui_hit_row_give(n);
 			}
+			touch_step(0, p);
+			return;
 		}
 #endif
 		touch_step(touch.axis, p);
@@ -205,15 +220,14 @@ static void touch_drag(void)
 	if (touch.hn == 0 || touch.ht[(touch.hn - 1) & 7] != now) touch.hn++;
 	touch.hp[(touch.hn - 1) & 7] = p;
 	touch.ht[(touch.hn - 1) & 7] = now;
-#ifdef UI_VSCROLL
-	/* A menu row's value: a fifth of the panel for one more, so a swipe is one. */
-	if (touch.how & TOUCH_STEPS) step = plat_panel_w / 5.0f;
-#endif
-	while ((d = p - touch.anchor) >= step || d <= -step) {
-		touch.anchor += d < 0 ? -step : step;
+	while ((d = p - touch.anchor) >= TOUCH_STEP_PX || d <= -TOUCH_STEP_PX) {
+		touch.anchor += d < 0 ? -TOUCH_STEP_PX : TOUCH_STEP_PX;
 		touch_step(touch.axis, d);
 	}
 }
+
+static in_button id_by;
+in_button touch_id_by(void) { return id_by; }
 
 /* A tap (then = IN_ACCEPT), long press (IN_Y) or two-finger tap (IN_X)
  * where the finger came down, against what the screen showed (ui_hit,
@@ -236,7 +250,7 @@ static void touch_at(in_button then)
 		touch_queue((in_button)b, n);
 		if (n == 0 || act || then != IN_ACCEPT) touch_queue(then, 1);
 		break;
-	case UI_HIT_ID:       ui_hit_give(n); break;   /* any kind of tap */
+	case UI_HIT_ID:       ui_hit_give(n); id_by = then; break;   /* any kind of tap */
 #ifdef UI_VSCROLL
 	case UI_HIT_ROW:      /* the list goes to it by itself; b: it was there */
 		ui_hit_row_give(n);
@@ -268,13 +282,13 @@ static void touch_scroll_move(unsigned at)
 {
 	float dx = touch.x - touch.x0, dy = touch.y - touch.y0, slop = VS_SLOP_DP * plat_density();
 
-	if (touch.most > 1 || touch.held || touch.edge) return;
+	if (touch.most > 1 || touch.held || touch.edge || touch.vedge) return;
 	vs_track_add(&touch.track, at, touch.y);
 	if (touch.lock < 0 && (fabsf(dx) > slop || fabsf(dy) > slop)) {
 		touch.lock = fabsf(dy) >= fabsf(dx);
 		if (touch.lock) touch.slop = copysignf(slop, dy);
 	}
-	if (touch.lock == 0 && (touch.how & TOUCH_STEPS)) touch_drag();
+	if (touch.lock == 0 && (touch.how & (TOUCH_STEPS | TOUCH_VALUE))) touch_drag();
 }
 #endif
 
@@ -282,31 +296,32 @@ void touch_event(const SDL_Event *e, float w, float h)
 {
 	/* Panel pixels, so the distances above are what a finger travels. */
 	if (w <= 0 || h <= 0) w = h = 720;
-	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION)
+	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION) {
+		fingers_did did;
+
 		touch_note();
 #if defined(PLATFORM_ANDROID)
-	if (e->type == SDL_FINGERDOWN && touch.fingers == 0) spread = taken = false;
-	if (e->type == SDL_FINGERUP && e->tfinger.pressure < 0) {   /* MainActivity.cancelled */
-		/* Android took the touch, for its bars or a gesture: none of it was for us. */
-		touch.fingers = touch.steps = touch.qn = 0;
-		touch.moved = touch.rel = touch.coasting = false;
-		touch.held = true;
-		touch.lock = -1;
-		taken = true;
-		memset(&multi, 0, sizeof multi);
-		return;
-	}
-	if (e->type == SDL_FINGERDOWN || e->type == SDL_FINGERUP || e->type == SDL_FINGERMOTION) {
-		pd_finger f = e->type == SDL_FINGERDOWN ? PD_FINGER_DOWN : e->type == SDL_FINGERUP ? PD_FINGER_UP : PD_FINGER_MOVE;
-		pd_touch g = pd_multi_step(&multi, f, e->tfinger.fingerId, e->tfinger.x * w, e->tfinger.y * h, w < h ? w : h, plat_now_ms());
-
-		if (g != PD_TOUCH_NONE) {
-			if (g == PD_TOUCH_SPREAD) spread = true;
-			else touch_queue(g == PD_TOUCH_TAP3 ? IN_SELECT : IN_SWITCHER, 1);
+		if (e->type == SDL_FINGERDOWN && touch.fingers == 0) taken = false;
+		if (e->type == SDL_FINGERUP && e->tfinger.pressure < 0) {   /* MainActivity.cancelled */
+			/* Android took the touch, for its bars or a gesture: none of it was for us. */
+			touch.fingers = touch.steps = touch.qn = 0;
+			touch.moved = touch.rel = touch.coasting = false;
+			touch.held = true;
+			touch.lock = -1;
+			taken = true;
+			memset(&multi, 0, sizeof multi);
+			return;
+		}
+#endif
+		if (e->type == SDL_FINGERDOWN && touch.fingers == 0) spread = false;
+		did = fingers_step(&multi, e->type == SDL_FINGERDOWN ? FINGER_DOWN : e->type == SDL_FINGERUP ? FINGER_UP : FINGER_MOVE,
+		             e->tfinger.fingerId, e->tfinger.x * w, e->tfinger.y * h, w < h ? w : h);
+		if (did != FINGERS_NONE) {
+			if (did == FINGERS_OUT) spread = true;
+			else touch_queue(IN_SWITCHER, 1);
 			touch.held = true;             /* nothing more from these fingers */
 		}
 	}
-#endif
 
 	if (e->type == SDL_FINGERDOWN) {
 		if (touch.fingers++ == 0) {
@@ -332,7 +347,9 @@ void touch_event(const SDL_Event *e, float w, float h)
 			touch.slop = 0;
 			touch.track.n = 0;
 			if (touch.how) {
-				touch.vedge = 0;           /* those swipes are Android's */
+#if defined(PLATFORM_ANDROID)
+				touch.vedge = 0;           /* those swipes are the system's */
+#endif
 				vs_track_add(&touch.track, e->tfinger.timestamp, touch.y0);
 				if (touch.moving) { touch.caught = true; touch.lock = 1; }
 			}
@@ -383,7 +400,7 @@ void touch_event(const SDL_Event *e, float w, float h)
 
 		if (--touch.fingers > 0 || touch.held) return;
 #ifdef UI_VSCROLL
-		if ((touch.how & TOUCH_LIST) && touch.lock == 1 && touch.most == 1 && !touch.edge) {
+		if ((touch.how & TOUCH_LIST) && touch.lock == 1 && touch.most == 1 && !touch.edge && !touch.vedge) {
 			touch.sup = true;
 			touch.sy = touch.y - touch.y0 - touch.slop;
 			touch.sv = vs_track_speed(&touch.track, e->tfinger.timestamp);
@@ -406,9 +423,6 @@ void touch_event(const SDL_Event *e, float w, float h)
 			if (touch.hn > 0 && now - touch.ht[(touch.hn - 1) & 7] <= FLICK_FRESH_MS &&
 			    (d < 0 ? -d : d) >= FLICK_MIN_PX) sv = touch_speed();
 			v = sv < 0 ? -sv : sv;
-#ifdef UI_VSCROLL
-			if (touch.how & TOUCH_STEPS) v = 0;      /* nor does it coast past values */
-#endif
 			if (v >= FLICK_MIN_PXMS) {
 				touch.coasting = true;
 				touch.cv = sv;
@@ -416,11 +430,16 @@ void touch_event(const SDL_Event *e, float w, float h)
 				touch.ct = plat_now_ms();
 			}
 #if defined(PLATFORM_ANDROID)
-		} else if (touch.most >= 3 || (touch.most == 2 && (multi.strayed || now - touch.t0 > PD_TAP_MS))) { }   /* pd_multi_step's */
+		} else if (touch.most >= 3) {
+			if (touch.most == 3 && !multi.strayed && now - touch.t0 <= FINGERS_TAP_MS) touch_queue(IN_SELECT, 1);
+		}
 #else
 		} else if (touch.most >= 3) touch_queue(IN_MENU, 1);
 #endif
-		else if (touch.most == 2)   touch_at(IN_X);
+		else if (touch.most == 2) {
+			/* A quick one: a finger resting while another taps is none. */
+			if (!multi.strayed && now - touch.t0 <= FINGERS_TAP_MS) touch_at(IN_X);
+		}
 		/* Nor a tap after a slow drag that fell short of a step: it would be A
 		 * on the item under the finger - a launch (plorpos-3yv.69). */
 		else if (!touch.caught && touch.far <= TOUCH_SLOP_PX * TOUCH_SLOP_PX)
@@ -458,7 +477,7 @@ bool touch_long_take(void)
 
 void touch_poll(in_state *st)
 {
-	if (touch.pulsing) { set_btn(st, touch.up, false); touch.pulsing = false; }
+	if (touch.pulsing) { set_btn_as(st, touch.up, false); touch.pulsing = false; }
 	if (touch.coasting) touch_coast();
 	/* A finger that stayed put: one that wandered is a drag, even a slow
 	 * one still short of TOUCH_SWIPE_PX at 500 ms - a careful pull on a
@@ -480,7 +499,7 @@ void touch_poll(in_state *st)
 		touch.up = touch.queue[0];
 		touch.pulsing = true;
 		memmove(touch.queue, touch.queue + 1, --touch.qn * sizeof touch.queue[0]);
-		set_btn(st, touch.up, true);
+		set_btn_as(st, touch.up, true);
 	}
 }
 
@@ -494,7 +513,7 @@ int touch_one(int *x0, int *y0, int *x)
 	*y0 = (int)(touch.y0 / s);
 	*x  = (int)(touch.x / s);
 	/* None since a flush (a menu opened over the drag) is no release at x 0. */
-	return taken || touch.most != 1 ? -1 : touch.fingers > 0;
+	return taken || touch.most != 1 || touch.edge || touch.vedge ? -1 : touch.fingers > 0;
 }
 #endif
 
@@ -503,11 +522,9 @@ void touch_reset(void)
 	bool keep = touch.free;   /* the screen's ask outlives a flush */
 
 	memset(&touch, 0, sizeof touch);
-	touch.free = keep;
-#if defined(PLATFORM_ANDROID)
 	memset(&multi, 0, sizeof multi);
 	spread = false;
-#endif
+	touch.free = keep;
 }
 #endif
 

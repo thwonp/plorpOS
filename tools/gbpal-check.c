@@ -27,6 +27,26 @@ static const char *const MGBA[] = {
 	"GBC Gray ←B", "GBC Green →", "GBC Dark Green →A", "GBC Reverse →B",
 };
 
+/* The values libretro-fceumm e0f3086 (the Flip's build) declares for
+ * fceumm_palette. The prebuilt core the other ports ship has every one of
+ * them as a string. */
+static const char *const FCEUMM[] = {
+	"default", "asqrealc", "restored-wii-vc", "wii-vc", "rgb", "yuv-v3", "unsaturated-final",
+	"sony-cxa2025as-us", "pal", "bmf-final2", "bmf-final3", "smooth-fbx", "composite-direct-fbx",
+	"pvm-style-d93-fbx", "ntsc-hardware-fbx", "nes-classic-fbx-fs", "nescap", "wavebeam",
+	"digital-prime-fbx", "magnum-fbx", "smooth-v2-fbx", "nes-classic-fbx", "royaltea", "mugicha",
+};
+
+/* Each core's color correction option as the shipped cores declare it: the
+ * key, then every value (2.0.3, read from the .so files' option tables). */
+static const struct { const char *core, *key, *vals[5]; } CC[] = {
+	{ "gambatte",      "gambatte_gbc_color_correction", { "GBC only", "always", "disabled" } },
+	{ "gpsp",          "gpsp_color_correction",         { "enabled", "disabled" } },
+	{ "armgba",        "arq_gba_color_correction",      { "disabled", "enabled" } },
+	{ "pokedaisy_gba", "arq_gba_color_correction",      { "disabled", "enabled" } },
+	{ "mgba",          "mgba_color_correction",         { "OFF", "GBA", "GBC", "Auto" } },
+};
+
 static int declared(const char *v)
 {
 	size_t i;
@@ -79,6 +99,41 @@ int main(void)
 			if (!strcmp(gbpal_label(i), gbpal_label(j))) dup++;
 	}
 	ck(dup == 0, "no two labels alike");
+
+	printf("NES:\n");
+	ck(nespal_find(NULL) == 0 && nespal_find("GB Pocket") == 0 && !strcmp(nespal_label(0), "Default"),
+	   "nothing, or a label not listed, is Default");
+	ck(nespal_opt(0, p, sizeof p) && !strcmp(p, "fceumm_palette=default"), "Default is the core's own");
+	ck(!nespal_opt(1, p, 8), "too small does not fit");
+	ck(nespal_value("pal") == nespal_find("PAL") && nespal_value("raw") == 0 && nespal_value(NULL) == 0,
+	   "a core value reads back as its entry; one not listed, or none, is Default");
+	for (i = 0, dup = 0; i < NESPAL_COUNT; i++) {
+		size_t k, hit = 0;
+
+		nespal_opt(i, p, sizeof p);
+		for (k = 0; k < sizeof FCEUMM / sizeof FCEUMM[0]; k++)
+			if (!strcmp(FCEUMM[k], p + strlen("fceumm_palette="))) hit = 1;
+		snprintf(what, sizeof what, "%-20s %s", nespal_label(i), p + strlen("fceumm_palette="));
+		ck(hit && nespal_find(nespal_label(i)) == i, what);
+		for (j = 0; j < i; j++)
+			if (!strcmp(nespal_label(i), nespal_label(j))) dup++;
+	}
+	ck(dup == 0, "no two labels alike");
+
+	printf("color correction:\n");
+	for (i = 0; i < (int)(sizeof CC / sizeof CC[0]); i++)
+		for (j = 0; j < 2; j++) {
+			const char *o = colorcorr_opt(CC[i].core, j);
+			size_t k, len = strlen(CC[i].key);
+			int hit = 0;
+
+			for (k = 0; o && k < 5 && CC[i].vals[k]; k++)
+				hit |= !strncmp(o, CC[i].key, len) && o[len] == '=' && !strcmp(o + len + 1, CC[i].vals[k]);
+			snprintf(what, sizeof what, "%-14s %s %s", CC[i].core, j ? "on " : "off", o ? o : "(none)");
+			ck(hit && strcmp(colorcorr_opt(CC[i].core, 0), colorcorr_opt(CC[i].core, 1)) != 0, what);
+		}
+	ck(!colorcorr_opt("fceumm", 1) && !colorcorr_opt("pokedaisy_gbc", 1) && !colorcorr_opt("", 0),
+	   "a core with no such option has none");
 
 	printf(fails ? "%d FAILED\n" : "ALL PASS\n", fails);
 	return fails != 0;

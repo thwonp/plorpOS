@@ -146,9 +146,11 @@ No save states or rewind on native PICO-8.
 ### Ports
 
 The **Ports** shelf opens with **PortMaster**. Run it on Wi-Fi; ports install
-to `Roms/Ports/`. 64- and 32-bit ports both work. Support is unofficial: report
-problems to plorpOS, not the PortMaster team. How ports run:
-[how-it-works](how-it-works.md#ports).
+to `Roms/Ports/`. 64- and 32-bit ports both work. A port is `Name.sh` plus a
+`Name/` folder, so you can also copy them on. A copied port that needs a
+runtime downloads it at its first start: do that on Wi-Fi (the screen stays
+black meanwhile). Support is unofficial: report problems to plorpOS, not the
+PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 
 - Qt6 ports (Dust Racing 2D) draw sideways.
 - A 32-bit port that plays sound straight to the hardware (no SDL or OpenAL)
@@ -178,6 +180,7 @@ after updating.
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 ### Copy them to the card
 

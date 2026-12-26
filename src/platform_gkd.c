@@ -13,6 +13,8 @@
 #include "platform_dev.h"
 #include "ui.h"
 #include "touch.h"
+#include "fingers.h"
+#include "edge.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -28,6 +30,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -134,6 +137,9 @@ bool plat_video_init(void)
 		fprintf(stderr, "window: %s\n", SDL_GetError());
 		return false;
 	}
+#ifdef PLATFORM_RGDS
+	touch_time_init(win);
+#endif
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	if (!ren) {
 		fprintf(stderr, "renderer: %s\n", SDL_GetError());
@@ -177,6 +183,7 @@ static bool b_move;             /* Primary Bottom: the secondary over to DSI-2 o
 static int move_tries;
 static bool bottom_over(void);
 static void osd2_draw(void);
+static void note_draw(void);
 #endif
 static void resident_place(bool on_screen);
 static bool helper(char *const argv[]);
@@ -207,6 +214,7 @@ void plat_present(SDL_Renderer *r)
 		SDL_RenderSetScale(r, 1.0f, 1.0f);
 		if (b_snap_state == 1) { snap_read(r); b_snap_state = 2; }
 		osd2_draw();
+		note_draw();
 		SDL_RenderSetScale(r, sx, sy);
 	}
 #endif
@@ -297,12 +305,15 @@ void plat_rgds_alone_tick(void)
 	if (pid != pid_was) { pid_was = pid; tries = 0; }
 	if (pid <= 0 || !g_prim_bottom || tries > 50) return;
 	snprintf(c, sizeof c, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
-	tries = helper(argv) ? 51 : tries + 1;
+	if (helper(argv)) { tries = 51; rgds_beside_place(); }
+	else tries++;
 }
 
 /* The game's window, once sway has mapped it: at a launch it can open on
  * another workspace than 1 while the panels are being rearranged. From the
- * launcher's 10 Hz tick during a game; up to 5 s. */
+ * launcher's 10 Hz tick during a game; up to 5 s. With Primary Bottom that is
+ * the secondary's, where its fullscreen ends that of a video there: the video's
+ * again after it, here and for a port (plorpos-b94k.49). */
 void plat_rgds_game_tick(void)
 {
 	char c[160];
@@ -312,7 +323,8 @@ void plat_rgds_game_tick(void)
 	swap_tick();
 	if (!rp_pending || pid <= 0) return;
 	snprintf(c, sizeof c, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
-	if (helper(argv) || ++rp_tries > 50) rp_pending = false;
+	if (helper(argv)) { rp_pending = false; rgds_beside_place(); }
+	else if (++rp_tries > 50) rp_pending = false;
 }
 
 /* A port or native PICO-8 asks for fullscreen on SDL's display 0, the top
@@ -343,6 +355,7 @@ void plat_rgds_child_tick(void)
 	else if ((Sint32)(SDL_GetTicks() - next) < 0) return;
 	else next = SDL_GetTicks() + 1000;
 	helper(argv);
+	rgds_beside_place();
 }
 static bool helper(char *const argv[]);
 
@@ -377,6 +390,7 @@ static void resident_place(bool on_screen)
 		snprintf(crit, sizeof crit, "[pid=%d title=\"^diatom$\"] move container to workspace 1, focus, fullscreen enable", (int)pid);
 		rp_pending = !helper(cmd);   /* not mapped yet: plat_rgds_game_tick tries again */
 		rp_tries = 0;
+		if (!rp_pending) rgds_beside_place();
 		return;
 	}
 	rp_pending = false;
@@ -444,41 +458,71 @@ void plat_bottom_close_key(in_button b) { b_close_key = b; }
 static void (*b_poll_fn)(void);
 void plat_bottom_poll_hook(void (*fn)(void)) { b_poll_fn = fn; }
 void plat_bottom_end_session(void) { if (b_session) b_primary_tap = true; }
+static bool b_ended;                      /* the session's end was pressed */
+bool plat_bottom_ended(void) { return b_ended; }
 
 /* Edge swipes on the secondary (plorpos-rgds.33.4), whatever it shows: down
  * from its top edge is Muse+ on or off, up from its bottom edge the recent
  * games. A finger landing in either band is the swipe's - not the page's,
- * nor Muse's - and it fires once it has come far enough in. */
-#define EDGE_BAND_PX GESTURE_BAND_PX   /* as the primary's: the footers' hints stay tappable */
-#define EDGE_IN_PX   60
-static int e_dir;          /* the finger down started in a band: +1 top, -1 bottom */
-static bool e_fired;
-static float e_y0;
+ * nor Muse's - and it fires once it has come far enough in (edge.h). In from
+ * the right (plorpos-b94k.40) only where the launcher asks for it, and never in
+ * a session: there a swipe from either side is Back (touch.c). */
+_Static_assert(EDGE_BAND_PX == GESTURE_BAND_PX, "edge.h and platform.h disagree");
+#define EDGE_FRESH_MS 500
+static edge_finger e_f;
 static int b_edge;         /* fired, for plat_bottom_edge */
+static bool b_right;       /* the right edge is one too */
+static bool b_edge_brief;  /* not kept for whoever asks much later */
+static Uint32 b_edge_at;
+
+void plat_bottom_right(bool on) { b_right = on; }
+static bool b_band_taps;
+void plat_bottom_band_taps(bool on) { b_band_taps = on; }
+
+void plat_bottom_edge_give(int e)
+{
+	if (b_session) return;
+	b_edge = e;
+	b_edge_brief = true;
+	b_edge_at = SDL_GetTicks();
+}
 
 static bool edge_watch(const SDL_Event *e)
 {
-	float y = e->tfinger.y * bh;
+	float x = e->tfinger.x * bw, y = e->tfinger.y * bh;
+	int from;
+	static SDL_Event down;
 
 	if (e->type == SDL_FINGERDOWN) {
-		e_dir = y < EDGE_BAND_PX ? 1 : y > bh - EDGE_BAND_PX ? -1 : 0;
-		e_y0 = y;
-		e_fired = false;
-		return e_dir != 0;
+		down = *e;
+		return edge_down(&e_f, x, y, bw, bh, b_right && !b_session && !b_queue);
 	}
-	if (!e_dir) return false;
-	if (!e_fired && (y - e_y0) * e_dir >= EDGE_IN_PX) {
-		e_fired = true;
-		b_edge = e_dir;
+	if (!e_f.from) return false;
+	if ((from = edge_moved(&e_f, x, y)) == EDGE_RIGHT) plat_bottom_edge_give(from);
+	else if (from) {
+		b_edge = from;
+		b_edge_brief = false;
 		if (b_session) b_primary_tap = true;   /* ends Muse or the switcher there */
 	}
-	if (e->type == SDL_FINGERUP) e_dir = 0;
+	if (e->type == SDL_FINGERUP) {
+		/* Put down and lifted there is a tap on what a session shows - a
+		 * list's tabs lie in the bottom band - as it is on the primary. */
+		if (b_session && b_band_taps && edge_tap(&e_f)) { touch_event(&down, bw, bh); touch_event(e, bw, bh); }
+		/* On Muse resting there it opens it, as a tap above the band. */
+		if (!b_session && b_keep && b_shown && !b_queue && edge_tap(&e_f)) {
+			b_want = true;
+			b_nheld = 0;
+			held_add(&down);
+			held_add(e);
+		}
+		e_f.from = EDGE_NONE;
+	}
 	return true;
 }
 
 int plat_bottom_edge(void)
 {
-	int d = b_edge;
+	int d = b_edge_brief && SDL_GetTicks() - b_edge_at > EDGE_FRESH_MS ? 0 : b_edge;
 
 	b_edge = 0;
 	return d;
@@ -578,6 +622,7 @@ bool plat_bottom_want(void)
 void plat_bottom_session(bool on, bool game)
 {
 	b_session = on;
+	b_ended = false;
 	b_game = on && game;
 	if (on) b_snap_state = 0, b_snap_want = false;
 	b_session_t0 = on ? SDL_GetTicks() : 0;
@@ -605,6 +650,7 @@ void plat_bottom_end(void)
 {
 	if (!bren || !b_shown) return;
 	osd2_draw();
+	note_draw();
 	SDL_RenderPresent(bren);
 }
 
@@ -648,16 +694,13 @@ void plat_bottom_snap_drop(void)
 	b_snap_r = NULL;
 }
 
-/* The secondary window onto the secondary panel, lit; false while sway has
- * not mapped it yet. */
-static bool bottom_over(void)
+/* The secondary's workspace, on its panel and lit. */
+static void sec_ws_show(void)
 {
 	char c[200];
 	char *argv[] = { "swaymsg", c, NULL };
 	const char *out = g_prim_bottom ? "DSI-2" : "DSI-1";
 
-	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\"] move window to workspace plorpos-secondary", (int)getpid());
-	if (!helper(argv)) return false;
 	/* Its own workspace, shown on the secondary panel: otherwise whatever is
 	 * left there - the launcher's hidden one, after a DS game - is what
 	 * shows. The focus back on workspace 1: the next game opens there. */
@@ -667,10 +710,97 @@ static bool bottom_over(void)
 	 * (measured), all of it the shelf's frame otherwise. */
 	snprintf(c, sizeof c, "swaymsg output %s power on > /dev/null 2>&1 &", out);
 	if (system(c) != 0) fprintf(stderr, "bottom: swaymsg did not start\n");
+}
+
+/* The secondary window onto the secondary panel, lit; false while sway has
+ * not mapped it yet. */
+static bool bottom_over(void)
+{
+	char c[200];
+	char *argv[] = { "swaymsg", c, NULL };
+
+	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\"] move window to workspace plorpos-secondary", (int)getpid());
+	if (!helper(argv)) return false;
+	sec_ws_show();
 	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\"] fullscreen enable", (int)getpid());
 	helper(argv);
+	rgds_beside_place();                   /* a video there: over it again */
 	return true;
 }
+
+/* ---- the video there (plat_beside_start, plorpos-b94k.47) ----
+ *
+ * Its window lies over ours on the same workspace, both fullscreen: sway shows
+ * the one that was made so last. Two rules, in sway before the window is: it
+ * opens on that workspace, not over the shelf or the game, and does not take
+ * the focus from them. Sway keeps its rules for as long as it runs, and a
+ * launcher can start more than once in that time: a mark says whose sway has
+ * them. */
+#define BESIDE_TITLE "title=\"^plorpOS Video$\""
+#define BESIDE_MARK  "/tmp/plorpos-sway-video"
+
+void rgds_beside_rules(void)
+{
+	static bool sent;
+	const char *sock = getenv("SWAYSOCK");
+	char now[80] = "", was[80] = "";
+	struct stat st;
+	FILE *f;
+
+	if (sent) return;
+	if (sock && stat(sock, &st) == 0)
+		snprintf(now, sizeof now, "%lu %ld.%09ld", (unsigned long)st.st_ino, (long)st.st_ctim.tv_sec, (long)st.st_ctim.tv_nsec);
+	if (now[0] && (f = fopen(BESIDE_MARK, "re"))) {
+		if (fgets(was, sizeof was, f) && !strcmp(was, now)) sent = true;
+		fclose(f);
+	}
+	if (sent || !(sent = sway_cmd("no_focus [" BESIDE_TITLE "]") &&
+	                     sway_cmd("assign [" BESIDE_TITLE "] workspace plorpos-secondary"))) return;
+	fprintf(stderr, "beside: sway has the rules\n");
+	if (now[0] && (f = fopen(BESIDE_MARK, "we"))) { fputs(now, f); fclose(f); }
+}
+
+static bool b_over;                       /* ours lies over it for now: plat_bottom_over */
+
+static void bottom_full(void)
+{
+	char c[200];
+
+	snprintf(c, sizeof c, "[pid=%d title=\"^plorpOS Bottom$\" workspace=\"^plorpos-secondary$\"] fullscreen enable", (int)getpid());
+	sway_cmd(c);
+}
+
+bool rgds_beside_place(void)
+{
+	pid_t pid = plat_beside_pid();
+	char c[200];
+
+	if (pid <= 0) return false;
+	if (!b_shown) sec_ws_show();           /* nothing of ours has put it up */
+	snprintf(c, sizeof c, "[pid=%d " BESIDE_TITLE "] move container to workspace plorpos-secondary%s", (int)pid,
+	         b_over ? "" : ", fullscreen enable");
+	if (!sway_cmd(c)) return false;
+	if (b_over) bottom_full();
+	return true;
+}
+
+/* Ours is there again as it was, and the focus where the next game opens. */
+void rgds_beside_gone(void)
+{
+	bottom_full();
+	plat_beside_refocus();
+}
+
+void plat_bottom_over(bool on)
+{
+	b_over = on;
+	if (plat_beside_pid() <= 0) return;
+	if (on) { bottom_full(); return; }
+	rgds_beside_place();                   /* not mapped yet: plat_beside_poll goes on trying */
+	plat_beside_refocus();                 /* a finger was on ours */
+}
+
+void plat_beside_refocus(void) { sway_cmd("workspace 1"); }
 
 void plat_bottom_off(void)
 {
@@ -948,6 +1078,7 @@ static bool anb_down, anb_sent, anb_spent, anb_pulse;
 static bool swap_req;     /* Anbernic + Home: the screens' swap, at the next poll (rgds.33.2) */
 static int fd_hall = -1;  /* gpio-keys-hall: the lid (rgds.35) */
 static bool lid_up;       /* the lid's POWER tap: up at the next poll */
+static bool home_missed;  /* home_down changed without pad_read seeing the event */
 static bool bright_top;   /* the next brightness press is the top panel's (Anbernic) */
 #endif
 /* The d-pad and the stick each keep their own state, so letting go of one
@@ -1038,10 +1169,15 @@ void plat_input_flush(void)
 	}
 	drain(fd_pad);
 	drain(fd_keys);
+#ifdef PLATFORM_RGDS
+	/* A session beside a game leaves POWER for the game's loop, which sleeps:
+	 * plat_input_poll ends it for that, and it flushes on its way out. */
+	if (!(b_session && b_game))
+#endif
 	drain(fd_power);
 #ifdef PLATFORM_RGDS
 	drain(fd_home);
-	home_down = false;
+	home_down = home_missed = false;
 	{
 		/* An Anbernic key still held is spent: its release must not arrive
 		 * as a fresh Menu and close what its press opened. */
@@ -1085,6 +1221,20 @@ int levels_key(int code, bool *bright) { (void)code; (void)bright; return 0; }
 
 /* Asked of the kernel, not home_down: while plat_run has the pad, only it
  * reads it, and only for Menu. */
+#ifdef PLATFORM_RGDS
+bool rgds_home_held(void);
+/* plat_run's: Anbernic is held, so the next step is the top panel's. */
+void rgds_bright_top(void) { bright_top = true; }
+
+/* Home is on a node of its own here, and Home's is the bottom panel. */
+bool levels_alt(void)
+{
+	bool held = rgds_home_held();
+
+	if (held) bright_top = false;
+	return held;
+}
+#else
 bool levels_alt(void)
 {
 	unsigned char bits[KEY_MAX / 8 + 1] = { 0 };
@@ -1092,6 +1242,7 @@ bool levels_alt(void)
 	return fd_pad >= 0 && ioctl(fd_pad, EVIOCGKEY(sizeof bits), bits) >= 0 &&
 	       (bits[BTN_TRIGGER_HAPPY1 / 8] >> (BTN_TRIGGER_HAPPY1 % 8) & 1);
 }
+#endif
 
 /* A helper to completion - swaymsg - with its chatter kept out of the
  * log. true when it ran and said 0. */
@@ -1355,6 +1506,8 @@ static void pad_read(in_state *st)
 			set_btn(st, IN_HOME, home_down);
 			if (home_down && anb_down && !anb_sent) anb_spent = swap_req = true;
 		}
+	if (home_missed) set_btn(st, IN_HOME, home_down);
+	home_missed = false;
 #endif
 	for (int i = 0; i < 4; i++) {
 		set_btn(st, (in_button)(IN_LEFT + i), pad_dir[i] || stick_dir[i]);
@@ -1506,6 +1659,8 @@ int gesture_fd(void)
 
 void gesture_tight(bool on) { (void)on; }
 
+static fingers_raw pinch;
+
 gesture gesture_read(void)
 {
 	struct input_event ev;
@@ -1515,6 +1670,8 @@ gesture gesture_read(void)
 
 	if (fd < 0) return GESTURE_NONE;
 	while (read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		/* A DS game too: this is not the panel it takes touches from. */
+		if (fingers_read(&pinch, &ev, my + 1) == FINGERS_IN) { gs.fired = true; out = GESTURE_SWITCHER; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) {
@@ -1574,7 +1731,7 @@ static void swap_primary(void)
 	g_prim_bottom = !g_prim_bottom;
 	ws1_place();
 	if (b_shown) bottom_over();
-	else sway_cmd(g_prim_bottom ? "output DSI-2 power off" : "output DSI-1 power off");
+	else if (!rgds_beside_place()) sway_cmd(g_prim_bottom ? "output DSI-2 power off" : "output DSI-1 power off");
 	b_epoch++;
 	primary_mark();
 	if (cur_bright >= 0) apply_brightness(cur_bright);
@@ -1593,22 +1750,58 @@ static bool key_held(int fd, int code)
 }
 
 /* plat_run's Menu watch: Home held makes Anbernic a chord, not Menu. */
-bool rgds_home_held(void) { return key_held(fd_home, KEY_F1); }
+bool rgds_home_held(void)
+{
+	bool held = key_held(fd_home, KEY_F1);
+
+	/* The asking took the press or release out of the queue: pad_read's to
+	 * hand on. */
+	if (held != home_down) home_missed = true;
+	return home_down = held;
+}
+
+/* plat_run: the tick swapped the screens since the last call. The swap takes
+ * longer than a quick press, so Home may be up again by the time it asks. */
+static bool swapped;
+bool rgds_swap_take(void) { bool s = swapped; swapped = false; return s; }
 
 static void swap_tick(void)
 {
 	static bool held_was;
-	bool held = key_held(fd_pad, BTN_MODE) && rgds_home_held();
+	/* Home first: asking for a node's held keys (EVIOCGKEY) empties its queue
+	 * of key events, and the pad's are plat_run's to read. Asked every tick,
+	 * Menu never reached it: no switcher over a video, a port or native
+	 * PICO-8, bar a press that fell between the two (plorpos-b94k). */
+	bool held = rgds_home_held() && key_held(fd_pad, BTN_MODE);
 
-	if (held && !held_was) swap_primary();
+	if (held && !held_was) { swap_primary(); swapped = true; }
 	held_was = held;
 }
+#endif
+
+bool plat_pad_init(void) { return plat_input_init() && fd_pad >= 0; }
+
+void plat_pad_poll(in_state *st)
+{
+	memset(st->pressed, 0, sizeof st->pressed);
+#ifdef PLATFORM_RGDS
+	if (anb_pulse) { set_btn(st, IN_MENU, false); anb_pulse = false; }
+	swap_req = false;                /* Anbernic + Home: the launcher's to do */
+#endif
+	pad_read(st);
+	keys_read(st);
+	menu_filter(st);
+}
+
+#ifdef PLATFORM_RGDS
+float plat_density(void) { return 1.25f; }    /* 4 in, 640x480: 200 dpi */
 #endif
 
 void plat_input_poll(in_state *st)
 {
 #ifdef PLATFORM_RGDS
 	bool end;
+	int ask = touch_scroll_hold();
 
 	if (b_poll_fn) b_poll_fn();
 	if (swap_req) { swap_req = false; swap_primary(); }
@@ -1616,6 +1809,7 @@ void plat_input_poll(in_state *st)
 	 * menu, the in-game menu (plorpos-rgds.18.3.8): Muse opens there now,
 	 * and this poll goes on once it is back. */
 	if (b_want_fn && !b_session && !b_queue && plat_bottom_want()) b_want_fn();
+	touch_scroll_back(ask);
 #endif
 	memset(st->pressed, 0, sizeof st->pressed);
 	if (g_terminating) st->quit_requested = true;
@@ -1687,8 +1881,9 @@ void plat_input_poll(in_state *st)
 	keys_read(st);
 #ifdef PLATFORM_RGDS
 	/* Beside a game the level keys are Diatom's, which reads them too: here
-	 * they would step the level a second time (plorpos-rgds.28). */
-	if (b_session && b_game)
+	 * they would step the level a second time (plorpos-rgds.28). Beside a
+	 * video or a port nobody else does: plat_run waits in its tick. */
+	if (b_session && b_game && plat_run_child() <= 0)
 		for (int k = IN_VOLUP; k <= IN_BRIGHTDN; k++)   /* the four, in a row */
 			st->pressed[k] = st->down[k] = false;
 	if (b_session && b_game) {
@@ -1731,7 +1926,7 @@ void plat_input_poll(in_state *st)
 	menu_filter(st);
 #ifdef PLATFORM_RGDS
 	/* After the filter, which takes a MENU on its press away. */
-	if (end) st->pressed[b_close_key] = true;
+	if (end) st->pressed[b_close_key] = b_ended = true;
 #endif
 	plat_sink_follow(false);
 }
@@ -1937,9 +2132,32 @@ static void osd2_draw(void)
 	SDL_RenderFillRect(bren, &(SDL_Rect){ 0, pad, bw * osd2_val / BRIGHT_MAX, h });
 }
 
-/* One more draw of the secondary once the bar's time is up, to take it off. */
+/* The launcher's word on the secondary, over whatever it shows (plat_bottom_note). */
+static void (*note_fn)(SDL_Renderer *r);
+static Uint32 note_until;
+
+void plat_bottom_note(void (*fn)(SDL_Renderer *r), unsigned ms)
+{
+	note_fn = fn;
+	note_until = SDL_GetTicks() + ms;
+	b_epoch++;
+	if (b_session) ui_redraw_now();
+}
+
+static void note_draw(void)
+{
+	if (note_until && bren && (Sint32)(SDL_GetTicks() - note_until) <= 0) note_fn(bren);
+}
+
+/* One more draw of the secondary once the bar's time is up, to take it off;
+ * the note's likewise. */
 static void osd2_tick(void)
 {
+	if (note_until && (Sint32)(SDL_GetTicks() - note_until) > 0) {
+		note_until = 0;
+		b_epoch++;
+		if (b_session) ui_redraw_now();
+	}
 	if (osd2_until && (Sint32)(SDL_GetTicks() - osd2_until) > 0) {
 		osd2_until = 0;
 		b_epoch++;

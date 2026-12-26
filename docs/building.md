@@ -15,6 +15,7 @@ port: `VERSION` in the Makefile.
 ```sh
 make toolchain                  # tortos-toolchain image (mk/toolchain.Dockerfile)
 make vendor                     # fetched cores, hash-pinned, + PortMaster.zip -> vendor/
+mk/build-video-libs.sh          # libmpv and FFmpeg for the video player -> vendor/video/ (needs sysroot-h700; not for the Flip or Nano)
 ```
 
 ## Cores every aarch64 card ships
@@ -43,20 +44,21 @@ than the Brick's 2.33; that is why they are built.
 ### Yabanjin PGO
 
 `mk/build-yabanjin-core.sh` installs the PGO build: the committed profile
-`mk/pgo/yabanjin.tgz` (63 `.gcda`, sha256 `7d9daab9...`) + LTO, as upstream
-builds its own. `--plain` installs the build without it.
+`mk/pgo/yabanjin.tgz` (63 `.gcda`, sha256 `650882c1...`) + LTO, as upstream
+builds its own. `--plain` installs the build without it. A profile fits one
+version only: every bump needs a new one.
 
-Trained on the RG28XX (plorpos-0spp.15, 2026-12-15), instrumented core under
-lrbench from boot, no input, 6000 frames a game: Burning Rangers, Panzer
-Dragoon, Virtua Fighter 2, Fighters Megamix (for Fighting Vipers), Darius
-Gaiden, Bust-A-Move 3, Shining Force III, Grandia (disc 1), Sega Rally, NiGHTS.
-Held out: Dark Savior, SOTN.
+Trained for 0.7.0 on the Zero 28 (plorpos-0spp.49, 2026-12-22), instrumented
+core under lrbench from boot with the core's options as Diatom gives them,
+4000-5000 frames a run: Burning Rangers and Daytona CCE without input, then both
+again with scripted buttons, as were Virtual Open Tennis, Darius Gaiden and
+Bust-A-Move 3. Held out: Dark Savior, SOTN.
 
-CPU a frame against the plain build (lrbench from scene states, 3 alternating
-reps): Burning Rangers movie -14 %, Panzer Dragoon -13 %, Fighters Megamix
--12 %, Virtua Fighter 2 -7.5 %, Darius -6.5 %, Bust-A-Move 3 -6 %; held out,
-SOTN -5.6 %, Dark Savior -2.2 %. Last frames pixel-identical. Both hold 60 fps
-in Diatom, PGO at equal or lower CPU. Known: the Burning Rangers intro movie
+CPU a frame against the plain 0.7.0 build (lrbench from boot, 2400 frames,
+alternating): Burning Rangers -10.5 %, Virtual Open Tennis -10 %, Darius
+-7.6 %, Daytona -6.9 %; held out, SOTN -7.3 %, Dark Savior -2.6 %. Against the
+0.6.0 PGO build of 2.0.2: -9 % (Virtual Open Tennis) to +4 %, Dark Savior +11 %.
+Known from 0.6.0: the Burning Rangers intro movie
 drops audio with both builds, twice as much with PGO.
 
 To train again (a new source pin needs a new profile):
@@ -64,7 +66,9 @@ To train again (a new source pin needs a new profile):
 1. `mk/build-yabanjin-core.sh --instrument` -> `~/.cache/tortos-yabanjin/out/yabanjin_libretro.gen.so`.
 2. Push it with `lrbench`, the BIOS (`sega_101.bin`, `mpr-17933.bin`) and the
    games. STOP the launcher and the resident, `mkdir -p /tmp/yabanjin-pgo`.
-3. Run each game above headless from boot. The profile is written when lrbench
+3. Run each game above headless from boot, with `-o key=value` for every option
+   the core declares (lrbench answers none by itself, and the core then draws on
+   one thread instead of the four players get). The profile is written when lrbench
    exits: a killed run adds nothing; runs add up.
 4. `adb exec-out "tar cf - -C /tmp/yabanjin-pgo ." | gzip -9n > new.tgz`.
 5. `mk/build-yabanjin-core.sh --pgo new.tgz` -> `out/yabanjin_libretro.pgo.so`.
@@ -218,7 +222,7 @@ without anyone noticing.
 | Menus and screens | `check-menus` (what each menu contains in a given state, no renderer), `check-controls`, `check-hkbind`, `check-btnmap`, `check-shaderlist`, `check-gamelist`, `check-sort`, `check-sysorder`, `check-titles`, `check-paused` |
 | Settings and device state | `check-db`, `check-stats`, `check-clock`, `check-idle`, `check-battery`, `check-audioout`, `check-gbpal` |
 | Network and file server | `check-hare`, `check-httpd`, `check-xfer`, `check-bt`, `check-ota`, `check-otawarn` |
-| Achievements | `check-cheevos`, `check-rahash`, `check-raset` (C and Python agree; `raset` needs `RA_USER`/`RA_PASS`, skips without) |
+| Achievements | `check-cheevos`, `check-chdread`, `check-rahash`, `check-raset` (C and Python agree; `raset` needs `RA_USER`/`RA_PASS`, skips without) |
 | Box art | `check-artscrape`, `check-artrun`, `check-ss` |
 | Muse+ | `check-muselib`, `check-musequeue`, `check-museart`, `check-playlist`, `check-podfeed`, `check-jellyfin` |
 | Other | `check-payload-selftest` (the release checker), `check-logpack`, `check-backlog`, `check-emptywrap` |

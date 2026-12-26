@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <signal.h>
@@ -20,8 +21,13 @@
 
 #include "net.h"
 #include "tailscale.h"
+#include "replace.h"
 
 #define RA_URL "https://retroachievements.org/dorequest.php"
+
+#ifdef VIDSRV_CHECK
+bool vsrv_check_online(void);
+#endif
 
 static char g_ca[512];
 
@@ -58,18 +64,26 @@ static const char *curl_bin(void)
 }
 
 /* Quote for curl's config-file syntax: values are double quoted, and inside
- * them only backslash and quote need escaping. Nothing here is attacker
- * controlled today - hashes, ids and a token - but a ROM title will end up in
- * one of these eventually and this is the cheap moment to be right. */
-static void cfg_quote(FILE *f, const char *v)
+ * them backslash and quote need escaping. So do line breaks: what follows a
+ * raw one is read as curl's next option, and titles, addresses and tokens come
+ * from servers. */
+static void cfg_quote_n(FILE *f, const char *v, size_t n)
 {
 	fputc('"', f);
-	for (; *v; v++) {
+	for (; n; n--, v++) {
+		if (*v == '\n') { fputs("\\n", f); continue; }
+		if (*v == '\r') { fputs("\\r", f); continue; }
 		if (*v == '"' || *v == '\\') fputc('\\', f);
 		fputc(*v, f);
 	}
 	fputc('"', f);
 }
+
+static void cfg_quote(FILE *f, const char *v) { cfg_quote_n(f, v, strlen(v)); }
+
+/* The same for an address or a header, which end at a line break: some feeds
+ * leave one behind an address, and one in a header would begin another. */
+static void cfg_line(FILE *f, const char *v) { cfg_quote_n(f, v, strcspn(v, "\r\n")); }
 
 /* Through tailscaled while it is connected, where Tailscale runs in userspace
  * (the GKD, ts_proxy): the tailnet is only reachable that way, and every
@@ -131,7 +145,7 @@ static bool write_get_config(const char *path, const char *url,
 	if (g_ca[0]) { fprintf(f, "cacert = "); cfg_quote(f, g_ca); fputc('\n', f); }
 	fprintf(f, "user-agent = "); cfg_quote(f, NET_UA); fputc('\n', f);
 	cfg_proxy(f);
-	fprintf(f, "url = "); cfg_quote(f, url); fputc('\n', f);
+	fprintf(f, "url = "); cfg_line(f, url); fputc('\n', f);
 	fclose(f);
 	return true;
 }
@@ -179,7 +193,7 @@ static bool write_config(const char *path, const char *url, bool get,
 		fputc('\n', f);
 	}
 	if (get) fprintf(f, "get\n");
-	fprintf(f, "url = "); cfg_quote(f, url); fputc('\n', f);
+	fprintf(f, "url = "); cfg_line(f, url); fputc('\n', f);
 	fclose(f);
 	return true;
 }
@@ -287,25 +301,32 @@ int net_fetch(const char *url, const char *method, const char *const *headers, i
 }
 
 static int fetch(const char *url, const char *method, const char *const *headers, int nh,
-                 const char *body, const char *out_path, const char *hdr_path,
-                 int connect_s, int timeout_s, const volatile int *cancel);
+                 const char *body, const char *out_path, const char *hdr_path, long long from, int *rc,
+                 int connect_s, int timeout_s, const volatile int *cancel, bool (*go_on)(void *), void *arg);
 
 int net_fetch_body(const char *url, const char *method, const char *const *headers, int nh,
                    const char *body, const char *out_path, int connect_s, int timeout_s,
                    const volatile int *cancel)
 {
-	return fetch(url, method, headers, nh, body, out_path, NULL, connect_s, timeout_s, cancel);
+	return fetch(url, method, headers, nh, body, out_path, NULL, 0, NULL, connect_s, timeout_s, cancel, NULL, NULL);
 }
 
 int net_fetch_hdr(const char *url, const char *out_path, const char *hdr_path,
                   int connect_s, const volatile int *cancel)
 {
-	return fetch(url, "GET", NULL, 0, NULL, out_path, hdr_path, connect_s, 0, cancel);
+	return fetch(url, "GET", NULL, 0, NULL, out_path, hdr_path, 0, NULL, connect_s, 0, cancel, NULL, NULL);
+}
+
+int net_fetch_from(const char *url, const char *const *headers, int nh, const char *out_path,
+                   long long from, int *rc, int connect_s, int timeout_s, const volatile int *cancel,
+                   bool (*go_on)(void *), void *arg)
+{
+	return fetch(url, "GET", headers, nh, NULL, out_path, NULL, from, rc, connect_s, timeout_s, cancel, go_on, arg);
 }
 
 static int fetch(const char *url, const char *method, const char *const *headers, int nh,
-                 const char *body, const char *out_path, const char *hdr_path,
-                 int connect_s, int timeout_s, const volatile int *cancel)
+                 const char *body, const char *out_path, const char *hdr_path, long long from, int *rc,
+                 int connect_s, int timeout_s, const volatile int *cancel, bool (*go_on)(void *), void *arg)
 {
 	char cfg[128];
 	const char *bin = curl_bin();
@@ -315,6 +336,7 @@ static int fetch(const char *url, const char *method, const char *const *headers
 	char got[8];
 	ssize_t r;
 
+	if (rc) *rc = -1;
 	if (!bin) return -1;
 	tmp_config(cfg, sizeof cfg);
 	fd = open(cfg, O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -323,6 +345,7 @@ static int fetch(const char *url, const char *method, const char *const *headers
 	fprintf(f, "silent\nfail\nlocation\n");
 	fprintf(f, "write-out = "); cfg_quote(f, "%{http_code}"); fputc('\n', f);
 	fprintf(f, "output = "); cfg_quote(f, out_path); fputc('\n', f);
+	if (from > 0) fprintf(f, "continue-at = %lld\n", from);
 	if (hdr_path) { fprintf(f, "dump-header = "); cfg_quote(f, hdr_path); fputc('\n', f); }
 	if (connect_s > 0) fprintf(f, "connect-timeout = %d\n", connect_s);
 	if (timeout_s > 0) fprintf(f, "max-time = %d\n", timeout_s);
@@ -333,9 +356,9 @@ static int fetch(const char *url, const char *method, const char *const *headers
 	if (g_ca[0]) { fprintf(f, "cacert = "); cfg_quote(f, g_ca); fputc('\n', f); }
 	fprintf(f, "user-agent = "); cfg_quote(f, NET_UA); fputc('\n', f);
 	cfg_proxy(f);
-	for (i = 0; i < nh; i++) { fprintf(f, "header = "); cfg_quote(f, headers[i]); fputc('\n', f); }
+	for (i = 0; i < nh; i++) { fprintf(f, "header = "); cfg_line(f, headers[i]); fputc('\n', f); }
 	if (body) { fprintf(f, "data-binary = "); cfg_quote(f, body); fputc('\n', f); }
-	fprintf(f, "url = "); cfg_quote(f, url); fputc('\n', f);
+	fprintf(f, "url = "); cfg_line(f, url); fputc('\n', f);
 	fclose(f);
 
 	if (pipe(pfd) != 0) { unlink(cfg); return -1; }
@@ -351,6 +374,9 @@ static int fetch(const char *url, const char *method, const char *const *headers
 		int devnull = open("/dev/null", O_RDWR);
 
 		if (devnull >= 0) { dup2(devnull, 0); dup2(devnull, 2); close(devnull); }
+		/* One that may append to a file goes with the launcher: left over
+		 * from a crash it would write into the same file as the next one. */
+		if (rc) prctl(PR_SET_PDEATHSIG, SIGKILL);
 		dup2(pfd[1], 1);
 		close(pfd[0]); close(pfd[1]);
 		execv(bin, argv);
@@ -362,7 +388,12 @@ static int fetch(const char *url, const char *method, const char *const *headers
 
 		if (w == pid) break;
 		if (w < 0 && errno != EINTR) { st = -1; break; }
-		if (cancel && *cancel) { kill(pid, SIGKILL); waitpid(pid, &st, 0); st = -1; break; }
+		if (cancel && (__atomic_load_n(cancel, __ATOMIC_RELAXED) || (go_on && !go_on(arg)))) {
+			kill(pid, SIGKILL);
+			waitpid(pid, &st, 0);
+			st = -1;
+			break;
+		}
 		if (cancel) usleep(50 * 1000);
 	}
 	/* The config holds the token: gone once curl has read it, which it
@@ -372,6 +403,7 @@ static int fetch(const char *url, const char *method, const char *const *headers
 	close(pfd[0]);
 	if (r > 0) { got[r] = '\0'; code = atoi(got); }
 	else code = 0;
+	if (rc && st != -1 && WIFEXITED(st)) *rc = WEXITSTATUS(st);
 	if (st == -1) return -1;
 	return code;
 }
@@ -551,7 +583,7 @@ int net_async_poll(void)
 	 * the parent knows the request succeeded. curl -f exits non-zero on an
 	 * HTTP error but has usually already written the error body. */
 	if (g_async_dest[0]) {
-		if (ok && rename(g_async_part, g_async_dest) != 0) ok = false;
+		if (ok && replace_file(g_async_part, g_async_dest) != 0) ok = false;
 		if (!ok) unlink(g_async_part);
 		g_async_dest[0] = '\0';
 	}
@@ -586,6 +618,9 @@ int net_spawn_get(const char *url, const char *out, const char *cfg, int timeout
 
 bool net_online(void)
 {
+#ifdef VIDSRV_CHECK                           /* tools/vidsrv-check.c's server is this machine */
+	return curl_bin() && vsrv_check_online();
+#endif
 	struct ifaddrs *ifa, *p;
 	bool up = false;
 

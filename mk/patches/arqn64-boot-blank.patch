@@ -1,0 +1,28 @@
+From: plorpOS
+Subject: [PATCH] vi: a blanked window before the game has a frame buffer shows nothing
+
+In mle and hle an empty VI window still shows the picture until the game sets a window of its own, for hacks
+that never set one. Dr. Mario 64 blanks the screen (osViBlack) from its first field and has no frame buffer
+yet: the origin is 0x280, address 0 plus the line libultra's mode set adds. So the first 150 KB of RDRAM
+showed as coloured noise for about three seconds at every start; the console shows black. An origin within a
+line (at most 4 bytes a pixel) of address 0 is no picture: the exception vectors are there.
+
+Seen in v1.7, v1.9.3 (88239f4) and v1.9.4 (3a5d207), on the GL and CPU renderers. Not in lle.
+---
+diff --git a/src/n64.c b/src/n64.c
+index f1b3000..1a60b19 100644
+--- a/src/n64.c
++++ b/src/n64.c
+@@ -638,8 +638,10 @@ static bool viSetup(struct N64* n, struct ViSetup* s) {
+ 	int vStart = (v[10] >> 16) & 0x3FF, vEnd = v[10] & 0x3FF;
+ 	uint32_t xScale = v[12] & 0xFFF, yScale = v[13] & 0xFFF;
+ 	// In mle and hle an empty window still shows the picture in the TV type's usual window, for hacks
+-	// that never set one. Once the game has set a window of its own, an empty one is osViBlack.
+-	if (n->emulatorLike && !n->viWindowShown && (hEnd <= hStart || vEnd <= vStart)) {
++	// that never set one. Once the game has set a window of its own, an empty one is osViBlack. So is
++	// one before the game has a frame buffer (libultra's mode set adds up to a line to address 0): a
++	// puzzle game showed its loading RDRAM for three seconds.
++	if (n->emulatorLike && !n->viWindowShown && s->origin > s->stride * 4 && (hEnd <= hStart || vEnd <= vStart)) {
+ 		bool pal = n->fieldCycles == hwCycles(n, CPU_HZ / 50);
+ 		hStart = pal ? 0x80 : 0x6C, hEnd = pal ? 0x300 : 0x2EC;
+ 		vStart = pal ? 0x5F : 0x25, vEnd = pal ? 0x239 : 0x1FF;

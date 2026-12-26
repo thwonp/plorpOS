@@ -1,0 +1,134 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef VIDEO_PLAYER_H
+#define VIDEO_PLAYER_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "../platform.h"
+
+/* The video player's own parts (plorpos-b94k.2). session.h has what it shares
+ * with the launcher. session.c and osd.c touch neither mpv nor SDL, so
+ * tools/video-check.c can test them. */
+
+/* ---- session.c ---- */
+
+/* A track the server can convert with (session.h). */
+typedef struct { bool on; char lang[8], name[80]; } vp_track;
+#define VP_ATRACKS 16           /* VID_AUDS and VID_SUBS */
+#define VP_STRACKS 101
+
+typedef struct {
+	char url[4096];              /* secret: never logged, shown or passed on */
+	char proxy[160], title[256], subtitle[256];
+	char sink[160], ca[512], alang[64], slang[64], status[256];
+	long start_ms, dur_ms;
+	int turn;                    /* vp_turn */
+	bool abswap;                 /* Swap A and B in Menus */
+	char sub[300];               /* a subtitle file to go with it */
+	bool converted, has_next, sub_on, paused;
+	char notice[80];
+	vp_track atrack[VP_ATRACKS], strack[VP_STRACKS];
+	int natrack, nstrack;
+	char next[256];              /* second: offered at the end */
+	bool second;                 /* on the RG DS's secondary, by touch */
+} vp_session;
+
+/* Reads the file and unlinks it, whether or not it was any good. */
+bool vp_session_read(const char *path, vp_session *s);
+
+/* On an upright panel: which way the picture's top points. */
+typedef enum { VP_UPRIGHT, VP_LEFT, VP_RIGHT, VP_TURNS } vp_turn;
+/* The d-pad of a device held that way. */
+in_button vp_turned(in_button b, vp_turn t);
+/* mpv's sub-pos on an upright panel `h` high whose picture ends `below` over
+ * its foot: two lines right under the picture, where there is room. */
+int vp_sub_pos(int h, int below);
+
+typedef enum { VP_LOADING, VP_PLAYING, VP_PAUSED, VP_ENDED, VP_FAILED } vp_state;
+
+typedef struct {
+	vp_state state;
+	long at_ms, len_ms;
+	const char *why;             /* one of session.c's or player.c's sentences */
+	bool next;
+	char alang[64], slang[64];
+	bool gone;                   /* failed: the server no longer has what `url` names */
+	int turn;
+	long idle_ms;                /* paused, and no button for this long */
+	int aud, sub;                /* the atrack and strack chosen, from 1; 0 as it was */
+	bool swap;                   /* left for them */
+	int touches, edges;          /* second: fingers put down, edge swipes */
+	int edge;                    /* the last of those: VP_T_TOP, _BOTTOM or _RIGHT_EDGE */
+} vp_status;
+
+bool vp_status_write(const char *path, const vp_status *s);
+
+bool vp_remote(const char *url);
+
+/* Why a video would not play, in words with no address in them. A log line
+ * only picks one: its own text goes nowhere. */
+typedef enum { VP_E_NONE, VP_E_OPEN, VP_E_LOST, VP_E_GONE, VP_E_REFUSED, VP_E_CERT, VP_E_FORMAT, VP_E_FILE } vp_err;
+vp_err vp_err_from_log(const char *text);
+const char *vp_err_text(vp_err e);
+
+/* How far the n-th step of a held Left or Right goes, in ms (0 the press). */
+long vp_seek_step(int n);
+/* Where `from` + `by` lands in a video `len` long (0 unknown): never before
+ * the start, and never so near the end that it would finish by itself. */
+long vp_seek_clamp(long from, long by, long len);
+/* A stream that ended at `at` of `len` was cut off, not finished. */
+bool vp_cut_short(long at, long len);
+
+/* What a finger asks for on the RG DS's secondary. A swipe in from the top, the
+ * bottom or the right edge is the launcher's: told in the status, no more. */
+typedef enum { VP_T_NONE, VP_T_TAP, VP_T_LEFT, VP_T_RIGHT, VP_T_LEAVE,
+               VP_T_TOP, VP_T_BOTTOM, VP_T_RIGHT_EDGE } vp_touch;
+typedef struct { bool down, fired; vp_touch edge; float x, y; } vp_finger;
+/* A finger put down at x, y of a w x h window; moved there; lifted there. */
+void vp_finger_down(vp_finger *f, float x, float y, int w, int h);
+vp_touch vp_finger_move(vp_finger *f, float x, float y);
+vp_touch vp_finger_up(vp_finger *f, float x, float y, int w, int h);
+
+void vp_time(char *out, size_t n, long ms);     /* 4:07, 1:02:03 */
+const char *vp_lang_name(const char *code);     /* "eng" -> "English"; NULL unknown */
+bool vp_same_lang(const char *a, const char *b);   /* "en" and "eng" are */
+
+/* ---- turn.c: the picture on its side ---- */
+
+/* The framebuffer to draw a w x h picture into. */
+unsigned vp_turn_begin(int w, int h);
+/* That picture onto the window, w x h, turned. */
+void vp_turn_end(int w, int h, vp_turn t);
+
+/* ---- osd.c ---- */
+
+#define VP_MENU_MAX 9
+
+typedef struct {
+	int w, h;                    /* the window, in pixels */
+	bool bar;                    /* title, bar and times */
+	bool paused;
+	const char *busy;            /* "Loading", "Buffering"... in the middle, or NULL */
+	const char *title, *subtitle;
+	long at_ms, len_ms;
+	const char *toast;           /* or NULL */
+	int menu_n, menu_sel;        /* 0 rows: no menu */
+	struct { const char *label; char value[80]; bool adjusts; } menu[VP_MENU_MAX];
+} vp_osd;
+
+/* The units osd.c draws in: 480 to the window's shorter side. */
+void vp_osd_size(int w, int h, int *ux, int *uy);
+/* One ASS event per line, for mpv's osd-overlay. "" when nothing shows. */
+void vp_osd_draw(const vp_osd *o, char *out, size_t n);
+
+/* ---- audio.c: where the launcher says the sound is ---- */
+
+typedef struct { bool none, named; char dev[160]; } vp_sink;
+/* False when it has not said (no file). */
+bool vp_sink_read(vp_sink *out, char *raw, size_t n);
+bool vp_sink_parse(const char *line, vp_sink *out);
+void vp_sink_now(const char *raw);   /* what is open, for plat_run; NULL nothing */
+void vp_sink_forget(void);           /* at the end: the file goes */
+
+#endif

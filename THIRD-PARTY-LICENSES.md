@@ -98,12 +98,17 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 ## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
-release v1.7 (tag v1.7, commit e30f4bc96bd12dd351088b54990e3a45afa1edfd) with its Arqulators submodule
-(https://github.com/Arqulation/Arqulators, commit bba251512a00b651696b77c15f46d54abb38c24c), built by
-`mk/build-arqn64-core.sh` with four changes of ours, applied as the patches
+release v1.9.3 (tag v1.9.3, commit 88239f407d94553fd067ec7e863e2712631d5125) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit 759487aefd092e8451ccda057ad2dd98f5639a37), built by
+`mk/build-arqn64-core.sh` with nine changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (PowerVR fixes) and
-`mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`) and
-`mk/patches/arqn64-cache-write-early.patch` (exit no longer compiles the queued programs);
+`mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
+`mk/patches/arqn64-cache-write-early.patch` (exit no longer compiles the queued programs),
+`mk/patches/arqn64-fill-below-scissor.patch` (a crash on a fill below the scissor),
+`mk/patches/arqn64-drawn-rows-kept.patch` (drawing lost after a CPU write above it),
+`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU),
+`mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise) and
+`mk/patches/arqulators-gl-mali-g52-samplers.patch` (no lost picture blocks on Arm's Mali-G52 driver);
 all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
 `LICENSE-arqn64.txt`. Bundled code keeps its own licence, as its README's Credits list: mupen64plus-rsp-hle
@@ -125,7 +130,7 @@ all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source
 > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those three patches.
+The Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1). The source is at that tag plus those four patches.
 
 ## PokeDaisy for Game Boy and Game Boy Color (`pokedaisy_gbc_libretro.so`, `vendor/cores-brick/`)
 
@@ -154,7 +159,7 @@ at the commits the fork pins, built by `mk/build-pokedaisy-ds-core.sh`. The DS s
 ## Yabanjin (`yabanjin_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip and RG Nano)
 
 A Sega Saturn libretro core, loaded by Diatom and never linked into the launcher: Yabanjin, https://github.com/PitiBatou/yabanjin,
-release v0.6.0 (tag v0.6.0, commit 6fde7e932199e813399218fe0170fd1828ae8389), a fork of Yabause / Yabadabadoo. Built from that
+release v0.7.0 (tag v0.7.0, commit 29de5c8ba1a323a6d8992e70cf6a2d7b9ee06ec2), a fork of Yabause / Yabadabadoo. Built from that
 tag by `mk/build-yabanjin-core.sh` with one build change: the Makefile's `arcs` target tuned `-mcpu=cortex-a53` instead of
 `-mcpu=cortex-a55`, and optimised with a GCC profile trained on our device (`mk/pgo/yabanjin.tgz`, data about
 how the code ran, not code). **GPL-2.0-or-later.** The repository has no top-level LICENSE file; its README (at that commit, section
@@ -172,7 +177,7 @@ JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later).
 ## Flycastrophe (`flycastrophe_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
-https://github.com/Helaas/Flycastrophe, 0.4.0 (commit 61993940663b48b0367fa481515d39be49ca319d, no tag), Flycast's libretro
+https://github.com/Helaas/Flycastrophe, main of 2026-12-20 (commit 9ad3d78639d608779a94e90aae7d337e375525c1, after 0.4.0, no tag), Flycast's libretro
 core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Built from that commit by
 `mk/build-flycastrophe-core.sh` with two patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
 frontend sets only the first controller port; `mk/patches/flycastrophe-cache-userdata.patch`: the code cache goes to the
@@ -186,9 +191,10 @@ The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at 
 
 A PSP libretro core, loaded by Diatom and never linked into the launcher: PPSSPP, https://github.com/hrydgard/ppsspp,
 release v2.0.1 (tag v2.0.1, commit 267700baf996270cbc17dc8df31d6f817f6a25b2), built from that tag by
-`mk/build-ppsspp-core.sh` with three patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
+`mk/build-ppsspp-core.sh` with four patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
 port's `context_destroy`; `mk/patches/ppsspp-paths.patch`: the firmware goes to `Bios/PPSSPP/NAND` and the shader cache to
-`.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
+`.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`;
+`mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
 "GPL 2.0 (and later)". Its `LICENSE.TXT` (the GPL-2.0 text, after the PSPSDK's BSD-style notice) ships on every card
 with the PSP shelf as `LICENSE-ppsspp.txt`. Bundled code built into the core keeps its own licence, as the repository's
 `ext/` folders state: FFmpeg's decoders (LGPL-2.1-or-later), glslang, SPIRV-Cross, libchdr, Zstandard, zlib, libpng,
@@ -248,6 +254,43 @@ FFmpeg has no TLS, and Muse needs it to stream podcast episodes.
 The Miyoo Mini Flip's card carries the same FFmpeg 6.1 and Mbed TLS 3.6.2,
 built the same way for 32-bit ARM by `mk/fetch-miyoo-sysroot.sh`, with the
 same three licence texts in its `plorpOS/lib/`.
+
+### The video player (`plorpOS/plorpos-video`, every port but the Miyoo Mini Flip and the RG Nano)
+
+A program of its own, plorpOS's MIT source (`src/video/`, and the launcher's
+pad code) linked **statically** with these, each the upstream
+release (URLs, SHA-256 pins and every option are in `mk/build-video-libs.sh`):
+
+| Library | Version | License |
+|---|---|---|
+| FFmpeg (libavformat, libavcodec, libavfilter, libswresample, libswscale, libavutil) | 8.1.4 | LGPL 3 or later |
+| mpv (libmpv, built with `-Dgpl=false`; one number in `player/loadfile.c` changed, see `mk/build-video-libs.sh`, and one option added to `video/decode/vd_lavc.c`, `mk/mpv-thin.patch`) | 0.42.0 | LGPL 2.1 or later |
+| libplacebo | 7.387.0 | LGPL 2.1 or later |
+| FriBidi | 1.0.16 | LGPL 2.1 or later |
+| libass | 0.17.5 | ISC |
+| HarfBuzz | 10.4.0 | Old MIT |
+| FreeType | 2.13.3 | FreeType License (FTL) |
+| dav1d | 1.5.5 | BSD 2-Clause |
+| Mbed TLS (with its bundled p256-m and Everest) | 3.6.8 | Apache-2.0 (dual-licensed Apache-2.0 OR GPL-2.0-or-later; used under Apache-2.0) |
+| zlib | 1.3.1 | zlib |
+| fast_float (headers, in libplacebo) | 8.0.2 | MIT (of MIT, Apache-2.0 or Boost) |
+
+Vulkan-Headers 1.4.309 (Apache-2.0 or MIT) is needed to compile libplacebo;
+its Vulkan support is off. SDL2, ALSA and the C library are the device's, shared.
+
+FFmpeg is configured with `--enable-version3 --enable-mbedtls` and nothing GPL
+or nonfree, and the build fails unless it reports "LGPL version 3 or later". The
+LGPL applies to those four components; plorpOS stays MIT. Portions of this
+software are copyright The FreeType Project (www.freetype.org).
+
+**Relinking.** The LGPL gives you the right to run this program with your own
+build of those libraries. Being linked statically, it takes everything needed
+to link it again, and all of it is public: the program's source and build
+files are this repository at the release's tag, and the libraries' source is the
+pinned tarballs. Change a library (its source, or the pin) and run
+`mk/build-video-libs.sh`, then `make PLATFORM=<port>`; put the new
+`plorpos-video` in place of the one in `plorpOS/`. Nothing on the device checks
+it. The licence texts are on the card in `plorpOS/LICENSES/video/`.
 
 ### Ports on the Brick (`plorpOS/brick/portmaster/`)
 
@@ -323,17 +366,21 @@ Kernel modules for USB dongles, built by this project for the H700's BaseOS 4.9.
 `45a6ea8a2bf17b5e02fb13c5e0e4ba975e21f5da`, redistributable under the licences beside it
 (`plorpOS/firmware/licenses/`); `plorpOS/firmware/SOURCES.md` says which file is under which.
 
-### Kernel modules on the Zero 40 and Zero 28 (`plorpOS/usb-audio/`, `plorpOS/usb-bt/`, `plorpOS/uinput.ko`)
+### Kernel modules on the Zero 40 and Zero 28 (`plorpOS/usb-audio/`, `plorpOS/usb-bt/`, `plorpOS/uinput.ko`, `plorpOS/zero40/portmaster/*.ko`)
 
 **Linux kernel** drivers from the Allwinner A133 Tina SDK's linux-4.9.191 tree (the tree oakMOSS builds
-its kernel from), unmodified, built by this project as modules for oakMOSS's kernel, which lacks them.
+its kernel from), unmodified except where said, built by this project as modules for oakMOSS's kernel, which lacks them.
 **GPL-2.0**.
 
 - `snd-hwdep.ko`, `snd-rawmidi.ko`, `snd-usbmidi-lib.ko`, `snd-usb-audio.ko` - ALSA USB audio, for USB DACs.
 - `btusb.ko`, `btintel.ko`, `btbcm.ko`, `btrtl.ko` - USB Bluetooth adapters (Zero 28; `mk/build-zero28-btusb.sh`).
   The Realtek Bluetooth firmware beside them (`plorpOS/firmware/rtl_bt/`) is the H700's, from linux-firmware
   (see above).
-- `uinput.ko` - user-space input, for a Bluetooth headset's buttons (Zero 40).
+- `uinput.ko` - user-space input, for a Bluetooth headset's buttons and the ports' keyboard (Zero 40).
+- `loop.ko`, `squashfs_zlib.ko` - loop devices, and squashfs with zlib under a file system name of its own (the only
+  change; the script holds it), for PortMaster's runtimes (Zero 40; `mk/build-zero40-loop.sh`). Sources:
+  `drivers/block/loop.[ch]` and `fs/squashfs/` of `lichee/linux-4.9` in MagicX's SDK archive
+  `mplus_a133_tina_v1.0.tar.gz`; the script pins their sha256, the kernel config's and the modules'.
 
 ### Mesa on the RG Rotate (`plorpOS/rotate/mesa/`, `plorpOS/rotate/portsmesa.tar.xz` in the update zip)
 
@@ -505,6 +552,14 @@ GPL core is that tarball plus the patches named there), by
 
 - `res/ssl/cacert.pem` - Mozilla's root CA list as published by the curl
   project; **MPL-2.0**. Source and checksum in `res/ssl/README.md`.
+
+## Video's card in the fancy set (`res/cards/fancy/VIDEO.png`)
+
+- **Origin:** "Sony Sports Watchman" by Austin Calhoon (http://austincalhoon.com),
+  https://commons.wikimedia.org/wiki/File:Sony_Sports_Watchman_-_Austin_Calhoon_Photograph.jpg
+- **License:** **CC BY-SA 3.0**, https://creativecommons.org/licenses/by-sa/3.0/
+- **Changes:** background removed, rotated and scaled. The changed picture is
+  under the same license.
 
 ## Fonts
 

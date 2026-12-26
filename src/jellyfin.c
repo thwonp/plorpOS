@@ -19,6 +19,7 @@
 #include "net.h"
 #include "rajson.h"
 #include "tailscale.h"
+#include "replace.h"
 
 #ifndef TORTOS_VERSION
 #define TORTOS_VERSION "0.0"
@@ -704,7 +705,7 @@ static int fetch_track(msrv *m, const char *base, const msrv_track *t, int kbps,
 	snprintf(part, sizeof part, "%s.part", dest);
 	jf_url(base, t, kbps, url, sizeof url);
 	code = msrv_offline(m) ? 0 : net_fetch(url, "GET", NULL, 0, part, 5, 0, cancel);
-	if (code != 200 || !exists(part) || rename(part, dest) != 0) {
+	if (code != 200 || !exists(part) || replace_file(part, dest) != 0) {
 		unlink(part);
 		if (code == 200) code = -1;
 	}
@@ -1087,6 +1088,23 @@ const char *jellyfin_server_name(void) { return C.server_name; }
 const char *jellyfin_account(void) { return C.user; }
 const char *jellyfin_library(void) { return C.library; }
 const char *jellyfin_why(void) { return g_why; }
+
+/* ---- what Video uses (plorpos-b94k.5) ---- */
+
+bool jellyfin_has_server(void) { return signed_in() && C.server_id[0]; }
+const char *jellyfin_server_id(void) { return C.server_id; }
+const char *jellyfin_user_id(void) { return C.user_id; }
+const char *jellyfin_device(void) { return C.device; }
+const char *jellyfin_token(void) { return C.token; }
+void jellyfin_auth(char *hdr, size_t n) { auth_hdr(hdr, n); }
+bool jellyfin_where(char *base, size_t n) { return !msrv_offline(P) && pick_base(P, base, n); }
+void jellyfin_no_answer(void) { base_failed(P); }
+
+int jellyfin_call(const char *method, const char *path, const char *json, char **body, size_t *len, int timeout_s)
+{
+	if (body) *body = NULL;
+	return msrv_offline(P) ? 0 : server_req(method, path, json, body, len, timeout_s);
+}
 
 static void push_job(int kind, const char *a, const char *b, volatile int *state)
 {

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* See controls.h. The pages, and nothing else. */
 #include "controls.h"
+#include "abswap.h"
 
 #include <stddef.h>
 
@@ -55,8 +56,8 @@ static int shelf(menu_row *out)
 {
 	int n = 0;
 
-	out[n++] = (menu_row){ "A", "Open or play", false };
-	out[n++] = (menu_row){ "B", "Back",         false };
+	out[n++] = (menu_row){ ab_text("A"), "Open or play", false };
+	out[n++] = (menu_row){ ab_text("B"), "Back",         false };
 	out[n++] = (menu_row){ "X", "Game details", false };
 	out[n++] = (menu_row){ "Y", "Favorite",     false };
 	if (ctl_hold_does)
@@ -94,7 +95,7 @@ static int muse(menu_row *out)
 
 	/* A on Muse's SHELF opens an album, which the shelf page already says.
 	 * These are the player's own buttons, the ones a shelf does not have. */
-	out[n++] = (menu_row){ "A",          "Play or pause", false };
+	out[n++] = (menu_row){ ab_text("A"), "Play or pause", false };
 	out[n++] = (menu_row){ "L1/R1",      "Track or chapter", false };
 	/* Ten seconds a tap and further held - see seek_step in main.c. Said as
 	 * what it does, since the numbers do not fit in a value. */
@@ -169,8 +170,10 @@ static int touch(menu_row *out)
 	if (ctl_select_does)
 		out[n++] = (menu_row){ "Top edge down",  ctl_select_does, false };
 	/* A swipe up counts as a Menu hold (plorpos-bn9.13). */
-	if (ctl_hold_does)
+	if (ctl_hold_does) {
 		out[n++] = (menu_row){ "Bottom edge up", ctl_hold_does, false };
+		out[n++] = (menu_row){ "Pinch in",       ctl_hold_does, false };
+	}
 #endif
 	return n;
 }

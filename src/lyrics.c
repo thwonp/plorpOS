@@ -12,6 +12,7 @@
 #ifndef LYRICS_NO_NET
 #include "net.h"
 #include "rajson.h"
+#include "replace.h"
 #endif
 
 static int cmp_t(const void *x, const void *y)
@@ -172,7 +173,7 @@ static void *fetch_main(void *arg)
 		snprintf(tmp, sizeof tmp, "%s.part", g_dest);
 		if ((f = fopen(tmp, "w"))) {
 			if (text) fputs(text, f);
-			if (fclose(f) == 0 && rename(tmp, g_dest) == 0) g_state = 1;
+			if (fclose(f) == 0 && replace_file(tmp, g_dest) == 0) g_state = 1;
 			else { unlink(tmp); g_state = -1; }
 		} else
 			g_state = -1;

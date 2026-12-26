@@ -81,7 +81,7 @@ if [ "$MODE" = all ]; then
 	adb shell "chmod +x $CARD/plorpOS/pico8/wget"
 	# PortMaster's runner and what it runs on (plorpos-2wl.10)
 	adb shell "mkdir -p $CARD/plorpOS/h700/portmaster"
-	for f in "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so"; do
+	for f in "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so"; do
 		[ -f "$f" ] && adb push "$f" "$CARD/plorpOS/h700/portmaster/" > /dev/null
 	done
 	if [ -f "$ROOT/build/h700/lib32/libSDL2-2.0.so.0" ]; then
@@ -100,7 +100,7 @@ case $MODE in muse|all)
 	done
 	for t in COPYING.LGPLv3 COPYING.GPLv3 LICENSE.mbedtls; do adb push "$LIB/$t" "$CARD/plorpOS/lib/" > /dev/null; done
 	adb shell "rm -f $CARD/plorpOS/lib/COPYING.LGPLv2.1"   # FFmpeg is LGPL 3 now (7ni.1)
-	for f in muse musectl btplayer pico8sdl.so; do
+	for f in muse musectl btplayer pico8sdl.so plorpos-video; do
 		adb push "$ROOT/build/h700/$f" "$CARD/plorpOS/$f.new" > /dev/null
 		adb shell "chmod +x $CARD/plorpOS/$f.new && mv -f $CARD/plorpOS/$f.new $CARD/plorpOS/$f"
 	done

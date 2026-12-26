@@ -60,9 +60,17 @@ Gamelist Layout.
 RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 
 - Tap selects; a tap on the selected row opens it (starts the game).
+- Drag to scroll a menu or list; a flick coasts.
+- In a menu, swipe a row left or right to change its value, one step a swipe.
+- A quick tap with two fingers = X (game details), with three = MENU.
 - Swipe down from the top edge = SELECT (**Select Shortcut (Top Swipe)**).
 - Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)**).
-- Both work in a game too.
+- Pinch two fingers together = the same as the bottom edge. Spread them apart to
+  close the game switcher.
+- In a game: the two edge swipes and the pinch. Not the pinch in a DS game on
+  the RG Rotate and the Zero 40, where the fingers are the game's.
+- In a game, a long press opens the in-game menu on the RG DS and the RG Rotate
+  (on the Rotate, not in a DS or PokeDaisy game).
 
 ### Game switcher
 
@@ -82,6 +90,7 @@ Auto Screen Off still goes dark on time.
 - At 10% a message says so, once per charge.
 - At 5% (for a minute, not charging) the device powers off cleanly: the game
   is saved and resumes at the next start, as with Auto Off.
+- If the battery's voltage shows it is not low, a wrong percentage does neither.
 - Only while awake. A device left asleep can still run flat.
 
 # The plorpOS menu
@@ -185,6 +194,8 @@ devices. Not on the Miyoo Mini Flip.
 | **Auto Sleep** | idle time before it sleeps, as a POWER tap. Counts only on the shelf and in menus, never during play |
 | **Select Shortcut** | what SELECT opens where it opened Muse+: `Muse+` (default), `Switcher` or `off`. Inside Muse+ SELECT still closes it |
 | **Menu Hold** | what holding MENU opens: `Switcher` (default), `Muse+` or `off` |
+| **Right Swipe** | RG DS: a swipe in from the second screen's right edge opens `Videos` there (default), or `Off`. See [On the second screen](#on-the-second-screen-rg-ds) |
+| **Swap A and B in Menus** | `on`: B confirms and A goes back (Xbox layout) on every plorpOS screen, Muse+ and the in-game menu included. Games keep their buttons (see Button Mapping). Off by default |
 
 - **Menu Hold** on `Muse+` works from any screen. In a game, the game pauses
   under Muse+ and another hold goes back to it. Leave Muse+ any other way and
@@ -200,10 +211,10 @@ devices. Not on the Miyoo Mini Flip.
 |---|---|
 | **UI Theme** | `Plain Jane` (a drawn card per system) or `Fancy Pants` (a photo of the console, name under it). Art is in `plorpOS/cards/` |
 | **Gamelist Layout** | `Coverflow`, `Detailed List` or `Art List`. See [Shelves](#shelves) |
-| **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first and Muse+ last |
+| **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first, Video and Muse+ last |
 | **Fonts** | below |
 | **Battery Percentage** | the charge in a disc top right, green ring charging, red low. Off: only a red dot when low |
-| **Visible Tiles** | which shelves have a card on the systems row: Ports, Muse+, every system with games. A or Left/Right toggles; the row changes when you close the list |
+| **Visible Tiles** | which shelves have a card on the systems row: Ports, Muse+, Video, every system with games. A or Left/Right toggles; the row changes when you close the list |
 
 - A hidden shelf's games stay in Favorites, Recents and the switcher, and
   Scrape Systems still lists it. SELECT still opens a hidden Muse+.
@@ -235,6 +246,8 @@ devices. Not on the Miyoo Mini Flip.
   a network.
 - **Download Achievement Sets**: every game's set at once, for offline play.
   Skips cached games; counts games with nothing to earn.
+- Disc systems, Dreamcast and PSP included, are recognized from `.chd`. A
+  Dreamcast `.cdi` or a PSP `.cso` never finds its set.
 
 **Scraping:**
 
@@ -286,8 +299,10 @@ On Favorites the menu is only Sort By.
 | **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
-| **Palette** | Game Boy / Game Boy Color: the starting palette |
+| **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list |
+| **Color Correction** | Game Boy Color and Game Boy Advance games, on cores that have it (PokeDaisy's Game Boy core does not): `On` draws the softer colors of the console's own screen. `Off` by default |
 | **Resolution**, **Edge Coverage** | under Display Mode: Dreamcast, PSP, Nintendo 64 and, on the RG DS and GKD, PlayStation (Edge Coverage: N64 only) - [below](#render-settings) |
+| **Frame Skip** | PSP, under Resolution: `Off`, `1` or `2` frames left out after each one drawn. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed, and while you go for achievements: with it on, some take longer or are missed |
 
 Changes save at once. A game with its own value keeps it whatever the default
 does later.
@@ -306,8 +321,9 @@ X on a game:
 | **Delete Game** | asked first. Removes the file; saves stay. On Ports, PortMaster's uninstall, saves included |
 
 **Game Overrides** lists Core, Display Mode (Layout and Display on the DS),
-Resolution and Edge Coverage (below Display Mode, where the system has them -
-[below](#render-settings)), Shader, Governor, Hotkeys and Palette.
+Resolution, Edge Coverage and Frame Skip (below Display Mode, where the system
+has them - [below](#render-settings)), Shader, Governor, Hotkeys, Palette
+and Color Correction.
 
 - Each reads **Shelf Default** until the game has its own. Left/Right/A cycle;
   picking Shelf Default drops the game's own.
@@ -316,7 +332,8 @@ Resolution and Edge Coverage (below Display Mode, where the system has them -
   or turbo.
 - From Favorites or Recents it works on the game's own console.
 
-Changes made in a game (Display Mode, Layout, Shader, Palette, Hotkeys,
+Changes made in a game (Display Mode, Layout, Shader, Palette, Color
+Correction, Frame Skip, Hotkeys,
 Button Mapping, turbo, a DS game's swapped screens) are saved as the game's own
 while **Save Per-Game Overrides** is on. In-game changes never touch the shelf's
 defaults.
@@ -357,7 +374,9 @@ MENU in a game:
 | **Save**, **Load** | save state slots. Load opens on the newest one |
 | **Display Mode** | Stretch, Aspect, Integer... DS: **Layout** and **Display** |
 | **Shader** | the game's shader |
-| **Palette** | Game Boy |
+| **Palette** | Game Boy, NES |
+| **Color Correction** | Game Boy Color, Game Boy Advance |
+| **Frame Skip** | PSP: `Off`, `1`, `2`. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed |
 | **Disc** | multi-disc games |
 | **Achievements** | the game's list |
 | **Hotkeys** | below |
@@ -400,6 +419,7 @@ own; none are set for you.
 - START works only under a modifier (MENU+START, SELECT+START); alone it
   stays the game's.
 - Rewind is greyed ("off in settings") while **Rewind Speed** is Off.
+- Rewind stops where you last loaded a state; it never goes back past it.
 - Modifiers and triggers per device: the README's
   [FAQ](../README.md#faq).
 
@@ -464,6 +484,12 @@ Hotkeys**).
   Stick** picks the left; always on, hides after 2 s still; **R Stick Click**
   taps), or the d-pad (bind **Stylus Mode** and **Stylus Tap**).
 - No rewind, except on the GKD and RG Rotate. Save states work.
+- Adding or removing the DS BIOS files makes a game start from the beginning:
+  its save states need the setup they were made with. They are kept, and load
+  again when the files are put back as they were. In-game saves are not
+  affected.
+- "The file is incomplete" before a game: the `.nds` was cut short. It starts,
+  but stops working later; copy it again.
 - Which layouts, Display options and stylus your device has: its install
   guide.
 
@@ -562,9 +588,9 @@ Any USB audio device the kernel knows: dongle DAC, USB headset, desktop DAC.
 - Unplugged, sound falls back to the jack or speaker; Muse+ pauses first.
 - Which port: your install guide (Brick: the top port; Zero 28 / Zero 40: the
   OTG port with USB Debugging off).
-- **Known issue, Zero 40:** a DAC plugged in or out with a charger connected
-  can slow charging to a trickle. Re-plug the charger. Fixed on the Zero 28
-  image; the Zero 40 fix comes with a new image.
+- Zero 40, Zero 28: a DAC plugged in or out of the OTG port can slow a charger
+  in the DC port for up to 40 s: the two ports share one charging limit. It then
+  recovers by itself.
 
 ### Bluetooth
 
@@ -698,6 +724,13 @@ and the Source.
 | **Y** | play mode (music): in order, repeat all, repeat one, shuffle |
 | **X** | **More** |
 | **B** | the album's tracks, or the list the book came from |
+
+On a touch screen:
+
+- Tap the middle of the cover: pause / play.
+- Tap or drag the time bar to seek. It jumps there when you let go.
+- Tap the pause, mode or **More** label at the bottom. Holding a finger still
+  changes the mode too, and a two-finger tap opens **More**.
 
 - The play mode shows beside the track count and is kept across restarts.
   Shuffle starts from your track and reshuffles when it runs out.
@@ -890,3 +923,140 @@ it opens there.
 - Plays and places made meanwhile go to the server once it is off and there is
   Wi-Fi.
 - A place moved on on another device since is kept, not overwritten.
+
+# Video
+
+Movies and TV shows from the card, Plex and Jellyfin. The card is beside Muse+
+(not on the Miyoo Mini Flip or the RG Nano).
+
+### Files
+
+- Movies: `Videos/Movies/`, a file or a folder each, `Title (Year).mkv`.
+- Shows: `Videos/TV Shows/<Show>/Season 1/`, `Show - S01E02 - Name.mkv`.
+- Posters: an image with the movie's name, or `poster.jpg` in its folder.
+- Subtitles: a file with the video's name, `Film.srt` or `Film.en.srt`.
+- Copy them to the card in a computer: Over The Hare doesn't take videos.
+- Only `Movies/` and `TV Shows/` are listed.
+
+A file that is more than the device plays smoothly says so, and asks first.
+1080p at 60 fps plays at about 36 pictures a second on the Brick family, the
+Zeros, the H700s and the RG DS, or at up to 60 if it is a phone's or a game
+capture's. The GKD and the RG Rotate show all 60.
+
+### Buttons
+
+| Button | Does |
+|---|---|
+| **A** | plays, from where you left it; opens a show or season |
+| **X** | the item's menu: Play from Start, Mark Watched, Watchlist, Download, Delete |
+| **Y** | marks a favorite, or unmarks it; held, only the favorites, and again for all |
+| **B** | up a level, then out |
+| **L2 / R2** | tabs: Continue Watching, Watchlist, Movies, TV Shows, Downloads (servers only) |
+| **L1 / R1** | a screen up or down |
+| **MENU** | Source, Sort By, Subtitles, Audio, Autoplay Next, Sleep When Paused, Sign In; on a server, the two rows below too |
+
+**Sort By** orders Movies and TV Shows: `Name` (default), `Year` or `Recently
+Added`, both newest first. Each source keeps its own.
+
+**Favorites** are movies, shows and single episodes. Hold **Y** in Movies or TV
+Shows to see only them; favorite episodes come after the shows.
+
+**Watchlist** holds the movies and shows you mean to see: **X**, `Add to
+Watchlist`. Each stays, watched or not, until you remove it there.
+
+Favorites and the Watchlist are kept on the card, apart for each source and
+account, and show without Wi-Fi. Plex and Jellyfin are not told of them.
+
+While a video plays:
+
+| Button | Does |
+|---|---|
+| **A / START** | pause, play |
+| **Left / Right** | 10 seconds back or on; held, in bigger steps |
+| **L1 / R1** | 5 minutes back or on |
+| **Up / Down** | next / previous chapter; without chapters, 1 minute on or back |
+| **X** | next subtitles, or off |
+| **Y** | next audio track |
+| **MENU** | Audio, Subtitles, Subtitle Delay, Aspect, Rotate (Zero 40), Next Episode, Start Over, Quit |
+| **B** | hides the bar; again, back to the list. The place is kept |
+
+**Rotate** turns the picture on the Zero 40, to fill its tall screen: `Left` or
+`Right` is where the top of the picture goes. The D-pad turns with it, and the
+choice is kept.
+
+**Sleep When Paused** (off by default) lets a paused video sleep, or power off,
+after the time set for the rest of plorpOS. On the charger it stays on.
+
+### On the second screen (RG DS)
+
+A movie or episode can play on the second screen, beside the shelf or a game.
+
+- **Start**: **X** on it, `Play on Second Screen`. It goes on from where you
+  left it.
+- **Stop**: swipe down from its middle, or **X** on it again, `Stop on Second Screen`. The
+  place is kept. A video started on the main screen ends it too.
+
+| Touch on the video | Does |
+|---|---|
+| tap | pause, play |
+| swipe left / right | 10 seconds back or on |
+| swipe down from the middle | closes it |
+
+From the very top edge a swipe down opens Muse+, not this. A swipe up from the
+bottom edge opens the recent games.
+
+- **Sound**: a game is silent while the video plays, and heard while it is
+  paused. Muse+ and the video pause each other: the one you started last is heard.
+- **DS games** need both screens: starting one ends the video. The place is kept.
+- **Sleep**: after a sleep the video is paused; tap it to go on. Auto Sleep waits
+  while it plays, not while it is paused.
+- **Next episode**: with Autoplay Next on, it starts after 10 seconds. Tap or
+  swipe down to cancel.
+- **1080p**: over 720p, video and game may stutter, so it asks first. Your yes
+  holds for the episodes after it. A next episode never asks: if it is the first
+  over 720p, it does not start by itself.
+- **Plex and Jellyfin** play a version up to 720p if the server has one. If not,
+  they convert to the screen's size here, whatever Convert Videos says (`480p`
+  and `Low Data` stay as set). It asks only if the server may not convert.
+
+**Right Swipe** (System Settings): `Videos` (default) or `Off`. Swipe in from the
+second screen's right edge to open Videos there, beside the shelf or a game. What
+you pick plays there. Not in DS games, nor while a menu, Muse+ or a video is
+open on the main screen. A swipe in from a side goes back, from the first list
+it closes them; beside a game **Menu** closes them too, on the shelf any button.
+
+### Conversion
+
+Plex and Jellyfin can convert a video while it plays.
+
+| Row | Does |
+|---|---|
+| **Convert Videos** | `When Needed` (default): only what is more than the device plays smoothly. `Always`: every video, for a slow connection. `Never`: the original; one that may stutter asks first. What the player cannot open is still converted |
+| **Converted Quality** | `Match Screen` (default), `1080p`, `720p`, `480p` or `Low Data`. Only sizes the device plays. **Download Converted** uses it too |
+
+A converted video starts again at the same place, after a few seconds, when you
+change its audio or subtitles. On Plex the change is saved for that video, as in
+Plex's own apps, and they show it too. Jellyfin keeps its own choice.
+
+**Download Original** always takes the file as it is, whatever Convert Videos
+says. One that may stutter asks first; one the player cannot open can only be
+downloaded with **Download Converted** (**Converted Copy** on the Zero 40), which
+shows the quality it will have.
+
+**X on a season** downloads all of it, original or converted: what is on the card
+or on its way is skipped. It asks once at most: when some of it may stutter, or
+the card has too little room. **Cancel Download** there cancels the season.
+
+**MENU > Download Queue** is there while downloads run: what is on its way, then
+the rest in order. **X** cancels one. Those that end while it is open stay listed as
+done, failed or cancelled. Failed ones are in the Downloads tab.
+
+A download never replaces a file: with a `Film.mkv` there already it is saved as
+`Film (2).mkv`, and deleting it leaves your own files alone.
+
+If `Videos/.parts/` holds a file ending in `.check-card`, the power went while a
+download was being put in place, and the card may have one file under two names.
+Repair the card on a computer before you delete either.
+
+Plex and Jellyfin use the account Muse+ is signed in to. At the end of an
+episode the next one starts after 8 seconds; B stays in the list.

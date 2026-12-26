@@ -49,6 +49,7 @@ void texload_forget(void);
  * must decode it itself. A full queue is not a failure: it returns true and
  * the card is simply asked for again next frame, which is the whole point of
  * asking being cheap. */
+#define TEXLOAD_VIDEO (-3)   /* `sys` for Video's posters, which also come back no larger than they are drawn */
 bool texload_want(int sys, int idx, const char *first, const char *second);
 
 /* One finished decode, or false if none is ready. The caller owns `surf` and
@@ -69,5 +70,12 @@ bool texload_take(int *sys, int *idx, SDL_Surface **surf);
  * find them: art that finished while nothing moved would wait for the next
  * press. This lets the loop notice there is something to install. */
 bool texload_ready(void);
+
+/* Whether anything is asked for, being decoded or waiting to be taken. False
+ * without a worker. */
+bool texload_busy(void);
+
+/* Whether there is a worker: without one an ask draws with the renderer. */
+bool texload_on(void);
 
 #endif

@@ -18,6 +18,8 @@ import importlib.util
 import os
 import subprocess
 import sys
+import tempfile
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "build-native", "rahash-check")
@@ -30,7 +32,30 @@ def load(name, path):
     return m
 
 
+def zip_heads():
+    """The launcher reads a zipped Game Boy game's Color byte from the first
+    0x144 bytes of the zip's largest entry, unpacking no more than that."""
+    bad = 0
+    with tempfile.TemporaryDirectory() as d:
+        for name, rom in (("random", os.urandom(1 << 20)), ("zeros", bytes(1 << 20)),
+                          ("text", b"Game Boy Color " * 9000), ("exact", os.urandom(0x144)), ("short", b"x" * 0x143)):
+            for method in (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED):
+                p = os.path.join(d, "a.zip")
+                with zipfile.ZipFile(p, "w", method) as z:
+                    z.writestr("readme.txt", b"no")
+                    z.writestr("game.gb", rom)
+                    z.writestr("art.png", b"small")
+                got = subprocess.run([BIN, "-head", p], capture_output=True, text=True).stdout.split("\t")[0]
+                if got != (rom[:0x144].hex() if len(rom) >= 0x144 else "FAILED"):
+                    bad += 1
+                    print(f"    zip head: {name}, method {method}: wrong")
+    print("  zip heads: " + (f"{bad} WRONG" if bad else "ok"))
+    return bad
+
+
 def main():
+    if zip_heads():
+        return 1
     rac = load("ra_check", os.path.join(ROOT, "tools", "ra-check.py"))
     roms = sys.argv[1] if len(sys.argv) > 1 else \
         os.path.join(ROOT, "TortOS-Test-Set", "Roms")

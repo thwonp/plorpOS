@@ -165,6 +165,29 @@ $(BUILD)/muse: $(MUSE_SRC) $(wildcard src/muse/*.h)
 	      -D_GNU_SOURCE $(MUSE_DEFS) -I$(SYSROOT)/usr/include $(LDFLAGS) $(MUSE_LDFLAGS) -o $@ $(MUSE_SRC) \
 	      -lavformat -lavcodec -lavfilter -lswresample -lavutil -lpthread -ldl -lm
 
+# The video player (plorpos-b94k.2): a program of its own, with libmpv and all
+# under it linked in (mk/build-video-libs.sh) and the device's SDL2 and ALSA
+# shared. It reads the pad with the launcher's own code, the device file's:
+# every launcher source is compiled apart into an archive, the link takes the
+# few it calls for, and --gc-sections drops the rest of those.
+VIDEO := vendor/video/aarch64
+VP_SRC := $(filter-out src/video/host.c,$(wildcard src/video/*.c))
+VP_LIB := $(patsubst src/%.c,$(BUILD)/vp/%.o,$(filter-out src/main.c,$(SRC)))
+VP_OBJ := $(patsubst src/%.c,$(BUILD)/vp/%.o,$(VP_SRC))
+$(VP_OBJ): CFLAGS += -I$(VIDEO)/include
+$(BUILD)/vp/%.o: src/%.c $(CREDS) $(wildcard src/*.h src/video/*.h) mk/cross.mk
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -c $< -o $@
+$(BUILD)/plorpos-video: $(VP_OBJ) $(VP_LIB) $(VIDEO)/link.txt
+	@grep -aq vd-lavc-thin $(VIDEO)/lib/libmpv.a || { \
+		echo "$(VIDEO) is older than mk/mpv-thin.patch, and mpv ignores an option it lacks without a word;" \
+		     "run: mk/build-video-libs.sh" >&2; exit 1; }
+	@rm -f $(BUILD)/vp/launcher.a
+	@$(patsubst %gcc,%ar,$(CC)) rcs $(BUILD)/vp/launcher.a $(VP_LIB)
+	$(patsubst %gcc,%g++,$(CC)) -s -o $@ $(VP_OBJ) $(BUILD)/vp/launcher.a \
+	      $$(sed 's#@P@#$(VIDEO)#g' $(VIDEO)/link.txt) $(LDFLAGS) -lSDL2 -lm -ldl -lpthread \
+	      -static-libstdc++ -static-libgcc -Wl,--gc-sections -Wl,--as-needed
+
 # Talks to Muse by hand over ssh; the device's BusyBox nc has no -U.
 $(BUILD)/musectl: tools/musectl.c
 	mkdir -p $(BUILD)

@@ -163,6 +163,17 @@ bool plat_android_pump(void);
 void plat_resident_on_slow(bool (*fn)(bool first));
 void plat_resident_on_saving(void (*fn)(void));   /* fn draws while a save holds up the emulator's end */
 #endif
+#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_GKD) && !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ANDROID)
+/* Where the launcher's window goes for a child and is made again after it,
+ * a third of a second on the Brick (plorpos-b94k.13): the frame just drawn, not
+ * presented, is kept over the run, and put on the panel by the CPU as soon as
+ * the child is gone - no GPU, so no second EGL client. False when it is not
+ * on the glass. It stays kept until it is dropped. */
+#define PLAT_STILL 1
+void plat_still_keep(SDL_Renderer *r);
+bool plat_still_show(void);
+void plat_still_drop(void);
+#endif
 #if defined(PLATFORM_MIYOO)
 /* Draw the next frame at half size and let the present upscale it: a quarter
  * of the pixels while a shelf moves (plorpos-f1p.14.3). Lasts for one present;
@@ -174,6 +185,12 @@ bool plat_input_init(void);
 void plat_input_quit(void);
 void plat_input_poll(in_state *st);
 void plat_input_flush(void);
+/* The buttons alone, for a program that plat_run runs (the video player,
+ * plorpos-b94k.2): the same nodes and the same Menu rules, but no SDL events,
+ * touch, power, lid or sound, which are the launcher's while it runs.
+ * plat_input_flush goes with either. */
+bool plat_pad_init(void);
+void plat_pad_poll(in_state *st);
 bool in_repeat(in_state *st, in_button b);
 
 /* Tell the input layer the process is going away. The next plat_input_poll
@@ -187,10 +204,12 @@ typedef enum { RUN_CONTINUE, RUN_RESET, RUN_QUIT } run_choice;
  * before returning. */
 typedef run_choice (*run_menu_fn)(void *ctx);
 /* Called about ten times a second while the child runs, for the launcher's
- * own work during the run (Muse's queue). Says whether the child should be
- * silent - Muse is playing - which plat_run applies to its sound stream.
+ * own work during the run (Muse's queue). Says what else is heard, for which
+ * plat_run silences the child: RUN_QUIET for no more than that, RUN_MUSIC while
+ * it is Muse, which plays on with the screen dark and has the volume keys' holds.
  * Must not block: the same loop watches the power button. */
-typedef bool (*run_tick_fn)(void *ctx);
+typedef enum { RUN_HEARD, RUN_QUIET, RUN_MUSIC } run_sound;
+typedef run_sound (*run_tick_fn)(void *ctx);
 
 /* Run a child to completion, watching the power button while it runs - and
  * Menu too when on_menu is given, for a child with no menu a pad can reach
@@ -201,6 +220,10 @@ typedef bool (*run_tick_fn)(void *ctx);
  * array of "KEY=value" strings. */
 int  plat_run(char *const argv[], const char *const envkv[], const char *workdir,
               run_menu_fn on_menu, run_tick_fn on_tick, void *ctx);
+/* The next plat_run's child has a menu of its own on Menu (the video player,
+ * plorpos-b94k.2): a tap is the child's, and only a hold or an edge swipe
+ * freezes it under on_menu. Levels and power stay plat_run's. */
+void plat_run_own_menu(void);
 bool plat_run_power_pressed(void);
 /* An analogue trigger's evdev event (ABS_Z, ABS_RZ) as a button: past the
  * middle of the range fd's node reports (plorpos-wjw.6). */
@@ -237,13 +260,11 @@ bool plat_resident_ready(void);
 /* The same, for a launch: a Diatom that is up but still starting gets up to
  * 8 s to say READY rather than 400 ms (plorpos-7ny.34). */
 bool plat_resident_ready_wait(void);
-#if !defined(PLAT_PIPEWIRE)
-/* Native PICO-8's sound device, followed by pico8sdl.so: NULL nothing, "" the
- * default, else a PCM name with the headset's link id (plorpos-7ny.35, the
- * Brick's plorpos-cdd). */
+/* A child's sound device, followed by native PICO-8's pico8sdl.so and by the
+ * video player: NULL nothing, "" the default, else a PCM name with the
+ * headset's link id (plorpos-7ny.35, the Brick's plorpos-cdd). */
 void plat_child_audio(const char *dev, const char *link);
 void plat_child_audio_reset(void);
-#endif
 #if defined(PLATFORM_H700)
 /* An SDL game-controller mapping for the pad, as SDL_GAMECONTROLLERCONFIG
  * wants it, for native PICO-8 (plorpos-7ny.41). */
@@ -263,7 +284,7 @@ typedef struct {
 	const char *save;
 	int         console;
 	const char *cheevos;
-	const char *opts[4];
+	const char *opts[5];
 	int         disc;   /* an .m3u's disc to start on, 1-based; 0 = the core's choice (plorpos-gkd.47) */
 	const char *shader; /* SETDISPLAY fields for the chain, "" for None, NULL with no shader list */
 	const char *mode;   /* Diatom display mode for the first frame, e.g. "aspect"; NULL = its own */
@@ -275,6 +296,9 @@ int  plat_resident_wait(void);
  * may run; poll it (it re-sends SIGKILL) and give up on a clock
  * (plorpos-0spp.29). */
 bool plat_resident_cleared(void);
+/* The game last sent was told to end, so a resident that died after that is no
+ * reason to start it again (plorpos-d4g6). */
+bool plat_resident_told_stop(void);
 bool plat_resident_running(void);
 /* Diatom has said EXIT or PAUSED, unread (or is gone): see platform.c. */
 bool plat_resident_ending(void);
@@ -535,8 +559,18 @@ void plat_bottom_off(void);
 unsigned plat_bottom_epoch(void);
 int  plat_bottom_swipe(void);
 /* An edge swipe on the secondary since the last call (plorpos-rgds.33.4): +1 down
- * from its top edge (Muse+), -1 up from its bottom edge (recent games), 0 none. */
+ * from its top edge (Muse+), -1 up from its bottom edge (recent games), +2 in
+ * from its right edge (Videos, plorpos-b94k.40), 0 none (edge.h). */
 int  plat_bottom_edge(void);
+/* `fn` draws a word over what the secondary shows, in panel pixels, for `ms`. */
+void plat_bottom_note(void (*fn)(SDL_Renderer *r), unsigned ms);
+/* Whether the right edge is one: off, a finger there is the page's. */
+void plat_bottom_right(bool on);
+/* In this session a tap in the edges' bands is the screen's: Video's and Muse's tabs. */
+void plat_bottom_band_taps(bool on);
+/* The video's window there reports one of its own. Dropped, as any from the
+ * right, when nobody asks for it at once. */
+void plat_bottom_edge_give(int e);
 /* The press that ends a session on the secondary: IN_SELECT (Muse) unless set. */
 void plat_bottom_close_key(in_button b);
 /* Run at the top of every input poll while set: the game's tick, while a session
@@ -544,6 +578,11 @@ void plat_bottom_close_key(in_button b);
 void plat_bottom_poll_hook(void (*fn)(void));
 /* Ends the session on the secondary at this poll, as a press on the primary would. */
 void plat_bottom_end_session(void);
+/* The press at this session's end was the end, not the user's own MENU. */
+bool plat_bottom_ended(void);
+/* Our window over the video's there, which plays on under it, and the video's
+ * back. Whether or not one is on: one that starts meanwhile stays under. */
+void plat_bottom_over(bool on);
 /* A tap on the bottom panel since the last call, in its pixels (plorpos-rgds.18.1.2). */
 bool plat_bottom_tap(int *x, int *y);
 /* Primary Screen = Bottom: the launcher and single-screen games on the bottom
@@ -553,6 +592,8 @@ void plat_set_primary_bottom(bool on);
  * new Primary Screen, to keep it. */
 void plat_on_swap(void (*fn)(bool bottom));
 bool rgds_home_held(void);
+bool rgds_swap_take(void);     /* plat_run: the tick swapped the screens just now */
+void rgds_bright_top(void);    /* plat_run: the next brightness step is the top panel's */
 /* The lid shut for LID_DWELL_MS (plorpos-rgds.35): true once per close. */
 bool rgds_lid_take(void);
 /* The crash fallback's Diatom, run alone: its window onto the primary
@@ -560,6 +601,8 @@ bool rgds_lid_take(void);
 void plat_rgds_alone_tick(void);
 /* The child plat_run started last (its pid; -1 before any). */
 pid_t plat_run_child(void);
+/* That child has ended, and plat_run has yet to see it: it waits in its tick. */
+bool plat_run_gone(void);
 /* During a game, from its tick: the game's window onto the primary once mapped. */
 void plat_rgds_game_tick(void);
 void plat_rgds_child_tick(void);   /* a port's window onto the primary */
@@ -575,6 +618,50 @@ void plat_bottom_snap_want(bool on);
 bool plat_bottom_snapped(void);
 bool plat_bottom_snap_draw(SDL_Renderer *r);
 void plat_bottom_snap_drop(void);
+#endif
+/* A video on the RG DS's secondary beside the shelf or a one-screen game
+ * (plorpos-b94k.47): the player started and not waited for. Everywhere else
+ * nothing starts and nothing is on. All of it from the main thread: the player
+ * goes when the thread that forked it does (PR_SET_PDEATHSIG).
+ *
+ * start:   as plat_run's first three. The session needs second=1 (vidrun.h).
+ *          False when it did not start, or a player is there already - this
+ *          kind or plat_run's. An end not polled yet is forgotten.
+ * poll:    call it about ten times a second for as long as one is on, in a
+ *          game's tick too: it puts the window in its place and reaps the
+ *          player. BESIDE_OVER once, whatever ended it; `rc` (may be NULL) is
+ *          then its exit status, -1 killed. The status file is whole by then.
+ * stop:    ends it, frozen or not. It is KILLed when that takes 2.5 s. `wait`:
+ *          back only when it is gone, 0.15 s as a rule. The next poll says
+ *          BESIDE_OVER either way.
+ * freeze:  for a sleep or Muse's dark, whether or not one is on: stopped, sound
+ *          and all; its window stays. Thawed it is paused. Saying the same twice
+ *          is harmless. plat_run does it for its own.
+ * slept:   it is frozen, or has been since this was last asked.
+ * refocus: for each touch the player tells of (vr_status.touches): sway has
+ *          given its window the focus, and the next game would open there. Not
+ *          needed at the end. */
+typedef enum { BESIDE_NONE, BESIDE_ON, BESIDE_OVER } plat_beside;
+#if defined(PLATFORM_RGDS)
+bool plat_beside_start(char *const argv[], const char *const envkv[], const char *workdir);
+plat_beside plat_beside_poll(int *rc);
+void plat_beside_stop(bool wait);
+void plat_beside_freeze(bool on);
+bool plat_beside_slept(void);
+void plat_beside_refocus(void);
+pid_t plat_beside_pid(void);           /* -1 none */
+#else
+static inline bool plat_beside_start(char *const argv[], const char *const envkv[], const char *workdir)
+{
+	(void)argv; (void)envkv; (void)workdir;
+	return false;
+}
+static inline plat_beside plat_beside_poll(int *rc) { (void)rc; return BESIDE_NONE; }
+static inline void plat_beside_stop(bool wait) { (void)wait; }
+static inline void plat_beside_freeze(bool on) { (void)on; }
+static inline bool plat_beside_slept(void) { return false; }
+static inline void plat_beside_refocus(void) { }
+static inline pid_t plat_beside_pid(void) { return -1; }
 #endif
 /* Paused Sleep Delay for a run's music dark, in ms; 0 never (plorpos-5tm.22). */
 void plat_set_music_grace(unsigned ms);
@@ -656,6 +743,9 @@ bool plat_usb_host(void);
  * itself already makes. */
 typedef enum { PWR_NONE, PWR_SLEEP, PWR_POWEROFF } pwr_action;
 pwr_action plat_power_tap_or_hold(bool down);
+/* From plat_run's on_tick: the child sleeps, or ends and powers off, as at a POWER tap or
+ * hold. For an idle clock of the caller's. */
+void plat_run_idle(pwr_action what);
 
 /* True once, when the RES_PAUSED plat_resident_wait just returned answers a
  * mid-game tap's PAUSE: launch() sleeps and RESUMEs rather than opening the
@@ -713,8 +803,11 @@ bool plat_touch_drag_get(touch_drag_state *d);
 /* The touch now down stopped the screen's own coast: it is not a tap
  * (plorpos-3yv.110, a list's fling). */
 void plat_touch_catch(void);
-#if defined(PLATFORM_ANDROID)
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40) || defined(PLATFORM_ANDROID)
 float plat_density(void);   /* 1 is 160 dpi, as Android counts */
+#endif
+#if defined(PLATFORM_ZERO40)
+void plat_touch_wait(int ms);   /* until the panel says something, at most ms */
 #endif
 
 /* Why plat_run's on_menu was called: Menu (GESTURE_NONE) or a swipe. */
@@ -809,5 +902,10 @@ void plat_draw_osd(SDL_Renderer *r);
 Uint32 plat_osd_until(void);
 
 bool plat_battery(int *pct, bool *charging);
+/* The cell in millivolts, 0 when unknown; and whether plat_battery's answer is
+ * at or under max_pct, not charging, with the voltage under max_mv or unknown
+ * (src/battery.c). */
+int  plat_battery_mv(void);
+bool plat_battery_low(int pct, bool charging, int max_pct, int max_mv);
 
 #endif

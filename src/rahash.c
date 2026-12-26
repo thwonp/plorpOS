@@ -167,9 +167,9 @@ static bool is_zip(const char *path)
 	return n > 4 && strcasecmp(path + n - 4, ".zip") == 0;
 }
 
-/* The largest entry, whole. Deliberately the same choice Diatom's zip.c
+/* The largest entry, whole (want 0) or its first `want` bytes. Deliberately the same choice Diatom's zip.c
  * makes - see rahash.h for why that coupling matters. */
-static unsigned char *zip_largest(const char *path, size_t *out_len)
+static unsigned char *zip_largest(const char *path, size_t want, size_t *out_len)
 {
 	FILE *f = fopen(path, "rb");
 	unsigned char tail[66000 + 22], hdr[46], lh[30];
@@ -233,6 +233,14 @@ static unsigned char *zip_largest(const char *path, size_t *out_len)
 	if (fread(lh, 1, 30, f) != 30 || rd32(lh) != 0x04034b50) { fclose(f); return NULL; }
 	fseek(f, rd16(lh + 26) + rd16(lh + 28), SEEK_CUR);
 
+	/* Deflate's largest first block header is under 400 bytes, and data it cannot shrink grows by a few: twice
+	 * `want` and 1 KB on always inflates to `want`. */
+	if (want && want < best_u) {
+		best_u = (uint32_t)want;
+		if (best_c > want * 2 + 1024) best_c = (uint32_t)want * 2 + 1024;
+	} else {
+		want = 0;
+	}
 	comp = malloc(best_c ? best_c : 1);
 	un   = malloc(best_u);
 	if (!comp || !un) goto fail;
@@ -252,9 +260,9 @@ static unsigned char *zip_largest(const char *path, size_t *out_len)
 		z.next_out = un;  z.avail_out = best_u;
 		/* -15: raw deflate, no zlib wrapper, which is what a zip stores. */
 		if (p_inflateInit2_(&z, -15, "1.2.8", (int)sizeof z) != 0) goto fail;
-		rc = p_inflate(&z, 4 /* Z_FINISH */);
+		rc = p_inflate(&z, want ? 2 /* Z_SYNC_FLUSH */ : 4 /* Z_FINISH */);
 		p_inflateEnd(&z);
-		if (rc != 1 /* Z_STREAM_END */ || z.total_out != best_u) goto fail;
+		if ((!want && rc != 1 /* Z_STREAM_END */) || z.total_out != best_u) goto fail;
 	}
 	free(comp);
 	*out_len = best_u;
@@ -289,6 +297,16 @@ static size_t ra_skip(const char *tag, const unsigned char *d, size_t n)
 	if (!strcmp(tag, "MD") || !strcmp(tag, "SMS") || !strcmp(tag, "GG"))
 		return (n % 16384 == 512) ? 512 : 0;
 	return 0;
+}
+
+bool ra_zip_head(const char *path, void *out, size_t n)
+{
+	size_t len;
+	unsigned char *d = zip_largest(path, n, &len);
+
+	if (d && len >= n) memcpy(out, d, n);
+	free(d);
+	return d && len >= n;
 }
 
 void ra_md5_hex(const void *data, size_t len, char *out)
@@ -379,7 +397,7 @@ bool ra_hash_rom(const char *path, const char *tag, char *out)
 	}
 
 	if (is_zip(path)) {
-		data = zip_largest(path, &len);
+		data = zip_largest(path, 0, &len);
 		if (!data) return false;
 	} else {
 		FILE *f = fopen(path, "rb");

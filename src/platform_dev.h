@@ -32,6 +32,9 @@ bool dsend(const char *fmt, ...);
 
 /* Press or release one button: `pressed` on the edge, `down` while held. */
 void set_btn(in_state *st, in_button b, bool down);
+/* The same for a press that is no button's: a finger's A stays A whatever
+ * Swap A and B in Menus says (abswap.h). */
+void set_btn_as(in_state *st, in_button b, bool down);
 
 /* The level state and its hardware, defined by the device file. mixer_fd and
  * disp_fd read >= 0 when the levels can be changed at all. */
@@ -88,5 +91,12 @@ void child_restore(pid_t pid, bool show);
  * a pid whatever it asks, because the sound server remembers a mute by
  * program name and a new run can start out muted. */
 void child_quiet(pid_t pid, bool on);
+#if defined(PLATFORM_RGDS)
+/* The window of plat_beside_start's player: sway's rules for it, before it is
+ * there; onto the secondary, over ours (false: not mapped yet); and after it. */
+void rgds_beside_rules(void);
+bool rgds_beside_place(void);
+void rgds_beside_gone(void);
+#endif
 
 #endif

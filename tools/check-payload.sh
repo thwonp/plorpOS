@@ -213,6 +213,11 @@ for arg in "$@"; do
 	echo "  md5   launcher $(md5sum "$P/tortos.elf" 2>/dev/null | cut -d' ' -f1)   diatom $(md5sum "$P/diatom" 2>/dev/null | cut -d' ' -f1)   muse $(md5sum "$P/muse" 2>/dev/null | cut -d' ' -f1)"
 	if [ "$PORT" = nano ]; then ok "skipped: launcher check (Nano is out of scope, not laid out like a regular payload)"
 	else [ -f "$P/tortos.elf" ] && ok "launcher tortos.elf present" || bad "no launcher plorpOS/tortos.elf"; fi
+	# The video player and its libraries' licence texts, on the same ports as the three cores above (plorpos-b94k.2).
+	if [ $WANT3 = 1 ]; then
+		[ -f "$P/plorpos-video" ] && ok "video player present" || bad "no video player plorpOS/plorpos-video"
+		[ -f "$P/LICENSES/video/COPYING.LGPLv3" ] && ok "video player licence texts" || bad "no plorpOS/LICENSES/video (LGPL texts)"
+	else [ -f "$P/plorpos-video" ] && bad "video player shipped on $PORT" || ok "no video player (correct)"; fi
 	if [ "$PORT" != miyoominiflip ] && [ "$PORT" != nano ]; then
 		for f in tailscaled syncthing; do [ -f "$P/$f" ] && ok "$f present" || bad "$f missing"; done
 	fi
@@ -230,6 +235,15 @@ for arg in "$@"; do
 		[ "$g" = "$SHA_SDL_H700" ] && ok "lib/libSDL2-2.0.so.0 sha256 ${g:0:12}.. = pin" || bad "lib/libSDL2-2.0.so.0 sha256 ${g:-none} != pin $SHA_SDL_H700 (stale sysroot-h700?)"
 	fi
 
+	# ---- H700 / GKD: the tools image's libSDL2.so leads to the SDL in this payload ----------------------
+	# An image built before the folder rename links into TortOS/lib: no libSDL2.so on a card without that
+	# folder, so SoLoud starts no audio and Apotris crashes at its first sound (plorpos-7ny.44.10).
+	case $PORT in h700|gkd350based|gkdb)
+		case $PORT in h700) f=$P/h700/portmaster/pmtools.squashfs;; *) f=$P/gkdb/portmaster/pmtools.squashfs;; esac
+		g=$(unsquashfs -ll "$f" 2>/dev/null | sed -n 's#.*lib/libSDL2\.so -> ##p')
+		[ "$g" = /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0 ] && ok "pmtools.squashfs: libSDL2.so -> $g" || bad "pmtools.squashfs: libSDL2.so -> ${g:-missing}, want /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0 (a stale build/h700/pmtools.squashfs? run mk/build-pmtools-h700.sh)";;
+	esac
+
 	# ---- Zero 40 / 28: the v2.0.1 PortMaster runtimes, not a late apt rebuild --------------------------
 	if [ "$PORT" = zero40 ] || [ "$PORT" = zero28 ]; then
 		for pair in "lib32:$SHA_ZERO_LIB32" "pmtools:$SHA_ZERO_PMTOOLS"; do
@@ -237,6 +251,10 @@ for arg in "$@"; do
 			g=$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1)
 			[ "$g" = "$want" ] && ok "$PORT/portmaster/${pair%%:*}.squashfs sha256 ${g:0:12}.. = v2.0.1 pin" || bad "$PORT/portmaster/${pair%%:*}.squashfs sha256 ${g:-missing} != v2.0.1 pin $want (a rebuild from live Debian apt? copy the 2.0.1 file into build/zero40/)"
 		done
+		# its kernel has no loop driver and no zlib squashfs: without these no port starts (plorpos-0spp.54)
+		if [ "$PORT" = zero40 ]; then for f in loop.ko squashfs_zlib.ko; do
+			cmp -s "$P/zero40/portmaster/$f" "$RC_DIR/sd/oakmoss/loop/$f" && ok "zero40/portmaster/$f = sd/oakmoss/loop" || bad "zero40/portmaster/$f missing or not sd/oakmoss/loop's: PortMaster ports cannot start"
+		done; fi
 	fi
 
 	# ---- leftovers and junk -------------------------------------------------

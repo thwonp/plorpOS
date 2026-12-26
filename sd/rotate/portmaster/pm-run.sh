@@ -64,6 +64,12 @@ cmp -s "$HERE/control.txt" "$PM/control.txt" || cp "$HERE/control.txt" "$PM/cont
 cd "$(dirname "$1")" || exit 1
 [ -n "${PLORPOS_PM_GUI:-}" ] && exec bash "$@"
 
+# A port that may want a runtime, and no list of them yet: PortMaster was
+# never opened (pm-runtimes.py).
+if ! grep -qs squashfs "$PM/config/runtimes.json" && grep -q harbourmaster "$1"; then
+	(cd "$PM" && python3 "$HERE/pm-runtimes.py")
+fi
+
 # Older port scripts source device_info.txt again after control.txt, and its
 # probe names the system anew ("Debian GNU/Linux"): Stardew then took the
 # default GL path, gl4es on the display card, and found no GPU

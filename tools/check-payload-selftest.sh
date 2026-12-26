@@ -19,7 +19,8 @@ for c in arq_n64 flycastrophe ppsspp dsperate pokedaisy_ds; do
 	echo "core $c" >"$P/cores/${c}_libretro.so"; cp "$P/cores/${c}_libretro.so" "$V/cores-brick/"
 done
 printf 'sys|Nintendo 64|arq_n64\nsys|Dreamcast|flycastrophe\nsys|PSP|ppsspp\n' | awk -F'|' '{print $1"|"$2"|x|"$3}' >"$P/systems.cfg"
-for f in tortos.elf diatom tailscaled syncthing; do echo "$f" >"$P/$f"; done
+for f in tortos.elf diatom tailscaled syncthing plorpos-video; do echo "$f" >"$P/$f"; done
+mkdir -p "$P/LICENSES/video"; echo LGPL >"$P/LICENSES/video/COPYING.LGPLv3"
 for f in compat.ini font_atlas.zim ppge_atlas.zim gamecontrollerdb.txt flash0/f lang/l shaders/s; do echo "$f" >"$V/ppsspp-assets/$f"; done
 mkdir -p "$C/Bios"; cp -r "$V/ppsspp-assets" "$C/Bios/PPSSPP"
 mkdir -p "$P/lib" "$P/lib32"; echo "libSDL2 SDL_PANEL_CCW" >"$P/lib/libSDL2-2.0.so.0"; echo "libSDL2 SDL_PANEL_CCW 32" >"$P/lib32/libSDL2-2.0.so.0"
@@ -29,7 +30,14 @@ export SHA_ARQN64=$(sha arq_n64) SHA_FLYCASTROPHE=$(sha flycastrophe) SHA_PPSSPP
 export SHA_SDL_H700=$(sha256sum "$P/lib/libSDL2-2.0.so.0" | cut -d' ' -f1)
 export SHA_POKEDAISY_DS=$(sha pokedaisy_ds) SHA_DSPERATE_BRICK=$(sha dsperate) SHA_FAKE08=$(sha dsperate)
 
+pmtools() { # libSDL2.so's target: the h700 tools image
+	rm -rf "$T/pm"; mkdir -p "$T/pm/lib" "$P/h700/portmaster"; ln -s "$1" "$T/pm/lib/libSDL2.so"
+	mksquashfs "$T/pm" "$P/h700/portmaster/pmtools.squashfs" -noappend -quiet >/dev/null 2>&1
+}
+pmtools /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0
 mkdir -p "$P/zero40/portmaster"; echo "lib32 pinned" >"$P/zero40/portmaster/lib32.squashfs"; echo "pmtools pinned" >"$P/zero40/portmaster/pmtools.squashfs"
+mkdir -p "$T/rc/sd/oakmoss/loop"   # the kernel modules PortMaster needs there (plorpos-0spp.54)
+for f in loop.ko squashfs_zlib.ko; do echo "$f" >"$T/rc/sd/oakmoss/loop/$f"; echo "$f" >"$P/zero40/portmaster/$f"; done
 export SHA_ZERO_LIB32=$(sha256sum "$P/zero40/portmaster/lib32.squashfs" | cut -d' ' -f1) SHA_ZERO_PMTOOLS=$(sha256sum "$P/zero40/portmaster/pmtools.squashfs" | cut -d' ' -f1)
 export DIATOM_ELF_zero40=$P/diatom
 echo "check-payload self-test"
@@ -48,6 +56,10 @@ echo "libSDL2 SDL_PANEL_CCW but not the pinned build" >"$P/lib/libSDL2-2.0.so.0"
 expect 1 "h700 SDL with PANEL but off the pin fails" "$CHK" h700="$C"
 cp "$T/sdl.good" "$P/lib/libSDL2-2.0.so.0"
 expect 0 "good SDL restored passes" "$CHK" h700="$C"
+pmtools /mnt/SDCARD/TortOS/lib/libSDL2-2.0.so.0
+expect 1 "h700 tools image from before the folder rename fails" "$CHK" h700="$C"
+pmtools /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0
+expect 0 "rebuilt tools image passes" "$CHK" h700="$C"
 expect 0 "zero40 with the pinned PortMaster squashfs passes" "$CHK" zero40="$C"
 echo "rebuilt from apt" >"$P/zero40/portmaster/lib32.squashfs"
 expect 1 "zero40 with a rebuilt lib32.squashfs fails" "$CHK" zero40="$C"
@@ -55,7 +67,13 @@ echo "lib32 pinned" >"$P/zero40/portmaster/lib32.squashfs"
 echo "rebuilt" >"$P/zero40/portmaster/pmtools.squashfs"
 expect 1 "zero40 with a rebuilt pmtools.squashfs fails" "$CHK" zero40="$C"
 echo "pmtools pinned" >"$P/zero40/portmaster/pmtools.squashfs"
+rm "$P/zero40/portmaster/loop.ko"
+expect 1 "zero40 without loop.ko fails" "$CHK" zero40="$C"
+echo "loop.ko" >"$P/zero40/portmaster/loop.ko"
 expect 0 "zero40 restored passes" "$CHK" zero40="$C"
+mv "$P/plorpos-video" "$T/pv"
+expect 1 "dropped video player fails" "$CHK" h700="$C"
+mv "$T/pv" "$P/plorpos-video"
 sed -i '/Dreamcast/d' "$P/systems.cfg"
 expect 1 "dropped shelf fails" "$CHK" h700="$C"
 rm -rf "$T/rc/vendor"; unset SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS SHA_SDL_H700 SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08

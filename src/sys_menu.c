@@ -283,13 +283,21 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 #if defined(PLATFORM_ANDROID)
 	out[ST_SELECT]   = (menu_row){ "Select, 3-Finger Tap", sys_menu_sc_label(u->sc_select), true };
 	out[ST_HOLD]     = (menu_row){ "Menu Hold, Pinch In", sys_menu_sc_label(u->sc_hold), true };
-	out[ST_FACESWAP] = (menu_row){ "Swap A/B and X/Y", u->face_swap ? "on" : "off", true };
+	out[ST_FACESWAP] = (menu_row){ "Swap Buttons", u->face_swap ? "A/B and X/Y" : u->ab_swap ? "A/B in menus" : "off", true };
 #elif defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
 	out[ST_SELECT]   = (menu_row){ "Select Shortcut (Top Swipe)", sys_menu_sc_label(u->sc_select), true };
 	out[ST_HOLD]     = (menu_row){ "Menu Hold (Bottom Swipe)", sys_menu_sc_label(u->sc_hold), true };
 #else
 	out[ST_SELECT]   = (menu_row){ "Select Shortcut", sys_menu_sc_label(u->sc_select), true };
 	out[ST_HOLD]     = (menu_row){ "Menu Hold", sys_menu_sc_label(u->sc_hold), true };
+#endif
+#if defined(PLATFORM_RGDS)
+	/* On the secondary, beside the shelf or a game (plorpos-b94k.40). */
+	out[ST_RIGHT]    = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
+#endif
+	/* The launcher's screens only; a game's buttons are Button Mapping's. */
+#if !defined(PLATFORM_ANDROID)
+	out[ST_ABSWAP]   = (menu_row){ "Swap A and B in Menus", u->ab_swap ? "on" : "off", true };
 #endif
 #if defined(PLATFORM_ROTATE)
 	{
@@ -404,6 +412,7 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	/* N64, Dreamcast, PSP and the RG DS/GKD's PS1: the core's render size, read at the game's next launch. */
 	if (u->res) { ids[n] = SD_RES; out[n++] = (menu_row){ "Resolution", u->res, true }; }
 	if (u->edge) { ids[n] = SD_EDGE; out[n++] = (menu_row){ "Edge Coverage", u->edge, true }; }
+	if (u->skip) { ids[n] = SD_SKIP; out[n++] = (menu_row){ "Frame Skip", u->skip, true }; }
 	/* The DS's Display, only where the panel has more than one. */
 	if (u->fill) { ids[n] = SD_FILL; out[n++] = (menu_row){ "Display", u->fill, true }; }
 #if defined(PLATFORM_RGDS)
@@ -419,6 +428,7 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	if (u->governor) { ids[n] = SD_GOVERNOR; out[n++] = (menu_row){ "Governor", u->governor, true }; }
 	if (u->overrides) { ids[n] = SD_HOTKEYS; out[n++] = (menu_row){ "Hotkeys", NULL, true }; }
 	if (u->palette)   { ids[n] = SD_PALETTE; out[n++] = (menu_row){ "Palette", u->palette, true }; }
+	if (u->color)     { ids[n] = SD_COLOR;   out[n++] = (menu_row){ "Color Correction", u->color, true }; }
 	return n;
 }
 
@@ -463,11 +473,12 @@ int sys_menu_reset_build(const sys_ui *u, const int *count, menu_row *out, sr_ro
                          menu_bufs *b, const char **heading)
 {
 	static const char *const L[SR_ROWS] = {
-		"Core", "Display Mode", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments", "Resolution"
+		"Core", "Display Mode", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments", "Resolution",
+		"Color Correction", "Frame Skip"
 	};
 	/* A kind that can never be set here is left out, unless a card from
 	 * another build or an older one left rows of it behind. */
-	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL };
+	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL, u->skip != NULL };
 	int n = 0, k;
 
 	/* A shelf diatom does not play (Ports) resets its games' governors only. */

@@ -97,6 +97,17 @@ original is kept outside the repository in `cards_backup_photos/muse.png`, and
 `tools/genmusecard.py` cuts this card from it: trimmed to its alpha, longest
 side 96% of 384 and centred, in the 384 canvas because it is taller than wide.
 
+## VIDEO.png
+
+Not a console: a yellow Sony Sports Watchman, replacing a drawn clapperboard on
+2026-12-24 (plorpos-b94k.37). Photograph by Austin Calhoon, from Commons
+`File:Sony Sports Watchman - Austin Calhoon Photograph.jpg`, **CC BY-SA 3.0**.
+Unlike the rest of the set it must be credited, and this cut-out stays under the
+same license: `THIRD-PARTY-LICENSES.md` has the notice. Changes: background
+removed, turned 30 degrees clockwise to lean as Muse's iPod does, longest side
+369. The classic VIDEO.png is drawn by `tools/genvideocard.py` and labelled by
+`tools/relabel-cards.py`.
+
 ## PICO8.png
 
 Not a console either: PICO-8 is a fantasy console, so there is no hardware to

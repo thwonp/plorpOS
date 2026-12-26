@@ -17,6 +17,12 @@
 # SHOT_WINDOW=1600x1440 renders as the GKD instead of the Brick (the host
 # build's TORTOS_WINDOW); unset, the shots are the Brick's. SHOT_BATT is the
 # battery they show (TORTOS_FAKE_BATT: 80 unset, "80c" charging).
+#
+# SHOT_KEYS drives the launcher's own screens instead of the list below, with
+# made-up video servers and a stand-in player: button names, wait:MS and
+# shot:NAME (src/vidstub.c). SHOT_ENV: more settings for it, "A=1 B=2":
+#   SHOT_KEYS="a wait:900 shot:movies x wait:300 shot:menu" \
+#   SHOT_ENV="TORTOS_VID_FAKE=slow TORTOS_VID_PLAY=end" mk/shots.sh <outdir>
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:?usage: TORTOS_SHOT_CARD=/path/to/card mk/shots.sh <outdir>}
@@ -27,6 +33,19 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 docker image inspect "$IMAGE" > /dev/null 2>&1 ||
 	docker build -f "$ROOT/mk/shots.Dockerfile" -t "$IMAGE" "$ROOT/mk"
+
+if [ -n "${SHOT_KEYS:-}" ]; then
+	docker run --rm --network none --security-opt label=disable -e TORTOS_WINDOW="${SHOT_WINDOW:-}" -e TORTOS_KEYS="$SHOT_KEYS" -e SHOT_ENV="${SHOT_ENV:-}" \
+		-e TORTOS_FAKE_BATT="${SHOT_BATT:-80}" -v "$ROOT:/work" -v "$CARD:/card:O" -v "$OUT:/out" -w /work "$IMAGE" sh -c '
+set -e
+{ make -f mk/native.mk VID_STUB=1 VERSION=stub TP_OUT=build-native/tp-shots &&
+  cc -std=gnu11 -D_GNU_SOURCE -o /card/plorpOS/plorpos-video tools/vidplayer-stub.c; } > /out/.build.log 2>&1 ||
+	{ tail -20 /out/.build.log; exit 1; }
+export TORTOS_ROOT=/card/plorpOS TORTOS_CARD=/card TORTOS_ROMS=/card/Roms TORTOS_USERDATA=/card/.userdata/tg3040 \
+       TORTOS_SHARED=/card/.userdata/shared TORTOS_FONT=/card/plorpOS/menu.ttf TORTOS_SHOTS=/out $SHOT_ENV
+exec timeout -k 2 300 xvfb-run -a -s "-screen 0 1600x1440x24" build-native/tortos > /out/.keys.log 2>&1'
+	exit
+fi
 
 # The list. One line per shot: a name, then the launcher's arguments. --phase 0
 # on all of them freezes whatever pulses or scrolls, so a still is the same

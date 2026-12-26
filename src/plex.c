@@ -23,6 +23,7 @@
 #include "tailscale.h"
 #include "rajson.h"
 #include "plexparse.h"
+#include "replace.h"
 
 #define PLEX_TV        "https://plex.tv/api/v2"
 #define PRODUCT        "plorpOS"
@@ -893,7 +894,7 @@ static int fetch_track(msrv *m, const char *base, const msrv_track *t, int kbps,
 	}
 	plex_stream_url(base, t, kbps, true, url, sizeof url, "start");
 	code = msrv_offline(m) ? 0 : net_fetch(url, "GET", NULL, 0, part, 5, 0, cancel);
-	if (code != 200 || !exists(part) || rename(part, dest) != 0) {
+	if (code != 200 || !exists(part) || replace_file(part, dest) != 0) {
 		unlink(part);
 		if (code == 200) code = -1;
 	}
@@ -1296,6 +1297,60 @@ const char *plex_quality_label(int kbps)
 	snprintf(b[k], sizeof b[k], "%d kbps", kbps);
 	return b[k];
 }
+
+/* ---- what Video uses (plorpos-b94k.4) ---- */
+
+bool plex_has_server(void) { return C.token[0] && C.server_id[0]; }
+const char *plex_client(void) { return C.client; }
+
+void plex_identity(char *out, size_t n)
+{
+	LOCK();
+	snprintf(out, n, "%s/%s", C.server_id, C.account);
+	UNLOCK();
+}
+
+void plex_auth(char *hdr, size_t n)
+{
+	LOCK();
+	snprintf(hdr, n, "X-Plex-Token: %s", srv_token());
+	UNLOCK();
+}
+
+bool plex_where(char *base, size_t n, bool *local, bool *relay)
+{
+	int i;
+
+	*local = *relay = false;
+	if (msrv_offline(P) || !pick_base(P, base, n)) return false;
+	LOCK();
+	for (i = 0; i < C.nconns; i++)
+		if (!strcmp(C.conns[i].uri, base)) {
+			*relay = C.conns[i].relay;
+			*local = C.conns[i].local && !*relay;
+			break;
+		}
+	UNLOCK();
+	return true;
+}
+
+static int call(const char *method, const char *path, char **body, size_t *len, int timeout_s)
+{
+	char base[256], url[4096];
+	int code;
+
+	if (body) *body = NULL;
+	if (msrv_offline(P) || !pick_base(P, base, sizeof base)) return 0;
+	snprintf(url, sizeof url, "%s%s", base, path);
+	code = plex_req(method, url, true, body, len, timeout_s);
+	if (code == 0) base_failed(P);
+	return code;
+}
+
+int plex_call(const char *path, char **body, size_t *len, int timeout_s) { return call("GET", path, body, len, timeout_s); }
+int plex_put(const char *path, int timeout_s) { return call("PUT", path, NULL, NULL, timeout_s); }
+
+void plex_no_answer(void) { base_failed(P); }
 
 /* The rest is the shared source's. */
 int  plex_stream_kbps(void)              { return msrv_stream_kbps(P); }

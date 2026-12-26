@@ -18,6 +18,12 @@ CFLAGS := -DTORTOS_VERSION='"$(VERSION)"' -O1 -g -Wall -Wextra -Wno-unused-param
           $(shell pkg-config --cflags $(PKGS))
 LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
 
+# VID_STUB=1: Video's made-up servers and scripted keys (src/vidstub.c), for
+# mk/shots.sh. The host's alone; pass a VERSION of its own with it.
+ifdef VID_STUB
+CFLAGS += -DVID_STUB
+endif
+
 # The same generated header the device build uses, for the same reason, so the
 # host build can talk to ScreenScraper too. See mk/cross.mk.
 CREDS := $(BUILD)/ss_creds.h
@@ -45,3 +51,14 @@ creds:
 $(BUILD)/tortos: $(SRC) $(CREDS) $(wildcard src/*.h) $(TP_OBJ)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(SRC) $(TP_OBJ) $(LDLIBS)
+
+# The video player for this machine: `make -f mk/native.mk video`, after
+# mk/build-video-libs.sh x86_64. Its pad and screen: src/video/host.c.
+VIDEO := vendor/video/$(shell uname -m)
+.PHONY: video
+video: $(BUILD)/plorpos-video
+$(BUILD)/plorpos-video: src/abswap.c $(wildcard src/video/*.c src/video/*.h) src/platform.h $(VIDEO)/link.txt
+	mkdir -p $(BUILD)/video
+	for f in src/video/*.c; do $(CC) $(CFLAGS) -DVIDEO_HOST -I$(VIDEO)/include -c $$f -o $(BUILD)/video/$$(basename $$f .c).o || exit 1; done
+	$(CC) $(CFLAGS) -c src/abswap.c -o $(BUILD)/video/abswap.o
+	$(CXX) -o $@ $(BUILD)/video/*.o $$(sed 's#@P@#$(VIDEO)#g' $(VIDEO)/link.txt) $(LDLIBS)

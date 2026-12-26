@@ -14,6 +14,7 @@
 
 #ifndef AUTOEQ_NO_NET
 #include "net.h"
+#include "replace.h"
 #endif
 
 #define RESULTS   "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/refs/heads/master/results"
@@ -134,7 +135,7 @@ static void *job_main(void *arg)
 	snprintf(part, sizeof part, "%s.part", g_dest);
 	pthread_mutex_unlock(&g_mu);
 	code = net_fetch(g_url, "GET", NULL, 0, part, 10, g_index ? 120 : 30, NULL);
-	ok = code == 200 && rename(part, g_dest) == 0;
+	ok = code == 200 && replace_file(part, g_dest) == 0;
 	if (!ok) unlink(part);
 	/* An index that could not be fetched again: the old one still serves. */
 	if (!ok && g_index && access(g_dest, R_OK) == 0) ok = true;

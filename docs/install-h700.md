@@ -11,9 +11,10 @@ first.
 
 Write the latest stable [BaseOS](https://github.com/pvaibhav/BaseOS/releases)
 for your model to a card, as BaseOS's instructions say. Latest stable BaseOS
-should work; this release was only tested against
-[1.4.0](https://github.com/pvaibhav/BaseOS/releases/tag/v1.4.0) (the RG28XX
-against 1.5.4).
+should work. This release was tested against
+[1.7.2](https://github.com/pvaibhav/BaseOS/releases/tag/v1.7.2) on the RG35XX
+SP and [1.4.0](https://github.com/pvaibhav/BaseOS/releases/tag/v1.4.0) on the
+others (the RG28XX against 1.5.4).
 
 Put it in the slot marked **TF1** and turn the device on once. It grows its
 storage, then says there is no frontend. Turn it off.
@@ -84,8 +85,8 @@ downloads (Splore's carts, for one) fail.
 
 ### USB DACs
 
-Work on every model. BaseOS on the RG35XX H and RG35XX SP has no USB audio
-driver, so plorpOS loads its own at start.
+Work on every model. Older BaseOS on the RG35XX H and RG35XX SP has no USB
+audio driver, so plorpOS loads its own at start.
 
 ### USB Wi-Fi and Bluetooth dongles
 
@@ -144,8 +145,10 @@ speed).
 
 The **Ports** shelf (last) opens with **PortMaster**. Run it on Wi-Fi; ports
 install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/` folder, so you can
-also copy them on. Support is unofficial: report problems to plorpOS, not the
-PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
+also copy them on. A copied port that needs a runtime downloads it at its first
+start: do that on Wi-Fi (the screen stays black meanwhile). Support is
+unofficial: report problems to plorpOS, not the PortMaster team. How ports run:
+[how-it-works](how-it-works.md#ports).
 
 - Some ports need the game's own files (Downwell wants your GOG installer or
   Steam `data.win`). Put them where the port's page says.
@@ -185,6 +188,7 @@ nothing.
 | `Bios/` | BIOS files, loose ([which ones](../README.md#supported-systems)) |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 ### Copy them to the card
 
@@ -217,8 +221,10 @@ Details: [guide](guide.md#check-for-update).
 
 ### BaseOS
 
-BaseOS updates (`.bosupd` files) go on the root of the plorpOS card. BaseOS
-installs them on the next start. plorpOS leaves them alone.
+BaseOS updates (`.bosupd` files, the one for your model) go on the root of the
+plorpOS card. BaseOS installs them on the next start, restarts by itself and
+deletes the file. This takes a few minutes: leave it on. plorpOS, games and
+saves are not touched.
 
 # Removing plorpOS
 
@@ -245,7 +251,7 @@ lacks (your PICO-8 files, say) and deletes the rest.
 ```
 System/       the frontend hook BaseOS looks for (launch_frontend.sh)
 plorpOS/      the launcher, its cores and settings
-Roms/  Saves/  Bios/  Music/  Audiobooks/
+Roms/  Saves/  Bios/  Music/  Audiobooks/  Videos/
 INSTALL.md    this guide
 ```
 

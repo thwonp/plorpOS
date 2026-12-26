@@ -86,14 +86,18 @@ page.
 | Touch | Does |
 |---|---|
 | tap | selects what is under it; A on the selected item |
-| swipe | d-pad (longer moves further, a flick coasts) |
+| drag a menu or list | scrolls it, a flick coasts |
+| swipe sideways on a menu row | changes its value, one step |
+| swipe elsewhere | d-pad (longer moves further, a flick coasts) |
 | swipe in from the left or right edge | B |
 | swipe down from the top edge | Muse+ (or what **Select Shortcut (Top Swipe)** says), in a game too |
 | swipe up from the bottom edge | game switcher (or what **Menu Hold (Bottom Swipe)** says), in a game too |
+| pinch two fingers together | the same; not in a DS game |
+| spread two fingers apart | closes Recent games |
 | long press | Y on what is under it (favorite a game) |
 | two-finger tap | X on what is under it (game info) |
 | three-finger tap | Menu |
-| long press in a game | the in-game menu |
+| long press in a game | the in-game menu; not in a DS or PokeDaisy game |
 
 ### Buttons
 
@@ -125,8 +129,11 @@ password `plorpos`.
 ### Ports
 
 The **Ports** shelf opens with **PortMaster**. Run it on Wi-Fi; ports install
-to `Roms/Ports/`. Support is unofficial: report problems to plorpOS, not the
-PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
+to `Roms/Ports/`. A port is `Name.sh` plus a `Name/` folder, so you can also
+copy them on. A copied port that needs a runtime downloads it at its first
+start: do that on Wi-Fi (the screen stays black meanwhile). Support is
+unofficial: report problems to plorpOS, not the PortMaster team. How ports run:
+[how-it-works](how-it-works.md#ports).
 
 ### Limitations
 
@@ -147,6 +154,7 @@ PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 | `Saves/` | saves, one folder per system |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 ### Copy them to the card
 

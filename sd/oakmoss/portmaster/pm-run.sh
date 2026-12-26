@@ -40,6 +40,19 @@ unmount_ours() {
 }
 unmount_ours
 [ -e /dev/fd ] || ln -s /proc/self/fd /dev/fd
+# The Zero 40 image's kernel has no loop driver, its squashfs lacks the zlib
+# that every PortMaster runtime uses, and it has no uinput for gptokeyb's
+# keyboard: modules built for that one kernel, so only on it
+# (mk/build-zero40-loop.sh; uinput.ko is the one radio.sh loads for
+# Bluetooth). Once in, everything here and in the ports' scripts mounts as on
+# a kernel that has them, the Zero 28's. Any other kernel without loop: 90,
+# which the launcher puts in words (PORT_NO_LOOP, src/main.c).
+if [ "$(uname -rv)" = "4.9.191 #6 SMP PREEMPT Mon Feb 2 12:36:20 UTC 2026" ]; then
+    [ -e /dev/loop-control ] || insmod "$HERE/loop.ko"
+    grep -q squashfs_zlib /proc/filesystems || insmod "$HERE/squashfs_zlib.ko"
+    [ -e /dev/uinput ] || insmod "$HERE/../../uinput.ko"
+fi
+[ -e /dev/loop-control ] || { echo "no loop devices: $(uname -rv)" >&2; exit 90; }
 mount -t squashfs -o loop,ro "$HERE/pmtools.squashfs" "$TOOLS" || exit 1
 # The card is FAT, like the Brick's: port scripts look in a lowercase /ports.
 # The alias is on tmpfs; the files stay in the user's Roms/Ports folder.
@@ -136,6 +149,11 @@ if [ "$(basename "$1")" = PortMaster.sh ]; then
     cd "$(dirname "$1")" || exit 1
     bash "$@" plorpos
 else
+    # A port that may want a runtime, and no list of them yet: PortMaster was
+    # never opened (pm-runtimes.py).
+    if ! grep -qs squashfs "$PM/config/runtimes.json" && grep -q harbourmaster "$1"; then
+        (cd "$PM" && python3 "$HERE/pm-runtimes.py")
+    fi
     cd "$(dirname "$1")" || exit 1
     # Older scripts source device_info.txt again after control.txt: keep the
     # name and the display control.txt gave (plorpos-3yv.86.18).

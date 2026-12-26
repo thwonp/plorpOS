@@ -40,8 +40,8 @@ plorpOS uses the main screen and puts something useful on the other.
 
 - **Anbernic + Home** swaps them, on the shelf or in a game. Remembered.
 - Second screen on the shelf: **Details** for the game under the cursor
-  (cover, scrape info, play time, achievements). Swipe sideways for its three
-  pages.
+  (cover, scrape info, play time, achievements). Swipe sideways, not from the
+  very edge, for its three pages.
 - Second screen in a game: **Quick Settings**, the in-game menu's rows by
   touch (no Hotkeys). The game keeps running: Display, Shader and the rest apply
   live; **Reset** and **Save and Quit** need a second tap.
@@ -60,6 +60,8 @@ Edge swipes on the second screen, anywhere:
   track to play it.
 - **Up from the bottom**: **Recent games**. Pick one to play it, even from
   inside another game.
+- **In from the right**: **Videos**. Pick one to play it on the second screen,
+  beside the shelf or a game. **Right Swipe** in System Settings turns it off.
 
 ### Buttons and brightness
 
@@ -88,10 +90,14 @@ Both screens are touchscreens. The one plorpOS is on does what the buttons do:
 | Touch | Does |
 |---|---|
 | tap | selects; A on the selected item |
-| swipe | d-pad (longer goes further, a flick coasts) |
+| drag a menu or list | scrolls it, a flick coasts |
+| swipe sideways on a menu row | changes its value, one step |
+| swipe elsewhere | d-pad (longer goes further, a flick coasts) |
 | swipe in from the left or right edge | B |
 | swipe down from the top edge | Muse+ (or what Select Shortcut says) |
 | swipe up from the bottom edge | Recent games (or what Menu Hold says) |
+| pinch two fingers together | the same |
+| spread two fingers apart | closes Recent games |
 | long press | Y (favorite) |
 | two-finger tap | X (game info) |
 | three-finger tap | Menu |
@@ -153,6 +159,7 @@ report problems to plorpOS, not the PortMaster team. How ports run:
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 Leave `plorpOS/` as it is.
 

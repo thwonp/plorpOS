@@ -50,7 +50,7 @@ stage() {
 	# card so far shipped (plorpos-5eq.25: the swivel wakes from deep sleep).
 	mkdir -p "$S/rotate/boot"
 	cp "$ROOT/sd/rotate/boot/ums512-rg-rotate.dtb" "$S/rotate/boot/"
-	cp "$ROOT/sd/rotate/portmaster/"* "$S/rotate/portmaster/"
+	cp "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/rotate/portmaster/"* "$S/rotate/portmaster/"
 	# Mesa 26.1.6, which session.sh installs once
 	# (plorpos-0spp.11.4.1; the debs are fetched by mk/fetch-vendor.sh).
 	[ -f "$ROOT/vendor/rotate-mesa26/SHA256SUMS" ] ||
@@ -72,6 +72,7 @@ stage() {
 		{ echo "no vendor/portmaster/PortMaster.zip; run mk/fetch-vendor.sh" >&2; exit 1; }
 	cp "$ROOT/vendor/portmaster/PortMaster.zip" "$S/rotate/portmaster/"
 	for f in muse musectl btplayer; do cp "$B/$f" "$S/"; done
+	plorpos_video "$S" "$B"
 	# The Rotate's own shelves (config/systems-rotate.cfg) after everyone's.
 	cat "$ROOT/config/systems.cfg" "$ROOT/config/systems-rotate.cfg" > "$S/systems.cfg"
 	# Its own cores first (vendor/cores-rotate). PokeDaisy DS is no shelf's core

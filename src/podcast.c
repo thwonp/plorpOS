@@ -18,6 +18,7 @@
 #include "net.h"
 #include "podfeed.h"
 #include "rajson.h"
+#include "replace.h"
 
 /* A download failed (not cancelled): once, for a toast (plorpos-5eq.13). */
 static volatile int g_dl_fail_note;
@@ -115,7 +116,7 @@ static int split(char *s, char **f, int max)
 }
 
 /* Written whole or not at all: <path>.new, then renamed over. */
-static bool write_file(const char *path, const char *data, size_t len)
+static bool write_file_by(int (*put)(const char *, const char *), const char *path, const char *data, size_t len)
 {
 	char tmp[1100];
 	FILE *f;
@@ -125,10 +126,11 @@ static bool write_file(const char *path, const char *data, size_t len)
 	if (!(f = fopen(tmp, "wb"))) return false;
 	ok = fwrite(data, 1, len, f) == len;
 	ok = fclose(f) == 0 && ok;
-	if (ok && rename(tmp, path) == 0) return true;
+	if (ok && put(tmp, path) == 0) return true;
 	unlink(tmp);
 	return false;
 }
+static bool write_file(const char *path, const char *data, size_t len) { return write_file_by(rename, path, data, len); }
 
 /* ---- the shows (subs.tsv) ---------------------------------------------------------- */
 
@@ -412,7 +414,7 @@ static int sync_one(int k)
 
 		free(was);
 		if (!same) {
-			if (!write_file(p, buf, out)) added = -1;
+			if (!write_file_by(replace_file, p, buf, out)) added = -1;
 			else g_sync_new = 1;
 		}
 	}
@@ -1007,7 +1009,7 @@ static void do_cover(job *j)
 	if (g_shrink) g_shrink(part);        /* in place; PNG when it shrank */
 	if ((f = fopen(part, "rb"))) { if (fread(m, 1, 4, f) != 4) m[0] = 0; fclose(f); }
 	snprintf(dest, sizeof dest, "%s.%s", j->b, m[0] == 0x89 && m[1] == 'P' ? "png" : "jpg");
-	if (rename(part, dest) != 0) { unlink(part); asked_set(j->b, -1); return; }
+	if (replace_file(part, dest) != 0) { unlink(part); asked_set(j->b, -1); return; }
 	LOCK();
 	if (g_nlanded < LANDED) snprintf(g_landed[g_nlanded++], sizeof g_landed[0], "%s", j->b);
 	UNLOCK();
@@ -1152,7 +1154,7 @@ static bool dl_one(const char *key)
 		snprintf(rel, sizeof rel, "Podcasts/%s/%s %s %s%s", sshow, date, stitle, eid, ext);
 		snprintf(dest, sizeof dest, "%s/%s", g_card, rel);
 	}
-	if (rename(g_dl_part, dest) != 0) { unlink(g_dl_part); return false; }
+	if (replace_file(g_dl_part, dest) != 0) { unlink(g_dl_part); return false; }
 	sync();
 	LOCK();
 	if ((al = album_of_key_locked(key)) >= 0) {

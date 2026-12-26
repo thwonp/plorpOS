@@ -29,7 +29,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
-        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-vscroll hooks storeprobe deploy restart logs
+        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-chdread check-coredl check-vscroll hooks storeprobe deploy restart logs
 
 ifeq ($(PLATFORM),gkd)
 all: build/gkd/tortos.elf build/gkd/muse build/gkd/musectl build/gkd/portfullscreen.so
@@ -53,17 +53,26 @@ else
 all: build/tortos.elf
 endif
 
+# The video player beside them (plorpos-b94k.2), on all but the Flip and the
+# Nano: too little machine for it.
+ifeq ($(filter miyoo nano,$(PLATFORM)),)
+VIDEO_OUT := $(if $(filter brick,$(PLATFORM)),build,build/$(PLATFORM))
+VIDEO_SYSROOT := sysroot$(if $(filter brick zero40 zero28,$(PLATFORM)),,-$(PLATFORM))
+all: $(VIDEO_OUT)/plorpos-video
+endif
+
 # Everything offline, in one command. There was no umbrella target: every check
 # had to be remembered by name, which is a suite in the same sense that a list
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
-CHECKS = check-jellyfin check-plex check-cheevos check-hare check-httpd check-idle check-rahash \
+CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
-         check-libscan check-autoeq check-lyrics check-procwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-statemig check-cardslice check-coredl check-vscroll
+         check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-cardslice check-chdread \
+         check-video check-coredl check-vscroll
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -75,7 +84,7 @@ check:
 
 # One version number for every port (the Miyoo Mini Flip too, since 1.9):
 # the zip name and the About page both read it from here.
-VERSION ?= 2.0.2
+VERSION ?= 2.0.3
 
 # It reaches the code on the compile line, where make cannot see it change, so
 # v1.0.1 first built as a 1.0 elf. A different VERSION from the last build's
@@ -426,6 +435,16 @@ build/rotate/muse build/rotate/musectl build/rotate/btplayer build/rotate/pico8s
 		make -f mk/cross.mk PLATFORM=rotate BUILD=build/rotate SYSROOT=/work/sysroot-rotate \
 		build/rotate/muse build/rotate/musectl build/rotate/btplayer build/rotate/pico8sdl.so
 
+# The video player, one rule for every port that has it.
+ifdef VIDEO_OUT
+$(VIDEO_OUT)/plorpos-video: $(wildcard src/*.c src/*.h src/video/*.c src/video/*.h) mk/cross.mk $(VIDEO_OUT)/ss_creds.h
+	@[ -f vendor/video/aarch64/link.txt ] || { \
+		echo "no libmpv for the video player; run: mk/build-video-libs.sh" >&2; exit 1; }
+	docker run --rm -e SS_DEVID -e SS_DEVPASS -v $(CURDIR):/work -w /work $(IMAGE) \
+		make -j4 -f mk/cross.mk PLATFORM=$(PLATFORM) BUILD=$(VIDEO_OUT) SYSROOT=/work/$(VIDEO_SYSROOT) \
+		VERSION=$(VERSION) $@
+endif
+
 # The RG Nano (plorpos-ggv): FunKey's SDK and FFmpeg from mk/fetch-nano-sdk.sh,
 # no device needed. Its own makefile, mk/nano.mk - nothing of cross.mk applies.
 NANO_VERSION ?= 1.0
@@ -525,6 +544,31 @@ build-native/plex-check: tools/plex-check.c src/plexparse.c src/rajson.c FORCE
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/plex-check.c src/plexparse.c src/rajson.c
 
+check-vid: build-native/vid-check build-native/vidsrv-check
+	@./build-native/vid-check
+	@./build-native/vidsrv-check 2>/dev/null
+
+# The server video sources' replies, play decision, playlists, names and
+# download journal (plorpos-b94k.4-.6).
+build-native/vid-check: tools/vid-check.c src/vidparse.c src/vidname.c src/rajson.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/vid-check.c src/vidparse.c src/vidname.c src/rajson.c
+
+# The same sources against a real server, by hand: see tools/vid-live.c.
+VID_LIVE_SRC := src/vidsrv.c src/vid_plex.c src/vid_jellyfin.c src/vidparse.c src/vidname.c src/plex.c src/plexparse.c \
+	src/jellyfin.c src/jfparse.c src/msrv.c src/net.c src/urlenc.c src/rajson.c src/coverq.c src/atomic.c \
+	src/tailscale.c src/muselib.c src/playlist.c src/vidmark.c src/db.c
+build-native/vidsrv-check: tools/vidsrv-check.c $(VID_LIVE_SRC) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_GNU_SOURCE -DTORTOS_VERSION='"check"' \
+	      -DVIDSRV_CHECK -DFLUSH=262144 -O1 -g $(VIDSRV_CHECK_FLAGS) -o $@ tools/vidsrv-check.c $(VID_LIVE_SRC) -lpthread -lm -ldl
+
+build-native/vid-live: tools/vid-live.c $(VID_LIVE_SRC) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_GNU_SOURCE -DTORTOS_VERSION='"check"' \
+	      -O1 -g $(VID_LIVE_CFLAGS) -o $@ tools/vid-live.c $(VID_LIVE_SRC) -lpthread -lm -ldl
+
 check-hare: build-native/hare-check
 	@./build-native/hare-check
 
@@ -560,11 +604,11 @@ check-xfer: build-native/xfer-check
 check-menus: build-native/menu-check
 	@./build-native/menu-check
 
-# Lists under a finger (Android): the follow, the fling and the ends, against
+# Lists under a finger (the touch ports): the follow, the fling and the ends, against
 # OverScroller's own formula.
 check-vscroll: build-native/vscroll-check
 	@./build-native/vscroll-check
-build-native/vscroll-check: tools/vscroll-check.c src/vscroll.c src/vscroll.h FORCE
+build-native/vscroll-check: tools/vscroll-check.c src/vscroll.c src/vscroll.h src/fingers.h src/edge.h FORCE
 	@mkdir -p build-native
 	@cc -std=c11 -O1 -Wall -Wextra -o $@ tools/vscroll-check.c src/vscroll.c -lm
 
@@ -572,9 +616,9 @@ build-native/vscroll-check: tools/vscroll-check.c src/vscroll.c src/vscroll.h FO
 # three lines at most, each inside the list - SDL_ttf and the shipped fonts.
 check-emptywrap: build-native/emptywrap-check
 	@./build-native/emptywrap-check
-build-native/emptywrap-check: tools/emptywrap-check.c src/textwrap.c src/textwrap.h src/muse_empty.h FORCE
+build-native/emptywrap-check: tools/emptywrap-check.c src/vidmenu.c src/vidmenu.h src/textwrap.c src/textwrap.h src/muse_empty.h FORCE
 	@mkdir -p build-native
-	@cc -std=c11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c \
+	@cc -std=gnu11 -O1 -Wall -Wextra -o $@ tools/emptywrap-check.c src/textwrap.c src/vidmenu.c src/abswap.c \
 		$$(pkg-config --cflags --libs SDL2_ttf) -lm
 
 # Muse's parametric EQ (plorpos-3rzo): a squig.link/AutoEQ profile parses to
@@ -650,7 +694,17 @@ build-native/controls-check: tools/controls-check.c src/controls.c \
                             src/controls.h src/menu.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/controls-check.c src/controls.c
+	      -o $@ tools/controls-check.c src/controls.c src/abswap.c
+
+# Swap A and B in Menus (plorpos-ip8t): what a press counts as, and every
+# text that names A or B naming the button that does it.
+check-abswap: build-native/abswap-check
+	@./build-native/abswap-check $(filter-out src/btnmap.c src/gbpal.c src/hkbind.c src/abswap.c,$(wildcard src/*.c))
+
+build-native/abswap-check: tools/abswap-check.c src/abswap.c src/abswap.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/abswap-check.c src/abswap.c
 
 build-native/menu-check: tools/menu-check.c src/wifi_menu.c src/wifi.c \
                         src/sys_menu.c src/menu.c src/game_menu.c \
@@ -675,6 +729,13 @@ check-procwait: build-native/procwait-check
 build-native/procwait-check: tools/procwait-check.c src/procwait.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/procwait-check.c
+
+check-chldwait: build-native/chldwait-check
+	@./build-native/chldwait-check
+
+build-native/chldwait-check: tools/chldwait-check.c src/chldwait.h src/procwait.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/chldwait-check.c -lpthread
 
 check-idle: build-native/idle-check
 	@./build-native/idle-check
@@ -724,6 +785,15 @@ build-native/rahash-check: tools/rahash-check.c src/rahash.c src/rahash.h src/ch
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(TP_CFLAGS) \
 	      -o $@ tools/rahash-check.c src/rahash.c src/chdread.c $(TP_OBJ) -ldl
+
+# Every kind of CHD, on discs it makes itself: no games needed.
+check-chdread: build-native/chdread-check
+	@./build-native/chdread-check
+
+build-native/chdread-check: tools/chdread-check.c src/rahash.c src/rahash.h src/chdread.c $(TP_OBJ) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $(TP_CFLAGS) \
+	      -o $@ tools/chdread-check.c src/rahash.c src/chdread.c $(TP_OBJ) -ldl
 
 # The two set converters - one C on the device, one Python in the bulk tool -
 # over real RetroAchievements responses. Needs credentials and a network;
@@ -832,6 +902,22 @@ build-native/db-check: tools/db-check.c src/db.c src/db.h src/atomic.c FORCE
 	      -o $@ tools/db-check.c src/db.c src/atomic.c
 
 # The DS states folder fold (plorpos-0spp.42), over a scratch tree.
+# Replacing a file on the old vendor exFAT driver, stopped after each step (plorpos-7ny.48).
+check-replace: build-native/replace-check
+	@./build-native/replace-check
+
+build-native/replace-check: tools/replace-check.c src/replace.h
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/replace-check.c -lpthread
+
+# A file a server refresh rewrites unchanged is left alone (plorpos-7ny.48.1).
+check-samefile: build-native/samefile-check
+	@./build-native/samefile-check
+
+build-native/samefile-check: tools/samefile-check.c src/atomic.c src/atomic.h src/replace.h
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/samefile-check.c src/atomic.c -lpthread
+
 check-statemig: build-native/statemig-check
 	@./build-native/statemig-check
 
@@ -1034,10 +1120,10 @@ build-native/sort-check: tools/sort-check.c src/sort.h src/library.h src/stats.c
 check-bt: build-native/bt-check
 	@./build-native/bt-check
 
-build-native/bt-check: tools/bt-check.c src/bt.c src/bt.h src/bt_menu.c src/bt_menu.h FORCE
+build-native/bt-check: tools/bt-check.c src/bt.c src/bt.h src/bt_menu.c src/bt_menu.h src/abswap.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/bt-check.c src/bt.c src/bt_menu.c
+	      -o $@ tools/bt-check.c src/bt.c src/bt_menu.c src/abswap.c
 
 # Muse's view of the Music folder: the two shapes it reads, the litter a Mac
 # leaves beside every track, and where an album's cover is kept.
@@ -1070,6 +1156,43 @@ build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.
 	      -o $@ tools/playlist-check.c src/playlist.c src/muselib.c
 
 # Podcast feeds and OPML (plorpos-7ni.2): the reader's edge cases.
+# Video (plorpos-b94k): names and headers, the card's library on a card made
+# in /tmp, and what the screens and the player's files say.
+check-video: build-native/vidname-check build-native/vidlocal-check build-native/vidui-check build-native/vidplay-check build-native/vid2-check build-native/video-check
+	@./build-native/vidname-check
+	@./build-native/vidlocal-check
+	@./build-native/vidui-check
+	@./build-native/vidplay-check 2>/dev/null
+	@./build-native/vid2-check 2>/dev/null
+	@./build-native/video-check
+
+build-native/video-check: tools/video-check.c tools/video-play-check.c src/video/player.c src/video/session.c src/video/osd.c src/video/audio.c src/video/player.h src/vidrun.c src/vidrun.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ -Itools/videofake $$(pkg-config --cflags sdl2) \
+	      tools/video-check.c tools/video-play-check.c src/video/session.c src/video/osd.c src/vidrun.c src/abswap.c -lm -lpthread
+
+build-native/vidname-check: tools/vidname-check.c src/vidname.c src/vidname.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidname-check.c src/vidname.c
+
+build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidmark.c src/vidmark.h src/vidparse.c src/rajson.c src/vidname.c src/vid.h src/db.c src/atomic.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidlocal-check.c src/vidlocal.c \
+	      src/vidmark.c src/vidparse.c src/rajson.c src/vidname.c src/db.c src/atomic.c -ldl -lpthread
+
+build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vidcaps.c src/vidname.c src/vid.h src/menu.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c \
+	      src/vidcaps.c src/vidname.c src/abswap.c $$(pkg-config --cflags sdl2)
+
+build-native/vid2-check: tools/vid2-check.c src/vid2_ui.h src/edge.h src/vidplay.c src/vidplay.h src/vidrun.c src/vidrun.h src/vid.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vid2-check.c src/vidplay.c src/vidrun.c -lm
+
+build-native/vidplay-check: tools/vidplay-check.c src/vidplay.c src/vidplay.h src/vidrun.c src/vidrun.h src/vid.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidplay-check.c src/vidplay.c src/vidrun.c
+
 check-podfeed: build-native/podfeed-check
 	@./build-native/podfeed-check
 

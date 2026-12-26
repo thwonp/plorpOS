@@ -127,12 +127,13 @@ int gi_rows(menu_row *out, const game_info *gi, bool net);
  * A setting of the system's core that is the player's to change: kept as the
  * core option's own row in the library database (`key`, the coreopt.* rows the
  * launcher passes at every launch) and so read by the core at its next launch.
- * All three GL cores read these when their renderer is created and size
- * the picture then, so no SETOPT could change a game already running.
+ * All three GL cores read the first two when their renderer is created and size
+ * the picture then, so no SETOPT could change a game already running. Frame Skip (PSP, plorpos-5usn) is read as the game
+ * runs, so it is in the in-game menu too.
  *
  * Both are edited with no game running - <Shelf> Defaults and a game's Game Overrides, each under Display Mode, Resolution
- * then Edge Coverage - and are not in the in-game menu. The game's own is db_dev's res.<TAG>.<rom> / edge.<TAG>.<rom>, a
- * core value; it beats the shelf's, which beats the built-in one. */
+ * then Edge Coverage or Frame Skip. The game's own is db_dev's res.<TAG>.<rom> / edge.<TAG>.<rom> / frameskip.<TAG>.<rom>,
+ * a core value; it beats the shelf's, which beats the built-in one. */
 typedef struct {
 	const char *tag;             /* the system */
 	const char *label;           /* the row */
@@ -141,7 +142,8 @@ typedef struct {
 	int         n;
 	const char *val[3];          /* the core's values... */
 	const char *name[3];         /* ...and what the row says for each */
-	bool        res;             /* the system's Resolution; else the other one (Edge Coverage) */
+	bool        res;             /* the system's Resolution; else Edge Coverage, or... */
+	bool        skip;            /* ...Frame Skip */
 } core_setting;
 
 /* The system's i'th setting (0, 1); NULL: no more. */
@@ -149,9 +151,14 @@ const core_setting *core_setting_for(const char *tag, int i);
 /* The system's Resolution, and its other setting (N64's Edge Coverage); NULL: none. */
 const core_setting *core_setting_res(const char *tag);
 const core_setting *core_setting_other(const char *tag);
+/* PSP's Frame Skip; NULL: none. */
+const core_setting *core_setting_skip(const char *tag);
 /* A game's own value for `cs` (NULL: none, or not one of the list's) as the "option=value" a launch sends after the
  * shelf's rows, so it wins over them. False, and `out` untouched, when the game has no usable value. */
 bool core_setting_game_opt(const core_setting *cs, const char *game_value, char *out, size_t n);
+/* The same for Frame Skip, and false too when the shelf (its value, NULL: no row) already gives what the game asks for:
+ * with Off nothing is sent. */
+bool core_setting_skip_opt(const core_setting *cs, const char *game_value, const char *shelf_value, char *out, size_t n);
 /* The index into cs->val of `value`; -1: NULL or not in the list. */
 int core_setting_index(const core_setting *cs, const char *value);
 /* The row's value for what the database holds (NULL: no row): its name, or the value itself if the list does not know it. */
@@ -165,7 +172,7 @@ const char *core_setting_step(const core_setting *cs, const char *stored, int d)
  * its own, else that one. Core is greyed where the shelf has one core (and on
  * PICO-8); Display (the DS's fill), Shader and Palette are there only where
  * they mean something, as in the in-game menu. */
-typedef enum { GO_CORE, GO_DISPLAY, GO_RES, GO_EDGE, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE,
+typedef enum { GO_CORE, GO_DISPLAY, GO_RES, GO_EDGE, GO_SKIP, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE, GO_COLOR,
                GO_ROWS } go_row;
 
 /* Each value NULL for the shelf's default, else the game's own label. */
@@ -174,11 +181,13 @@ typedef struct {
 	const char *dmode;    bool nds;         /* the DS: the mode row is Layout */
 	const char *res;      bool res_shown;   /* the system's Resolution (core_setting_res): N64, Dreamcast, PSP, PS1 on the RG DS/GKD */
 	const char *edge;     bool edge_shown;  /* N64's Edge Coverage (core_setting_other) */
+	const char *skip;     bool skip_shown;  /* PSP's Frame Skip (core_setting_skip) */
 	const char *fill;     bool fill_shown;  /* the DS's Display, where the panel has more than one */
 	const char *shader;   bool shaders;     /* a list to pick from */
 	const char *governor; bool governors;   /* the launcher sets one (H700 family, plorpos-6u0z) */
 	bool        gov_only;                   /* a game diatom does not play: Governor is the only row */
-	const char *palette;  bool palette_shown; /* a Game Boy game with no colour of its own */
+	const char *palette;  bool palette_shown; /* a Game Boy game with no colour of its own, or a NES game */
+	const char *color;    bool color_shown;   /* Color Correction: a Game Boy Color or Advance game */
 	bool        hotkeys, turbo;             /* the game has its own */
 } go_ui;
 
@@ -194,7 +203,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids);
  * without opening a menu to get there. */
 
 typedef enum {
-	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_DISC,
+	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_COLOR, GM_SKIP, GM_DISC,
 	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_QUIT,
 	GM_ROWS
 } gm_row;
@@ -206,7 +215,9 @@ typedef struct {
 	const char *fill;     /* the DS's Display, "Aspect"|"Stretch"|"Integer"; NULL: no row (not a DS, or a panel where they all draw the same) */
 	const char *shader;   /* the shader's name (plorpos-gkd.72.4) */
 	bool        shaders;  /* a list to pick from - the GKD's, never a Brick's */
-	const char *palette;  /* this game's palette; NULL: not a Game Boy game (plorpos-gkd.76) */
+	const char *palette;  /* this game's palette; NULL: not a Game Boy or NES game (plorpos-gkd.76) */
+	const char *color;    /* Color Correction, "Off"|"On"; NULL: not a Game Boy Color or Advance game (plorpos-imbk) */
+	const char *skip;     /* Frame Skip, "Off"|"1"|"2"; NULL: not a PSP game (plorpos-5usn) */
 	const char *stylus;   /* "Left Stick"|"Right Stick"; NULL: not a DS game on a unit with two sticks (plorpos-reo.21.7) */
 	const char *disc;     /* "Disc N"; NULL: not an .m3u, or nothing to swap (plorpos-gkd.47) */
 	int         earned;
@@ -227,9 +238,9 @@ typedef enum { GMN_CONTINUE, GMN_DISPLAY, GMN_RESET, GMN_SPLORE, GMN_QUIT, GMN_R
 
 /* Splore ends the cart and opens Splore (plorpos-gkd.50.21); greyed in
  * Splore itself, where Reset is the same thing. */
-/* The rows gm_rows made, less the three that can never do anything here:
- * Shader with no list (every Brick), Palette on a game that is not a Game Boy
- * game, and Disc on a game that was not launched from an .m3u. Compacted in place; ids[i] is the gm_row that row i now shows, which
+/* The rows gm_rows made, less those that can never do anything here:
+ * Shader with no list (every Brick), Palette, Color Correction and Frame Skip on a game
+ * that has none, and Disc on a game that was not launched from an .m3u. Compacted in place; ids[i] is the gm_row that row i now shows, which
  * is how a selection is read back. Cheevos stays when dead: its "none" answers
  * the question the menu was opened to ask. Returns the new count. */
 int gm_compact(menu_row *rows, int n, int *ids);

@@ -65,6 +65,7 @@ case $WHAT in elf|all)
 		$A push "$ROOT/sysroot-h700/usr/lib/$t" "$P/lib/" > /dev/null
 	done
 	$A push "$ROOT/build/musectl"           "$P/" > /dev/null
+	$A push "$ROOT/build/plorpos-video"     "$P/" > /dev/null
 	# Tailscale (plorpos-8ns.7), around a running daemon, which keeps the old
 	# binary until it is switched off and on.
 	if [ -f "$ROOT/build/tailscaled" ]; then
@@ -88,7 +89,7 @@ case $WHAT in elf|all)
 	# The same Ports payload as the Brick release zip.
 	$A shell "mkdir -p $P/brick/portmaster /mnt/SDCARD/Roms/Ports" > /dev/null
 	$A push "$ROOT/sd/brick/portmaster/." "$P/brick/portmaster/" > /dev/null
-	$A push "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/pmtools.squashfs" "$P/brick/portmaster/" > /dev/null
+	$A push "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/pmtools.squashfs" "$P/brick/portmaster/" > /dev/null
 	# Through a file: a pipe into `adb shell cat` can wait for an EOF that never comes.
 	ROWS=$(mktemp)
 	grep -E '^sys\|(Nintendo DS|PSP|Ports)\|' "$ROOT/config/systems-rotate.cfg" > "$ROWS"
@@ -102,7 +103,7 @@ case $WHAT in elf|all)
 	$A push "$ROOT/sd/tortos/pico8/wget"    "$P/pico8/" > /dev/null
 	$A push "$ROOT/sd/.tmp_update/updater"   /mnt/SDCARD/.tmp_update/ > /dev/null
 	$A push "$ROOT/sd/.tmp_update/tg3040.sh" /mnt/SDCARD/.tmp_update/ > /dev/null
-	$A shell "chmod +x $P/tortos.elf $P/setbright $P/muse $P/musectl $P/btplayer $P/launch.sh $P/pico8/wget \
+	$A shell "chmod +x $P/tortos.elf $P/setbright $P/muse $P/musectl $P/plorpos-video $P/btplayer $P/launch.sh $P/pico8/wget \
 	          /mnt/SDCARD/.tmp_update/updater /mnt/SDCARD/.tmp_update/tg3040.sh"
 	echo "  + launcher"
 esac

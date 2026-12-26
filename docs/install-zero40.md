@@ -51,10 +51,14 @@ The 480x800 screen is portrait, and so is plorpOS:
 | Touch | Does |
 |---|---|
 | tap | selects what is under it; tap again for A |
-| swipe | moves along the shelf or list |
+| drag a menu or list | scrolls it, a flick coasts |
+| swipe sideways on a menu row | changes its value, one step |
+| swipe elsewhere | moves along the shelf |
 | swipe in from the left or right edge | B |
 | swipe down from the top edge | Muse+ (or what **Select Shortcut (Top Swipe)** says), in a game too |
 | swipe up from the bottom edge | game switcher (or what **Menu Hold (Bottom Swipe)** says), in a game too |
+| pinch two fingers together | the same; not in a DS game |
+| spread two fingers apart | closes Recent games |
 | hold | Y (favorite) |
 | two-finger tap | X (game details) |
 | three-finger tap | Menu |
@@ -87,23 +91,18 @@ In a DS game, touches go to the lower screen.
   is gone.
 - After sleep the DAC takes about 5 s to come back; sound before then plays on
   the speaker.
-- **Known issue:** plugging a DAC in or out with a charger connected can slow
-  charging to a trickle, or drain the battery on the charger. Re-plug the
-  charger ([guide](guide.md#usb-dac)).
+- Plugging a DAC in or out, or starting up with USB Debugging on, can slow a
+  charger in the DC port for up to 40 s: the two ports share one charging limit.
+  It then recovers by itself.
 
 ### Ports
 
-> **Known issue (2.0.2):** PortMaster ports don't start on the current Zero 40
-> image. Ports mount their libraries with a loop device, and that image's
-> kernel (build #6, February 2026) was built without loop support, so the mount
-> fails and the launcher goes back to the shelf. It is a kernel setting, not
-> something on the card. The Zero 28's kernel has it, and ports run there.
-
 The **Ports** shelf (just before Muse+) opens with **PortMaster**. Run it on
 Wi-Fi; ports install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/`
-folder, so you can also copy them on. Support is unofficial: report problems to
-plorpOS, not the PortMaster team. How ports run:
-[how-it-works](how-it-works.md#ports).
+folder, so you can also copy them on. A copied port that needs a runtime
+downloads it at its first start: do that on Wi-Fi (the screen stays black
+meanwhile). Support is unofficial: report problems to plorpOS, not the
+PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 
 - Most ports fit the width, black above and below. A few stretch (6 Feet Under,
   Ren'Py games) or draw past the edge (Cave Story).
@@ -128,6 +127,8 @@ Pairing and use: [guide](guide.md#bluetooth).
 - Native PICO-8 needs your own `pico8_64` and `pico8.dat` in `Bios/`. Without
   them, PICO-8 carts play on fake08.
 - Plex downloads each track before playing it.
+- The battery percentage can read far too low until the battery has been
+  charged to full once.
 - No rewind on the DS, the Saturn, the Nintendo 64, the Dreamcast or the PSP.
 - The Nintendo 64 builds its graphics programs the first time a game needs
   them: the very first N64 game shows a black screen for about 5 seconds, and
@@ -145,6 +146,7 @@ Pairing and use: [guide](guide.md#bluetooth).
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 ### Copy them to the card
 
@@ -204,7 +206,7 @@ start. The zip is for the Zero 40 only.
 ```
 .tmp_update/updater   oakMOSS starts plorpOS through this
 plorpOS/              the launcher, its cores and settings
-Roms/  Saves/  Bios/  Music/  Audiobooks/
+Roms/  Saves/  Bios/  Music/  Audiobooks/  Videos/
 ```
 
 Only on a card with no launcher yet. A card with plorpOS, spruceOS or anything

@@ -17,6 +17,7 @@
 #include "coredl.h"
 #include "pd_bridge.h"
 #endif
+#include "abswap.h"
 #include "atomic.h"
 #include "cheevos.h"
 #include "config.h"
@@ -65,6 +66,7 @@
 #include "textwrap.h"
 #include "playlist.h"
 #include "touch.h"
+#include "edge.h"
 #include "ss.h"
 #include "ssrun.h"
 #include "sys_menu.h"
@@ -81,6 +83,11 @@
 #include "ui.h"
 #include "wifi_menu.h"
 #include "usbkeys.h"
+#include "vidmark.h"
+#include "vidmenu.h"
+#include "vidplay.h"
+#include "vidrun.h"
+#include "replace.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -106,6 +113,7 @@
 #include <unistd.h>
 
 #define BATT_LOW_PCT   10   /* show the low-battery dot at or below this */
+#define BATT_LOW_MV  3650   /* and under this, if the voltage is known: over BATT_OFF_MV, so the warning comes first */
 #define BATT_WARN_MS 5000   /* the low-battery warning shows this long (plorpos-gmsm) */
 #define TEX_KEEP_NEAR   8   /* card textures kept around the cursor, in view  */
 #define TEX_KEEP_FAR    4   /* ...and around the cursor of a system you left  */
@@ -449,6 +457,7 @@ typedef struct {
 	bool pico8_splore;          /* the native PICO-8 running is Splore */
 	bool to_splore;             /* its menu asked for Splore next (.50.21) */
 	bool in_port;               /* a PortMaster port runs: no Splore row */
+	bool in_video;              /* the video player runs: no Reset either */
 	const char *pico8_dmode;    /* the Display mode native PICO-8 was started with */
 	SDL_Renderer *r;
 } app;
@@ -521,6 +530,41 @@ static void album_art_screen(app *a);
 /* Same reason: Over The Hare is a screen up here and the scan is down there. */
 static void rescan_all(app *a);
 static void muse_refresh(app *a);
+/* Video (plorpos-b94k): its card, its screens and its plays are in vid_ui.h.
+ * Not on the Miyoo Flip: two A7 cores and 101 MB. Nor on Android until its
+ * player is there: this line is the switch (pdroid-40n.1). */
+#if defined(PLATFORM_MIYOO) || defined(PLATFORM_ANDROID)
+#define is_video(s) ((void)(s), false)
+#define vid_open(a) ((void)(a))
+#define vid_textures_forget() ((void)0)
+#define VID_UNDER NULL
+#define vid_swaps(a) ((void)(a), false)
+#define vid_shelf_line() ""
+#else
+#define HAVE_VIDEO 1
+static bool is_video(const system_cfg *s);
+static void vid_tick_all(void);
+static const char *vid_shelf_line(void);
+static void vid_shelf_poll(void);
+static void vid_draw(app *a, void *ctx);
+#define VID_UNDER vid_draw       /* g_shelf_under while Video is up */
+static void vid_open(app *a);
+static bool vid_swaps(const app *a);     /* the player was left for other tracks, and comes again */
+static void vid_poster_done(app *a, int serial, SDL_Surface *surf);
+static void vid_textures_forget(void);
+#if defined(PLATFORM_RGDS)
+static void vid2_tick(void);             /* the play on the other screen, vid2_ui.h */
+static void vid2_stop(void);
+static bool vid2_heard(void);
+#endif
+#endif
+#if !defined(PLATFORM_RGDS)
+static inline void vid2_tick(void) { }
+static inline void vid2_stop(void) { }
+static inline bool vid2_heard(void) { return false; }
+#endif
+/* What the game is silent for: one thing is heard at a time. */
+static bool over_game_heard(void) { return musec_playing() || vid2_heard(); }
 static const char *muse_dlq_label(void);
 static bool is_pico8(const system_cfg *s);
 static bool is_splore(const system_cfg *s, const char *file);
@@ -764,15 +808,19 @@ static void game_dmode_save(app *a, int sys, const game_entry *g, int k)
 	db_set_str(db_dev(), key, DMODES[k].name);
 }
 
-/* A game's own Resolution or Edge Coverage (res.<TAG>.<rom> / edge.<TAG>.<rom>, device db): the core's value, kept only
+/* A core setting's per-game key, before ".<TAG>.<rom>". */
+static const char *coreset_kind(const core_setting *cs) { return cs->res ? "res" : cs->skip ? "frameskip" : "edge"; }
+
+/* A game's own Resolution, Edge Coverage or Frame Skip (coreset_kind's key, device db): the core's value, kept only
  * while the list knows it. NULL: the shelf's. Launch sends it after the shelf's rows (core_setting_game_opt), so it wins. */
 static const char *game_res_value(app *a, int sys, const game_entry *g, const core_setting *cs)
 {
 	static char v[32];
 	char key[LIB_PATH + 48];
 
-	ovr_key(key, sizeof key, cs && cs->res ? "res" : "edge", a, sys, g);
-	return cs && db_get_str(db_dev(), key, v, sizeof v, NULL) && core_setting_index(cs, v) >= 0 ? v : NULL;
+	if (!cs) return NULL;
+	ovr_key(key, sizeof key, coreset_kind(cs), a, sys, g);
+	return db_get_str(db_dev(), key, v, sizeof v, NULL) && core_setting_index(cs, v) >= 0 ? v : NULL;
 }
 
 static int game_shader(app *a, int sys, const game_entry *g)
@@ -852,28 +900,76 @@ static void game_fill_save(app *a, int sys, const game_entry *g, int v)
  * per system (plorpos-gkd.76), so it travels with the card the way favorites
  * do. Keyed on the file name, as save states are, so renaming a ROM loses it.
  * -1 for a game that has no palette to pick; no row is the shelf's Default
- * Palette (palettedef.<TAG>), or Auto where there is none. A game
+ * Palette (palettedef.<TAG>), or Auto (NES: Default) where there is none. A game
  * that has a row keeps it however the default changes later. */
 static bool gb_palette_tag(const char *tag)
 {
 	return !strcmp(tag, "GB") || !strcmp(tag, "GBC");
 }
 
-/* A Game Boy Color game colors itself: byte 0x143 of a plain ROM is 0x80 or 0xC0. Only a game that
- * has none has a palette to pick (a zipped ROM is taken to be one that has). */
-static bool rom_is_cgb(const char *path)
+/* The NES shelf has a Palette row too. Its list is FCEUmm's (gbpal.h). */
+static bool nes_palette_tag(const char *tag) { return !strcmp(tag, "NES"); }
+static bool palette_tag(const char *tag) { return gb_palette_tag(tag) || nes_palette_tag(tag); }
+
+/* Each of these reads the list of the shelf that `tag` names. */
+static int pal_count(const char *tag) { return nes_palette_tag(tag) ? NESPAL_COUNT : GBPAL_COUNT; }
+static const char *pal_label(const char *tag, int i) { return nes_palette_tag(tag) ? nespal_label(i) : gbpal_label(i); }
+static int pal_find(const char *tag, const char *name) { return nes_palette_tag(tag) ? nespal_find(name) : gbpal_find(name); }
+static int pal_opts(const char *tag, int i, int gambatte, char *p, size_t pcap, char *col, size_t ccap)
+{
+	if (nes_palette_tag(tag)) { col[0] = '\0'; return nespal_opt(i, p, pcap); }
+	return gbpal_opts(i, gambatte, p, pcap, col, ccap);
+}
+
+/* A Game Boy Color game colors itself: byte 0x143 of its ROM is 0x80 or 0xC0. */
+typedef enum { CGB_NO, CGB_PLAIN, CGB_ZIP } cgb_kind;
+
+static cgb_kind rom_cgb(const char *path)
 {
 	size_t n = strlen(path);
-	unsigned char b = 0;
+	unsigned char h[0x144] = { 0 };
+	bool zip = n > 4 && !strcasecmp(path + n - 4, ".zip"), ok;
 	FILE *f;
 
-	if (n < 4 || (strcasecmp(path + n - 3, ".gb") && strcasecmp(path + n - 4, ".gbc") &&
-	              strcasecmp(path + n - 4, ".cgb") && strcasecmp(path + n - 4, ".dmg")))
-		return false;
-	if (!(f = fopen(path, "rb"))) return false;
-	if (fseek(f, 0x143, SEEK_SET) != 0 || fread(&b, 1, 1, f) != 1) b = 0;
-	fclose(f);
-	return b == 0x80 || b == 0xC0;
+	if (zip) ok = ra_zip_head(path, h, sizeof h);
+	else {
+		if (n < 4 || (strcasecmp(path + n - 3, ".gb") && strcasecmp(path + n - 4, ".gbc") &&
+		              strcasecmp(path + n - 4, ".cgb") && strcasecmp(path + n - 4, ".dmg")))
+			return CGB_NO;
+		if (!(f = fopen(path, "rb"))) return CGB_NO;
+		ok = fread(h, 1, sizeof h, f) == sizeof h;
+		fclose(f);
+	}
+	return !ok || (h[0x143] != 0x80 && h[0x143] != 0xC0) ? CGB_NO : zip ? CGB_ZIP : CGB_PLAIN;
+}
+
+/* The last game's answer is kept: the in-game menu asks on every frame, and each answer reads the card. */
+static cgb_kind game_cgb(const app *a, int sys, const game_entry *g)
+{
+	static char seen[LIB_PATH * 2];
+	static cgb_kind kind;
+	char rom[LIB_PATH * 2];
+
+	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[sys].folder, g->file);
+	if (strcmp(rom, seen)) {
+		kind = rom_cgb(rom);
+		snprintf(seen, sizeof seen, "%s", rom);
+	}
+	return kind;
+}
+
+/* The value the coreopt.* rows give core option `opt` ("key" or "key=...") on this shelf, NULL for none: the last one a
+ * launch sends, so the shelf's own row over a global one. */
+static const char *coreopt_value(const char *tag, const char *opt)
+{
+	size_t len = strcspn(opt, "=");
+
+	for (int i = plat_coreopt_count(tag) - 1; i >= 0; i--) {
+		const char *kv = plat_coreopt(tag, i);
+
+		if (!strncmp(kv, opt, len) && kv[len] == '=') return kv + len + 1;
+	}
+	return NULL;
 }
 
 static int palette_default_of(const char *tag)
@@ -881,7 +977,21 @@ static int palette_default_of(const char *tag)
 	char key[40], name[CFG_STR];
 
 	snprintf(key, sizeof key, "palettedef.%s", tag);
-	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? gbpal_find(name) : 0;
+	if (db_get_str(db_lib(), key, name, sizeof name, NULL)) return pal_find(tag, name);
+	/* Nothing chosen: what a coreopt row somebody added by hand has the core draw (launch_one leaves it alone). */
+	return nes_palette_tag(tag) ? nespal_value(coreopt_value(tag, "fceumm_palette")) : 0;
+}
+
+/* Whether game `g` or its shelf has a `kind` row ("palette": palette.<TAG>.<file>, palettedef.<TAG>). */
+static bool shelf_or_game_has(const char *kind, const char *tag, const game_entry *g)
+{
+	char key[LIB_PATH + 32];
+	const char *base = strrchr(g->file, '/');
+
+	snprintf(key, sizeof key, "%s.%s.%s", kind, tag, base ? base + 1 : g->file);
+	if (db_has(db_lib(), key)) return true;
+	snprintf(key, sizeof key, "%sdef.%s", kind, tag);
+	return db_has(db_lib(), key);
 }
 
 static void palette_default_save(const char *tag, int i)
@@ -889,7 +999,7 @@ static void palette_default_save(const char *tag, int i)
 	char key[40];
 
 	snprintf(key, sizeof key, "palettedef.%s", tag);
-	db_set_str(db_lib(), key, gbpal_label(i));
+	db_set_str(db_lib(), key, pal_label(tag, i));
 }
 
 /* A system's core setting (game_menu.h core_setting): the core option's row in the library database, read by the core
@@ -916,7 +1026,10 @@ static const char *coreset_value(const core_setting *cs)
 
 static void coreset_step(const core_setting *cs, int d)
 {
-	db_set_str(db_lib(), cs->key, core_setting_step(cs, coreset_stored(cs), d));
+	const char *v = core_setting_step(cs, coreset_stored(cs), d);
+
+	if (cs->skip && !strcmp(v, cs->dflt)) db_del(db_lib(), cs->key);   /* Off sends nothing */
+	else db_set_str(db_lib(), cs->key, v);
 	plat_coreopts_reload();   /* the launch after this one passes it */
 }
 
@@ -925,16 +1038,12 @@ static int palette_of(app *a, int sys, const game_entry *g)
 	char key[LIB_PATH + 32], name[CFG_STR];
 	const char *base, *tag = a->sys.systems[sys].tag;
 
-	if (!gb_palette_tag(tag)) return -1;
-	{
-		char rom[LIB_PATH * 2];
-
-		snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[sys].folder, g->file);
-		if (rom_is_cgb(rom)) return -1;
-	}
+	if (!palette_tag(tag)) return -1;
+	/* Only a game with no colors of its own has a palette to pick (a zipped ROM is taken to be one). */
+	if (gb_palette_tag(tag) && game_cgb(a, sys, g) == CGB_PLAIN) return -1;
 	base = strrchr(g->file, '/');
 	snprintf(key, sizeof key, "palette.%s.%s", tag, base ? base + 1 : g->file);
-	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? gbpal_find(name) : palette_default_of(tag);
+	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? pal_find(tag, name) : palette_default_of(tag);
 }
 
 static void palette_save(const char *tag, const game_entry *g, int i)
@@ -943,7 +1052,7 @@ static void palette_save(const char *tag, const game_entry *g, int i)
 	const char *base = strrchr(g->file, '/');
 
 	snprintf(key, sizeof key, "palette.%s.%s", tag, base ? base + 1 : g->file);
-	db_set_str(db_lib(), key, gbpal_label(i));
+	db_set_str(db_lib(), key, pal_label(tag, i));
 }
 
 /* disc.<TAG>.<file>, the disc an .m3u game was last on (plorpos-gkd.47),
@@ -1229,6 +1338,55 @@ static const char *shelf_core(app *a, int sys, const char *file)
 		}
 	}
 	return alt_core_name(k, a->view[sys].alt);
+}
+
+/* Color Correction (plorpos-imbk), off or on, for Game Boy Color and Advance games: the game's own colorcorr.<TAG>.<file>,
+ * else the shelf's colorcorrdef.<TAG>, else off. All in the library database, as palettes are. A choice is sent at launch
+ * after the coreopt.* rows and wins over them. With none nothing is sent, so an option somebody stored by hand still
+ * decides, and the row reads what it does. */
+static const char *colorcorr_label(int on) { return on < 0 ? NULL : on ? "On" : "Off"; }
+
+static void colorcorr_key(char *out, size_t n, const char *tag, const game_entry *g)
+{
+	const char *base = strrchr(g->file, '/');
+
+	snprintf(out, n, "colorcorr.%s.%s", tag, base ? base + 1 : g->file);
+}
+
+/* 0 or 1; -1 for a core with no such option, or where it can do nothing: mGBA told to be an original Game Boy, as it is
+ * on the Game Boy shelf (db.c's mgba_gb_model), runs even a Color game as one. */
+static int colorcorr_default_of(const char *tag, const char *core)
+{
+	const char *off = colorcorr_opt(core, 0), *v;
+	char key[40];
+	int on;
+
+	if (!off) return -1;
+	if (!strcmp(core, "mgba") && (v = coreopt_value(tag, "mgba_gb_model")) && !strcmp(v, "Game Boy")) return -1;
+	snprintf(key, sizeof key, "colorcorrdef.%s", tag);
+	if ((on = db_get_int(db_lib(), key, -1)) >= 0) return on != 0;
+	v = coreopt_value(tag, off);
+	return v && strcmp(v, strchr(off, '=') + 1);
+}
+
+static void colorcorr_default_step(const char *tag, const char *core)
+{
+	char key[40];
+
+	snprintf(key, sizeof key, "colorcorrdef.%s", tag);
+	db_set_int(db_lib(), key, !colorcorr_default_of(tag, core));
+}
+
+/* As colorcorr_default_of, for one game: an original Game Boy game has none. */
+static int colorcorr_of(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 32];
+	const char *tag = a->sys.systems[sys].tag;
+	int def = colorcorr_default_of(tag, shelf_core(a, sys, g->file));
+
+	if (def < 0 || (gb_palette_tag(tag) && game_cgb(a, sys, g) == CGB_NO)) return -1;
+	colorcorr_key(key, sizeof key, tag, g);
+	return db_get_int(db_lib(), key, def) != 0;
 }
 
 /* engine.<TAG>, beside display.<TAG>: PICO-8's engine, or the default core
@@ -1519,6 +1677,16 @@ static bool is_muse(const system_cfg *s)
 {
 	return s && !strcmp(s->tag, "MUSE");
 }
+
+/* Video, the shelf beside it, is known by its tag for the same reason. The
+ * rose its cards are drawn in: tools/genvideocard.py has the same value. */
+#define VIDEO_ACCENT 0xE85D75u
+#if defined(HAVE_VIDEO)
+static bool is_video(const system_cfg *s)
+{
+	return s && !strcmp(s->tag, "VIDEO");
+}
+#endif
 
 /* Visible Tiles (plorpos-bn9.10). A hidden shelf stays in a->sys - its games
  * are still in Favorites, Recents, the switcher, resume and the scrape - and
@@ -2589,6 +2757,7 @@ static void muse_poll(void)
 {
 	const mu_now *mn;
 
+	vid2_tick();                       /* here: the one poll that every loop runs, a game's too */
 	usbkeys_poll(!g_poll_in_game);     /* first: its track keys are musec_poll's */
 	musec_poll();
 #if defined(PLATFORM_ANDROID)
@@ -3289,6 +3458,9 @@ static void texload_drain(app *a)
 
 		ft_n++;
 
+#if defined(HAVE_VIDEO)
+		if (s == TEXLOAD_VIDEO) { vid_poster_done(a, i, surf); continue; }
+#endif
 		if (s == SYS_CARDS_SHELF) {
 			if (i >= 0 && i < a->sys.count && !a->sys_tex[i]) {
 				if (surf) {
@@ -3666,6 +3838,10 @@ static void muse_show(sysview *v, bool books)
 }
 
 static SDL_Texture *g_backdrop;   /* backdrop_cached */
+/* fill_disc's. One per renderer: a texture belongs to the renderer that made
+ * it, and the RG DS draws the battery on its second panel too
+ * (plorpos-rgds.18.3.1). */
+static struct { SDL_Renderer *r; SDL_Texture *t; } g_disctex[2];
 
 static void free_all_textures(app *a)
 {
@@ -3685,7 +3861,12 @@ static void free_all_textures(app *a)
 	 * Now Playing without its art until the album changed (plorpos-gkd.65).
 	 * Loading it again is one decode, about 15 ms. */
 	np_forget();
+	vid_textures_forget();
 	if (g_backdrop) { SDL_DestroyTexture(g_backdrop); g_backdrop = NULL; }
+	/* The next renderer can be at the same address: the battery stood
+	 * without its disc after a menu over PICO-8 (plorpos-b94k.13). */
+	for (int k = 0; k < 2; k++) if (g_disctex[k].t) SDL_DestroyTexture(g_disctex[k].t);
+	memset(g_disctex, 0, sizeof g_disctex);
 }
 
 
@@ -4250,6 +4431,9 @@ static int  g_sc_hold = SC_SWITCHER;
 #if defined(PLATFORM_ANDROID)
 static bool g_face_swap;    /* Swap A/B and X/Y: pd_face_swap, done where the keys come in */
 #endif
+#if defined(PLATFORM_RGDS)
+static bool g_right_videos = true;      /* Right Swipe (plorpos-b94k.40) */
+#endif
 
 /* Volume Limiter (plorpos-bn9.9): db keys by aout_dest; the speaker has none. */
 static const char *const VLIM_KEY[AOUT_USB + 1] =
@@ -4775,6 +4959,8 @@ static void cpu_gov_follow(bool game)
 #if defined(PLATFORM_ANDROID)
 	return;   /* no app may set a governor */
 #endif
+	if (want == GOV_POWERSAVE && vid2_heard()) want = GOV_ONDEMAND;   /* it decodes in software */
+
 	gpuf_follow(game && g_game_gpu_floor, plat_now_ms());
 	if (want == now) return;
 	now = want;
@@ -4993,13 +5179,15 @@ static double muse_scrub_target(const mu_now *mn, double lead)
 	return t;
 }
 
-/* Where Now Playing says it is: what plays, or where a scrub has it. */
 #ifdef UI_VSCROLL
 /* A finger on Now Playing's bar: the place it points at is shown, and sought
- * when it lifts; till the seek has landed it stays shown. */
-static struct { SDL_Rect r; int x, w; bool on; double at; Uint32 until; } g_npbar;
-enum { NP_HIT_BAR = 100, NP_HIT_PREV, NP_HIT_NEXT };   /* past the buttons' ids */
+ * when it lifts; till the seek has landed it stays shown. `rec`: this np_draw
+ * is the screen a finger drives, not a page at rest or behind a menu. */
+static struct { SDL_Rect r; int x, w; bool rec, on; double at; Uint32 until; } g_npbar;
+enum { NP_HIT_BAR = 100 };   /* past the buttons' ids */
 #endif
+
+/* Where Now Playing says it is: what plays, or where a scrub has it. */
 static double muse_shown_at(const mu_now *mn)
 {
 #ifdef UI_VSCROLL
@@ -5379,7 +5567,7 @@ static void on_game_tick(void)
 	g_poll_in_game = true;
 	muse_poll();
 	g_poll_in_game = false;
-	plat_resident_quiet(musec_playing());
+	plat_resident_quiet(over_game_heard());
 	music_keys();
 	/* The low-battery warning over the game, as an unlock is (plorpos-gmsm). */
 	if (battery_warn_tick()) {
@@ -5935,6 +6123,7 @@ static int book_state(int al);
  * read and closed, and it is asked every frame something is drawn. */
 static Uint32 g_batt_next;
 static bool   g_batt_ok, g_batt_charging;
+static bool   g_batt_low;    /* stays set until a charge or a higher gauge: a voltage near the limit must not blink the dot */
 static int    g_batt_pct;
 
 static void battery_poll(void)
@@ -5943,13 +6132,16 @@ static void battery_poll(void)
 	if (g_batt_next == 0 || now >= g_batt_next) {
 		g_batt_next = now + 5000;
 		g_batt_ok = plat_battery(&g_batt_pct, &g_batt_charging);
+		if (!g_batt_ok || g_batt_charging || g_batt_pct > BATT_LOW_PCT) g_batt_low = false;
+		else if (!g_batt_low)
+			g_batt_low = plat_battery_low(g_batt_pct, g_batt_charging, BATT_LOW_PCT, BATT_LOW_MV);
 	}
 }
 
 static bool battery_low(void)
 {
 	battery_poll();
-	return g_batt_ok && !g_batt_charging && g_batt_pct <= BATT_LOW_PCT;
+	return g_batt_low;
 }
 
 /* The low-battery warning (plorpos-gmsm): once, at 10% or under and not
@@ -5969,10 +6161,10 @@ static bool battery_warn_tick(void)
 	battery_poll();
 	if (!g_batt_ok) return false;
 	if (g_batt_charging) { g_batt_warned = false; return false; }
-	if (g_batt_warned || g_batt_pct > BATT_LOW_PCT) return false;
+	if (g_batt_warned || !g_batt_low) return false;
 	g_batt_warned = true;
 	g_batt_warn_until = SDL_GetTicks() + BATT_WARN_MS;
-	fprintf(stderr, "power: battery %d%%, warned\n", g_batt_pct);
+	fprintf(stderr, "power: battery %d%%, %d mV, warned\n", g_batt_pct, plat_battery_mv());
 	ui_redraw_now();
 	return true;
 }
@@ -6119,9 +6311,10 @@ static bool idle_due(app *a)
 #else
 	/* A sync holds it as the charger does - not while music plays, when the
 	 * clock only turns the screen off (music_dark waits for the sync). Nor
-	 * does the charger then: Screen Off is always honored (plorpos-rgds.39). */
+	 * does the charger then: Screen Off is always honored (plorpos-rgds.39).
+	 * A video that plays on the RG DS's other screen holds it too; paused, not. */
 	return idle_check(&a->idle, plat_now_ms(), b < IN_COUNT,
-	                  !screen_off && (keep_awake() || (!musec_playing() && muse_syncing())));
+	                  !screen_off && (keep_awake() || vid2_heard() || (!musec_playing() && muse_syncing())));
 #endif
 }
 
@@ -6154,10 +6347,6 @@ static void battery_indicator_changed(void) { g_batt_show = -1; ui_redraw_now();
  * smooth at any render scale: a stack of scan lines drawn in layout units is
  * resampled with the rest of the frame and comes out ragged. */
 #define DISC_TEX 128
-/* One per renderer: a texture belongs to the renderer that made it, and the
- * RG DS draws the battery on its second panel too (plorpos-rgds.18.3.1). */
-static struct { SDL_Renderer *r; SDL_Texture *t; } g_disctex[2];
-
 static void fill_disc(SDL_Renderer *r, int cx, int cy, int rad)
 {
 	Uint8 cr, cg, cb, ca;
@@ -6227,7 +6416,7 @@ static void draw_battery(SDL_Renderer *r)
 
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	/* The state is a ring; the fill is always the quiet gray. */
-	bool ring = g_batt_charging || g_batt_pct <= BATT_LOW_PCT;
+	bool ring = g_batt_charging || g_batt_low;
 	if (ring) {
 		if (g_batt_charging) SDL_SetRenderDrawColor(r, 64, 168, 96, 255);
 		else                 SDL_SetRenderDrawColor(r, 224, 72, 72, 255);
@@ -6456,6 +6645,8 @@ static void draw_systems(app *a)
 		if (books)  snprintf(bk, sizeof bk, g_muse_pod ? "%d episode%s" : "%d book%s", books, books == 1 ? "" : "s");
 		snprintf(line, sizeof line, "%s%s%s", al, al[0] && bk[0] ? ", " : "", bk);
 		if (!line[0]) snprintf(line, sizeof line, "no music or books");   /* the empty card (bn9.10) */
+	} else if (is_video(label)) {
+		snprintf(line, sizeof line, "%s", vid_shelf_line());
 	} else {
 		int gc = a->view[(int)(label - a->sys.systems)].list.count;
 
@@ -6895,9 +7086,12 @@ typedef struct {
 	int      content, view_h;  /* units, as last drawn */
 	Uint32   id;               /* game lists: what it is a list of */
 	int      row_h, n, cur;
+	bool     keep;             /* put back as it was: the next screen's first look leaves it */
 } list_view;
 
 static int lv_px(int units) { return (int)lroundf(units * plat_scale()); }
+
+static bool g_lv_busy;     /* a finger is on a list, or it still runs: nothing slow now */
 
 static void lv_take(list_view *v, const vs_touch *t)
 {
@@ -6906,6 +7100,7 @@ static void lv_take(list_view *v, const vs_touch *t)
 
 	if ((v->s.dragging || v->s.flinging) && v->content > v->view_h) v->free = true;
 	if (moved) v->moved = now;
+	g_lv_busy = t->down || v->s.flinging;
 	if (moved || v->s.flinging) ui_redraw_now();
 }
 
@@ -6915,7 +7110,11 @@ static void lv_poll(app *a, const list_view *v, int how, vs_touch *t)
 	touch_scroll(how, v && v->s.flinging);
 	/* Under a finger, up at its next word: the idle loop's sleep missed one
 	 * refresh in ten, and drawing at every one put the picture a frame late. */
+#if defined(PLATFORM_ZERO40)
+	if (v && v->s.dragging) plat_touch_wait(16);          /* its fingers are not SDL's */
+#else
 	if (v && v->s.dragging) SDL_WaitEventTimeout(NULL, 16);
+#endif
 	plat_input_poll(&a->in);
 	touch_scroll(0, false);
 	touch_scroll_get(t);
@@ -6946,6 +7145,11 @@ static bool lv_row(SDL_Renderer *r, const list_view *v, int top, int inset, int 
 	if (y1 > c1) y1 = c1;
 	if (y1 <= y0) return false;
 	SDL_RenderSetScale(r, 1, 1);
+#ifdef PLATFORM_ZERO40
+	/* Its SDL (2.26) moves the scissor only when the clip rect changes, not the
+	 * viewport: rows after the first would be cut away (plorpos-hh8a). */
+	SDL_RenderSetClipRect(r, NULL);
+#endif
 	SDL_RenderSetViewport(r, &(SDL_Rect){ 0, y, plat_panel_w, y1 - y });
 	SDL_RenderSetClipRect(r, &(SDL_Rect){ 0, y0 - y, plat_panel_w, y1 - y0 });
 	SDL_RenderSetScale(r, s, s);
@@ -6991,10 +7195,12 @@ static bool lv_act(const in_state *in)
  * come back to, is found where it was. */
 static list_view *gl_view(int key)
 {
-	static list_view v[9];     /* a shelf, GL_KEY_*, Muse's albums */
+	static list_view v[10];    /* a shelf, GL_KEY_*, Muse's albums */
 
-	return &v[key < 0 ? -key : g_muse_list_up ? 8 : 0];
+	return &v[key < 0 ? -key : g_muse_list_up ? 9 : 0];
 }
+
+static list_view *g_gl_last;        /* the list last on screen */
 
 static void gl_views_reset(void)
 {
@@ -7010,7 +7216,7 @@ static void gl_poll(app *a, gl_scroll *s, bool list)
 	lv_poll(a, s->v, !list ? 0 : s->v ? lv_how(s->v) : TOUCH_LIST, &s->t);
 	s->row = ui_hit_row_take();
 	s->in = &a->in;
-	if (!list) s->v = NULL;
+	if (!list) { s->v = NULL; g_lv_busy = false; }   /* left while it ran, or with the finger still down */
 }
 
 /* After the screen's own keys: the finger, a row tapped, and the focus back in
@@ -7020,8 +7226,9 @@ static bool gl_scroll_apply(gl_scroll *s, int key, int *cur, int n)
 	list_view *v = gl_view(key);
 	bool drop = false;
 
-	if (!s->v) { v->free = false; v->s = (vscroll){ 0 }; v->cur = *cur; }   /* just opened */
-	s->v = v;
+	if (!s->v && !v->keep) { v->free = false; v->s = (vscroll){ 0 }; v->cur = *cur; }   /* just opened */
+	v->keep = false;
+	s->v = g_gl_last = v;
 	if (n <= 0) return false;
 	v->content = n * v->row_h;
 	if (s->row >= 0 && s->row < n) {
@@ -7390,7 +7597,7 @@ static void gl_draw(app *a, const gl_list *L)
 
 	/* Another list, another size of text or screen, or one that fits now. */
 	if (lv->id != id || lv->row_h != g.row_h || lv->view_h != g.rows * g.row_h || n <= g.rows || gl_moving(L))
-		lv->free = false;
+		lv->free = lv->s.flinging = false;
 	lv->id = id;
 	lv->row_h = g.row_h;
 	lv->view_h = g.rows * g.row_h;
@@ -7550,7 +7757,7 @@ static void gl_draw(app *a, const gl_list *L)
 		}
 	}
 	if (gl_moving(L))
-		ui_text(a->r, ui_font(UI_F_META), PL_MOVE_HELP, TORTOS_SCREEN_W / 2,
+		ui_text(a->r, ui_font(UI_F_META), ab_text(PL_MOVE_HELP), TORTOS_SCREEN_W / 2,
 		        TORTOS_SCREEN_H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
 	else if (L->ntabs > 0) gl_draw_footer(a, L);
 	else if (L->npbar) gl_draw_npbar(a, L);
@@ -8095,6 +8302,7 @@ static void anim_launch(app *a, unsigned ms)
 	int tw = 0, th = 0;
 	SDL_Texture *card;
 
+	if (!v->list.count) ms = 0;          /* a video: no card to fly, so no wait */
 	cf_focus_rect(&CF_LAYOUT_GAMES, TORTOS_SCREEN_W, TORTOS_SCREEN_H, &from);
 	card = v->list.count ? game_get_tex(a, v->cursor, &tw, &th, NULL) : NULL;
 
@@ -8177,6 +8385,7 @@ static void anim_poweroff(app *a)
 static void power_off(app *a)
 {
 	fprintf(stderr, "power: off\n");
+	vid2_stop();                     /* its place told while there is time */
 	/* Here rather than only on the return path: launch.sh runs its leds_off
 	 * before each restart of the launcher, and a power-off breaks that loop
 	 * instead of going round it, so this is the last chance to darken them. */
@@ -8351,7 +8560,9 @@ static void menu_poll(app *a, menu_view *mv, const menu_row *rows, int n, int *s
 	int row, i, b, at = 0, best = -1, dist = 0, sat = 0, sh = 0;
 	bool leave = false, stay = false;
 
-	lv_poll(a, v, lv_how(v) | TOUCH_STEPS, &t);
+	/* Sideways is the row's value; a card's pages and Play Time's weeks (the
+	 * one with a head) are the whole screen's. */
+	lv_poll(a, v, lv_how(v) | (sel && !mv->head ? TOUCH_VALUE : TOUCH_STEPS), &t);
 	g_mv_run = mv;
 	row = ui_hit_row_take();
 	if (sel && row >= 0 && row < n) *sel = row;
@@ -8363,7 +8574,7 @@ static void menu_poll(app *a, menu_view *mv, const menu_row *rows, int n, int *s
 			if (sel && i == *sel) { sat = at; sh = menu_height(&rows[i]); }
 			at += menu_height(&rows[i]);
 		}
-		if (sel && sh > 0 && !(leave ? lv_whole(v, sat, sh) : lv_seen(v, sat, sh))) {
+		if (sel && sh > 0 && row < 0 && !(leave ? lv_whole(v, sat, sh) : lv_seen(v, sat, sh))) {
 			for (at = 0, i = mv->head; i < n && i < mv->split; i++) {
 				int h = menu_height(&rows[i]), d = at > sat ? at - sat : sat - at;
 
@@ -9416,7 +9627,13 @@ static wifi_state menu_wifi(char *ssid, int cap)
 	static char       name[WIFI_SSID_MAX];
 	unsigned now = plat_now_ms();
 
-	if (next == 0 || now >= next) {
+	bool due = next == 0 || now >= next;
+
+#ifdef UI_VSCROLL
+	/* The fork takes 110-150 ms on the RG DS: a list under a finger stood still. */
+	if (g_lv_busy && next) due = false;
+#endif
+	if (due) {
 		st = wifi_status(name, sizeof name, NULL, 0);
 		next = now + 2000;
 	}
@@ -9470,12 +9687,15 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.dmode      = DMODES[a->view[sys].dmode].label;
 		u.nds        = is_nds_tag(sc->tag);
 		u.fill       = ds_fill_shown(sc->tag) ? ds_fill_label() : NULL;
-		u.palette    = gb_palette_tag(sc->tag) ? gbpal_label(palette_default_of(sc->tag)) : NULL;
+		u.palette    = palette_tag(sc->tag) ? pal_label(sc->tag, palette_default_of(sc->tag)) : NULL;
+		u.color      = colorcorr_label(colorcorr_default_of(sc->tag, shelf_core(a, sys, NULL)));
 		{
-			const core_setting *res = core_setting_res(sc->tag), *edge = core_setting_other(sc->tag);
+			const core_setting *res = core_setting_res(sc->tag), *edge = core_setting_other(sc->tag),
+			                   *skip = core_setting_skip(sc->tag);
 
 			u.res  = res ? coreset_value(res) : NULL;
 			u.edge = edge ? coreset_value(edge) : NULL;
+			u.skip = skip ? coreset_value(skip) : NULL;
 		}
 		u.overrides  = !is_ports(sc);
 		u.ports      = is_ports(sc);
@@ -9543,6 +9763,10 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 #if defined(PLATFORM_ANDROID)
 		u.face_swap = g_face_swap;
 #endif
+#if defined(PLATFORM_RGDS)
+		u.right_videos = g_right_videos;
+#endif
+		u.ab_swap = ab_swapped();
 
 		/* The connected headset's name.
 		 *
@@ -9729,6 +9953,8 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_PALETTE] = { { "palette" }, '.', true },
 	[SR_TURBO]   = { { "turbomap" }, '/', true },
 	[SR_RES]     = { { "res", "edge" }, '.', false },
+	[SR_COLOR]   = { { "colorcorr" }, '.', true },
+	[SR_SKIP]    = { { "frameskip" }, '.', false },
 };
 
 /* The file names a kind's rows are for, collected by db_each_prefix. */
@@ -10317,7 +10543,7 @@ static void ts_signin_screen(app *a)
 			ui_text(a->r, fm, st == TS_LOGIN ? "Approve this device in Tailscale"
 			                   : online ? "Connecting..." : "Waiting for Wi-Fi", W / 2, H / 2, 0, UI_TEXT);
 		}
-		ui_text(a->r, fs, "X: turn off   B: back", W / 2, H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
+		ui_text(a->r, fs, ab_text("X: turn off   B: back"), W / 2, H - GL_PAD - ui_font_line(UI_F_META), 0, UI_TEXT_DIM);
 		draw_chrome(a->r);
 		plat_present(a->r);
 		SDL_Delay(16);
@@ -10464,7 +10690,7 @@ static void ota_screen(app *a)
 			rows[n++] = MENU_NOTE(l1);
 		}
 		rows[n++] = MENU_RULE;
-		rows[n++] = MENU_NOTE(j.phase == OTA_STAGING ? "Please wait" : "B: cancel");
+		rows[n++] = MENU_NOTE(j.phase == OTA_STAGING ? "Please wait" : ab_text("B: cancel"));
 		if (!screen_draw_due(a, &pace, menu_fingerprint(head, rows, n, -1))) {
 			SDL_Delay(IDLE_POLL_MS);
 			continue;
@@ -10929,6 +11155,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	for (i = 0; g_logs_app && i < g_logs_app->sys.count; i++) {
 		const system_cfg *sc = &g_logs_app->sys.systems[i];
 
+		if (is_video(sc)) continue;
 		if (is_muse(sc))
 			ABOUT("  %-22s %d albums, %d books, %d tracks\n", sc->name,
 			      ml_count(&g_muse, false), ml_count(&g_muse, true), g_muse.ntracks);
@@ -11141,7 +11368,7 @@ static int art_rows(menu_row *out, const char *where, const char *counts,
 {
 	out[0] = (menu_row){ "Systems", where,  false };
 	out[1] = (menu_row){ "Art",     counts, false };
-	out[2] = (menu_row){ working ? "B to stop" : "B to close", NULL, false };
+	out[2] = (menu_row){ ab_text(working ? "B to stop" : "B to close"), NULL, false };
 	return 3;
 }
 
@@ -11328,7 +11555,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 					art_head(head, sizeof head, title, one);
 					row[0] = (menu_row){ "Box Art",
 					                     had ? "replaced" : "found", false };
-					row[1] = (menu_row){ "B to close", NULL, false };
+					row[1] = (menu_row){ ab_text("B to close"), NULL, false };
 					tick_tint(a);
 					draw_shelf(a);
 					SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
@@ -11348,7 +11575,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 
 				art_head(head, sizeof head, title, one);
 				rows[0] = (menu_row){ "Box Art", ss_run_where(), false };
-				rows[1] = (menu_row){ "B to stop", NULL, false };
+				rows[1] = (menu_row){ ab_text("B to stop"), NULL, false };
 				tick_tint(a);
 				draw_shelf(a);
 				SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
@@ -11402,7 +11629,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 			                      : p.found ? (had ? "replaced" : "found")
 			                      : had ? "not found, kept the old one"
 			                            : "not found", false };
-			rows[1] = (menu_row){ working ? "B to stop" : "B to close",
+			rows[1] = (menu_row){ ab_text(working ? "B to stop" : "B to close"),
 			                      NULL, false };
 			nrows = 2;
 		} else {
@@ -11508,7 +11735,7 @@ static bool rs_skip_shelf(const system_cfg *s)
 #if defined(PLATFORM_ANDROID)
 	if (is_apps(s)) return true;
 #endif
-	return is_pico8(s) || is_ports(s) || is_muse(s) || !strcmp(s->tag, "FAV");
+	return is_pico8(s) || is_ports(s) || is_muse(s) || is_video(s) || !strcmp(s->tag, "FAV");
 }
 
 static void ra_sets_screen(app *a)
@@ -11611,11 +11838,11 @@ static void ra_sets_screen(app *a)
 		if (st == RS_DONE) {
 			snprintf(head, sizeof head, "Achievement Sets\n%s",
 			         problem ? problem : "Done");
-			rows[nrows++] = (menu_row){ "B to close", NULL, false };
+			rows[nrows++] = (menu_row){ ab_text("B to close"), NULL, false };
 		} else {
 			snprintf(head, sizeof head, "Achievement Sets\n%s",
 			         st == RS_NEXT ? "starting" : fit);
-			rows[nrows++] = (menu_row){ "B to stop", NULL, false };
+			rows[nrows++] = (menu_row){ ab_text("B to stop"), NULL, false };
 		}
 
 		plat_input_poll(&a->in);
@@ -11827,8 +12054,8 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, res, edge, fill, shader, gov, pal;
-	bool hotkeys, turbo, pal_shown;
+	int core, dmode, res, edge, skip, fill, shader, gov, pal, color;
+	bool hotkeys, turbo, pal_shown, color_shown;
 	go_row ids[GO_ROWS];
 } go_ctx;
 
@@ -11858,6 +12085,8 @@ static void go_refresh(go_ctx *c)
 		c->res = core_setting_index(cs, game_res_value(a, c->owner, g, cs));   /* -1: Shelf Default */
 		cs = core_setting_other(s->tag);
 		c->edge = core_setting_index(cs, game_res_value(a, c->owner, g, cs));
+		cs = core_setting_skip(s->tag);
+		c->skip = core_setting_index(cs, game_res_value(a, c->owner, g, cs));
 	}
 	ovr_key(key, sizeof key, "dsswap", a, c->owner, g);
 	if (c->dmode < 0 && is_nds_tag(s->tag) && db_has(db_dev(), key)) c->dmode = game_dmode(a, c->owner, g);
@@ -11871,6 +12100,10 @@ static void go_refresh(go_ctx *c)
 	c->pal_shown = c->pal >= 0;
 	snprintf(key, sizeof key, "palette.%s.%s", s->tag, b ? b + 1 : g->file);
 	if (!db_has(db_lib(), key)) c->pal = -1;
+	c->color = colorcorr_of(a, c->owner, g);
+	c->color_shown = c->color >= 0;
+	colorcorr_key(key, sizeof key, s->tag, g);
+	if (!db_has(db_lib(), key)) c->color = -1;
 	c->hotkeys = plat_game_keys(s->tag, g->file, hk, sizeof hk, bm, sizeof bm);
 	snprintf(key, sizeof key, "turbomap.%s/%s", s->tag, b ? b + 1 : g->file);
 	c->turbo = db_has(db_lib(), key);
@@ -11898,6 +12131,9 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 		cs = core_setting_other(s->tag);
 		u.edge_shown = cs != NULL;
 		u.edge = cs && c->edge >= 0 ? cs->name[c->edge] : NULL;
+		cs = core_setting_skip(s->tag);
+		u.skip_shown = cs != NULL;
+		u.skip = cs && c->skip >= 0 ? cs->name[c->skip] : NULL;
 	}
 	u.fill_shown = ds_fill_shown(s->tag);
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
@@ -11910,7 +12146,9 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	/* Not played in diatom (Ports, Splore, native PICO-8): the governor is all there is. */
 	u.gov_only = is_ports(s) || is_splore(s, c->g->file) || (is_pico8(s) && a->view[c->owner].native);
 	u.palette_shown = c->pal_shown;
-	u.palette = c->pal >= 0 ? gbpal_label(c->pal) : NULL;
+	u.palette = c->pal >= 0 ? pal_label(s->tag, c->pal) : NULL;
+	u.color_shown = c->color_shown;
+	u.color = colorcorr_label(c->color);
 	u.hotkeys = c->hotkeys;
 	u.turbo = c->turbo;
 	return go_rows(&u, rows, c->ids);
@@ -11932,7 +12170,7 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 	const system_cfg *s = &a->sys.systems[c->owner];
 	const game_entry *g = c->g;
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : key == IN_ACCEPT ? 1 : 0;
-	int opts[DMODE_COUNT + GBPAL_COUNT + SL_MAX], n = 0, v, k;
+	int opts[DMODE_COUNT + NESPAL_COUNT + SL_MAX], n = 0, v, k;
 	char key_[LIB_PATH + 48];
 
 	if (!d || sel < 0 || sel >= GO_ROWS) return MENU_STAY;
@@ -11961,14 +12199,16 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	}
 	case GO_RES:
-	case GO_EDGE: {
-		bool res = c->ids[sel] == GO_RES;
-		const core_setting *cs = res ? core_setting_res(s->tag) : core_setting_other(s->tag);
+	case GO_EDGE:
+	case GO_SKIP: {
+		go_row r = c->ids[sel];
+		const core_setting *cs = r == GO_RES ? core_setting_res(s->tag) : r == GO_SKIP ? core_setting_skip(s->tag)
+		                                                                : core_setting_other(s->tag);
 
 		if (!cs) break;
 		for (n = 0; n < cs->n; n++) opts[n] = n;
-		v = go_step(opts, n, res ? c->res : c->edge, d);
-		ovr_key(key_, sizeof key_, res ? "res" : "edge", a, c->owner, g);
+		v = go_step(opts, n, r == GO_RES ? c->res : r == GO_SKIP ? c->skip : c->edge, d);
+		ovr_key(key_, sizeof key_, coreset_kind(cs), a, c->owner, g);
 		if (v >= 0) db_set_str(db_dev(), key_, cs->val[v]);
 		else db_del(db_dev(), key_);
 		break;
@@ -11998,8 +12238,9 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	case GO_PALETTE: {
 		const char *b = strrchr(g->file, '/');
+		int pc = pal_count(s->tag);
 
-		for (n = 0; n < GBPAL_COUNT; n++) opts[n] = n;
+		for (n = 0; n < pc; n++) opts[n] = n;
 		v = go_step(opts, n, c->pal, d);
 		if (v >= 0) palette_save(s->tag, g, v);
 		else {
@@ -12008,6 +12249,13 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		}
 		break;
 	}
+	case GO_COLOR:
+		for (n = 0; n < 2; n++) opts[n] = n;
+		v = go_step(opts, n, c->color, d);
+		colorcorr_key(key_, sizeof key_, s->tag, g);
+		if (v >= 0) db_set_int(db_lib(), key_, v);
+		else db_del(db_lib(), key_);
+		break;
 	case GO_HOTKEYS:
 		if (key == IN_ACCEPT) hotkeys_screen(a, NULL, s->tag, g->file, HK_GAME, s->accent);
 		break;
@@ -12622,8 +12870,8 @@ static bool stats_screen(app *a)
 			rows[shown++] = MENU_RULE;
 			rows[shown++] = MENU_NOTE(detail);
 		}
-		rows[shown++] = MENU_NOTE(by_sys ? "A: go    Y: by game    L/R: window"
-		                                 : "A: go    Y: by system    L/R: window");
+		rows[shown++] = MENU_NOTE(ab_text(by_sys ? "A: go    Y: by game    L/R: window"
+		                                 : "A: go    Y: by system    L/R: window"));
 
 #ifdef UI_VSCROLL
 		rs = ngames ? cursor + 1 - (full ? 0 : top) : -1;
@@ -12959,6 +13207,7 @@ static int menu_shelf_width(app *a)
 	 * through them on Muse's, this measured Rescan Folder carrying a sort
 	 * order, a row no menu has. */
 	for (i = 0; i < a->sys.count; i++) {
+		if (is_video(&a->sys.systems[i])) continue;   /* its menu is its own (vid_ui.h) */
 		bool muse = is_muse(&a->sys.systems[i]);
 		bool own  = muse || a->view[i].owner;
 		int  srow = own ? 0 : SM_SORT, show = -1;
@@ -12999,9 +13248,11 @@ static int menu_shelf_width(app *a)
 			for (j = 0; j < dn; j++) {
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
 				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
-				      : ids[j] == SD_PALETTE ? GBPAL_COUNT : ids[j] == SD_FILL ? 3
+				      : ids[j] == SD_PALETTE ? pal_count(a->sys.systems[i].tag) : ids[j] == SD_FILL ? 3
+				      : ids[j] == SD_COLOR ? 2
 				      : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->n
+				      : ids[j] == SD_SKIP ? core_setting_skip(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_CORE ? (c >= 0 ? alt_n(c) : is_pico8(&a->sys.systems[i]) ? 2 : 0) : 0;
 				const char *keep = d[j].value;
 
@@ -13009,10 +13260,12 @@ static int menu_shelf_width(app *a)
 					d[j].value = ids[j] == SD_DISPLAY ? DMODES[k].label
 					           : ids[j] == SD_SHADER ? a->shaders.e[k].name
 					           : ids[j] == SD_GOVERNOR ? GOV_NAME[k]
-					           : ids[j] == SD_PALETTE ? gbpal_label(k)
+					           : ids[j] == SD_PALETTE ? pal_label(a->sys.systems[i].tag, k)
 					           : ids[j] == SD_FILL ? FILL_LABEL[k]
+					           : ids[j] == SD_COLOR ? colorcorr_label(k)
 					           : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->name[k]
 					           : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->name[k]
+					           : ids[j] == SD_SKIP ? core_setting_skip(a->sys.systems[i].tag)->name[k]
 					           : c >= 0 ? alt_core_label(c, k) : ENGINE_LABEL(k);
 					mw = menu_measure(d, dn, dh);
 					if (mw > w) w = mw;
@@ -13304,7 +13557,7 @@ static int muse_hk_build(void *ctx, menu_row *rows, int max, const char **headin
 #endif
 	g_mhk_row[n] = -2; rows[n++] = (menu_row){ "Reset to Default", "", true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE(g_mhk_rec != MA_NONE ? "B: cancel" : "A: set    X: clear");
+	rows[n++] = MENU_NOTE(ab_text(g_mhk_rec != MA_NONE ? "B: cancel" : "A: set    X: clear"));
 	return n;
 }
 
@@ -14297,9 +14550,8 @@ static bool plex_choose_library(app *a)
 	return true;
 }
 
-/* Whatever is missing of sign-in, server and library. True when Plex is
- * ready to be a source. */
-static bool plex_setup(app *a)
+/* Signed in, with a server chosen: what Video needs of it (plorpos-b94k.4). */
+static bool plex_account(app *a)
 {
 	if (!net_online()) { plex_say(a, "Plex needs Wi-Fi"); return false; }
 	if (!plex_signed_in()) {
@@ -14311,7 +14563,14 @@ static bool plex_setup(app *a)
 		plex_pin_cancel();
 		if (!plex_signed_in()) return false;
 	}
-	if (!plex_server_name()[0] && !plex_choose_server(a)) return false;
+	return plex_server_name()[0] || plex_choose_server(a);
+}
+
+/* Whatever is missing of sign-in, server and library. True when Plex is
+ * ready to be a source. */
+static bool plex_setup(app *a)
+{
+	if (!plex_account(a)) return false;
 	if (!plex_library_name()[0] && !plex_choose_library(a)) return false;
 	return plex_ready();
 }
@@ -14547,12 +14806,18 @@ static bool jellyfin_choose_library(app *a)
 	return true;
 }
 
-/* The address, signing in, the library: each only when not had yet. */
-static bool jellyfin_setup(app *a)
+/* The address and signing in: what Video needs of it (plorpos-b94k.5). */
+static bool jellyfin_account_setup(app *a)
 {
 	if (!net_online()) { plex_say(a, "Jellyfin needs Wi-Fi"); return false; }
 	if (!jellyfin_server()[0] && !jellyfin_choose_server(a)) return false;
-	if (!jellyfin_signed_in() && !jellyfin_sign_in(a)) return false;
+	return jellyfin_signed_in() || jellyfin_sign_in(a);
+}
+
+/* Those and the library: each only when not had yet. */
+static bool jellyfin_setup(app *a)
+{
+	if (!jellyfin_account_setup(a)) return false;
 	if (!jellyfin_library()[0] && !jellyfin_choose_library(a)) return false;
 	return jellyfin_ready();
 }
@@ -14580,6 +14845,7 @@ static bool srv_choose_library(app *a, muse_src s)
 
 static void srv_sign_out(muse_src s)
 {
+	vid2_stop();                     /* while there is an account to stop it with */
 	if (s == MSRC_PLEX) plex_sign_out();
 	else if (s == MSRC_JELLYFIN) jellyfin_sign_out();
 }
@@ -15730,7 +15996,7 @@ static void gamelist_import_screen(app *a)
 			rows[n++] = (menu_row){ l2, NULL, false };
 		}
 	}
-	rows[n++] = (menu_row){ "B to close", NULL, false };
+	rows[n++] = (menu_row){ ab_text("B to close"), NULL, false };
 	note_panel(a, heading, rows, n);
 }
 
@@ -15862,7 +16128,7 @@ static int clock_build(void *ctx, menu_row *rows, int max, const char **heading)
 	if (n < max) rows[n++] = (menu_row){ "Time Zone", c->zone, true };
 	if (n + 3 <= max) {
 		rows[n++] = MENU_RULE;
-		rows[n++] = MENU_NOTE("Left/right: change   A: zone list");
+		rows[n++] = MENU_NOTE(ab_text("Left/right: change   A: zone list"));
 		/* Every device here has Wi-Fi, and each system sets its clock from
 		 * the network once it connects, so a time set here lasts until then. */
 		rows[n++] = MENU_NOTE("Wi-Fi sets the clock when connected");
@@ -16064,14 +16330,6 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 	}
 	/* Menu Hold (plorpos-bn9.13): the same, in the owner's order
 	 * Switcher, Muse+, off (its default first). */
-#if defined(PLATFORM_ANDROID)
-	if (sel == ST_FACESWAP && (d || key == IN_ACCEPT)) {
-		g_face_swap = !g_face_swap;
-		db_set_int(db_dev(), "pad.faceswap", g_face_swap);
-		pd_face_swap(g_face_swap);
-		return MENU_STAY;
-	}
-#endif
 	if (sel == ST_HOLD && (d || key == IN_ACCEPT)) {
 		static const sc_action ORDER[SC_COUNT] = { SC_SWITCHER, SC_MUSE, SC_OFF };
 		int i = 0;
@@ -16083,6 +16341,34 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		shortcut_told();
 		return MENU_STAY;
 	}
+#if defined(PLATFORM_RGDS)
+	if (sel == ST_RIGHT && (d || key == IN_ACCEPT)) {
+		g_right_videos = !g_right_videos;
+		db_set_int(db_dev(), "swipe.right", g_right_videos);
+		return MENU_STAY;
+	}
+#endif
+#if defined(PLATFORM_ANDROID)
+	/* Swap Buttons: plorpOS's Swap A and B in Menus, then plorp's own, games too
+	 * (pd_face_swap, where the keys come in). One row, as both at once undo each other. */
+	if (sel == ST_FACESWAP && (d || key == IN_ACCEPT)) {
+		int k = ((g_face_swap ? 2 : ab_swapped()) + (d < 0 ? 2 : 1)) % 3;
+
+		g_face_swap = k == 2;
+		ab_swap_set(k == 1);
+		db_set_int(db_dev(), "pad.faceswap", g_face_swap);
+		db_set_int(db_dev(), "menu.abswap", ab_swapped());
+		pd_face_swap(g_face_swap);
+		return MENU_STAY;
+	}
+#else
+	/* Swap A and B in Menus (plorpos-ip8t): from the next press (abswap.h). */
+	if (sel == ST_ABSWAP && (d || key == IN_ACCEPT)) {
+		ab_swap_set(!ab_swapped());
+		db_set_int(db_dev(), "menu.abswap", ab_swapped());
+		return MENU_STAY;
+	}
+#endif
 #if defined(PLATFORM_MIYOO)
 	/* Lid Close (f1p.61): sleep or nothing, a toggle. */
 	if (sel == ST_LID && (d || key == IN_ACCEPT)) {
@@ -16241,11 +16527,11 @@ static void tiles_screen(app *a)
 	bool changed = false;
 	int pass, i;
 
-	/* Ports, Muse+, the rest: three passes over the same shelves. */
-	for (pass = 0; pass < 3; pass++)
+	/* Ports, Muse+, Video, the rest: four passes over the same shelves. */
+	for (pass = 0; pass < 4; pass++)
 		for (i = 0; i < a->sys.count && tp.n < CFG_MAX_SYSTEMS; i++) {
 			const system_cfg *s = &a->sys.systems[i];
-			int kind = is_ports(s) ? 0 : is_muse(s) ? 1 : 2;
+			int kind = is_ports(s) ? 0 : is_muse(s) ? 1 : is_video(s) ? 2 : 3;
 
 			if (kind != pass || !strcmp(s->tag, "FAV")) continue;
 			tp.sys[tp.n] = i;
@@ -16625,12 +16911,19 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 	}
 	case SD_PALETTE:
 		/* Left and right step the list, A opens it. */
-		if (d) palette_default_save(sc->tag, (palette_default_of(sc->tag) + d + GBPAL_COUNT) % GBPAL_COUNT);
-		else default_palette_screen(a, sys);
+		if (d) {
+			int pc = pal_count(sc->tag);
+			palette_default_save(sc->tag, (palette_default_of(sc->tag) + d + pc) % pc);
+		} else default_palette_screen(a, sys);
+		break;
+	case SD_COLOR:
+		colorcorr_default_step(sc->tag, shelf_core(a, sys, NULL));
 		break;
 	case SD_RES:
-	case SD_EDGE: {
-		const core_setting *cs = c->ids[sel] == SD_RES ? core_setting_res(sc->tag) : core_setting_other(sc->tag);
+	case SD_EDGE:
+	case SD_SKIP: {
+		const core_setting *cs = c->ids[sel] == SD_RES ? core_setting_res(sc->tag)
+		                       : c->ids[sel] == SD_SKIP ? core_setting_skip(sc->tag) : core_setting_other(sc->tag);
 
 		if (cs) coreset_step(cs, d ? d : 1);
 		break;
@@ -17415,7 +17708,7 @@ static void sw_draw(app *a, sw_entry *e, int n, int sel, float off, float lift)
 		}
 	}
 	ui_text(a->r, ui_font(UI_F_META),
-	        "A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite",
+	        ab_text("A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite"),
 	        TORTOS_SCREEN_W / 2, TORTOS_SCREEN_H - 40 - line_meta, 0, UI_TEXT_DIM);
 	/* Each hint is its button to a tap (plorpos-3yv.58): its own words plus
 	 * half the gap to the next, and a finger's height. */
@@ -17428,9 +17721,9 @@ static void sw_draw(app *a, sw_entry *e, int n, int sel, float off, float lift)
 		int y = TORTOS_SCREEN_H - 40 - line_meta;
 
 		x = TORTOS_SCREEN_W / 2 - ui_text_width(f,
-		    "A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite") / 2;
+		    ab_text("A Play   \xC2\xB7   X Remove   \xC2\xB7   Y Favorite")) / 2;
 		for (k = 0; k < 3; k++) {
-			int w = ui_text_width(f, hint[k].s);
+			int w = ui_text_width(f, ab_text(hint[k].s));
 
 			ui_hit_id(&(SDL_Rect){ x - gap / 2, y - 30, w + gap, line_meta + 60 }, hint[k].b);
 			x += w + gap;
@@ -17549,7 +17842,7 @@ static bool switcher_run(app *a, SDL_Texture *bg, bool in_game, sw_pick *pick,
 		/* A hold closes it on Switcher; on Muse+ it is Muse+ over it
 		 * (plorpos-bn9.13, shortcut_keys). */
 		if (menu_leaving(a) || (a->in.pressed[IN_SWITCHER] && g_sc_hold == SC_SWITCHER)) done = -1;
-#if defined(PLATFORM_ANDROID)
+#ifdef UI_TOUCH
 		if (touch_spread_take()) done = -1;   /* the pinch that opened it, undone */
 #endif
 		/* SELECT set to the switcher closes it again (plorpos-bn9.12). */
@@ -17694,7 +17987,7 @@ static void game_switch(app *a)
 /* What the in-game menu changed in this session but did not keep, with Save
  * Per-Game Overrides off (plorpos-bn9.4): -1 = nothing, the saved one shows.
  * Emptied at every launch. The display mode needs no slot: diatom says it. */
-static struct { int fill, shader, pal; } g_sess = { -1, -1, -1 };
+static struct { int fill, shader, pal, color, skip; } g_sess = { -1, -1, -1, -1, -1 };
 
 /* Change the mode, keep it, tell the running game, and take back the rect so
  * the backdrop behind the menu redraws where the game is about to be. */
@@ -17743,6 +18036,62 @@ static void gm_fill_step(app *a, int d)
 	plat_resident_sync_rect(150);
 }
 
+/* The paused game's Color Correction, -1 for a game that has none. */
+static int gm_color_now(app *a, int sys, const game_entry *g)
+{
+	int on = colorcorr_of(a, sys, g);
+
+	return on >= 0 && g_sess.color >= 0 ? g_sess.color : on;
+}
+
+/* Turned over for this game alone and sent to it at once: every core reads the option as the game runs. */
+static void gm_color_step(app *a)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+	int on = !gm_color_now(a, sys, g);
+	const char *opt = colorcorr_opt(shelf_core(a, sys, g->file), on), *eq = strchr(opt, '=');
+	char key[LIB_PATH + 32];
+
+	plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - opt), opt, eq + 1);
+	if (plat_save_overrides()) {
+		colorcorr_key(key, sizeof key, a->sys.systems[sys].tag, g);
+		db_set_int(db_lib(), key, on);
+	} else g_sess.color = on;
+}
+
+/* The paused game's Frame Skip, an index into core_setting_skip's list (its own, else the shelf's); -1: not a PSP game. */
+static int gm_skip_now(app *a, int sys, const game_entry *g)
+{
+	const core_setting *cs = core_setting_skip(a->sys.systems[sys].tag);
+	const char *v;
+	int i;
+
+	if (!cs) return -1;
+	if (g_sess.skip >= 0) return g_sess.skip;
+	if (!(v = game_res_value(a, sys, g, cs))) v = coreset_stored(cs);
+	i = core_setting_index(cs, v);
+	return i < 0 ? 0 : i;
+}
+
+/* As gm_color_step: for this game alone, and at once - PPSSPP reads the option as the game runs. */
+static void gm_skip_step(app *a, int d)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+	const core_setting *cs = core_setting_skip(a->sys.systems[sys].tag);
+	char key[LIB_PATH + 48];
+	int i;
+
+	if (!cs) return;
+	i = (gm_skip_now(a, sys, g) + d + cs->n) % cs->n;
+	plat_resident_line("SETOPT\tkey=%s\tvalue=%s", strrchr(cs->key, '.') + 1, cs->val[i]);
+	if (plat_save_overrides()) {
+		ovr_key(key, sizeof key, coreset_kind(cs), a, sys, g);
+		db_set_str(db_dev(), key, cs->val[i]);
+	} else g_sess.skip = i;
+}
+
 /* What the in-game menu needs from the app, handed to gm_rows to become rows.
  * Same split as everywhere else - see ADR-0001. */
 static int gm_build(app *a, menu_row *out, gm_bufs *b)
@@ -17761,6 +18110,12 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
 		           ? FILL_LABEL[g_sess.fill >= 0 ? g_sess.fill : game_fill(a, sys, g)] : NULL;
 		u.shader = a->shaders.e[g_sess.shader >= 0 ? g_sess.shader : game_shader(a, sys, g)].name;
+		u.color  = colorcorr_label(gm_color_now(a, sys, g));
+		{
+			int k = gm_skip_now(a, sys, g);
+
+			u.skip = k < 0 ? NULL : core_setting_skip(a->sys.systems[sys].tag)->name[k];
+		}
 	}
 	u.shaders = a->shaders.count > 1;
 	{
@@ -17768,7 +18123,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		int o = shelf_owner(a, a->sys_cursor, sv->cursor);
 		int pal = palette_of(a, o, &sv->list.items[sv->cursor]);
 		if (pal >= 0 && g_sess.pal >= 0) pal = g_sess.pal;
-		u.palette = pal < 0 ? NULL : gbpal_label(pal);
+		u.palette = pal < 0 ? NULL : pal_label(a->sys.systems[o].tag, pal);
 	}
 	u.stylus = NULL;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_ROTATE)
@@ -18578,34 +18933,31 @@ static void np_line(SDL_Renderer *r, TTF_Font *f, const char *s, int x, int tw, 
 	if (w < *wait) *wait = w;
 }
 
-/* Returns how long until the picture would change by itself, in ms - 0 while
- * a line is sliding - so the loop can leave the screen alone until then. */
-/* The buttons' line - two lines where it is wider than the screen (portrait),
- * broken at the middle gap. */
-/* The buttons' line, centered; by touch "A: pause" and the like are those buttons. */
+/* The buttons' line, centered; by touch the words that name A, X or Y are those buttons. */
 static void np_help_line(SDL_Renderer *r, TTF_Font *fs, const char *help, int y)
 {
 	ui_text(r, fs, help, TORTOS_SCREEN_W / 2, y, 0, UI_TEXT_DIM);
 #ifdef UI_VSCROLL
-	{
-		int x = (TORTOS_SCREEN_W - ui_text_width(fs, help)) / 2, gap = ui_text_width(fs, "    ");
-		const char *p = help, *e;
+	int x = (TORTOS_SCREEN_W - ui_text_width(fs, help)) / 2, gap = ui_text_width(fs, "    ");
 
-		for (; p; p = e ? e + 4 : NULL) {
-			char w[64];
-			int b, tw;
+	for (const char *p = help, *e; g_npbar.rec && p; p = e ? e + 4 : NULL) {
+		char w[64];
+		int b, tw;
 
-			e = strstr(p, "    ");
-			snprintf(w, sizeof w, "%.*s", e ? (int)(e - p) : (int)strlen(p), p);
-			tw = ui_text_width(fs, w);
-			b = !strncmp(w, "A:", 2) ? IN_ACCEPT : !strncmp(w, "X:", 2) ? IN_X : !strncmp(w, "Y:", 2) ? IN_Y : -1;
-			if (b >= 0) ui_hit_id(&(SDL_Rect){ x - gap / 2, y - 14, tw + gap, ui_font_line(UI_F_META) + 28 }, b);
-			x += tw + gap;
-		}
+		e = strstr(p, "    ");
+		snprintf(w, sizeof w, "%.*s", e ? (int)(e - p) : (int)strlen(p), p);
+		tw = ui_text_width(fs, w);
+		b = w[1] != ':' ? -1 : w[0] == ab_text("A")[0] ? IN_ACCEPT : w[0] == 'X' ? IN_X : w[0] == 'Y' ? IN_Y : -1;
+		if (b >= 0) ui_hit_id(&(SDL_Rect){ x - gap / 2, y - 14, tw + gap, ui_font_line(UI_F_META) + 28 }, b);
+		x += tw + gap;
 	}
 #endif
 }
 
+/* Returns how long until the picture would change by itself, in ms - 0 while
+ * a line is sliding - so the loop can leave the screen alone until then. */
+/* The buttons' line - two lines where it is wider than the screen (portrait),
+ * broken at the middle gap. */
 static void np_help(SDL_Renderer *r, TTF_Font *fs, const char *help)
 {
 	const char *gaps[8], *p;
@@ -18923,14 +19275,12 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 	}
 
 #ifdef UI_VSCROLL
-	/* By touch: the cover is play or pause, its left edge and what is left of
-	 * it the track before, the right the next; the bar is where in the track.
-	 * The last one recorded lies on top. */
-	{
+	/* By touch: the middle of the cover is play or pause, the bar is where in
+	 * the track. The sides do nothing: as previous and next they were hit by
+	 * accident (owner). */
+	if (g_npbar.rec) {
 		int q = cov.w / 4;
 
-		ui_hit_id(&(SDL_Rect){ 0, cov.y, cov.x + q, cov.h }, NP_HIT_PREV);
-		ui_hit_id(&(SDL_Rect){ cov.x + cov.w - q, cov.y, TORTOS_SCREEN_W - cov.x - cov.w + q, cov.h }, NP_HIT_NEXT);
 		ui_hit_id(&(SDL_Rect){ cov.x + q, cov.y, cov.w - 2 * q, cov.h }, IN_ACCEPT);
 		g_npbar.r = (SDL_Rect){ cx - 16, bar - 32, cw + 32, UI_BAR_H + 48 + ui_font_line(UI_F_META) };
 		g_npbar.x = cx;
@@ -18957,7 +19307,7 @@ static unsigned np_draw(app *a, const mu_now *mn, const char *next, bool lock)
 			if (!to) continue;
 			snprintf(to + strlen(to), sizeof trk - strlen(to), "%s%s", to[0] ? ", " : "", PAIR[k].name);
 		}
-		snprintf(help, sizeof help, "A: %s%s%s%s%s%s%s%s%s%s    %s", state ? "play" : "pause",
+		snprintf(help, sizeof help, "%s: %s%s%s%s%s%s%s%s%s%s    %s", ab_text("A"), state ? "play" : "pause",
 		         trk[0] ? "    " : "", trk, trk[0] ? ": track" : "",
 		         sk[0] ? "    " : "", sk, sk[0] ? ": skip" : "",
 		         sc[0] ? "    " : "", sc, sc[0] ? ": seek" : "",
@@ -20054,11 +20404,17 @@ static void np_more(app *a)
 /* Now Playing's touches, after its poll. True while the bar follows a finger. */
 static bool np_touch(in_state *in, const mu_now *mn)
 {
-	int x0, y0, x, id = ui_hit_take(), st = touch_one(&x0, &y0, &x);
-	bool was = g_npbar.on, tap = id == NP_HIT_BAR && !was;
+	int x0, y0, x, id = ui_hit_take(), st = touch_one(&x0, &y0, &x), b;
+	bool was = g_npbar.on, tap;
 
+	if (id >= 0 && !was && touch_id_by() != IN_ACCEPT) id = touch_id_by();   /* Y and X, as everywhere */
+	tap = id == NP_HIT_BAR && !was;
 	if (mn->len > 0 && !was && st == 1 && SDL_PointInRect(&(SDL_Point){ x0, y0 }, &g_npbar.r)) g_npbar.on = true;
 	if (mn->len <= 0) g_npbar.on = tap = false;
+	if (id >= 0 && id < IN_COUNT) in->pressed[id] = true;
+	for (b = 0; b < IN_COUNT && !in->pressed[b]; b++) { }
+	/* A button may move the place: it counts from now. */
+	if (b < IN_COUNT) g_npbar.until = SDL_GetTicks();
 	if (g_npbar.on || tap) {
 		double k = g_npbar.w > 0 ? (double)(x - g_npbar.x) / g_npbar.w : 0;
 
@@ -20067,11 +20423,7 @@ static bool np_touch(in_state *in, const mu_now *mn)
 			g_npbar.on = false;
 			if (st == 0) { musec_seek_by(g_npbar.at - mn->at); g_npbar.until = SDL_GetTicks() + 1500; }
 		}
-	} else if (id == NP_HIT_PREV) musec_prev();
-	else if (id == NP_HIT_NEXT) musec_next();
-	else if (id >= 0 && id < IN_COUNT) in->pressed[id] = true;
-	for (id = 0; id < IN_COUNT; id++)
-		if (in->pressed[id]) g_npbar.until = SDL_GetTicks();   /* a button may seek on: its place counts now */
+	}
 	return was || g_npbar.on || tap;
 }
 #endif
@@ -20097,6 +20449,7 @@ static muse_exit muse_now_screen(app *a)
 	memset(&drawn, 0, sizeof drawn);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+	ui_hit_take();          /* a tap from before this screen is not ours */
 
 	while (!want_quit && a->running) {
 		const mu_now *mn;
@@ -20188,8 +20541,16 @@ static muse_exit muse_now_screen(app *a)
 
 		if (touched || memcmp(&shown, &drawn, sizeof shown) || (int)(now - due) >= 0 ||
 		    (muse_toast_now() != NULL) != toasted) {
-			unsigned wait = np_draw(a, mn, next, shown.lock);
+			unsigned wait;
 			Uint32 osd;
+
+#ifdef UI_VSCROLL
+			g_npbar.rec = true;
+#endif
+			wait = np_draw(a, mn, next, shown.lock);
+#ifdef UI_VSCROLL
+			g_npbar.rec = false;
+#endif
 
 			/* Why a stream did not start, here too (plorpos-5eq.13). */
 			toasted = muse_toast_now() != NULL;
@@ -20538,13 +20899,18 @@ static menu_result muse_pick_key(app *a, void *ctx, in_button key, int sel)
 }
 
 /* `start`: the row the cursor opens on. */
-static int muse_pick_run_at(app *a, const char *heading, const char *const *labels, int n, int start)
+static int pick_run(app *a, const char *heading, const char *const *labels, int n, int start, unsigned accent)
 {
 	muse_pick p = { heading, labels, n, -1 };
 
-	menu_run(a, &(menu_style){ .accent = MUSE_ACCENT, .fixed_w = menu_std_width(a), .start = start },
+	menu_run(a, &(menu_style){ .accent = accent, .fixed_w = menu_std_width(a), .start = start },
 	         muse_pick_build, muse_pick_key, &p);
 	return p.chosen;
+}
+
+static int muse_pick_run_at(app *a, const char *heading, const char *const *labels, int n, int start)
+{
+	return pick_run(a, heading, labels, n, start, MUSE_ACCENT);
 }
 
 static int muse_pick_run(app *a, const char *heading, const char *const *labels, int n)
@@ -21657,7 +22023,7 @@ static void muse_src_follow(app *a)
 	muse_adopt_orphan();            /* its files are the queue again, now that they are here */
 }
 
-static bool muse_open(app *a, const menu_style *over, void *ctx)
+static bool muse_open_run(app *a, const menu_style *over, void *ctx)
 {
 	const mu_now *mn = musec_now();
 	/* A Muse+ opened from Muse+'s MENU has its own (plorpos-bn9.22). */
@@ -21726,6 +22092,19 @@ static bool muse_open(app *a, const menu_style *over, void *ctx)
 	g_muse_up--;
 	g_muse_menu_up = menu_was;
 	return g_muse_gone;
+}
+
+/* Over Video, whose list is what stands behind menus: behind Muse's it is
+ * Muse's own. */
+static bool muse_open(app *a, const menu_style *over, void *ctx)
+{
+	void (*was)(app *a, void *ctx) = g_shelf_under;
+	bool gone;
+
+	if (was == VID_UNDER) g_shelf_under = NULL;
+	gone = muse_open_run(a, over, ctx);
+	g_shelf_under = was;
+	return gone;
 }
 
 /* A on a book: where it was left, straight onto Now Playing, and B back to
@@ -23247,6 +23626,8 @@ static void sec_place_list(const sysview *v)
 }
 
 /* Muse on the secondary opened again where it was left (plorpos-rgds.37). */
+static list_view *g_sp_at, g_sp_view;     /* the list's scroll, and whose it is */
+
 static muse_exit sec_place_enter(app *a, sysview *v)
 {
 	bool ok = g_sp.gen == g_muse_gen;
@@ -23254,6 +23635,8 @@ static muse_exit sec_place_enter(app *a, sysview *v)
 	g_sp.set = false;
 	plat_bottom_snap_drop();
 	if (!ok) return MUSE_BACK;
+	/* Scrolled as its resting frame shows it: the finger is on a row of that. */
+	if (g_sp_at) *g_sp_at = g_sp_view;
 	if (g_sp.books != muse_books_shown()) muse_show(v, g_sp.books);
 	muse_tab_set(g_sp.tab);
 	g_muse_favs = g_sp.tab == MT_FAVORITES;
@@ -23945,7 +24328,7 @@ static void album_art_screen(app *a)
 			         st.found, st.missing);
 		rows[0] = (menu_row){ "Albums", where,  false };
 		rows[1] = (menu_row){ "Covers", counts, false };
-		rows[2] = (menu_row){ working ? "B to stop" : "B to close", NULL, false };
+		rows[2] = (menu_row){ ab_text(working ? "B to stop" : "B to close"), NULL, false };
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { museart_cancel(); a->running = false; return; }
@@ -24202,6 +24585,14 @@ static const struct { in_button b; int hk; } HK_CAPTURE[] = {
 	{ IN_START, HK_IN_START },   /* with a modifier only (plorpos-f9jd) */
 };
 
+/* What the button printed on the device arrives as: a binding is that button's,
+ * whatever Swap A and B in Menus makes of it here (plorpos-ip8t). */
+static in_button printed(in_button b)
+{
+	if (!ab_swapped()) return b;
+	return b == IN_ACCEPT ? IN_BACK : b == IN_BACK ? IN_ACCEPT : b;
+}
+
 /* The launcher key behind a modifier's wire name (plat_hotkey_modifiers). */
 static in_button hk_modifier_button(const char *wire)
 {
@@ -24283,7 +24674,7 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 			int src = -1;
 
 			for (k = 0; k < sizeof BM_CAPTURE / sizeof BM_CAPTURE[0] && src < 0; k++)
-				if (a->in.pressed[BM_CAPTURE[k].b]) src = bm_src_index(BM_CAPTURE[k].src);
+				if (a->in.pressed[printed(BM_CAPTURE[k].b)]) src = bm_src_index(BM_CAPTURE[k].src);
 			if (src >= 0) {
 				for (i = 0; i < nr; i++)       /* one button, one row */
 					if (held[i] == src) held[i] = -1;
@@ -24340,7 +24731,7 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 		rows[R_RESET] = (menu_row){ "Reset to Default", "", true };
 		rows[NROWS] = MENU_RULE;
 		rows[NROWS + 1] = MENU_NOTE(capturing ? "Press a button    Menu: cancel"
-		                                     : "A: set    X: clear");
+		                                     : ab_text("A: set    X: clear"));
 
 		if (!screen_draw_due(a, &pace, menu_fingerprint("Button Mapping", rows, NROWS + 2, sel))) {
 			SDL_Delay(IDLE_POLL_MS);
@@ -24456,7 +24847,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 				if (a->in.down[hk_modifier_button(mod_wire[m])])
 					held = hk_mod_from_wire(mod_wire[m]);
 			for (k = 0; k < sizeof HK_CAPTURE / sizeof HK_CAPTURE[0] && !t; k++)
-				if (a->in.pressed[HK_CAPTURE[k].b])
+				if (a->in.pressed[printed(HK_CAPTURE[k].b)])
 					t = hk_trig_from(HK_CAPTURE[k].hk, held >= 0);
 			/* No stick direction is a DS hotkey: the stylus has one stick
 			 * and the d-pad folds the other (plorpos-6ei.6). Wait on. */
@@ -24547,7 +24938,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 		if (R_DEFAULT >= 0) rows[R_DEFAULT] = (menu_row){ "Use Shelf Default", NULL, e.own };
 		rows[NROWS] = MENU_RULE;
 		rows[NROWS + 1] = MENU_NOTE(capturing ? "Press button(s)    Menu: cancel"
-		                                     : "A: set    X: clear");
+		                                     : ab_text("A: set    X: clear"));
 
 		if (!screen_draw_due(a, &pace, menu_fingerprint("Hotkeys", rows, NROWS + 2, sel))) {
 			SDL_Delay(IDLE_POLL_MS);
@@ -24642,7 +25033,7 @@ static void cheevos_warning(app *a)
 	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
 	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("A to continue");
+	rows[n++] = MENU_NOTE(ab_text("A to continue"));
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	note_panel(a, "RetroAchievements", rows, n);
@@ -24823,9 +25214,21 @@ static int gm_width(app *a)
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
-	for (k = 0; k < GBPAL_COUNT && rows[GM_PALETTE].live; k++) {
+	{
+		int sys;
+		const char *tag = (playing(a, &sys), a->sys.systems[sys].tag);
+		int pc = pal_count(tag);
+
+		for (k = 0; k < pc && rows[GM_PALETTE].live; k++) {
+			int mw;
+			rows[GM_PALETTE].value = pal_label(tag, k);
+			mw = gm_measure(rows);
+			if (mw > w) w = mw;
+		}
+	}
+	for (k = 0; k < 2 && rows[GM_COLOR].live; k++) {
 		int mw;
-		rows[GM_PALETTE].value = gbpal_label(k);
+		rows[GM_COLOR].value = colorcorr_label(k);
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
@@ -24958,6 +25361,7 @@ static dark_end music_dark(app *a, unsigned *waited)
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+	plat_beside_freeze(true);             /* a finger on a dark panel would play it */
 	plat_screen(false);
 #if defined(PLATFORM_RGDS)
 	sec_place_drop();                     /* Now Playing again on a wake (rgds.37) */
@@ -25044,7 +25448,7 @@ static dark_end music_dark(app *a, unsigned *waited)
 		SDL_Delay(50);
 	}
 	/* Stopped stays dark: suspend or the power-off comes next. */
-	if (end != DARK_STOPPED) plat_screen(true);
+	if (end != DARK_STOPPED) { plat_screen(true); plat_beside_freeze(false); }
 	if (waited) *waited = end == DARK_STOPPED ? plat_now_ms() - stopped : 0;
 	fprintf(stderr, "sleep: music dark %us, %s%s\n",
 	        (plat_now_ms() - t0) / 1000, said[end],
@@ -25075,6 +25479,7 @@ static bool sleep_cycle(app *a)
 #if defined(PLATFORM_RGDS)
 	sec_place_drop();                     /* Now Playing again on a wake (rgds.37) */
 #endif
+	plat_beside_freeze(true);             /* first: not a moment on in the dark */
 	/* Dark before the checkpoint, not after: it is a synced state write, 1-4 s
 	 * on the RG35XX H's card, and the screen sat on for all of it after the
 	 * power tap. The save is still made before anything sleeps
@@ -25096,6 +25501,7 @@ static bool sleep_cycle(app *a)
 #endif
 	t0 = plat_now_ms();
 	awake = plat_light_sleep(waited);
+	plat_beside_freeze(false);
 #if defined(PLATFORM_MIYOO)
 	if (paused_music && awake) musec_toggle();
 #endif
@@ -25310,10 +25716,10 @@ typedef struct {
 static int pal_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	pal_ctx *c = ctx;
-	int i, n = GBPAL_COUNT < max ? GBPAL_COUNT : max;
+	int i, pc = pal_count(c->tag), n = pc < max ? pc : max;
 
 	for (i = 0; i < n; i++)
-		rows[i] = (menu_row){ gbpal_label(i), i == c->cur ? "Current" : NULL, true };
+		rows[i] = (menu_row){ pal_label(c->tag, i), i == c->cur ? "Current" : NULL, true };
 	*heading = "Palette";
 	return n;
 }
@@ -25331,10 +25737,10 @@ static menu_result pal_key(app *a, void *ctx, in_button key, int sel)
 	(void)a;
 	if (key != IN_ACCEPT) return MENU_STAY;
 	/* Kept even when it is the one showing: a game that has chosen keeps it when the shelf's default changes. */
-	if (sel != c->cur && gbpal_opts(sel, c->gambatte, p, sizeof p, col, sizeof col)) {
+	if (sel != c->cur && pal_opts(c->tag, sel, c->gambatte, p, sizeof p, col, sizeof col)) {
 		char *eq;
 		eq = strchr(p, '=');   plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - p), p, eq + 1);
-		eq = strchr(col, '='); plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - col), col, eq + 1);
+		if (col[0]) { eq = strchr(col, '='); plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - col), col, eq + 1); }
 	}
 	if (plat_save_overrides()) palette_save(c->tag, c->g, sel);
 	else g_sess.pal = sel;
@@ -25370,10 +25776,11 @@ typedef struct { app *a; int sys; } dp_ctx;
 static int dp_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	dp_ctx *c = ctx;
-	int i, cur = palette_default_of(c->a->sys.systems[c->sys].tag), n = GBPAL_COUNT < max ? GBPAL_COUNT : max;
+	const char *tag = c->a->sys.systems[c->sys].tag;
+	int i, cur = palette_default_of(tag), pc = pal_count(tag), n = pc < max ? pc : max;
 
 	for (i = 0; i < n; i++)
-		rows[i] = (menu_row){ gbpal_label(i), i == cur ? "Current" : NULL, true };
+		rows[i] = (menu_row){ pal_label(tag, i), i == cur ? "Current" : NULL, true };
 	*heading = "Default Palette";
 	return n;
 }
@@ -25508,6 +25915,14 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * Layout is, so it is judged against the game it is for. */
 	if (sel == GM_FILL && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		gm_fill_step(a, key == IN_LEFT ? -1 : 1);
+		return MENU_STAY;
+	}
+	if (sel == GM_COLOR && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		gm_color_step(a);
+		return MENU_STAY;
+	}
+	if (sel == GM_SKIP && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		gm_skip_step(a, key == IN_LEFT ? -1 : 1);
 		return MENU_STAY;
 	}
 	/* Which stick is the stylus (plorpos-reo.21.7): saved and sent now, so the
@@ -25671,7 +26086,7 @@ static void gm_resume(app *a, SDL_Texture *bg)
 	/* SELECT in this menu opens Muse, so the music may have started or
 	 * stopped while the game was paused. Said before the game moves, not
 	 * a tick after it. */
-	plat_resident_quiet(musec_playing());
+	plat_resident_quiet(over_game_heard());
 	plat_resident_line("RESUME");
 }
 
@@ -25938,13 +26353,13 @@ static int nm_build(void *ctx, menu_row *rows, int max, const char **heading)
 		fprintf(stderr, "native menu: up %u ms after the press\n",
 		        plat_run_menu_age_ms());
 	*heading = NULL;       /* no title, as the in-game menu */
-	if (c->port) {         /* Continue, Reset, Quit */
+	if (c->port) {         /* Continue, Reset, Quit; a video has no Reset */
 		menu_row all[GMN_ROWS];
 		int n = 0, i;
 
 		gm_native_rows(true, NULL, all);
 		for (i = 0; i < GMN_ROWS; i++)
-			if (i != GMN_DISPLAY && i != GMN_SPLORE) {
+			if (i != GMN_DISPLAY && i != GMN_SPLORE && !(i == GMN_RESET && c->a->in_video)) {
 				rows[n] = all[i];
 				c->ids[n++] = i;
 			}
@@ -26012,7 +26427,7 @@ static run_choice native_menu(void *ctx)
 {
 	app *a = ctx;
 	menu_style st = { 0 };
-	nm_ctx c = { .choice = RUN_CONTINUE, .in_splore = a->pico8_splore, .a = a, .port = a->in_port };
+	nm_ctx c = { .choice = RUN_CONTINUE, .in_splore = a->pico8_splore, .a = a, .port = a->in_port || a->in_video };
 
 
 #if defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
@@ -26144,12 +26559,12 @@ static run_choice native_menu(void *ctx)
  * tenth of a second (plorpos-gkd.50.17). */
 #if defined(PLATFORM_RGDS)
 static void muse_panel_game_tick(void (*tick)(void));
-static bool native_tick(void *ctx);
+static run_sound native_tick(void *ctx);
 /* A port's tick from Muse's loop: its quiet is plat_run's to send, so sent. */
-static void native_tick_sec(void) { plat_child_quiet(native_tick(NULL)); }
+static void native_tick_sec(void) { plat_child_quiet(native_tick(NULL) != RUN_HEARD); }
 #endif
 
-static bool native_tick(void *ctx)
+static run_sound native_tick(void *ctx)
 {
 	(void)ctx;
 	muse_poll();
@@ -26174,16 +26589,42 @@ static bool native_tick(void *ctx)
 		bt_volume_follow(aout_named(&s) ? out : "", false);
 	}
 #endif
-	return musec_playing();
+	return musec_playing() ? RUN_MUSIC : vid2_heard() ? RUN_QUIET : RUN_HEARD;
 }
 
 /* The crash fallback's Diatom has a tick on the RG DS only: its window has
  * to be put on the primary (plorpos-rgds.34). Not quiet: as it was. */
 #if defined(PLATFORM_RGDS)
-static bool alone_tick(void *ctx) { (void)ctx; plat_rgds_alone_tick(); return false; }
+static run_sound alone_tick(void *ctx) { (void)ctx; plat_rgds_alone_tick(); return RUN_HEARD; }
 #define ALONE_TICK alone_tick
 #else
 #define ALONE_TICK NULL
+#endif
+
+#if defined(PLAT_STILL)
+/* The list as it was left is on the glass (plat_still_show): nothing black goes
+ * over it before the list is drawn again. */
+static bool g_still_up;
+
+/* Not when the list is not what comes next. */
+static bool still_wanted(const app *a)
+{
+	return a->running && !want_quit && !plat_run_power_pressed() && !a->to_splore &&
+	       !g_switch_tag[0] && !g_sw_shelf && !g_go_switcher && !vid_swaps(a) && access(TORTOS_POWEROFF_FLAG, F_OK) != 0;
+}
+
+/* The art the still shows, in before the first real frame, or the list would
+ * blink empty under it. Asked for before the window was made, so mostly done. */
+static void still_settle(app *a)
+{
+	unsigned t0 = plat_now_ms();
+
+	draw_shelf(a);                       /* asks for the rest */
+	while (texload_busy() && plat_now_ms() - t0 < 200) {
+		if (texload_ready()) texload_drain(a);
+		else SDL_Delay(2);
+	}
+}
 #endif
 
 static int run_alone(app *a, char *const argv[], run_menu_fn on_menu,
@@ -26207,18 +26648,37 @@ static int run_alone(app *a, char *const argv[], run_menu_fn on_menu,
 	plat_window_show(true);
 	if (!plat_input_init()) { a->running = false; return rc; }
 #else
+#if defined(PLAT_STILL)
+	draw_shelf(a);
+	draw_chrome(a->r);
+	plat_still_keep(a->r);
+#endif
 	free_all_textures(a);
 	ui_quit();
-	plat_input_quit();
-	plat_video_quit();
+	plat_video_quit();                   /* the buttons stay: see joy_kept */
 
 	rc = plat_run(argv, child_env, P_ROOT, on_menu, on_tick, a);
+#if defined(PLAT_STILL)
+	g_still_up = still_wanted(a) && plat_still_show();
+	if (!g_still_up) plat_still_drop();
+	/* Decoded while the window is made. Video asks for its poster itself. */
+	if (g_still_up && !g_shelf_under && texload_on()) {
+		prime_sys_window(a);
+		prime_window(a, a->sys_cursor);
+	}
+#endif
 	sleep_timer_game(false);
 
 	if (!plat_video_init() || !plat_input_init()) { a->running = false; return rc; }
+#if defined(PLAT_STILL)
+	plat_still_drop();
+#endif
 	a->r = plat_renderer();
 	ui_init(a->r, P_FONT);
 	a->menu_w = 0;   /* fonts reopened: remeasure the panel */
+#endif
+#if defined(PLAT_STILL)
+	if (g_still_up) still_settle(a);
 #endif
 	prime_sys_window(a);
 	prime_window(a, a->sys_cursor);
@@ -26557,7 +27017,7 @@ static void port_scrape_one(void *ctx, const char *file, const game_meta *m)
 	snprintf(tmp, sizeof tmp, "%s.tmp", dest);
 	snprintf(media, sizeof media, "%s/.media", c->dir);
 	mkdir(media, 0777);
-	if (IMG_SavePNG(img, tmp) == 0 && rename(tmp, dest) == 0) {
+	if (IMG_SavePNG(img, tmp) == 0 && replace_file(tmp, dest) == 0) {
 		art_shrink(dest);
 		c->done[i] = true;
 		c->found++;
@@ -26653,7 +27113,7 @@ static void portmaster_notice(app *a)
 	n = wrap_text(ui_font(UI_F_MENU), TEXT, menu_std_width(a), lines, CHV_WRAP_LINES);
 	for (i = 0; i < n; i++) rows[i] = (menu_row){ lines[i], MENU_BODY_MARK, true };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE("A to continue");
+	rows[n++] = MENU_NOTE(ab_text("A to continue"));
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	note_panel(a, PORTMASTER, rows, n);
@@ -26727,8 +27187,8 @@ static void whats_new(app *a)
 
 		for (i = 0; i < cnt; i++) rows[r++] = (menu_row){ lines[from + i], MENU_BODY_MARK, true };
 		rows[r++] = MENU_RULE;
-		if (page + 1 < pages) snprintf(more, sizeof more, "A for more (%d/%d)", page + 1, pages);
-		else snprintf(more, sizeof more, "A to continue");
+		if (page + 1 < pages) snprintf(more, sizeof more, "%s for more (%d/%d)", ab_text("A"), page + 1, pages);
+		else snprintf(more, sizeof more, "%s", ab_text("A to continue"));
 		rows[r++] = MENU_NOTE(more);
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
@@ -26737,6 +27197,7 @@ static void whats_new(app *a)
 	}
 }
 
+#define PORT_NO_LOOP 90   /* pm-run.sh (sd/oakmoss/portmaster): nothing to mount PortMaster's files with */
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
@@ -26764,6 +27225,18 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 		v = &a->view[a->sys_cursor];
 		v->cursor = 0;
 		cf_reset(&v->cf, 0);
+	}
+	if (r == PORT_NO_LOOP && a->running) {
+		/* no loop devices, and no modules of ours fit this kernel (plorpos-0spp.54) */
+		const menu_row rows[] = {
+			{ "Ports can't run on this", MENU_BODY_MARK, true },
+			{ "version of the system.", MENU_BODY_MARK, true },
+			{ "Update the system image.", MENU_BODY_MARK, true },
+			MENU_RULE, MENU_NOTE(ab_text("A to continue")),
+		};
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		note_panel(a, "Ports", rows, 5);
 	}
 	return r;
 }
@@ -26924,6 +27397,24 @@ static void disc_bios_for(const system_cfg *s, const char *rom, char *out, size_
 	         head[0x20B] == 0x64 ? 'E' : head[0x20B] == 0xA1 ? 'J' : 'U');
 }
 
+/* arqN64 has compiled nothing on this device yet: its first start takes seconds
+ * before the first frame (9 s on the H700), a later one half a second
+ * (plorpos-0spp.31). The folder is mk/patches/arqn64-cache-userdata.patch's. */
+#define N64_FIRST_MSG "First start: preparing graphics"
+static bool n64_cache_empty(void)
+{
+	char p[LIB_PATH];
+	struct dirent *e;
+	bool empty = true;
+	DIR *d;
+
+	snprintf(p, sizeof p, "%s/arqn64", P_USERDATA);
+	if (!(d = opendir(p))) return true;
+	while (empty && (e = readdir(d))) empty = strncmp(e->d_name, "gl-program-", 11) != 0;
+	closedir(d);
+	return empty;
+}
+
 static void launch_one(app *a);
 
 /* A game, and then each game the switcher picked from inside it, in turn
@@ -26945,7 +27436,7 @@ static void launch(app *a)
 		bool ds = v->list.count > 0 &&
 		          is_nds_tag(a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)].tag);
 
-		if (ds) plat_bottom_off();
+		if (ds) { vid2_stop(); plat_bottom_off(); }
 	}
 #endif
 	launch_one(a);
@@ -27024,12 +27515,13 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[22 + 2 * PLAT_COREOPT_MAX + 10];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
-	                                * and --disc (plorpos-gkd.47) */
+	char *argv[22 + 2 * PLAT_COREOPT_MAX + 12];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	                                * Color Correction and --disc (plorpos-gkd.47) */
+	const char *ccp = NULL;   /* the game's Color Correction */
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
-	bool resident = false, want_menu, native;
+	bool resident = false, ended = false, want_menu, native;
 	char pico8[CFG_STR * 2];
 	int n = 0;
 
@@ -27039,7 +27531,10 @@ static void launch_one(app *a)
 #if defined(PLATFORM_ANDROID)
 	g_gave_up = false;
 #endif
-	g_sess.fill = g_sess.shader = g_sess.pal = -1;   /* a new session (plorpos-bn9.4) */
+	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.color = g_sess.skip = -1;   /* a new session (plorpos-bn9.4) */
+#if defined(PLAT_STILL)
+	g_still_up = false;                  /* a video's, long drawn over */
+#endif
 
 	snprintf(core, sizeof core, "%s/%s_libretro.so", P_CORES, shelf_core(a, o, v->list.items[v->cursor].file));
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
@@ -27050,11 +27545,16 @@ static void launch_one(app *a)
 
 	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, s->folder, romfile);
 	/* A Game Boy game always says its palette, Auto included, so a value an
-	 * older card stored for the whole system cannot decide it. */
+	 * older card stored for the whole system cannot decide it. A NES game says one only once
+	 * it or its shelf has chosen: until then the core draws as it always has. */
 	{
-		int pal = palette_of(a, o, &v->list.items[v->cursor]);
-		if (pal >= 0) gbpal_opts(pal, !strcmp(shelf_core(a, o, romfile), GBPAL_OTHER),
-		                         palp, sizeof palp, palc, sizeof palc);
+		const game_entry *g = &v->list.items[v->cursor];
+		int pal = palette_of(a, o, g);
+		if (pal >= 0 && (!nes_palette_tag(s->tag) || shelf_or_game_has("palette", s->tag, g)))
+			pal_opts(s->tag, pal, !strcmp(shelf_core(a, o, romfile), GBPAL_OTHER),
+			         palp, sizeof palp, palc, sizeof palc);
+		pal = colorcorr_of(a, o, g);
+		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = colorcorr_opt(shelf_core(a, o, romfile), pal);
 	}
 	{
 		const core_setting *cs = core_setting_res(s->tag);
@@ -27062,6 +27562,10 @@ static void launch_one(app *a)
 		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), resp, sizeof resp);
 		cs = core_setting_other(s->tag);
 		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), edgp, sizeof edgp);
+		/* Frame Skip goes in the same place: no system has both. */
+		cs = core_setting_skip(s->tag);
+		if (cs) core_setting_skip_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs),
+		                              coreopt_value(s->tag, strrchr(cs->key, '.') + 1), edgp, sizeof edgp);
 	}
 	disc = disc_of(a, o, &v->list.items[v->cursor]);
 	/* Each shelf's saves in a folder named as its Roms folder, so the same
@@ -27117,6 +27621,14 @@ static void launch_one(app *a)
 		}
 	}
 
+	/* A DS game cut short in the copy: said, and started all the same. */
+	if (is_nds_tag(s->tag) && lib_nds_cut(rom)) {
+		wait_panel(a, v->list.items[v->cursor].title, "The file is incomplete");
+		SDL_Delay(2200);
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+	}
+
 	/* Native PICO-8 with no pico8_64 is said, the same way, rather than
 	 * quietly run on fake08: the player asked for the real one. */
 	/* The owner's choice, not the shelf's: a favorite runs the way it
@@ -27132,6 +27644,10 @@ static void launch_one(app *a)
 	}
 	native |= is_ports(s);   /* run by the launcher too, never the resident */
 
+	/* It needs both screens: a video on the other one ends, its place kept.
+	 * From the switcher in a game too, which does not pass launch(). */
+	if (is_nds_tag(s->tag)) vid2_stop();
+
 	/* Front of the switcher's list, in memory only - the tick writes it.
 	 * Splore is a place, not a game (plorpos-gl5.1). */
 	if (!is_splore(s, romfile) && !is_portmaster(s, romfile)) recent_note(s->tag, romfile);
@@ -27139,6 +27655,9 @@ static void launch_one(app *a)
 	/* A DS's bottom screen takes touches: the edge band narrows and a
 	 * swipe must be quick (plorpos-3yv.47, platform.h). */
 	gesture_tight(is_nds_tag(s->tag));
+#ifdef UI_VSCROLL
+	g_lv_busy = false;        /* A on a list that still ran */
+#endif
 	snprintf(g_cur_file, sizeof g_cur_file, "%s", romfile);
 
 	/* The autosave story, by path rather than by convention: the state and the
@@ -27233,8 +27752,9 @@ static void launch_one(app *a)
 	a->resume_menu = false;
 
 	/* Whether this game should be heard - quiet while Muse plays, Diatom's
-	 * ADR-0032. Stated before the RUN goes out, which sends it. */
-	plat_resident_quiet(musec_playing());
+	 * ADR-0032, or a video on the other screen. Stated before the RUN goes
+	 * out, which sends it. */
+	plat_resident_quiet(over_game_heard());
 #if defined(PLAT_PIPEWIRE)
 	/* No game's sound before the speaker is at the level (plorpos-3yv.63). */
 	plat_audio_settle(5000);
@@ -27268,7 +27788,7 @@ static void launch_one(app *a)
 			.resume = gs_auto_resume() ? st : NULL, .older = older, .exit_state = st,
 			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
-			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL },
+			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL, ccp },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
 			/* The mode is Diatom's own global and survives from the last
@@ -27278,6 +27798,16 @@ static void launch_one(app *a)
 			.fill   = is_nds_tag(a->sys.systems[o].tag)
 			          ? FILL_NAME[game_fill(a, o, &v->list.items[v->cursor])] : NULL,
 		};
+		/* The last frame drawn here stays up until the game's first. On every
+		 * page of the display: Diatom's GPU start shows another one of them. */
+		if (!strcmp(s->tag, "N64") && n64_cache_empty()) {
+			for (int page = 0; page < 3; page++) {
+				draw_shelf(a);
+				toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
+				draw_chrome(a->r);
+				plat_present(a->r);
+			}
+		}
 		if (plat_resident_send(&g)) {
 			int r;
 
@@ -27450,7 +27980,9 @@ static void launch_one(app *a)
 			 * runs it the slow way, rather than fading the shelf back up
 			 * as though it had run. */
 			if (!resident) {
-				fprintf(stderr, "resident emulator stopped answering, falling back\n");
+				ended = plat_resident_told_stop();
+				fprintf(stderr, "resident emulator stopped answering, %s\n",
+				        ended ? "the game was ending anyway" : "falling back");
 				/* The old emulator is SIGKILLed but may not be gone yet (a
 				 * save stuck on the card): a second copy beside it would
 				 * fight it for the card, the display and the audio. Wait
@@ -27489,6 +28021,7 @@ static void launch_one(app *a)
 						}
 					}
 				}
+				replace_restore(P_USERDATA);   /* what it was saving when it was killed */
 			}
 		} else {
 			fprintf(stderr, "resident emulator did not answer, falling back\n");
@@ -27541,6 +28074,10 @@ static void launch_one(app *a)
 	} else if (!resident && !want_quit && !plat_resident_cleared()) {
 		/* Gave up above: the old emulator is still there. Start nothing;
 		 * the shelf is already back (plorpos-0spp.29). */
+	} else if (ended) {
+		/* It was ending anyway, only too slowly: a core stuck in one long
+		 * frame when Quit or a power hold came. Not started again
+		 * (plorpos-d4g6). */
 #if defined(PLATFORM_ANDROID)
 	} else if (!resident && !want_quit) {
 		/* No emulator can run in this process: the service is asked for again
@@ -27554,7 +28091,7 @@ static void launch_one(app *a)
 			 * every game, until the app was installed again. */
 			menu_row why[4] = { MENU_NOTE("Android did not start the emulator."),
 			                    MENU_NOTE("Restart the device if this stays."),
-			                    MENU_RULE, MENU_NOTE("A: OK") };
+			                    MENU_RULE, MENU_NOTE(ab_text("A: OK")) };
 
 			fprintf(stderr, "launch: no :game process\n");
 			plat_input_flush();
@@ -27604,18 +28141,22 @@ static void launch_one(app *a)
 		 * the same whether the resident was up or the fallback ran it. */
 		{
 			int ci;
-			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 9; ci++) {   /* room for the palette's two pairs, the Resolution and NULL */
+			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 12; ci++) {   /* room for the five pairs below and NULL, whichever way n falls */
 				argv[n++] = (char *)"--core-option";
 				argv[n++] = (char *)plat_coreopt(s->tag, ci);
 			}
 		}
 		if (palp[0]) {
 			argv[n++] = (char *)"--core-option"; argv[n++] = palp;
+		}
+		if (palc[0]) {
 			argv[n++] = (char *)"--core-option"; argv[n++] = palc;
 		}
+		if (ccp) { argv[n++] = (char *)"--core-option"; argv[n++] = (char *)ccp; }
 		if (resp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = resp; }
 		if (edgp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = edgp; }   /* after the shelf's: the game's own wins */
 		argv[n] = NULL;
+		vid2_stop();                 /* nothing ticks it in there */
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));
 		if (!a->running) return;
 #endif
@@ -27627,7 +28168,10 @@ static void launch_one(app *a)
 	 * was a frame of flash before the shelf (plorpos-3yv.115). After a port
 	 * or a fallback game the window is new and its first frame is the shelf
 	 * anyway. */
-#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_ANDROID)   /* nor on Android: the game's surface covers us until the shelf is drawn */
+#if defined(PLAT_STILL)
+	if (!g_still_up) present_black(a);
+	g_still_up = false;
+#elif !defined(PLATFORM_ROTATE) && !defined(PLATFORM_ANDROID)   /* nor on Android: the game's surface covers us until the shelf is drawn */
 	present_black(a);
 #endif
 
@@ -27744,6 +28288,10 @@ static void load_ahead(app *a)
 	prime_toward(a, a->sys_cursor, a->view[a->sys_cursor].cursor);
 }
 
+#if defined(HAVE_VIDEO)
+#include "vid_ui.h"
+#endif
+
 static void update_systems(app *a)
 {
 	int n = sys_shown_n(a), at;   /* the row's places: hidden tiles left out (bn9.10) */
@@ -27770,6 +28318,7 @@ static void update_systems(app *a)
 	/* Muse's card opens Muse, the one SELECT opens - see update_games. */
 	if (a->in.pressed[IN_ACCEPT]) {
 		if (is_muse(&a->sys.systems[a->sys_cursor])) muse_open_shelf(a, true);
+		else if (is_video(&a->sys.systems[a->sys_cursor])) vid_open(a);
 		else enter_system(a);
 	}
 	cf_set_cursor_dir(&a->cf_sys, at, n, dir);
@@ -28239,8 +28788,8 @@ static void swap_systems(app *a, int i, int j)
 
 /* Put the systems shelf in System Order (plorpos-xpt.9).
  *
- * Favorites stays first and Muse last in every order: neither is a machine
- * with a maker or a release date. At boot and on a rescan this runs straight
+ * Favorites stays first, and Video and Muse last, in every order: none is a
+ * machine with a maker or a release date. At boot and on a rescan this runs straight
  * after the config is read, before anything is indexed by system. Changed
  * from the menu it runs on a built shelf, and Favorites' owner indices are
  * then the one thing left pointing at old places - the caller rebuilds that
@@ -28251,6 +28800,7 @@ static void order_systems(app *a)
 	int lo = fav_shelf_present(a) ? 1 : 0, hi = a->sys.count, i, j;
 
 	if (hi > 0 && is_muse(&a->sys.systems[hi - 1])) hi--;
+	if (hi > 0 && is_video(&a->sys.systems[hi - 1])) hi--;
 	for (i = lo + 1; i < hi; i++)
 		for (j = i; j > lo && cfg_order_cmp(&a->sys.systems[j - 1],
 		                                    &a->sys.systems[j], g_order) > 0; j--)
@@ -28803,6 +29353,29 @@ static void muse_walk_poll(app *a)
 	muse_install(a);
 }
 
+#if defined(HAVE_VIDEO)
+/* Video's card, always there: with nothing in it, it says where films go and
+ * signs in. Before Muse's, which stays the last (muse_refresh counts on it). */
+static void build_video_shelf(app *a)
+{
+	int i = a->sys.count;
+	system_cfg *s = &a->sys.systems[i];
+
+	if (i >= CFG_MAX_SYSTEMS - 1) return;       /* Muse's place is kept */
+	memset(s, 0, sizeof *s);
+	snprintf(s->name, CFG_STR, "%s", "Video");
+	snprintf(s->tag, sizeof s->tag, "%s", "VIDEO");
+	snprintf(s->card, CFG_STR, "%s", "VIDEO.png");
+	s->accent = VIDEO_ACCENT;
+	s->hidden = !tile_shown(s->tag);
+	memset(&a->view[i], 0, sizeof a->view[i]);
+	a->sys_tex[i] = NULL;
+	a->sys_w[i] = a->sys_h[i] = 0;
+	a->sys_cb[i] = 0;
+	a->sys.count++;
+}
+#endif
+
 /* `bg`: walk on a thread, for boot. Otherwise the library is in on return. */
 static void build_muse_shelf(app *a, bool bg)
 {
@@ -28985,6 +29558,9 @@ static void scan_all(app *a, bool bg)
 	t_rest = SDL_GetTicks();
 	hide_empty_systems(a);
 	build_favorites_shelf(a);
+#if defined(HAVE_VIDEO)
+	build_video_shelf(a);
+#endif
 	build_muse_shelf(a, bg);
 	fprintf(stderr, "scan: time: lib_scan %u ms, titles %u ms, splore+ports %u ms, shelves %u ms, total %u ms\n",
 	        t_lib, t_titles, t_adds, (unsigned)(SDL_GetTicks() - t_rest), (unsigned)(SDL_GetTicks() - t0));
@@ -29175,6 +29751,7 @@ static const char *shot_hare_addr = "192.168.1.42";
 static const char *shot_hare_who  = "1 connected";
 static const char *shot_hare_head = "receiving Contra (USA).zip";
 static const char *shot_wait, *shot_wait_msg = "Scanning...";
+static bool shot_n64;               /* --n64-first: the first N64 start's notice */
 static const char *shot_kb_text = "correct horse";
 static const char *shot_kb_hint;
 /* The title was hardcoded to "Wi-Fi password", so the one other thing that
@@ -29339,6 +29916,7 @@ static void take_shot(app *a)
 	 * in-game menu, so without this it can only be judged on a device with a
 	 * game running - and it took two rounds of that to notice its heading was
 	 * clipped at both ends. */
+	if (shot_n64) toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
 	/* The one-line panel behind "Scanning...", "Connecting...", "Signing
 	 * in..." and "Looking up this game...". Five flows use it and none of them
 	 * could be rendered. */
@@ -29608,7 +30186,7 @@ static void panel_key(char *key, size_t n, const mu_now *mn, SDL_Texture *tex, c
 	np_key(key, n, mn, tex, next);
 	battery_poll();                              /* a sysfs read at most every 5 s */
 	k = strlen(key);
-	snprintf(key + k, n - k, "|%d|%d|%d", g_batt_ok, g_batt_pct, g_batt_charging);
+	snprintf(key + k, n - k, "|%d|%d|%d|%d", g_batt_ok, g_batt_pct, g_batt_charging, g_batt_low);
 }
 
 static void muse_panel_tick(bool fresh, bool busy, bool slide)
@@ -29690,6 +30268,8 @@ static void muse_panel_tick(bool fresh, bool busy, bool slide)
 static void muse_on_secondary(app *a, void (*tick)(void));
 
 static void switcher_on_secondary(app *a, void (*tick)(void));
+static void vid_on_secondary(app *a, void (*tick)(void));
+static void details_tick(app *a);
 static void qs_on_secondary(app *a, void (*tick)(void));
 static void qs_rest_draw(app *a);
 static void qs_disc_take(void);
@@ -29698,14 +30278,41 @@ static bool g_qs_dirty = true;
 /* Details drawn again at its next tick: something else had the panel. */
 static bool g_details_stale;
 static void details_redraw(void) { g_details_stale = true; }
+/* Beside a port nothing ticks Details: drawn here, at once, when something
+ * else had the panel - Videos, Muse+, a level bar. */
+static bool g_details_once;
+static void details_once(app *a)
+{
+	g_details_once = true;
+	details_tick(a);
+	g_details_once = false;
+}
 
 /* An edge swipe on the secondary (plorpos-rgds.33.4): down from the top turns
- * Muse+ on or off there, up from the bottom opens the recent games there.
- * Returns the swipe, done: +1, -1 or 0. */
+ * Muse+ on or off there, up from the bottom opens the recent games there, in
+ * from the right Video's screens (plorpos-b94k.40). Returns the swipe, done:
+ * edge.h's, 0 none. With a video on there, which hides what rests under it, down
+ * opens Muse+ itself over it, and the same swipe again puts it away. */
 static int sec_edge(app *a, void (*tick)(void))
 {
 	int e = plat_bottom_edge();
 
+	/* Not beside Video itself on the primary: its lists are one set. */
+	plat_bottom_right(g_right_videos && a && !a->in_video);
+	if (e == EDGE_RIGHT) {
+		if (!g_right_videos || !a || a->in_video) return 0;
+		vid_on_secondary(a, tick);
+		return e;
+	}
+	if (e == EDGE_TOP && a && vpb_is() == VPB_ON) {
+		int then;
+
+		g_dual_muse = true;
+		muse_on_secondary(a, tick);
+		if ((then = plat_bottom_edge()) == EDGE_TOP) { g_dual_muse = false; sec_place_drop(); }
+		else if (then) plat_bottom_edge_give(then);
+		return e;
+	}
 	if (e > 0) {
 		g_dual_muse = !g_dual_muse;
 		sec_place_drop();
@@ -29727,7 +30334,11 @@ static void muse_panel_game_tick(void (*tick)(void))
 	fresh = sec_edge(g_rgds_app, tick) != 0;
 	if (epoch != plat_bottom_epoch()) { epoch = plat_bottom_epoch(); fresh = true; }
 	/* Beside a port: its Details stay; Quick Settings are a Diatom game's. */
-	if (!g_dual_muse && tick != on_game_tick) { plat_bottom_keep(false); return; }
+	if (!g_dual_muse && tick != on_game_tick) {
+		plat_bottom_keep(false);
+		if (fresh && g_rgds_app) details_once(g_rgds_app);
+		return;
+	}
 	qs_disc_take();
 	plat_bottom_keep(true);           /* a finger on it opens it there */
 	if (plat_bottom_want() && g_rgds_app) {
@@ -29786,7 +30397,7 @@ static void muse_queue_tick(void)
 	gl_geom g;
 	SDL_Renderer *r;
 
-	if (!a || !mn || !g_dual_muse || g_muse_sec) return;
+	if (!a || !mn || !g_dual_muse || g_muse_sec || g_sec_busy) return;
 	plat_bottom_queue(true);
 	g_panel_fresh = true;                 /* the resting page, after Muse */
 	if (now - last > 500) shown[0] = '\0', dragged = false;  /* Muse just opened */
@@ -29805,8 +30416,11 @@ static void muse_queue_tick(void)
 		float s = plat_scale() > 0 ? plat_scale() : 1;
 
 		ui_hit_set(1);
-		if (ui_hit_find((int)(x / s), (int)(y / s), &b, &k, &act) == UI_HIT_ITEM)
-			musec_jump(b == IN_UP ? cur - k : cur + k);
+		switch (ui_hit_find((int)(x / s), (int)(y / s), &b, &k, &act)) {
+		case UI_HIT_ITEM: musec_jump(b == IN_UP ? cur - k : cur + k); break;
+		case UI_HIT_ROW:  musec_jump(k); break;
+		default: break;
+		}
 		ui_hit_set(0);
 		dragged = false;                      /* and back to following it */
 	}
@@ -29887,6 +30501,8 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	 * keeps its map for the finger that comes back (.18.3.8). */
 	ui_hit_set(1);
 	plat_bottom_session(true, tick != NULL);
+	plat_bottom_band_taps(true);          /* its tabs */
+	plat_bottom_over(true);
 	if (tick) {
 		/* Beside a game the GPU is the game's: lines too long rest rather
 		 * than slide, and Muse draws only when something changes. The
@@ -29914,6 +30530,11 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	if (g_dual_muse && !g_sp.now && plat_bottom_snapped()) {
 		g_sp.set = true;
 		g_sp.gen = g_muse_gen;
+		if ((g_sp_at = g_gl_last)) {
+			g_sp_view = *g_sp_at;
+			g_sp_view.s.dragging = g_sp_view.s.flinging = false;
+			g_sp_view.keep = true;
+		}
 		fprintf(stderr, "muse: place kept on the secondary (tab %d, open %d, row %d)\n",
 		        g_sp.tab, g_sp.open, g_sp.sel);
 	} else sec_place_drop();
@@ -29923,6 +30544,8 @@ static void muse_on_secondary(app *a, void (*tick)(void))
 	/* Last: it hands the primary the finger (or the button) that ended the
 	 * session, so no flush after it. */
 	plat_bottom_session(false, tick != NULL);
+	plat_bottom_band_taps(false);
+	plat_bottom_over(false);
 	fprintf(stderr, "muse: back from the secondary\n");
 }
 
@@ -29936,7 +30559,10 @@ static void sec_session_poll(void)
 	 * screens off (or slept) mid-play. Diatom keeps the game's own. */
 	if (g_rgds_app) g_rgds_app->idle.since_ms = plat_now_ms();
 	sec_tick_run();
-	if (g_sec_tick != on_game_tick) return;
+	if (g_sec_tick != on_game_tick) {
+		if (plat_run_gone()) plat_bottom_end_session();    /* the port ended */
+		return;
+	}
 	plat_resident_levels();            /* a level set in the game: its bar here (rgds.28) */
 	qs_disc_take();                    /* and a disc answer (rgds.33.5) */
 	if (plat_resident_ending()) plat_bottom_end_session();
@@ -29961,6 +30587,7 @@ static bool sec_begin(app *a, void (*tick)(void), sec_sess *ss)
 	ui_hit_set(1);
 	plat_bottom_close_key(IN_MENU);   /* not SELECT: in these screens that is Muse */
 	plat_bottom_session(true, tick != NULL);
+	plat_bottom_over(true);
 	g_sec_busy = true;
 	/* Beside a game its tick runs from every screen's poll while this is up
 	 * - the menus, Achievements, the slots - not only from Muse's. */
@@ -29987,8 +30614,9 @@ static void sec_end(app *a, void (*tick)(void), sec_sess *ss)
 	ui_redraw_now();
 	memset(&a->in, 0, sizeof a->in);
 	plat_bottom_session(false, tick != NULL);
+	plat_bottom_over(false);
 	/* The swipe that closed it is not one to open it again. */
-	if (plat_bottom_edge() > 0) g_dual_muse = !g_dual_muse, sec_place_drop();
+	if (plat_bottom_edge() == EDGE_TOP) g_dual_muse = !g_dual_muse, sec_place_drop();
 }
 
 /* The recent games there (plorpos-rgds.33.4). A pick launches from the
@@ -30016,6 +30644,32 @@ static void switcher_on_secondary(app *a, void (*tick)(void))
 		snprintf(g_switch_file, sizeof g_switch_file, "%s", file);
 		plat_resident_line("STOP");
 	} else if (picked) switcher_launch(a, &pk);
+}
+
+/* Video's screens there (plorpos-b94k.40), beside a Diatom game or a port too,
+ * which plays on. A title picked in them plays there, never on the primary
+ * (vid2_pick). Whatever asks for another game or for the shelf in there ends
+ * this and no more: nothing after vid_screen acts on it. */
+static void vid_on_secondary(app *a, void (*tick)(void))
+{
+	void (*was_under)(app *a, void *ctx) = g_shelf_under;
+	void *was_ctx = g_shelf_under_ctx;
+	sec_sess ss;
+
+	if (!sec_begin(a, tick, &ss)) return;
+	fprintf(stderr, "video: lists on the secondary%s\n", tick ? " beside a game" : "");
+	g_vid_sec = vm_touch = true;
+	plat_bottom_band_taps(true);
+	g_vid_sec_over = false;
+	g_shelf_under = vid_draw;
+	g_shelf_under_ctx = NULL;
+	vid_screen(a);
+	g_shelf_under = was_under;
+	g_shelf_under_ctx = was_ctx;
+	vid_textures_forget();
+	g_vid_sec = vm_touch = false;
+	plat_bottom_band_taps(false);
+	sec_end(a, tick, &ss);
 }
 
 /* Quick Settings (plorpos-rgds.33.3): the in-game menu's rows on the
@@ -30235,7 +30889,11 @@ static void details_tick(app *a)
 	}
 	g_qs_dirty = true;                   /* the shelf has the panel */
 	g_qs_disc_for[0] = '\0';             /* the next game's discs asked anew */
-	if (sec_edge(a, NULL) < 0) return;   /* the switcher had the panel, may have launched */
+	if (!g_details_once) {
+		int e = sec_edge(a, NULL);
+
+		if (e < 0 || e == EDGE_RIGHT) return;   /* the switcher, which may have launched, or Videos had the panel */
+	}
 	if (g_details_stale) { g_details_stale = false; on = false; }
 	if (epoch != plat_bottom_epoch() || !on || was_muse != g_dual_muse || face_seen != g_face_gen) {
 		epoch = plat_bottom_epoch();
@@ -30260,12 +30918,13 @@ static void details_tick(app *a)
 	while (plat_bottom_tap(&tx, &ty)) { }          /* Details takes swipes only */
 	game = a->screen == SCREEN_GAMES && v->list.count > 0;
 	if (game) snprintf(key, sizeof key, "%d/%s", a->sys_cursor, v->list.items[v->cursor].file);
-	else      snprintf(key, sizeof key, "sys/%d", a->sys_cursor);
+	else      snprintf(key, sizeof key, "sys/%d%s", a->sys_cursor,
+	                   is_video(&a->sys.systems[a->sys_cursor]) ? vid_shelf_line() : "");
 	if (strcmp(key, shown)) {
 		/* Into a shelf from the carousel: at once. Along a list: once the
 		 * cursor rests, so scrolling does not draw every step. */
 		if (game && !strncmp(shown, "sys/", 4)) pend_at = now - DETAILS_SETTLE_MS;
-		else if (strcmp(key, pend)) pend_at = now;
+		else if (strcmp(key, pend) && !g_details_once) pend_at = now;
 		snprintf(pend, sizeof pend, "%s", key);
 		if (now - pend_at >= DETAILS_SETTLE_MS) {
 			if (game) details_gather(a, shelf_owner(a, a->sys_cursor, v->cursor), &v->list.items[v->cursor], &d);
@@ -30282,6 +30941,7 @@ static void details_tick(app *a)
 		int gc = v->list.count;
 
 		if (is_muse(s)) snprintf(line, sizeof line, "Music and audiobooks");
+		else if (is_video(s)) snprintf(line, sizeof line, "%s", vid_shelf_line());
 		else snprintf(line, sizeof line, "%d game%s", gc, gc == 1 ? "" : "s");
 		details_draw_system(r, w, h, s->name, s->accent, line);
 	}
@@ -30513,7 +31173,7 @@ static int hidden_build(void *ctx, menu_row *rows, int max, const char **heading
 	}
 	if (!n) rows[n++] = (menu_row){ "No hidden apps", NULL, false };
 	rows[n++] = MENU_RULE;
-	rows[n++] = MENU_NOTE(h->n ? "A: show again" : "X on an app hides it");
+	rows[n++] = MENU_NOTE(h->n ? ab_text("A: show again") : "X on an app hides it");
 	return n;
 }
 
@@ -30596,7 +31256,7 @@ static long long core_bytes(const core_row *c)
 /* One line said until a button, for what cannot go on. */
 static void core_say(app *a, const char *head, const char *msg)
 {
-	menu_row rows[3] = { MENU_NOTE(msg), MENU_RULE, MENU_NOTE("A: OK") };
+	menu_row rows[3] = { MENU_NOTE(msg), MENU_RULE, MENU_NOTE(ab_text("A: OK")) };
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -30648,7 +31308,7 @@ static bool core_get(app *a, const char *head, const core_row *const *cores, int
 			rows[0] = MENU_NOTE(l1);
 			rows[1] = MENU_NOTE(l2);
 			rows[2] = MENU_RULE;
-			rows[3] = MENU_NOTE("B: cancel");
+			rows[3] = MENU_NOTE(ab_text("B: cancel"));
 			if (!screen_draw_due(a, &pace, menu_fingerprint(head, rows, 4, -1))) { SDL_Delay(IDLE_POLL_MS); continue; }
 			tick_tint(a);
 			shelf_dim_cached(a, 120);
@@ -31275,6 +31935,7 @@ int main(int argc, char *argv[])
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_hare_who  = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_hare_head = argv[++i];
 		}
+		else if (!strcmp(argv[i], "--n64-first")) shot_n64 = true;
 		else if (!strcmp(argv[i], "--wait") && i + 1 < argc) {
 			shot_wait = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_wait_msg = argv[++i];
@@ -31601,6 +32262,7 @@ int main(int argc, char *argv[])
 	 * volume, brightness and account quietly reset with nothing said. */
 	{
 		char dev[CFG_STR * 2], lib[CFG_STR * 2], env[CFG_STR * 2];
+		replace_restore(P_USERDATA);   /* before anything reads a file on the card */
 		db_paths_ready(dev, sizeof dev, lib, sizeof lib, env, sizeof env);
 		/* NOT fatal, and the reason is what "fatal" costs here. launch.sh
 		 * restarts the launcher when it exits, and five exits inside five
@@ -31715,6 +32377,10 @@ int main(int argc, char *argv[])
 		g_sc_hold = db_get_int(db_dev(), "shortcut.hold", SC_SWITCHER);
 		if (g_sc_hold < 0 || g_sc_hold >= SC_COUNT) g_sc_hold = SC_SWITCHER;
 		plat_menu_hold(g_sc_hold != SC_OFF);      /* plorpos-bn9.21 */
+#if defined(PLATFORM_RGDS)
+		g_right_videos = db_get_int(db_dev(), "swipe.right", 1) != 0;
+#endif
+		ab_swap_set(db_get_int(db_dev(), "menu.abswap", 0) != 0);
 		shortcut_told();
 
 		snprintf(cp, sizeof cp, "%s/cacert.pem", P_ROOT);
@@ -31739,6 +32405,9 @@ int main(int argc, char *argv[])
 			g_srvs[g_nsrv++] = plex_src();
 #ifndef PLATFORM_MIYOO   /* no Jellyfin on the Flip (owner): nor its worker */
 			jellyfin_init(P_CARD, P_SHARED);
+#if defined(HAVE_VIDEO)
+			vid_init(P_CARD, P_SHARED);
+#endif
 			msrv_set_pl_mirror(jellyfin_src(), db_get_int(db_dev(), "jellyfin.plmirror", 1) != 0);
 			g_srvs[g_nsrv++] = jellyfin_src();
 #endif
@@ -31999,7 +32668,8 @@ int main(int argc, char *argv[])
 
 	/* Dev instrumentation, same standing as --shot: launch one game with no
 	 * buttons pressed, so the resident path can be exercised over adb with
-	 * nobody holding the device. TORTOS_AUTOLAUNCH="TAG<tab>rom-filename";
+	 * nobody holding the device. TORTOS_AUTOLAUNCH="TAG<tab>rom-filename"
+	 * (or its path under the shelf's folder: "PS<tab>FF7/FF7.m3u");
 	 * pair with TORTOS_AUTOSTOP_S to end the game on a clock. */
 	{
 		const char *auto_spec = getenv("TORTOS_AUTOLAUNCH");
@@ -32014,7 +32684,7 @@ int main(int argc, char *argv[])
 				for (gi = 0; gi < a.view[si].list.count; gi++) {
 					const char *b = strrchr(a.view[si].list.items[gi].file, '/');
 					b = b ? b + 1 : a.view[si].list.items[gi].file;
-					if (strcmp(b, file) == 0) {
+					if (strcmp(b, file) == 0 || strcmp(a.view[si].list.items[gi].file, file) == 0) {
 						a.sys_cursor = si;
 						a.view[si].cursor = gi;
 						found = 1;
@@ -32052,6 +32722,9 @@ int main(int argc, char *argv[])
 		while (SDL_GetTicks() < grace_until) { plat_input_poll(&a.in); SDL_Delay(8); }
 		memset(&a.in, 0, sizeof a.in);
 		a.screen = SCREEN_GAMES;
+#if defined(PLATFORM_RGDS)
+		details_once(&a);   /* the second screen's window: none is made during a game, and it stayed dark */
+#endif
 		launch(&a);
 	}
 
@@ -32107,6 +32780,10 @@ int main(int argc, char *argv[])
 		srv_main_poll(&a);
 		abs_main_poll(&a);
 		pod_main_poll();
+#if defined(HAVE_VIDEO)
+		vid_tick_all();
+		vid_shelf_poll();
+#endif
 		if (cover_answers()) ui_redraw_now();
 		year_fill();
 		/* Once, when the years being read are all in: not card by card,
@@ -32229,6 +32906,10 @@ done:
 	 * them only every 30 and 5 seconds otherwise (plorpos-3yv.70). */
 	book_keep(true);
 	if (g_queue_file[0]) musec_queue_save(g_queue_file);
+	vid2_stop();                       /* before what tells the servers */
+#if defined(HAVE_VIDEO)
+	vid_end();
+#endif
 	free_all_textures(&a);
 	/* First, and before IMG_Quit: the worker is inside IMG_Load, and the
 	 * views it decodes into are freed just below. The resizer too, for the

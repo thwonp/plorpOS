@@ -16,6 +16,7 @@
 #include "rahash.h"
 #include "rajson.h"
 #include "net.h"
+#include "replace.h"
 
 static char g_user[RA_USER_MAX];
 static char g_token[RA_TOKEN_MAX];
@@ -216,7 +217,7 @@ bool ra_set_from_json(const char *json, size_t len, long gameid,
 
 	g_set_empty = kept == 0;
 	if (kept == 0) { unlink(tmp); return false; }
-	if (rename(tmp, out_path) != 0) { unlink(tmp); return false; }
+	if (replace_file(tmp, out_path) != 0) { unlink(tmp); return false; }
 	if (warned)
 		fprintf(stderr, "ra: RA sent its unregistered-client notice for game %ld; "
 		                "dropped\n", gameid);

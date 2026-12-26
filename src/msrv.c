@@ -17,8 +17,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "atomic.h"
 #include "net.h"
 #include "playlist.h"
+#include "replace.h"
 
 #define TIMELINE_MS    5000
 #define PLAYED_AT      0.90   /* where Plex counts a play */
@@ -331,7 +333,7 @@ void msrv_cfg_save(msrv *m)
 	fflush(f);
 	fsync(fd);
 	fclose(f);
-	rename(tmp, p);
+	rename_changed(tmp, p);
 }
 
 static void cfg_load(msrv *m)
@@ -845,7 +847,7 @@ static void *sync_main(void *arg)
 	}
 	if (fflush(f) != 0 || fsync(fileno(f)) != 0) { fclose(f); unlink(tmp); m->sync_failed = 1; goto out; }
 	fclose(f);
-	if (rename(tmp, p) != 0) { unlink(tmp); m->sync_failed = 1; goto out; }
+	if (replace_file(tmp, p) != 0) { unlink(tmp); m->sync_failed = 1; goto out; }
 	if (inc) fprintf(stderr, "%s: %d tracks, %d changed, updated in %u ms\n", m->o->tag, s.n, changed, now_ms() - t0);
 	else fprintf(stderr, "%s: %d tracks synced in %u ms\n", m->o->tag, s.n, now_ms() - t0);
 	if (changed) m->sync_new = 1;            /* -1 (a full sync) included */
@@ -917,7 +919,7 @@ static void manifest_set(msrv *m, int key, char reason, bool on)
 	}
 	if (on && !had) fprintf(out, "%d\t%c\n", key, reason);
 	fclose(out);
-	rename(tmp, p);
+	rename_changed(tmp, p);
 	pthread_mutex_unlock(&m->man_mu);
 }
 
@@ -988,7 +990,7 @@ static bool download_one(msrv *m, int key, char reason)
 		snprintf(cov, sizeof cov, "%s/cover.jpg", dir);
 		if (!exists(cov)) {
 			snprintf(part, sizeof part, "%s.part", cov);
-			if (m->o->cover_get(m, thumb, part, &m->dl_cancel) != 200 || rename(part, cov) != 0)
+			if (m->o->cover_get(m, thumb, part, &m->dl_cancel) != 200 || replace_file(part, cov) != 0)
 				unlink(part);
 		}
 	}
@@ -1426,7 +1428,7 @@ bool msrv_cover_fetch(msrv *m, const char *thumb, const char *b)
 		if ((s = strrchr(d, '/'))) { *s = '\0'; mkdirs(d); }
 	}
 	code = m->o->cover_get(m, thumb, part, NULL);
-	if (code == 200 && rename(part, dest) == 0) return true;
+	if (code == 200 && replace_file(part, dest) == 0) return true;
 	unlink(part);
 	if (code == 0) m->o->base_failed(m);
 	return false;
@@ -2170,7 +2172,7 @@ static void pls_save_locked(msrv *m)
 	for (i = 0; i < m->npls; i++)
 		fprintf(f, "%s\t%d\t%d\t%s\n", m->pls[i].id[0] ? m->pls[i].id : "0", m->pls[i].smart,
 		        m->pls[i].dl, m->pls[i].name);
-	if (fclose(f) == 0) rename(tmp, p);
+	if (fclose(f) == 0) rename_changed(tmp, p);
 	else unlink(tmp);
 }
 
@@ -2266,7 +2268,7 @@ static void pl_file_write(msrv *m, const char *name, const int *keys, int n)
 		        m->tab.al[tr->album].key, tr->key, ext_of(tr->part));
 	}
 	UNLOCK();
-	if (fclose(f) == 0) rename(tmp, p);
+	if (fclose(f) == 0) rename_changed(tmp, p);
 	else unlink(tmp);
 }
 
@@ -2299,7 +2301,7 @@ static void pl_local_write(msrv *m, const char *name)
 			fprintf(o, "../%s\n", f + pl);
 	UNLOCK();
 	free(keys);
-	if (fclose(o) == 0) rename(tmp, p);
+	if (fclose(o) == 0) rename_changed(tmp, p);
 	else unlink(tmp);
 }
 
@@ -2727,7 +2729,7 @@ static void fav_save(msrv *m)
 	if (!(f = fopen(tmp, "w"))) return;
 	for (i = 0; i < m->nfav; i++)
 		fprintf(f, "%c %d %d %d\n", m->fav[i].album ? 'a' : 't', m->fav[i].key, m->fav[i].l, m->fav[i].b);
-	if (fclose(f) == 0) rename(tmp, p);
+	if (fclose(f) == 0) rename_changed(tmp, p);
 	else unlink(tmp);
 }
 

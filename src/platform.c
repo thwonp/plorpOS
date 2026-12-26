@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: MIT AND PolyForm-Noncommercial-1.0.0 */
 #include "plat_tmp.h"
+#include "abswap.h"
 #include "atomic.h"
 #include "btnmap.h"
 #include "clock.h"   /* CLOCK_ZONES[].posix: plat_clock_zone without a zone file */
 #include "db.h"
 #include "platform.h"
 #include "procwait.h"
+#ifdef __linux__
+#include "chldwait.h"
+#endif
 #include "audioout.h"
 
 #include "ui.h"   /* the settings line shares the rail's weight and palette */
@@ -20,8 +24,10 @@
 #include <fcntl.h>
 #include <signal.h>
 #ifdef __linux__
+#include <linux/fb.h>
 #include <linux/input.h>
 #include <linux/rtc.h>
+#include <sys/mman.h>
 #include <sys/ioctl.h>
 #endif
 #include <stdio.h>
@@ -33,6 +39,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -323,6 +330,13 @@ void plat_terminate(void) { g_terminating = 1; }
 
 void set_btn(in_state *st, in_button b, bool down)
 {
+	if (b == IN_ACCEPT || b == IN_BACK)      /* Swap A and B in Menus */
+		b = ab_press(b == IN_BACK, down) ? IN_BACK : IN_ACCEPT;
+	set_btn_as(st, b, down);
+}
+
+void set_btn_as(in_state *st, in_button b, bool down)
+{
 	if (b == IN_NONE) return;
 	if (down && !st->down[b]) {
 		st->pressed[b] = true;
@@ -379,7 +393,7 @@ static char **child_environ(const char *const envkv[])
 
 	while (environ && environ[have]) have++;
 	while (envkv && envkv[add]) add++;
-	if (!(out = malloc((have + add + 1) * sizeof *out))) return NULL;
+	if (!(out = malloc((have + add + 2) * sizeof *out))) return NULL;   /* one more: plat_run */
 	for (i = 0; i < have; i++) {
 		const char *eq = strchr(environ[i], '=');
 		size_t klen = eq ? (size_t)(eq - environ[i]) : strlen(environ[i]);
@@ -395,6 +409,19 @@ static char **child_environ(const char *const envkv[])
 	return out;
 }
 
+#ifdef __linux__
+/* The child's end ends plat_run's wait: only keys did, so the way back to the
+ * list began with whatever was left of a 100 ms nap (plorpos-b94k.13). */
+static chld_wait g_end = { .fd = -1 };
+
+#if defined(PLAT_STILL)
+/* This much in it is the child's own word that its window is gone: what is
+ * left of the video player's way out (0.2 s on the Brick) shows nothing. */
+#define CHLD_OFF_SCREEN (1ull << 32)
+static char off_screen_env[40];
+#endif
+#endif
+
 /* fork and exec, with the environment child_environ built before the fork. */
 static pid_t run_fork(char *const argv[], char **env, const char *workdir)
 {
@@ -408,6 +435,9 @@ static pid_t run_fork(char *const argv[], char **env, const char *workdir)
 		if (workdir) {
 			if (chdir(workdir) != 0) { /* still try to run */ }
 		}
+#if defined(PLAT_STILL)
+		if (g_end.fd >= 0) fcntl(g_end.fd, F_SETFD, 0);   /* off_screen_env's */
+#endif
 		execve(argv[0], argv, env);
 		/* write, not fprintf - see child_environ. */
 		w = write(2, "execve ", 7);
@@ -638,10 +668,11 @@ static int lv_hold_wait(const lv_hold *h)
 }
 #endif
 
-#if !defined(PLAT_PIPEWIRE)
-/* Where native PICO-8's sound goes, for pico8sdl.so's watcher to follow
- * (plorpos-7ny.35): "-" nothing, "" the default device, else the headset's
- * PCM and its link id - a headset that went and came back reopens. tmpfs. */
+/* Where a child's sound goes, for native PICO-8's pico8sdl.so
+ * (plorpos-7ny.35) and the video player (plorpos-b94k.2) to follow: "-"
+ * nothing, "" the default device, else the headset's PCM and its link id - a
+ * headset that went and came back reopens. tmpfs. Under PipeWire the streams
+ * move by themselves, and the player only learns from it that a headset went. */
 #define PICO8_AUDIO     PLAT_TMP "/plorpos-pico8-audio"       /* tools/pico8sdl.c's too */
 #define PICO8_AUDIO_NOW PLAT_TMP "/plorpos-pico8-audio-now"   /* what it has open */
 
@@ -668,6 +699,11 @@ void plat_child_audio_reset(void)
 	pa_said[0] = '\0';
 }
 
+/* plat_run_own_menu's: for the next run, and of this one. */
+static bool own_menu_next, run_own_menu;
+void plat_run_own_menu(void) { own_menu_next = true; }
+
+#if !defined(PLAT_PIPEWIRE)
 /* Before the menu freezes it: a headset PICO-8 holds is let go first, so Muse
  * started from the menu can have it - a bluealsa PCM takes one opener, and a
  * frozen process lets go of nothing. Costs the menu one headset close, only
@@ -681,7 +717,10 @@ static void child_audio_release(void)
 	if (!f) return;
 	if (!fgets(now, sizeof now, f)) now[0] = '\0';
 	fclose(f);
-	if (!now[0] || now[0] == '-' || now[0] == '\t') return;   /* nothing, or the codec */
+	if (!now[0] || now[0] == '-') return;
+	/* PICO-8 shares the codec; the video player opens it as Muse does, and
+	 * on the H700 only one of them can have it. */
+	if (now[0] == '\t' && !run_own_menu) return;
 	/* The Bricks name the codec (AOUT_CODEC_PCM): dmix shares it, so there is
 	 * nothing to let go of and no reason to keep the menu waiting for it. */
 	if (AOUT_CODEC_PCM[0] && !strncmp(now, AOUT_CODEC_PCM "\t", sizeof AOUT_CODEC_PCM))
@@ -694,7 +733,7 @@ static void child_audio_release(void)
 		fclose(f);
 		if (now[0] == '-') break;
 	}
-	fprintf(stderr, "run: headset %s in %u ms\n",
+	fprintf(stderr, "run: sound %s in %u ms\n",
 	        now[0] == '-' ? "let go" : "NOT let go", plat_now_ms() - t0);
 }
 #endif
@@ -760,6 +799,14 @@ bool plat_abs_pressed(int fd, const struct input_event *ev)
 static pid_t g_run_pid = -1;
 void plat_child_quiet(bool quiet) { if (g_run_pid > 0) child_quiet(g_run_pid, quiet); }
 pid_t plat_run_child(void) { return g_run_pid; }
+#if defined(PLATFORM_RGDS)
+bool plat_run_gone(void)
+{
+	siginfo_t si = { 0 };
+
+	return g_run_pid > 0 && waitid(P_PID, (id_t)g_run_pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 && si.si_pid == g_run_pid;
+}
+#endif
 
 
 #if defined(PLATFORM_ROTATE)
@@ -795,6 +842,198 @@ static gesture swivel_in_game(bool *tap)
 }
 #endif
 
+#if defined(PLAT_STILL)
+static SDL_Surface *still;
+
+void plat_still_keep(SDL_Renderer *r)
+{
+	int w, h;
+
+	plat_still_drop();
+	if (SDL_GetRendererOutputSize(r, &w, &h) != 0) return;
+	still = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (still && SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_ARGB8888, still->pixels, still->pitch) != 0)
+		plat_still_drop();
+}
+
+/* As plat_present over a frozen child: ARGB8888 is fb0's own order, and the
+ * RG28XX's panel stands on its side. A new window clears its pages as it is
+ * made, two or three of them, so the picture goes on the fourth where fb0 has
+ * one (21 on the Brick), and on all of them where not. */
+bool plat_still_show(void)
+{
+#ifdef __linux__
+	struct fb_fix_screeninfo fix;
+	struct fb_var_screeninfo v;
+	uint8_t *fb = MAP_FAILED;
+	uint32_t page = 0, pages;
+	bool turned;
+	int fd = still ? open("/dev/fb0", O_RDWR | O_CLOEXEC) : -1;
+
+	if (fd < 0) return false;
+	if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0 || ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0) goto no;
+	turned = v.xres != v.yres && (int)v.yres == still->w && (int)v.xres == still->h;
+	if (v.bits_per_pixel != 32 || v.red.offset != 16 || v.green.offset != 8 || v.blue.offset != 0 ||
+	    v.xoffset != 0 || v.yres == 0 ||
+	    (!turned && ((int)v.xres != still->w || (int)v.yres != still->h))) goto no;
+	pages = fix.smem_len / (v.yres * fix.line_length);
+	if (pages > v.yres_virtual / v.yres) pages = v.yres_virtual / v.yres;
+	if (pages > 4) pages = 4;
+	if (pages == 4) page = 3;
+	fb = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (fb == MAP_FAILED) goto no;
+	for (; page < pages; page++) {
+		uint8_t *to = fb + (size_t)page * v.yres * fix.line_length;
+
+		for (int y = 0; y < still->h; y++) {
+			const uint32_t *s = (const uint32_t *)((uint8_t *)still->pixels + (size_t)y * (size_t)still->pitch);
+
+			if (!turned) { memcpy(to + (size_t)y * fix.line_length, s, (size_t)still->w * 4); continue; }
+			for (int x = 0; x < still->w; x++)
+				*(uint32_t *)(to + (size_t)(still->w - 1 - x) * fix.line_length + (size_t)y * 4) = s[x];
+		}
+	}
+	munmap(fb, fix.smem_len);
+	if (pages == 4) v.yoffset = 3 * v.yres;
+#if !defined(PLATFORM_ZERO28)                /* its panel shows a copy made on a pan */
+	if (pages == 4)
+#endif
+		ioctl(fd, FBIOPAN_DISPLAY, &v);
+	close(fd);
+	return true;
+no:
+	close(fd);
+#endif
+	return false;
+}
+
+void plat_still_drop(void)
+{
+	SDL_FreeSurface(still);
+	still = NULL;
+}
+#endif
+
+#if defined(PLATFORM_RGDS)
+/* ---- a video beside the shelf or a game (platform.h, plorpos-b94k.47) ---- */
+#define BESIDE_KILL_MS 2500        /* the player gives itself 2 s to go */
+
+static struct {
+	pid_t pid;                 /* 0 none */
+	bool placed, over;         /* over: not told yet, `rc` how */
+	int rc;
+	unsigned place_at, start_at;
+	unsigned term_at;          /* when it was told to end, 0 not */
+	char prog[512];
+} bs;
+static char run_prog[512];         /* plat_run's child, while it runs */
+
+static bool beside_reap(void);
+
+pid_t plat_beside_pid(void) { return bs.pid > 0 ? bs.pid : -1; }
+
+bool plat_beside_start(char *const argv[], const char *const envkv[], const char *workdir)
+{
+	char **env;
+	pid_t pid;
+
+	/* The player would go with the thread that forked it. */
+	if ((pid_t)syscall(SYS_gettid) != getpid()) { fprintf(stderr, "beside: not from this thread\n"); return false; }
+	/* One that a stop could not end in time may have gone since. */
+	if (!beside_reap() || (g_run_pid > 0 && !strcmp(run_prog, argv[0]))) {
+		fprintf(stderr, "beside: a player is on already\n");
+		return false;
+	}
+	if (!(env = child_environ(envkv))) return false;
+	rgds_beside_rules();
+	pid = run_fork(argv, env, workdir);
+	free(env);
+	if (pid <= 0) return false;
+	memset(&bs, 0, sizeof bs);
+	bs.pid = pid;
+	bs.start_at = plat_now_ms();
+	snprintf(bs.prog, sizeof bs.prog, "%s", argv[0]);
+	return true;
+}
+
+/* Gone, or not yet; never waits. */
+static bool beside_reap(void)
+{
+	pid_t pid = bs.pid, r;
+	int st = 0;
+
+	if (pid <= 0) return true;
+	if ((r = waitpid(pid, &st, WNOHANG)) == 0 || (r < 0 && errno == EINTR)) return false;
+	kill(-pid, SIGKILL);       /* anything of it left behind */
+	bs.pid = 0;
+	bs.over = true;
+	bs.rc = r == pid && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+	fprintf(stderr, "beside: over, exit %d%s\n", bs.rc, bs.term_at ? ", as told" : "");
+	rgds_beside_gone();
+	return true;
+}
+
+plat_beside plat_beside_poll(int *rc)
+{
+	unsigned now = plat_now_ms();
+
+	if (beside_reap()) {
+		if (!bs.over) return BESIDE_NONE;
+		bs.over = false;
+		if (rc) *rc = bs.rc;
+		return BESIDE_OVER;
+	}
+	if (bs.term_at) {
+		if ((int)(now - bs.term_at) > BESIDE_KILL_MS) group_kill(bs.pid, SIGKILL);
+		return BESIDE_ON;
+	}
+	/* Until sway has mapped the window: every 100 ms, later once a second. */
+	if (!bs.placed && now - bs.place_at >= (now - bs.start_at < 5000 ? 100 : 1000)) {
+		bs.placed = rgds_beside_place();
+		bs.place_at = plat_now_ms();
+		if (bs.placed) fprintf(stderr, "beside: window up in %u ms\n", bs.place_at - bs.start_at);
+	}
+	return BESIDE_ON;
+}
+
+void plat_beside_stop(bool wait)
+{
+	if (beside_reap()) return;
+	if (!bs.term_at) {
+		group_kill(bs.pid, SIGTERM);
+		group_kill(bs.pid, SIGCONT);   /* a stopped one does not act on it */
+		bs.term_at = plat_now_ms() | 1;
+	}
+	while (wait && !beside_reap()) {
+		int ms = (int)(plat_now_ms() - bs.term_at);
+
+		if (ms > BESIDE_KILL_MS) group_kill(bs.pid, SIGKILL);
+		if (ms > BESIDE_KILL_MS + 1000) break;     /* stuck in the kernel: poll has it */
+		usleep(5000);
+	}
+}
+
+static bool bs_frozen, bs_slept;
+
+bool plat_beside_slept(void)
+{
+	bool was = bs_slept;
+
+	bs_slept = bs_frozen;
+	return was;
+}
+
+void plat_beside_freeze(bool on)
+{
+	bs_frozen = on;
+	if (on) bs_slept = true;
+	if (bs.pid > 0 && !bs.term_at) group_kill(bs.pid, on ? SIGSTOP : SIGCONT);
+}
+#endif
+
+static pwr_action run_idle;
+void plat_run_idle(pwr_action what) { run_idle = what; }
+
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
              run_menu_fn on_menu, run_tick_fn on_tick, void *ctx)
 {
@@ -802,13 +1041,34 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	char **env = child_environ(envkv);
 	int status = 0;
 
+	run_own_menu = own_menu_next;
+	own_menu_next = false;
 	if (!env) return -1;
+#if defined(PLATFORM_RGDS)
+	/* A video over the whole screen: never two players. */
+	if (bs.pid > 0 && !strcmp(bs.prog, argv[0])) plat_beside_stop(true);
+	snprintf(run_prog, sizeof run_prog, "%s", argv[0]);
+#endif
+	run_idle = PWR_NONE;
 	run_power_pressed = false;
 	run_asleep_ms = 0;
+#ifdef __linux__
+	cw_open(&g_end);
+#if defined(PLAT_STILL)
+	{
+		int n = 0;
+
+		while (env[n]) n++;
+		snprintf(off_screen_env, sizeof off_screen_env, "PLORPOS_OFF_SCREEN_FD=%d", g_end.fd);
+		if (g_end.fd >= 0) { env[n] = off_screen_env; env[n + 1] = NULL; }
+	}
+#endif
+#endif
 	pid = run_fork(argv, env, workdir);
-	if (pid < 0) { free(env); return -1; }
+	if (pid < 0) goto out;
 	g_run_pid = pid;
 #ifdef __linux__
+	cw_start(&g_end, pid);
 	/* Power as in a resident game: a tap sleeps with the child frozen and
 	 * thawed on wake, a hold ends it and powers off (the caller's
 	 * plat_run_power_pressed). The hold is also the escape hatch for a core
@@ -825,8 +1085,8 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	int fd_menu = on_menu ? menu_key(&menu_code) : -1;
 	int fd_lv = levels_fd();
 	int fd_ges = on_menu ? gesture_fd() : -1;
-	struct pollfd pfd[4] = { { fd_power, POLLIN, 0 }, { fd_menu, POLLIN, 0 },
-	                         { fd_lv, POLLIN, 0 }, { fd_ges, POLLIN, 0 } };
+	struct pollfd pfd[5] = { { fd_power, POLLIN, 0 }, { fd_menu, POLLIN, 0 },
+	                         { fd_lv, POLLIN, 0 }, { fd_ges, POLLIN, 0 }, { g_end.fd, POLLIN, 0 } };
 	if (fd_ges >= 0) gesture_read();          /* touches from before the run */
 	while (fd_power >= 0 && read(fd_power, &ev, sizeof ev) == (ssize_t)sizeof ev)
 		; /* drain stale events */
@@ -857,8 +1117,18 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	for (;;) {
 		pid_t r = waitpid(pid, &status, WNOHANG);
 		if (r == pid) break;
-		if (r < 0) { free(env); return -1; }
-		poll(pfd, 4, lv_hold_wait(&hold));
+		if (r < 0) { pid = -1; goto out; }
+		if (poll(pfd, 5, lv_hold_wait(&hold)) > 0 && pfd[4].revents) {
+			uint64_t n;
+
+			if (read(g_end.fd, &n, sizeof n) == (ssize_t)sizeof n) {   /* twice a run at most */
+#if defined(PLAT_STILL)
+				/* Not when it was ended: then the list may not be next. */
+				if (n >= CHLD_OFF_SCREEN && !term_at) plat_still_show();
+#endif
+				continue;
+			}
+		}
 		bool quit = false, menu = false;
 		gesture swipe = fd_ges >= 0 ? gesture_read() : GESTURE_NONE;
 #if defined(PLATFORM_ROTATE)
@@ -873,8 +1143,14 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 		}
 #endif
 		if (on_tick && !term_at) {
-			lv_muse = on_tick(ctx);
-			child_quiet(pid, lv_muse);
+			run_sound other = on_tick(ctx);
+
+			lv_muse = other == RUN_MUSIC;
+			child_quiet(pid, other != RUN_HEARD);
+#if defined(PLATFORM_RGDS)
+			/* Before Anbernic's release is read: it opens nothing (plorpos-j9cm). */
+			if (rgds_swap_take()) menu_spent = true;
+#endif
 		}
 		/* The volume keys: volume, or brightness with Home held, a step per
 		 * press and, held, the shelf's repeat (lv_hold). */
@@ -882,8 +1158,22 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			int d = ev.code == KEY_VOLUMEUP ? 1 : ev.code == KEY_VOLUMEDOWN ? -1 : 0;
 
 			if (ev.type != EV_KEY || !d) continue;
-			if (ev.value == 1) lv_press(&hold, fd_lv, ev.code, levels_alt(), d);
-			else if (ev.value == 0) lv_release(&hold, fd_lv, ev.code);
+			if (ev.value == 1) {
+				bool bright = levels_alt();
+#if defined(PLATFORM_RGDS)
+				/* Anbernic is Menu, followed from its own events: asking
+				 * the kernel would empty them out (platform_gkd.c
+				 * swap_tick). It goes before Home, as in keys_read, and
+				 * its release then opens nothing (plorpos-b94k.21). */
+				if (menu_held) {
+					rgds_bright_top();
+					bright = menu_spent = true;
+				}
+#endif
+				lv_press(&hold, fd_lv, ev.code, bright, d);
+			} else if (ev.value == 0) {
+				lv_release(&hold, fd_lv, ev.code);
+			}
 		}
 #if defined(PLATFORM_H700) || defined(PLATFORM_RGDS)
 		bool lid_tap = false;
@@ -894,6 +1184,11 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 #endif
 			if (ev.type == EV_KEY && ev.code == KEY_POWER)
 				pwr_down = ev.value != 0;
+#if defined(PLATFORM_RGDS)
+			/* Down and up both waiting: a session on the second screen took
+			 * longer to close than the tap (plorpos-b94k.56). As a lid's. */
+			if (ev.type == EV_KEY && ev.code == KEY_POWER && ev.value) lid_tap = true;
+#endif
 			/* The Rotate's volume keys share POWER's node (platform_rotate.c
 			 * levels_fd) and were dropped here: no volume or brightness in
 			 * a port or native PICO-8, and Menu+Vol held on into the switcher
@@ -916,7 +1211,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 #endif
 		}
 #if defined(PLATFORM_RGDS)
-		lid_tap = rgds_lid_take();       /* the hall, debounced (plorpos-rgds.35) */
+		lid_tap |= rgds_lid_take();      /* the hall, debounced (plorpos-rgds.35) */
 #endif
 #if defined(PLATFORM_H700) || defined(PLATFORM_RGDS)
 		/* A closed lid is a POWER tap: down, and up on the call below. Not
@@ -928,6 +1223,9 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 #endif
 		if (!term_at) {
 			pwr_action pa = plat_power_tap_or_hold(pwr_down);
+
+			if (pa == PWR_NONE) pa = run_idle;
+			run_idle = PWR_NONE;
 
 #if defined(PLATFORM_ROTATE)
 			if (dark && sw_wake && pa == PWR_NONE) pa = PWR_SLEEP;   /* the wake below */
@@ -941,6 +1239,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				if (pa == PWR_SLEEP) {
 					plat_screen(true);
 					group_kill(pid, SIGCONT);
+					plat_beside_freeze(false);
 					dark = false;
 					run_asleep_ms += now - dark_t0;
 					fprintf(stderr, "sleep: music dark %us, woke (child)\n", (now - dark_t0) / 1000);
@@ -953,6 +1252,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 						bool awake = plat_light_sleep(now - dark_stopped);
 
 						group_kill(pid, SIGCONT);
+						plat_beside_freeze(false);
 						dark = false;
 						run_asleep_ms += plat_now_ms() - dark_t0;
 						fprintf(stderr, "sleep: music stopped, %s after %us (child)\n",
@@ -966,6 +1266,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				/* Suspend is where the sound would stop (the DAC goes with
 				 * it): the screen off, the child frozen, Muse playing on. */
 				group_kill(pid, SIGSTOP);
+				plat_beside_freeze(true);
 				plat_screen(false);
 				hold.next = 0;
 				lv_down[0] = lv_down[1] = false;
@@ -981,8 +1282,10 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				hold.next = 0;
 				lv_down[0] = lv_down[1] = false;   /* releases may go unseen */
 				group_kill(pid, SIGSTOP);
+				plat_beside_freeze(true);
 				awake = plat_light_sleep(0);
 				group_kill(pid, SIGCONT);
+				plat_beside_freeze(false);
 				run_asleep_ms += plat_now_ms() - t0;
 				fprintf(stderr, "sleep: %s after %us (child)\n",
 				        awake ? "awake" : "no suspend, powering off",
@@ -1030,7 +1333,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				bool tap = menu_held && !menu_spent;
 
 				menu_held = false;
-				if (!tap) continue;
+				if (!tap || run_own_menu) continue;
 			}
 			if (ev.type == EV_KEY && ev.code == menu_code && ev.value == menu_value) {
 				struct timespec now;
@@ -1094,12 +1397,23 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			if (c == RUN_CONTINUE) {
 				/* Muse may have started or stopped in the menu: said before
 				 * the game makes a sound, as game_menu does. */
+#if defined(PLATFORM_GKD)
+				/* pactl gets no answer about a stopped stream: said first it
+				 * held the way back for its 30 s. A port may be heard for the
+				 * 30 ms it takes now (plorpos-b94k.23). */
+				group_kill(pid, SIGCONT);
+				if (on_tick) child_quiet(pid, on_tick(ctx));
+#else
 				if (on_tick) child_quiet(pid, on_tick(ctx));
 				group_kill(pid, SIGCONT);
+#endif
 			}
 			else if (c == RUN_RESET) {
 				run_end(pid);
-				if ((pid = run_fork(argv, env, workdir)) < 0) { free(env); return -1; }
+				cw_stop(&g_end);
+				if ((pid = run_fork(argv, env, workdir)) < 0) goto out;
+				g_run_pid = pid;
+				cw_start(&g_end, pid);
 			} else quit = true;
 		}
 		/* The launcher itself told to quit: the child goes the same way, or
@@ -1127,14 +1441,19 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 			term_at = 0;
 		}
 	}
-	if (dark) plat_screen(true);
+	if (dark) { plat_screen(true); plat_beside_freeze(false); }   /* it died in the dark: a video beside it is still there */
 	kill(-pid, SIGKILL);   /* anything of it the script left behind */
 #else
 	(void)on_menu; (void)on_tick; (void)ctx;
-	if (waitpid(pid, &status, 0) < 0) { free(env); return -1; }
+	if (waitpid(pid, &status, 0) < 0) pid = -1;
 #endif
+out:
+#ifdef __linux__
+	cw_close(&g_end);
+#endif
+	g_run_pid = -1;
 	free(env);
-	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	return pid > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
 /* Start a child that outlives this process. Double-forked, so the middle
@@ -1227,6 +1546,11 @@ static void dclose(void)
 	dused = 0;
 }
 
+/* This game was told to end, by whatever asked: Quit, a power hold, a TERM. */
+static bool d_told_stop;
+
+bool plat_resident_told_stop(void) { return d_told_stop; }
+
 bool dsend(const char *fmt, ...)
 {
 	char line[4096];   /* what Diatom takes; RUN carries seven paths */
@@ -1240,6 +1564,7 @@ bool dsend(const char *fmt, ...)
 	if (n < 0) return false;
 	if (n >= (int)sizeof line - 1) n = (int)sizeof line - 2;
 	if (n == 0 || line[n - 1] != '\n') line[n++] = '\n';
+	if (n >= 5 && !strncmp(line, "STOP", 4) && (line[4] == '\n' || line[4] == '\t')) d_told_stop = true;
 	/* send and MSG_NOSIGNAL, not write. Nothing in this process ignores
 	 * SIGPIPE, so a write into a connection Diatom had closed - it restarted,
 	 * or a newer client displaced this one (its ADR-0033) - killed the
@@ -1727,6 +2052,7 @@ bool plat_resident_send(const plat_game *g)
 
 	run_power_pressed = false;
 	d_stopping = false;
+	d_told_stop = false;
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
@@ -1763,7 +2089,7 @@ bool plat_resident_send(const plat_game *g)
 				dsend("SETOPT\tkey=%.*s\tvalue=%s",
 				      (int)(eq - kv), kv, eq + 1);
 			}
-			for (i = 0; i < 4; i++) {
+			for (i = 0; i < (int)(sizeof g->opts / sizeof g->opts[0]); i++) {
 				const char *kv = g->opts[i], *eq = kv ? strchr(kv, '=') : NULL;
 				if (!eq) continue;
 				dsend("SETOPT\tkey=%.*s\tvalue=%s",
@@ -2794,6 +3120,10 @@ static int diatom_wait(void)
 #endif
 				if (ev.type == EV_KEY && ev.code == KEY_POWER)
 					pwr_down = ev.value != 0;
+#if defined(PLATFORM_RGDS)
+				/* Down and up both waiting, as in plat_run: a lid's tap. */
+				if (ev.type == EV_KEY && ev.code == KEY_POWER && ev.value) lid_tap = true;
+#endif
 #if defined(PLATFORM_H700)
 				if (ev.type == EV_KEY && ev.code == LID_CLOSE_KEY && ev.value == 1)
 					lid_tap = true;
@@ -2808,7 +3138,7 @@ static int diatom_wait(void)
 				sw_swipe = swivel_in_game(&lid_tap);
 #endif
 #if defined(PLATFORM_RGDS)
-			lid_tap = rgds_lid_take();   /* the hall, debounced (plorpos-rgds.35) */
+			lid_tap |= rgds_lid_take();   /* the hall, debounced (plorpos-rgds.35) */
 #endif
 #if defined(PLATFORM_H700) || defined(PLATFORM_RGDS)
 			/* A closed lid is a POWER tap here too, as on the shelf and in a
@@ -2984,8 +3314,15 @@ void plat_screen(bool on)
  * end anything. Left alone, the device ran to the power chip's cutoff: no save
  * of the game, a write to the card cut short, and a cell sitting at empty.
  * NextUI and PakUI do the same as that, so this is plorpOS's own. Read every
- * 5 s: two sysfs files. Awake only; asleep, nothing runs to look. */
+ * 5 s: two sysfs files. Awake only; asleep, nothing runs to look.
+ *
+ * The voltage has to agree for the whole minute (plorpos-lxzb.28). At 5% the
+ * cell curves at hand rest at 3.49 to 3.68 V, less 50 mV or more with the
+ * device on, and fall fast from there to 3.4 V at 0. So a true 5% is under
+ * 3.60 V at once or soon after, and a gauge stuck low is overruled until the
+ * cell itself is low. */
 #define BATT_OFF_PCT     5
+#define BATT_OFF_MV      3600
 #define BATT_OFF_HOLD_MS 60000
 
 static bool batt_critical(void)
@@ -2999,13 +3336,14 @@ static bool batt_critical(void)
 	if (primed && now - last < 5000) return crit;
 	primed = true;
 	last = now;
-	if (!plat_battery(&pct, &charging) || charging || pct > BATT_OFF_PCT) {
+	if (!plat_battery(&pct, &charging) ||
+	    !plat_battery_low(pct, charging, BATT_OFF_PCT, BATT_OFF_MV)) {
 		low_since = 0;
 		return crit = false;
 	}
 	if (!low_since) low_since = now ? now : 1;
 	if (!crit && now - low_since >= BATT_OFF_HOLD_MS)
-		fprintf(stderr, "power: battery %d%% -> power off\n", pct);
+		fprintf(stderr, "power: battery %d%%, %d mV -> power off\n", pct, plat_battery_mv());
 	return crit = now - low_since >= BATT_OFF_HOLD_MS;
 }
 

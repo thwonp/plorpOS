@@ -170,6 +170,12 @@ every frame (diatom
   - Five real failures in a row stop the run as offline.
 - DS games hash like RA does (header, ARM9, ARM7, icon) via rcheevos'
   `hash_rom.c`, not the whole 128 MB cart.
+- Discs hash by what boots them, also with rcheevos' code; `src/chdread.c` gives
+  it a CHD's tracks. A GD-ROM track is numbered from its place on the disc
+  (track 3 at sector 45000: its file table is absolute), a DVD (PSP) is one
+  track (plorpos-kvzz). `make check-chdread`.
+- The PSP has no memory until PPSSPP has booted, some frames after the load, so
+  diatom asks the core again every frame until it does (plorpos-kvzz.1).
 - HTTPS: the Brick's `curl 7.54.1`/`OpenSSL 1.1.0i` has no trust store, the
   Mini Flip and GKD ship their own curl; `res/ssl/cacert.pem` ships on every
   card ([README](../res/ssl/README.md)).
@@ -191,6 +197,21 @@ every frame (diatom
   exists, the local store on what is still owed.
 - RA's `Warning: Unknown Emulator` entry (unregistered client) is dropped, never
   stored.
+
+# Video
+
+- A source (`src/vid.h`) lists and prepares: the card (`src/vidlocal.c`), Plex,
+  Jellyfin. Every call returns at once and is polled. The screens are
+  `src/vid_ui.h`, a part of `main.c`; their words are `src/vidmenu.c`.
+- A play is a program of its own, run as a port is. The launcher writes
+  `/tmp/plorpos-video.session` (0600: it can hold a server's token; the player
+  deletes it) and reads the player's status file back on its tick
+  (`src/video/session.h`). Neither the address nor a token is logged or in argv.
+- Places and watched marks of card files are in `tortos.db` (`vid.p.<path>`),
+  written every 30 s of a play, at a pause and at its end.
+- What a device decodes is one table, `src/vidcaps.c`.
+- `TORTOS_KEYS` and made-up servers for the host build: `src/vidstub.c`
+  (`VID_STUB=1`), never in a device build.
 
 # Settings
 
@@ -245,8 +266,10 @@ makers|Arcade|Nintendo|Sega|...
 | Core | `engine.<TAG>` | `engine.<TAG>/<rom>` | device |
 | Resolution (N64, DC, PSP, PS1 on RG DS/GKD) | `coreopt.<TAG>.<option>` (library) | `res.<TAG>.<rom>` = the core's value | device |
 | Edge Coverage (N64) | `coreopt..arq_n64_gl_coverage` (library) | `edge.<TAG>.<rom>` = the core's value | device |
+| Frame Skip (PSP) | `coreopt.PSP.ppsspp_frameskip` (library; no row = Off) | `frameskip.<TAG>.<rom>` = the core's value | device |
 | Hotkeys + Button Mapping | `hotkey.<TAG>`, `btnmap.<TAG>` | `ghotkey.<TAG>/<rom>` + `gbtnmap.<TAG>/<rom>` (written together) | library |
-| Palette | `palettedef.<TAG>` (Auto) | `palette.<TAG>.<rom>` | library |
+| Palette | `palettedef.<TAG>` (Auto; NES: Default) | `palette.<TAG>.<rom>` | library |
+| Color Correction | `colorcorrdef.<TAG>` (off) | `colorcorr.<TAG>.<rom>` | library |
 | Turbo | `turbomap.<TAG>` | `turbomap.<TAG>/<rom>` | library |
 | Disc | - | `disc.<TAG>.<m3u>` (0-based) | library |
 
@@ -263,6 +286,12 @@ makers|Arcade|Nintendo|Sega|...
   `gambatte_gb_colorization`/`gambatte_gb_internal_palette` or mGBA's
   `mgba_gb_colors_preset`/`mgba_gb_colors` after the core options. Auto = what
   a GBC does: boot-ROM colours, else Dark Green. Save states don't carry it.
+- **NES Palette** sets `fceumm_palette`; **Color Correction** (GBA games, and
+  Color games on both Game Boy shelves) sets the core's own option
+  (`src/gbpal.c`). Nothing chosen = nothing sent: the core's default, or a
+  `coreopt` row added by hand, which the row then shows. A choice wins over it.
+  No Color Correction row on `pokedaisy_gbc` (no such option) or on mGBA on the
+  Game Boy shelf (`mgba_gb_model` = Game Boy: Color games run as original ones).
 - **Core per game:** GB, GBC, GBA and DS shelves (and the Flip's SNES and Neo
   Geo Pocket) have several: Gambatte (GB/GBC) or arqGBA (GBA) by default,
   PokeDaisy, mGBA. `.srm` is shared by every core; states are per core (load on the old
@@ -445,7 +474,7 @@ Every port goes through `pm-run.sh SCRIPT [ARGS]`; Delete Game is
 | GKD (BasedOS) | has bash and SDL2, no python3; read-only root. Each run in its own mount namespace (diatom's `retroarch` stand-in over `/usr/bin`; mounts vanish with the last process). `portscale.so` scales small fixed-size SDL games |
 | RG DS (ROCKNIX) | sway: windows moved to the main screen fullscreen; Ren'Py keeps its shape (bars). Tested: native 64/32-bit, LOVE, Mono, .NET, GameMaker (GMLoader 64/32), Java, Godot 3/4, Westonpack (Wayland, X11), box86, Python, Pyxel, Ren'Py, Qt6. Braid needs Panfrost (RG DS is Mali); Dust Racing 2D wants a Qt6 runtime name PortMaster doesn't install |
 | Rotate | sway + Xwayland on the first X11 port; plorpOS's own Mesa (no LLVM, GLES 1) |
-| Zero 28 / 40 (oakMOSS) | the Brick's runner on oakMOSS SDL. First port adds a pad udev rule, `/run` (-> `/tmp/run`) and 32-bit lib links (`/usr/lib32` and neighbours). 32-bit = software GL (no 32-bit GPU driver); GameMaker slow (MEGA MAN Sunrise ~13 fps) |
+| Zero 28 / 40 (oakMOSS) | the Brick's runner on oakMOSS SDL. First port adds a pad udev rule, `/run` (-> `/tmp/run`) and 32-bit lib links (`/usr/lib32` and neighbours). 32-bit = software GL (no 32-bit GPU driver); GameMaker slow (MEGA MAN Sunrise ~13 fps). The Zero 40's kernel lacks loop devices, zlib squashfs and uinput: the runner loads them as modules |
 
 # Device notes
 

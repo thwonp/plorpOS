@@ -74,9 +74,11 @@ the 640x480 screen looks like the RG35XX H's.
 ### Ports
 
 The **Ports** shelf (just before Muse+) opens with **PortMaster**. Run it on
-Wi-Fi; ports install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/` folder,
-so you can also copy them on. Support is unofficial: report problems to plorpOS,
-not the PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
+Wi-Fi; ports install to `Roms/Ports/`. A port is `Name.sh` plus a `Name/`
+folder, so you can also copy them on. A copied port that needs a runtime
+downloads it at its first start: do that on Wi-Fi (the screen stays black
+meanwhile). Support is unofficial: report problems to plorpOS, not the
+PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 
 - 32-bit ports are slow (software graphics). box86 ports (Braid, Shovel Knight)
   don't work.
@@ -105,6 +107,7 @@ not the PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 | `Bios/` | BIOS files, loose |
 | `Music/` | albums, one folder each |
 | `Audiobooks/` | books |
+| `Videos/Movies/`, `Videos/TV Shows/` | videos ([names](guide.md#video)); not over Over The Hare |
 
 ### Copy them to the card
 
@@ -169,7 +172,7 @@ wins and plorpOS on the first card won't start. The zip is for the Zero 28 only.
 ```
 .tmp_update/updater   oakMOSS starts plorpOS through this
 plorpOS/              the launcher, its cores and settings
-Roms/  Saves/  Bios/  Music/  Audiobooks/
+Roms/  Saves/  Bios/  Music/  Audiobooks/  Videos/
 ```
 
 Only on a card with no launcher yet. A card with plorpOS, spruceOS or anything
@@ -177,6 +180,5 @@ else is left alone.
 
 ### Charging slowed to a trickle after I used a DAC
 
-The image has the fix. On an older oakMOSS (the zip route), plugging a DAC in or
-out with a charger connected can do this. Re-plug the charger
-([guide](guide.md#usb-dac)).
+It should recover by itself within 40 s. Before plorpOS 2.0.3, on an older
+oakMOSS (the zip route), it did not: update, or re-plug the charger.

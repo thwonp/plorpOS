@@ -34,6 +34,10 @@
  * disc that reached the cartridge path would be hundreds of MB. */
 bool ra_hash_rom(const char *path, const char *tag, char *out);
 
+/* The first `n` bytes of the zip's largest entry, the ROM Diatom loads. False
+ * when it is shorter or cannot be read. */
+bool ra_zip_head(const char *path, void *out, size_t n);
+
 /* Plain MD5 of a buffer, same 33-byte output. Exposed because submitting an
  * unlock needs one too: RetroAchievements signs the request with
  * md5(achievement id + username + hardcore flag) and checks it server-side.

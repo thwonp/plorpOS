@@ -1,0 +1,87 @@
+Ours (Arqulators, plorpos-0spp.52): on Arm's Mali-G52 driver (GKD 350H Ultra, g24p0) a draw whose program, textures
+and samplers are all those of the draw before it can fault the GPU (DATA_INVALID_FAULT). The tiles it was drawing are
+lost: Ocarina of Time's title sequence was full of black and stale blocks, at full speed. Any change of texture,
+sampler or program between the two avoids it; binding the same ones again does not. So each sampler gets an equal
+twin there, and a texture unit that would stay as it is gets the other one. Mesa's driver for the same GPU ("Panfrost"
+in its name) and every other GPU keep one set. The RG DS has a newer Arm driver (g29p1) that never showed the fault;
+it gets the twins too.
+--- a/gfx/gl/commands.c
++++ b/gfx/gl/commands.c
+@@ -1413,7 +1413,15 @@
+ 				// An integer texture is never filtered, because GL won't sample one that is.
+ 				struct GfxSampler const s = d->slots[b].sampler;
+ 				int const filter = gglFormat(t->format).integer ? GFX_NEAREST : s.filter == GFX_LINEAR;
+-				unitBind(d, b, t->name, d->samplers[filter][s.wrapU < 3 ? s.wrapU : 0][s.wrapV < 3 ? s.wrapV : 0]);
++				int const u = s.wrapU < 3 ? s.wrapU : 0, v = s.wrapV < 3 ? s.wrapV : 0;
++				GLuint sampler = d->samplers[0][filter][u][v];
++				// Arm's Mali-G52 driver (g24p0): a draw with the program, textures and samplers of the draw before
++				// it can fault the GPU (DATA_INVALID_FAULT), and its tiles are lost. An equal sampler of another
++				// name is enough of a change, so a unit that would stay as it is gets its sampler's twin.
++				if (d->samplerTwins && d->unitTexture[b] == t->name && d->unitSampler[b] == sampler) {
++					sampler = d->samplers[1][filter][u][v];
++				}
++				unitBind(d, b, t->name, sampler);
+ 			}
+ 			break;
+ 		case GFX_BIND_UNIFORM:
+--- a/gfx/gl/device.c
++++ b/gfx/gl/device.c
+@@ -211,17 +211,21 @@
+ 	d->gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
+ 	d->gl.Enable(GL_SCISSOR_TEST);
+ 	d->gl.Disable(GL_DITHER);
+-	for (int f = 0; f < 2; ++f) {
+-		for (int u = 0; u < 3; ++u) {
+-			for (int v = 0; v < 3; ++v) {
+-				static const GLenum wraps[3] = { GL_CLAMP_TO_EDGE, GL_REPEAT, GL_MIRRORED_REPEAT };
+-				GLuint s = 0;
+-				d->gl.GenSamplers(1, &s);
+-				d->gl.SamplerParameteri(s, GL_TEXTURE_MIN_FILTER, f ? GL_LINEAR : GL_NEAREST);
+-				d->gl.SamplerParameteri(s, GL_TEXTURE_MAG_FILTER, f ? GL_LINEAR : GL_NEAREST);
+-				d->gl.SamplerParameteri(s, GL_TEXTURE_WRAP_S, (GLint) wraps[u]);
+-				d->gl.SamplerParameteri(s, GL_TEXTURE_WRAP_T, (GLint) wraps[v]);
+-				d->samplers[f][u][v] = s;
++	// Arm's driver only: Mesa names itself after the GPU ("Mali-G52 r1 (Panfrost)").
++	d->samplerTwins = renderer && strstr(renderer, "Mali-G52") && !strstr(renderer, "Panfrost");
++	for (int twin = 0; twin <= d->samplerTwins; ++twin) {
++		for (int f = 0; f < 2; ++f) {
++			for (int u = 0; u < 3; ++u) {
++				for (int v = 0; v < 3; ++v) {
++					static const GLenum wraps[3] = { GL_CLAMP_TO_EDGE, GL_REPEAT, GL_MIRRORED_REPEAT };
++					GLuint s = 0;
++					d->gl.GenSamplers(1, &s);
++					d->gl.SamplerParameteri(s, GL_TEXTURE_MIN_FILTER, f ? GL_LINEAR : GL_NEAREST);
++					d->gl.SamplerParameteri(s, GL_TEXTURE_MAG_FILTER, f ? GL_LINEAR : GL_NEAREST);
++					d->gl.SamplerParameteri(s, GL_TEXTURE_WRAP_S, (GLint) wraps[u]);
++					d->gl.SamplerParameteri(s, GL_TEXTURE_WRAP_T, (GLint) wraps[v]);
++					d->samplers[twin][f][u][v] = s;
++				}
+ 			}
+ 		}
+ 	}
+@@ -254,11 +258,7 @@
+ 		gglReadbackFree(d, d->readbacks);
+ 	}
+ 	gglTurnsFree(d);
+-	for (int f = 0; f < 2; ++f) {
+-		for (int u = 0; u < 3; ++u) {
+-			d->gl.DeleteSamplers(3, d->samplers[f][u]);
+-		}
+-	}
++	d->gl.DeleteSamplers(2 * 2 * 3 * 3, d->samplers[0][0][0]);
+ 	d->gl.BindVertexArray(0);
+ 	d->gl.DeleteVertexArrays(1, &d->vertexArray);
+ 	if (d->options.debug && d->gl.DebugMessageCallback) {
+--- a/gfx/gl/gl.h
++++ b/gfx/gl/gl.h
+@@ -451,7 +451,9 @@
+ 	struct GglTimer* elapsedRunning;
+ 	struct GglFramebuffer framebuffers[GGL_FRAMEBUFFERS];
+ 	unsigned framebufferUse;
+-	GLuint samplers[2][3][3];
++	// The second set is the first's twin, made only when samplerTwins is set (ready() says why).
++	GLuint samplers[2][2][3][3];
++	bool samplerTwins;
+ 	GLuint vertexArray;
+ 
+ 	struct GglTurn turns[GGL_TURNS];

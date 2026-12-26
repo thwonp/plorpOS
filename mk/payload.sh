@@ -96,11 +96,13 @@ DIATOM_ELF=${DIATOM_ELF:-$ROOT/../diatom/build/$DPORT/diatom}
 
 rm -rf "$OUT"
 mkdir -p "$P/cards" "$P/cores" "$P/res/web" \
-         "$CARD/Roms" "$CARD/Music" "$CARD/Audiobooks" "$CARD/Bios" "$CARD/Saves"
+         "$CARD/Roms" "$CARD/Music" "$CARD/Audiobooks" "$CARD/Bios" "$CARD/Saves" \
+         "$CARD/Videos/Movies" "$CARD/Videos/TV Shows"
 
 cp "$B/tortos.elf" "$P/"
 cp "$ROOT/sd/tortos/folder-move.sh" "$P/"   # TortOS/ -> plorpOS/ on an updated card (plorpos-nzi)
 cp "$B/muse" "$P/"                        # the audio player's engine; Muse cannot play without it
+plorpos_video "$P" "$B"
 if [ "$PLATFORM" = gkd ]; then
 	cp "$B/musectl" "$P/"
 	cp "$ROOT/sd/gkd/launch.sh" "$P/"
@@ -183,8 +185,10 @@ elif [ "$PLATFORM" = zero40 ] || [ "$PLATFORM" = zero28 ]; then
 	[ -f "$OB/lib32.squashfs" ] ||
 		{ echo "no $OB/lib32.squashfs; run mk/build-lib32-zero40.sh" >&2; exit 1; }
 	mkdir -p "$P/$PLATFORM/portmaster"
-	cp "$ROOT/sd/oakmoss/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$OB/pmtools.squashfs" \
+	cp "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/oakmoss/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$OB/pmtools.squashfs" \
 		"$OB/lib32.squashfs" "$P/$PLATFORM/portmaster/"
+	# The Zero 40's kernel has no loop driver and no zlib squashfs (plorpos-0spp.54; pm-run.sh)
+	[ "$PLATFORM" = zero28 ] || cp "$ROOT/sd/oakmoss/loop/"*.ko "$P/zero40/portmaster/"
 	[ -f "$OB/portsdl/libSDL2-2.0.so.0" ] || { echo "no $OB/portsdl; run make PLATFORM=zero40" >&2; exit 1; }
 	mkdir -p "$P/$PLATFORM/portmaster/sdl"
 	cp "$OB/portsdl/libSDL2-2.0.so.0" "$P/$PLATFORM/portmaster/sdl/"   # tools/portsdl.c
@@ -210,7 +214,7 @@ elif [ "$PLATFORM" = gkdb ]; then
 			{ echo "no build/h700/$f; run mk/build-pmtools-h700.sh (and make PLATFORM=h700)" >&2; exit 1; }
 	done
 	mkdir -p "$P/gkdb/portmaster"
-	cp "$ROOT/sd/gkdb/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" \
+	cp "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/gkdb/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" \
 	   "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so" "$B/portscale.so" "$P/gkdb/portmaster/"
 	# Its libgl_ROCKNIX.txt is PortMaster's own (sd/gkdb/portmaster): gl4es on
 	# GBM (LIBGL_FB=4), as the GKD's libmali needs; the H700's drops it for fbdev.
@@ -250,7 +254,7 @@ elif [ "$PLATFORM" = h700 ]; then
 	mkdir -p "$P/lib32"
 	cp "$B/lib32/libSDL2-2.0.so.0" "$P/lib32/"   # SDL2 for 32-bit ports (mk/build-sdl2-armhf.sh)
 	mkdir -p "$P/h700/portmaster"
-	cp "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$B/pmtools.squashfs" "$B/portcompat.so" "$P/h700/portmaster/"
+	cp "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$B/pmtools.squashfs" "$B/portcompat.so" "$P/h700/portmaster/"
 	# Raw-GL ports on a turned panel (tools/glrot.c): one name, each process finds its own.
 	cp "$B/glrot.so" "$P/lib/libglrot.so"
 	cp "$B/lib32/glrot.so" "$P/lib32/libglrot.so"
@@ -278,7 +282,7 @@ else
 	[ -f "$ROOT/vendor/portmaster/PortMaster.zip" ] ||
 		{ echo "run mk/fetch-vendor.sh first" >&2; exit 1; }
 	mkdir -p "$P/brick/portmaster"
-	cp "$ROOT/sd/brick/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$B/pmtools.squashfs" "$P/brick/portmaster/"
+	cp "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/brick/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$B/pmtools.squashfs" "$P/brick/portmaster/"
 	cp "$B/setbright" "$P/"               # brightness before the boot animation
 	cp "$B/btplayer" "$P/"                # lets a headset's volume through BlueZ
 	cp "$B/pico8sdl.so" "$P/"             # native PICO-8 on the firmware SDL (tools/pico8sdl.c)
