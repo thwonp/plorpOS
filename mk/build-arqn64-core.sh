@@ -24,6 +24,8 @@
 #                                                  field of an F-Zero X race (50 ms a field on the H700; plorpos-6co8)
 #   mk/patches/arqn64-scale-below-native.patch     ours: the resolution option has 0.75x and 0.5x too, for games the
 #                                                  GPU holds back (Perfect Dark; plorpos-0spp.28)
+#   mk/patches/arqn64-boot-blank.patch             ours: a screen blanked before the game has a frame buffer is black, not
+#                                                  RDRAM as noise (Dr. Mario 64's first 3 s; plorpos-0spp.66)
 #   mk/patches/arqulators-gl-mali-g52-samplers.patch  ours (Arqulators): Arm's Mali-G52 driver (GKD) lost blocks of the
 #                                                  picture when two draws in a row had the same program, textures and
 #                                                  samplers; each sampler has an equal twin there to alternate with
@@ -38,7 +40,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
 PIN=88239f407d94553fd067ec7e863e2712631d5125 # v1.9.3 (2026-12-20); its arqulators submodule is 759487a
-SHA=${ARQN64_SHA:-e8f06b4e2e8b4992213e357d9db9f0e3700776d3528d7b80c800063157242455} # ARQN64_SHA=- builds unpinned
+SHA=${ARQN64_SHA:-e847dd3adc21bffb3767e4b231479915dd9fb231a8a7a6a44fdc803f737faa13} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -58,6 +60,7 @@ git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-below-scissor.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-drawn-rows-kept.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-halves.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-scale-below-native.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-boot-blank.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-mali-g52-samplers.patch"
 
 docker run --rm -e GLIBC_MAX=$GLIBC_MAX -v "$SRC:/w:z" -w /w $IMAGE sh -c '
