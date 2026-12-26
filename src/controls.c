@@ -52,6 +52,9 @@ static int moving(ctl_dir dir, menu_row *out)
 	return n;
 }
 
+/* How MENU is held. main sets another where Android takes a held one. */
+const char *ctl_hold_keys = "MENU (held)";
+
 static int shelf(menu_row *out)
 {
 	int n = 0;
@@ -61,7 +64,7 @@ static int shelf(menu_row *out)
 	out[n++] = (menu_row){ "X", "Game details", false };
 	out[n++] = (menu_row){ "Y", "Favorite",     false };
 	if (ctl_hold_does)
-		out[n++] = (menu_row){ "MENU (held)", ctl_hold_does, false };
+		out[n++] = (menu_row){ ctl_hold_keys, ctl_hold_does, false };
 	return n;
 }
 
@@ -78,7 +81,7 @@ static int game(menu_row *out)
 
 	out[n++] = (menu_row){ "MENU",   "Pause and menu",     false };
 	if (ctl_hold_does)
-		out[n++] = (menu_row){ "MENU (held)", ctl_hold_does, false };
+		out[n++] = (menu_row){ ctl_hold_keys, ctl_hold_does, false };
 	if (ctl_select_game)
 		out[n++] = (menu_row){ "SELECT", ctl_select_game, false };
 #if !defined(PLATFORM_ANDROID)

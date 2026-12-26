@@ -31863,7 +31863,7 @@ static void android_shelf_tick(app *a)
 			asked = g_pick_first = true;
 			/* Away in Settings, plat_input_poll does not return until the
 			 * app is back; the look below then finds the answer. */
-			if (pick_panel(a, "Files", "Games and music need access to your files", allow, 1) == 0)
+			if (pick_panel(a, "Files", "Games and music need\naccess to your files", allow, 1) == 0)
 				pd_open_settings(PD_SET_FILES_ACCESS);
 			plat_input_flush();
 			memset(&a->in, 0, sizeof a->in);
@@ -32412,6 +32412,7 @@ int main(int argc, char *argv[])
 #if defined(PLATFORM_ANDROID)
 	g_face_swap = db_get_int(db_dev(), "pad.faceswap", pd_face_swap_default()) != 0;
 	pd_face_swap(g_face_swap);
+	if (pd_menu_hold_is_home()) ctl_hold_keys = "Start, Select (held)";
 #endif
 		g_sc_hold = db_get_int(db_dev(), "shortcut.hold", SC_SWITCHER);
 		if (g_sc_hold < 0 || g_sc_hold >= SC_COUNT) g_sc_hold = SC_SWITCHER;

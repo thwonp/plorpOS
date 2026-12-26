@@ -67,5 +67,8 @@ extern const char *ctl_select_does, *ctl_select_game;
 /* What a Menu hold does (Menu Hold, plorpos-bn9.13): "Recent", "Muse+" or
  * NULL, on the shelf and game pages. Set by main. */
 extern const char *ctl_hold_does;
+/* And what is held for it: "MENU (held)", but for a handheld whose Menu button
+ * held is Android's Home (plorp). */
+extern const char *ctl_hold_keys;
 
 #endif

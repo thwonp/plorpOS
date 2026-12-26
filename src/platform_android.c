@@ -218,20 +218,29 @@ static bool hat_dir[4], key_dir[4], stick_dir[4], rstick_dir[4];
 /* Start is held and Select came with it: the pair is Menu, for a pad with
  * neither a Guide nor a Back button. */
 static bool chord;
-static int  pads;
+/* A pad there has a stick (pd_has_sticks). */
+static bool sticks;
+/* L2 and R2: an axis past half way, a button, or both at once on pads that
+ * send both; pressed while either is. */
+static bool trig_axis[2], trig_key[2];
 
 #define STICK_PRESS   16384   /* half travel presses, a third lets go */
 #define STICK_RELEASE 10923
 
-bool plat_two_sticks(void) { return pads > 0; }
+bool plat_two_sticks(void) { return sticks; }
+
+static void trig(in_state *st, int i)
+{
+	set_btn(st, i ? IN_R2 : IN_L2, trig_axis[i] || trig_key[i]);
+}
 
 static void pad_open(int index)
 {
 	SDL_GameController *c = SDL_IsGameController(index) ? SDL_GameControllerOpen(index) : NULL;
 
 	if (!c) return;
-	pads++;
-	fprintf(stderr, "input: pad %s\n", SDL_GameControllerName(c));
+	sticks = pd_has_sticks();
+	fprintf(stderr, "input: pad %s, sticks %s\n", SDL_GameControllerName(c), sticks ? "yes" : "no");
 }
 
 bool plat_input_init(void)
@@ -295,7 +304,7 @@ static void event(const SDL_Event *e, in_state *st)
 	case SDL_CONTROLLERDEVICEREMOVED: {
 		SDL_GameController *c = SDL_GameControllerFromInstanceID(e->cdevice.which);
 
-		if (c) { SDL_GameControllerClose(c); if (pads > 0) pads--; }
+		if (c) { SDL_GameControllerClose(c); sticks = pd_has_sticks(); }
 		return;
 	}
 	default:
@@ -334,6 +343,14 @@ static void event(const SDL_Event *e, in_state *st)
 			if ((int)padmap[k].c == c) set_btn(st, padmap[k].b, down);
 		break;
 	}
+	/* SDL's Android numbers for L2 and R2 as keys: it maps the triggers to the
+	 * axes alone, which a pad may declare and never move. */
+	case SDL_JOYBUTTONDOWN: case SDL_JOYBUTTONUP:
+		if (e->jbutton.button == 15 || e->jbutton.button == 16) {
+			trig_key[e->jbutton.button - 15] = e->type == SDL_JOYBUTTONDOWN;
+			trig(st, e->jbutton.button - 15);
+		}
+		break;
 	case SDL_CONTROLLERAXISMOTION: {
 		int v = e->caxis.value;
 
@@ -342,8 +359,8 @@ static void event(const SDL_Event *e, in_state *st)
 		case SDL_CONTROLLER_AXIS_LEFTY:  axis(&stick_dir[2], v);  break;
 		case SDL_CONTROLLER_AXIS_RIGHTX: axis(&rstick_dir[0], v); break;
 		case SDL_CONTROLLER_AXIS_RIGHTY: axis(&rstick_dir[2], v); break;
-		case SDL_CONTROLLER_AXIS_TRIGGERLEFT:  set_btn(st, IN_L2, v > STICK_PRESS); break;
-		case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: set_btn(st, IN_R2, v > STICK_PRESS); break;
+		case SDL_CONTROLLER_AXIS_TRIGGERLEFT:  trig_axis[0] = v > STICK_PRESS; trig(st, 0); break;
+		case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: trig_axis[1] = v > STICK_PRESS; trig(st, 1); break;
 		}
 		break;
 	}
@@ -388,6 +405,8 @@ void plat_input_flush(void)
 	memset(key_dir, 0, sizeof key_dir);
 	memset(stick_dir, 0, sizeof stick_dir);
 	memset(rstick_dir, 0, sizeof rstick_dir);
+	memset(trig_axis, 0, sizeof trig_axis);
+	memset(trig_key, 0, sizeof trig_key);
 	chord = false;
 	touch_reset();
 	menu_filter_reset(menu_held());
