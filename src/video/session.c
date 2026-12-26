@@ -147,7 +147,11 @@ const char *vp_err_text(vp_err e)
 	case VP_E_REFUSED: return "The server refused to play this video.";
 	case VP_E_CERT:    return "The server's certificate was not accepted.";
 	case VP_E_FORMAT:  return "This video can't be played.";
+#ifdef PLATFORM_ANDROID
+	case VP_E_FILE:    return "The file isn't on the device.";
+#else
 	case VP_E_FILE:    return "The file isn't on the card.";
+#endif
 	case VP_E_NONE:
 	case VP_E_OPEN:    break;
 	}

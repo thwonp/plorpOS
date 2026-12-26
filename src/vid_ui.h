@@ -1042,6 +1042,9 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 			nx.until = plat_now_ms() + 500;
 			has = vid_wait(a, "Getting it ready...", vid_poll_next, &nx);
 			if (!a->running) { s->play_cancel(); return; }
+#if defined(PLATFORM_ANDROID)
+			if (vid_leaving(a)) { s->play_cancel(); return; }    /* Home, just now */
+#endif
 		}
 		vpl_ready(&VR);
 		rc = vid_run(a, has == 1);
@@ -1237,7 +1240,7 @@ static void vid_fav_tap(void)
 	const vid_item *it = &V.rows[V.cur];
 	const char *src = vid_cur()->name;
 
-	if (it->kind == VK_SEASON) { muse_toast("Y marks shows and episodes"); return; }
+	if (it->kind == VK_SEASON) { muse_toast(vm_touch ? "Hold a show or an episode to mark it" : "Y marks shows and episodes"); return; }
 	if (!vmk_set(src, it, VMK_FAV, !vmk_is(src, it, VMK_FAV))) muse_toast("The " VID_CARD " could not be written");
 	/* Unmarked among the favorites, it leaves them. */
 	if (vid_list_marks(V.lv[V.depth].kind) && V.tab != VT_WATCHLIST) vid_ask(false);

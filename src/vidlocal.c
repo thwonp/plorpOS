@@ -986,7 +986,7 @@ static vid_state l_poll(const vid_item **rows, int *n, unsigned *gen)
 	*gen = g_gen;
 	if (!walked) return g_tab ? VS_MORE : VS_WAIT;
 	if (bad && !g_tab->n) {
-		snprintf(g_why, sizeof g_why, "The card could not be read.");
+		snprintf(g_why, sizeof g_why, "The " VID_CARD " could not be read.");
 		return VS_FAILED;
 	}
 	return VS_DONE;

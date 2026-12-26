@@ -1496,9 +1496,10 @@ int plat_run_video(const char *session, run_menu_fn on_menu, run_tick_fn on_tick
 			ending = true;
 			pd_video_stop();
 		}
-		SDL_Delay(10);
+		SDL_Delay(away ? 100 : 10);
 	}
 	plat_video_yield(false);
+	pd_home_event();                         /* a Home from during the video is over */
 	return rc;
 }
 #endif
