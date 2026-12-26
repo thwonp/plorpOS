@@ -299,7 +299,7 @@ On Favorites the menu is only Sort By.
 | **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
-| **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list |
+| **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list. A Game Boy game on arqGBA has four: `Grayscale`, `DMG Green`, `GB Pocket`, `GB Light` |
 | **Color Correction** | Game Boy Color and Game Boy Advance games, on cores that have it (PokeDaisy's Game Boy core does not): `On` draws the softer colors of the console's own screen. `Off` by default |
 | **Resolution**, **Edge Coverage** | under Display Mode: Dreamcast, PSP, Nintendo 64 and, on the RG DS and GKD, PlayStation (Edge Coverage: N64 only) - [below](#render-settings) |
 | **Frame Skip** | PSP, under Resolution: `Off`, `1` or `2` frames left out after each one drawn. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed, and while you go for achievements: with it on, some take longer or are missed |

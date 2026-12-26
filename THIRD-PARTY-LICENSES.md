@@ -85,7 +85,7 @@ A libretro core, loaded by Diatom and never linked into the launcher: arqGBA, ht
 57068b11427f6853af44c013e96106e15f68880c), upstream's own aarch64 build (`arq_gba_libretro.so`), unmodified, installed
 under the old file name and hash-pinned by `mk/fetch-armgba-core.sh`. **GPL-2.0** (the repository's licence, and
 upstream's `arq_gba_libretro.info`: `license = "GPLv2"`). The Game Boy Advance shelf's default core (plorpos-9i7,
-plorpos-lxzb.1). The source is at that tag.
+plorpos-lxzb.1), and a choice on the Game Boy and Color shelves (plorpos-ov4a). The source is at that tag.
 
 ## arqSNES (`arq_snes_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip)
 

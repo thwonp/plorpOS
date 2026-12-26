@@ -18,13 +18,17 @@ const char *gbpal_label(int i);
 /* The entry labelled `label`; 0 (Auto) for NULL, "" or a label not listed. */
 int gbpal_find(const char *label);
 
+/* The part of the list `core` can draw: how many entries, from *first. arqGBA
+ * has the four screens after Auto; the others have all of it. */
+int gbpal_range(const char *core, int *first);
+
 /* The two core options that make entry i, in the shape plat_coreopt hands
  * out: "mgba_gb_colors_preset=N" and "mgba_gb_colors=<value>" for an mGBA core
- * (mGBA, PokeDaisy's Game Boy core), Gambatte's colorization pair when
- * `gambatte`. One list for both, kept by label, so a game's palette and a
+ * (mGBA, PokeDaisy's Game Boy core), Gambatte's colorization pair for
+ * "gambatte", and one with `colors` empty for "armgba" (arqGBA). One list for both, kept by label, so a game's palette and a
  * shelf's default survive a change of core (plorpos-ssa). False if either
  * does not fit. */
-int gbpal_opts(int i, int gambatte, char *preset, size_t pcap, char *colors, size_t ccap);
+int gbpal_opts(int i, const char *core, char *preset, size_t pcap, char *colors, size_t ccap);
 
 /* The NES shelf's list is FCEUmm's. Default is first, then every palette the
  * core declares except Raw, which needs a decoder shader, and Custom, which
@@ -45,7 +49,7 @@ int nespal_opt(int i, char *opt, size_t cap);
 
 /* The core option ("key=value") that turns color correction on or off in a
  * Game Boy Color or Advance game on `core`, the core's name as the shelf has
- * it ("gambatte", "gpsp"). NULL for a core with no such option. */
-const char *colorcorr_opt(const char *core, int on);
+ * it ("gambatte", "gpsp"), on shelf `tag`. NULL for a core with no such option. */
+const char *colorcorr_opt(const char *tag, const char *core, int on);
 
 #endif
