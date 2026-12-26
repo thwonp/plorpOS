@@ -131,4 +131,18 @@ bool vp_sink_parse(const char *line, vp_sink *out);
 void vp_sink_now(const char *raw);   /* what is open, for plat_run; NULL nothing */
 void vp_sink_forget(void);           /* at the end: the file goes */
 
+#if defined(PLATFORM_ANDROID)
+/* ---- github.com/thwonp/plorp, native/video/pd_video.c ----
+ * It has audio.c's part too: `none` is the audio focus lost, a headset pulled
+ * out is one answer that is not `named`. */
+int  vp_main(int argc, char **argv);
+void vp_exit(int rc) __attribute__((noreturn));   /* also from a signal's handler */
+/* The app is in the background, or a screen of the launcher's is on top. */
+bool vp_held(void);
+/* Asked each time round: takes the audio focus when it is to be heard. */
+void vp_sink_playing(bool on);
+/* For the panel to follow, where it can without a blink. NAN: unknown. */
+void vp_frame_rate(double fps);
+#endif
+
 #endif

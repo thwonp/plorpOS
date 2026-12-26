@@ -13,7 +13,11 @@
  * them: a small queue of button presses one way, mpv's wakeup the other.
  *
  * While it runs plat_run (platform.c) has power, sleep, the lid, the levels
- * and Menu held down, as for any port, and freezes this process for them. */
+ * and Menu held down, as for any port, and freezes this process for them.
+ *
+ * On Android (github.com/thwonp/plorp, native/video) main is a thread of a
+ * process of its own, SDL's calls are answered over EGL, MediaCodec decodes,
+ * and what freezes this elsewhere holds it: player.h, vp_held. */
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -41,6 +45,10 @@
 #include "player.h"
 #ifdef VIDEO_HOST
 #include "host.h"
+#endif
+#ifdef PLATFORM_ANDROID
+#define main vp_main
+#define _exit vp_exit           /* the process is the app's to end */
 #endif
 
 #define OSD_MS      3000
@@ -633,6 +641,11 @@ static void sound_tick(void)
 	char raw[200];
 	bool was_named = snd.named;
 
+#ifdef PLATFORM_ANDROID
+	/* After the last answer was acted on: the focus that went is not asked
+	 * for again before this is paused. */
+	vp_sink_playing(!c.paused);
+#endif
 	if (!vp_sink_read(&k, raw, sizeof raw)) return;
 	if (strcmp(raw, snd.raw)) {
 		snprintf(snd.raw, sizeof snd.raw, "%s", raw);
@@ -708,6 +721,26 @@ static void on_end(const mpv_event_end_file *f)
 	}
 }
 
+#ifdef PLATFORM_ANDROID
+/* Whichever decoder it has come to, known with the first picture: 10 bits
+ * decoded on the CPU are as ten_bit says; MediaCodec's never leave the GPU. */
+static atomic_bool to_eight;
+static void hard_or_soft(void)
+{
+	char *hw = mpv_get_property_string(mpv, "hwdec-current");
+	bool soft = !hw || !hw[0] || !strcmp(hw, "no");
+
+	if (soft && atomic_exchange(&to_eight, false)) set("vf", "format=yuv420p");
+	if (!strstr(c.what, "ware")) {
+		size_t n = strlen(c.what);
+
+		snprintf(c.what + n, sizeof c.what - n, soft ? " software" : " hardware");
+	}
+	vp_frame_rate(pd("container-fps"));
+	mpv_free(hw);
+}
+#endif
+
 static void on_restart(void)
 {
 	double at = pd("time-pos");
@@ -724,6 +757,9 @@ static void on_restart(void)
 	}
 	if (!isnan(at)) c.at = (long)(at * 1000);
 	c.t_stall = 0;
+#ifdef PLATFORM_ANDROID
+	hard_or_soft();
+#endif
 	if (c.seeking && c.want != c.sent) { seek_send(); return; }
 	c.seeking = false;
 	c.want = -1;
@@ -1033,11 +1069,15 @@ static void opt(const char *k, const char *v)
 
 /* libass loads a whole folder of fonts, and the card's lie among much else:
  * a folder of links to the ones this needs. */
+#ifdef PLATFORM_ANDROID
+#define FONT_DIR PLAT_TMP "/video-fonts"
+#else
 #define FONT_DIR "/tmp/plorpos-video-fonts"
+#endif
 static void fonts(void)
 {
 	static const char *const names[] = { "menu.ttf", "head.ttf", "lato.ttf", "jp.ttf" };
-	char dir[512], from[560], to[80], *slash;
+	char dir[512], from[560], to[sizeof FONT_DIR + 16], *slash;
 	const char *env = getenv("VIDEO_FONTS");
 	ssize_t n = readlink("/proc/self/exe", dir, sizeof dir - 1);
 
@@ -1066,7 +1106,11 @@ static void mpv_setup(void)
 	opt("input-default-bindings", "no");
 	opt("input-vo-keyboard", "no");
 	opt("vo", "libmpv");
+#ifdef PLATFORM_ANDROID
+	opt("hwdec", "mediacodec");        /* and what that cannot, on the CPU */
+#else
 	opt("hwdec", "no");
+#endif
 	opt("profile", "fast");
 	opt("idle", "yes");
 	opt("audio-display", "no");
@@ -1111,11 +1155,15 @@ static void mpv_setup(void)
 	opt("audio-fallback-to-null", "yes");   /* no sound to be had: the picture still plays */
 #ifdef VIDEO_HOST
 	opt("ao", getenv("VIDEO_AO") ? getenv("VIDEO_AO") : "null");
+#elif defined(PLATFORM_ANDROID)
+	opt("ao", "aaudio");
 #else
 	opt("ao", "alsa");
 #endif
+#ifndef PLATFORM_ANDROID
 	snprintf(s, sizeof s, "alsa/%s", ses.sink[0] ? ses.sink : "default");
 	opt("audio-device", s);
+#endif
 	if (ses.alang[0]) opt("alang", ses.alang);
 	if (!strcmp(ses.slang, "off")) opt("sid", "no");
 	else if (ses.slang[0]) {
@@ -1200,7 +1248,11 @@ static void ten_bit(void)
 	bool norm16 = SDL_GL_ExtensionSupported("GL_EXT_texture_norm16");
 
 	if (norm16 && !(gpu && strstr(gpu, "PowerVR"))) return;
+#ifdef PLATFORM_ANDROID
+	atomic_store(&to_eight, true);
+#else
 	set("vf", "format=yuv420p");
+#endif
 }
 
 static SDL_Window *window(SDL_GLContext *gc)
@@ -1329,13 +1381,19 @@ int main(int argc, char **argv)
 	pthread_t th;
 	vp_turn shown;
 	int rc;
+#ifdef PLATFORM_ANDROID
+	bool held = false;
+	long long held_at = 0;
+#endif
 
 	if (argc != 2) { fprintf(stderr, "usage: plorpos-video SESSION\n"); return 1; }
+#ifndef PLATFORM_ANDROID                           /* the service sees to it */
 	/* A launcher that crashed is started again, and must not find this one
 	 * with the screen and the sound. The signal follows the thread that
 	 * forked: the launcher's main one (run_alone). */
 	prctl(PR_SET_PDEATHSIG, SIGTERM);
 	if (getppid() == 1) return 1;              /* gone before that */
+#endif
 	/* The RG28XX's panel stands on its side: a program that draws with GL
 	 * itself is turned by glrot.so, as its ports are (pm-run.sh). */
 	if (turned && !strcmp(turned, "90") && !(pre && strstr(pre, "glrot"))) {
@@ -1401,6 +1459,16 @@ int main(int argc, char **argv)
 		poll(&p, 1, 15);
 		if (read(wake_fd, &v, sizeof v) < 0) { }
 		now = ms_now();                    /* first: frozen after this, it stays an old one */
+#ifdef PLATFORM_ANDROID
+		/* Paused at once when it is to hold, and told how long it was after. */
+		if (vp_held() != held) {
+			held = !held;
+			if (held) held_at = now;
+			memset(&st, 0, sizeof st);
+			plat_input_flush();
+			q_put((vp_event){ E_THAW, IN_NONE, 0, (long)(now - held_at) });
+		}
+#else
 		if (sigtimedwait(&cont, NULL, &(struct timespec){ 0 }) == SIGCONT) {
 			now = ms_now();
 			memset(&st, 0, sizeof st);
@@ -1408,12 +1476,16 @@ int main(int argc, char **argv)
 			fing.down = false;
 			q_put((vp_event){ E_THAW, IN_NONE, 0, (long)(now - atomic_load(&last_beat)) });
 		}
+#endif
 		atomic_store(&last_beat, now);
 		while (SDL_PollEvent(&e)) {
 			if (e.type == SDL_QUIT) { got_term = 1; mpv_wakeup(mpv); }
 			if (ses.second && (e.type == SDL_FINGERDOWN || e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP))
 				finger(&e.tfinger, e.type);
 		}
+#ifdef PLATFORM_ANDROID
+		if (held) continue;                /* nobody sees it, and a frame may never be taken */
+#endif
 		if (!ses.second) pad(&st);
 		/* Asked every time: under sway the window gets its size later. */
 		SDL_GL_GetDrawableSize(w, &ww, &wh);
