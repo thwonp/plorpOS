@@ -116,7 +116,7 @@ static const core_setting CORE_SETTINGS[] = {
 #endif
 	/* arqN64's GL scale (arq_n64_resolution; its Auto fits the display, which is not a number to pick). Native is its own
 	 * default and nothing is shipped over it. 0.75 is ours (arqn64-scale-below-native.patch), for games the GPU holds
-	 * back: Perfect Dark's intro goes from 46 to 50 % of full speed on the H700, 68 to 75 % on the GKD (plorpos-0spp.28). */
+	 * back: Perfect Dark's intro goes from 46 to 50 % of full speed on the H700, 68 to 74 % on the GKD (plorpos-0spp.28). */
 	{ "N64", "Resolution", "coreopt..arq_n64_resolution", "1", 4,
 	  { "0.75", "1", "2", "3" }, { "0.75x", "Native", "2x", "3x" }, true, false },
 	/* On, Auto of arqN64's own list is left out: it is Native only and not the player's question. Global key, seeded
