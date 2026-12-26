@@ -704,8 +704,9 @@ static void system_menu(void)
 		ck(!strcmp(core_setting_name(skip, NULL), "Off") && !strcmp(core_setting_step(skip, NULL, 1), "1") &&
 		   !strcmp(core_setting_step(skip, "1", 1), "2") && !strcmp(core_setting_step(skip, "2", 1), "disabled") &&
 		   !strcmp(core_setting_step(skip, NULL, -1), "2"), "Frame Skip: Off, 1, 2");
-		ck(!strcmp(core_setting_name(psp, NULL), "480x272") && !strcmp(core_setting_step(psp, NULL, 1), "960x544"),
-		   "PSP: 1x, 2x, 3x");
+		ck(!strcmp(core_setting_name(psp, NULL), "480x272") && !strcmp(core_setting_step(psp, NULL, 1), "960x544") &&
+		   !strcmp(core_setting_step(psp, NULL, -1), "360x204") && !strcmp(core_setting_step(psp, "360x204", -1), "1440x816"),
+		   "PSP: 1x unless picked; 0.75x below it, 2x and 3x above");
 		ck(!strcmp(core_setting_name(dc, NULL), "640x480"), "no row: the core's own 640x480");
 		ck(!strcmp(core_setting_name(dc, "320x240"), "320x240"), "a row says its own");
 		ck(!strcmp(core_setting_step(dc, NULL, 1), "960x720") && !strcmp(core_setting_step(dc, "960x720", 1), "320x240") &&
@@ -749,6 +750,8 @@ static void system_menu(void)
 		ck(core_setting_game_opt(dc, "320x240", o, sizeof o) && !strcmp(o, "reicast_internal_resolution=320x240"),
 		   "Dreamcast: the core's own option name and value");
 		ck(core_setting_game_opt(n64r, "2", o, sizeof o) && !strcmp(o, "arq_n64_resolution=2"), "N64 Resolution: a global-tag key");
+		ck(!strcmp(core_setting_name(n64r, NULL), "Native") && !strcmp(core_setting_name(n64r, "0.75"), "0.75x") &&
+		   core_setting_game_opt(n64r, "0.75", o, sizeof o) && !strcmp(o, "arq_n64_resolution=0.75"), "and 0.75x below Native");
 		ck(core_setting_game_opt(n64e, "enabled", o, sizeof o) && !strcmp(o, "arq_n64_gl_coverage=enabled"), "N64 Edge Coverage");
 		strcpy(o, "keep");
 		ck(!core_setting_game_opt(dc, NULL, o, sizeof o) && !core_setting_game_opt(dc, "", o, sizeof o) &&

@@ -385,9 +385,11 @@ MENU in a game:
 | **Save and Quit** | write the autosave and go back to the shelf |
 
 <a id="render-settings"></a>
-**Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 1x / 2x / 3x, Nintendo 64
-Native / 2x / 3x, PlayStation Native / 2x on the RG DS and GKD) trades sharpness
-for speed; pick a lower one if a game stutters. **Edge Coverage** (Nintendo 64,
+**Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 360x204 / 480x272 / 960x544 / 1440x816,
+Nintendo 64 0.75x / Native / 2x / 3x, PlayStation Native / 2x on the RG DS and GKD) trades
+sharpness for speed; pick a lower one if a game stutters. PSP 360x204 and Nintendo 64 0.75x
+are below the console's own size: blurrier, and faster only in the heaviest games (God of War,
+Perfect Dark). **Edge Coverage** (Nintendo 64,
 Off / On, Off by default) smooths polygon edges the way the console did, and
 costs speed. Both sit under Display Mode in the game shelf's X menu > Game
 Overrides (one game) and in the shelf menu > Defaults (the whole shelf). A game's

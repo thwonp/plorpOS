@@ -100,13 +100,14 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
 release v1.9.3 (tag v1.9.3, commit 88239f407d94553fd067ec7e863e2712631d5125) with its Arqulators submodule
 (https://github.com/Arqulation/Arqulators, commit 759487aefd092e8451ccda057ad2dd98f5639a37), built by
-`mk/build-arqn64-core.sh` with eight changes of ours, applied as the patches
+`mk/build-arqn64-core.sh` with nine changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-compile-thread.patch` (PowerVR fixes) and
 `mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
 `mk/patches/arqn64-cache-write-early.patch` (exit no longer compiles the queued programs),
 `mk/patches/arqn64-fill-below-scissor.patch` (a crash on a fill below the scissor),
 `mk/patches/arqn64-drawn-rows-kept.patch` (drawing lost after a CPU write above it),
-`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU) and
+`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU),
+`mk/patches/arqn64-scale-below-native.patch` (drawing at 0.75 or 0.5 of the console's size) and
 `mk/patches/arqulators-gl-mali-g52-samplers.patch` (no lost picture blocks on Arm's Mali-G52 driver);
 all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
@@ -190,10 +191,11 @@ The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at 
 
 A PSP libretro core, loaded by Diatom and never linked into the launcher: PPSSPP, https://github.com/hrydgard/ppsspp,
 release v2.0.1 (tag v2.0.1, commit 267700baf996270cbc17dc8df31d6f817f6a25b2), built from that tag by
-`mk/build-ppsspp-core.sh` with four patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
+`mk/build-ppsspp-core.sh` with five patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
 port's `context_destroy`; `mk/patches/ppsspp-paths.patch`: the firmware goes to `Bios/PPSSPP/NAND` and the shader cache to
 `.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`;
-`mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
+`mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up;
+`mk/patches/ppsspp-scale-below-native.patch`: drawing at 0.75 or 0.5 of the PSP's size), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
 "GPL 2.0 (and later)". Its `LICENSE.TXT` (the GPL-2.0 text, after the PSPSDK's BSD-style notice) ships on every card
 with the PSP shelf as `LICENSE-ppsspp.txt`. Bundled code built into the core keeps its own licence, as the repository's
 `ext/` folders state: FFmpeg's decoders (LGPL-2.1-or-later), glslang, SPIRV-Cross, libchdr, Zstandard, zlib, libpng,
@@ -201,7 +203,7 @@ libzip, libdeflate, Snappy, xxHash, the LZMA SDK, rcheevos, Lua, basis_universal
 xBRZ (GPL, per its header), udis86, cpu_features, Vulkan Memory Allocator, gason, kirk-engine, aemu_postoffice. `Bios/PPSSPP` is the
 repository's `assets/` folder at that tag without its web debugger: fonts, flash0, `compat.ini`, the system dialogs'
 atlases and translations, all PPSSPP's own distribution. The PSP shelf's core (plorpos-0spp.20, plorpos-0spp.24). The
-source is at that tag plus those three patches.
+source is at that tag plus those five patches.
 
 ---
 

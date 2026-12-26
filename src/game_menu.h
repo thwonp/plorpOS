@@ -140,8 +140,8 @@ typedef struct {
 	const char *key;             /* the db key */
 	const char *dflt;            /* the core's value when there is no row */
 	int         n;
-	const char *val[3];          /* the core's values... */
-	const char *name[3];         /* ...and what the row says for each */
+	const char *val[4];          /* the core's values... */
+	const char *name[4];         /* ...and what the row says for each */
 	bool        res;             /* the system's Resolution; else Edge Coverage, or... */
 	bool        skip;            /* ...Frame Skip */
 } core_setting;
