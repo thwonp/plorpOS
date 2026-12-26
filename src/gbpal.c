@@ -165,6 +165,10 @@ static const struct { const char *core, *off, *on; } CC[] = {
 	{ "gambatte",      "gambatte_gbc_color_correction=disabled", "gambatte_gbc_color_correction=GBC only" },
 	{ "gpsp",          "gpsp_color_correction=disabled",         "gpsp_color_correction=enabled" },
 	{ "armgba",        "arq_gba_color_correction=disabled",      "arq_gba_color_correction=enabled" },
+#if defined(PLATFORM_ANDROID)
+	/* ... which there plays the Game Boy Color too (main.c's cc_opt). PokeDaisy over arqGB corrects nothing. */
+	{ "armgba GB",     "arq_gba_gb_color_correction=disabled",   "arq_gba_gb_color_correction=enabled" },
+#endif
 	{ "pokedaisy_gba", "arq_gba_color_correction=disabled",      "arq_gba_color_correction=enabled" },
 	{ "mgba",          "mgba_color_correction=OFF",              "mgba_color_correction=Auto" },
 };

@@ -1353,11 +1353,22 @@ static void colorcorr_key(char *out, size_t n, const char *tag, const game_entry
 	snprintf(out, n, "colorcorr.%s.%s", tag, base ? base + 1 : g->file);
 }
 
+/* colorcorr_opt's answer for `core` on shelf `tag`. */
+static const char *cc_opt(const char *tag, const char *core, int on)
+{
+#if defined(PLATFORM_ANDROID)
+	if (gb_palette_tag(tag) && !strcmp(core, "armgba")) core = "armgba GB";
+#else
+	(void)tag;
+#endif
+	return colorcorr_opt(core, on);
+}
+
 /* 0 or 1; -1 for a core with no such option, or where it can do nothing: mGBA told to be an original Game Boy, as it is
  * on the Game Boy shelf (db.c's mgba_gb_model), runs even a Color game as one. */
 static int colorcorr_default_of(const char *tag, const char *core)
 {
-	const char *off = colorcorr_opt(core, 0), *v;
+	const char *off = cc_opt(tag, core, 0), *v;
 	char key[40];
 	int on;
 
@@ -18050,7 +18061,7 @@ static void gm_color_step(app *a)
 	int sys;
 	const game_entry *g = playing(a, &sys);
 	int on = !gm_color_now(a, sys, g);
-	const char *opt = colorcorr_opt(shelf_core(a, sys, g->file), on), *eq = strchr(opt, '=');
+	const char *opt = cc_opt(a->sys.systems[sys].tag, shelf_core(a, sys, g->file), on), *eq = strchr(opt, '=');
 	char key[LIB_PATH + 32];
 
 	plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - opt), opt, eq + 1);
@@ -27554,7 +27565,7 @@ static void launch_one(app *a)
 			pal_opts(s->tag, pal, !strcmp(shelf_core(a, o, romfile), GBPAL_OTHER),
 			         palp, sizeof palp, palc, sizeof palc);
 		pal = colorcorr_of(a, o, g);
-		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = colorcorr_opt(shelf_core(a, o, romfile), pal);
+		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = cc_opt(s->tag, shelf_core(a, o, romfile), pal);
 	}
 	{
 		const core_setting *cs = core_setting_res(s->tag);
