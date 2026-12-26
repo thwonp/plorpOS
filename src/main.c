@@ -28236,9 +28236,11 @@ static void launch_one(app *a)
 		char art[LIB_PATH * 3];
 
 		/* (A rescan behind PortMaster can leave the shelf empty.) */
-		if (v->list.count && v->tex[v->cursor] &&
-		    !card_art_path(&a->sys.systems[o], g, art, sizeof art)) {
-			SDL_DestroyTexture(v->tex[v->cursor]);
+		if (v->list.count && !card_art_path(&a->sys.systems[o], g, art, sizeof art)) {
+			if (v->tex[v->cursor]) SDL_DestroyTexture(v->tex[v->cursor]);
+			/* A start straight into the game asked for the card and never
+			 * took it: the picture from before the game is still waiting. */
+			else texload_bump();
 			v->tex[v->cursor] = NULL;
 		}
 	}
