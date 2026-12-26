@@ -3440,7 +3440,9 @@ static int diatom_wait(void)
 				bool leave = g_terminating && (s || stopping);
 
 				if (!g_terminating && d_on_saving) {
-					leave = d_on_saving(!panel);   /* the STOP still stands: it saves, then idles */
+					/* The STOP still stands: it saves, then idles. One that
+					 * does not save is not left behind frozen. */
+					leave = d_on_saving(!panel) && (s || stopping);
 					panel = true;
 				}
 				if (leave) {
