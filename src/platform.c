@@ -1543,12 +1543,6 @@ static void dclose(void)
 static bool     d_owed;
 static unsigned d_owed_at;
 static bool     d_gave_up;      /* it never came, and the player ended the game */
-/* A Quit's EXIT comes before its Auto state is on the card, and the next RUN
- * waits for that write: until RUNNING, a start this soon after gets the time a
- * Quit has, or ending it would lose the last game's state (plorpos-0spp.58). */
-static bool     d_exited;       /* the last game ended with an EXIT... */
-static unsigned d_exited_at;    /* ...then */
-static bool     d_save_due;     /* and this one was sent within HANG_STOP_MS of it */
 
 static void d_owe(void) { d_owed = true; d_owed_at = plat_now_ms(); }
 
@@ -1832,16 +1826,16 @@ bool plat_resident_ready_wait(void)
 	return dconnect_within(6000, 8000);
 }
 
-/* After a game on the GPU (N64, PSP, Dreamcast) Diatom starts itself again: its
- * socket goes at once, and comes back once that game's state is on the card.
- * It holds this lock while it writes (its save.c). A socket that is there needs
- * no wait here: a RUN waits for the write itself. */
+/* Diatom's EXIT comes before the game's state is on the card. It holds this lock
+ * (its save.c) from before the EXIT until the state is written and, where it
+ * starts itself again (N64, PSP, Dreamcast), its old socket is gone. So the
+ * socket says nothing here: one still there may be about to close, and a RUN
+ * sent into it was taken for a dead emulator, killed while it wrote. */
 bool plat_resident_saving(void)
 {
 	bool held;
 	int fd;
 
-	if (access(plat_resident_socket(), F_OK) == 0) return false;
 	if ((fd = open("/tmp/diatom.saving", O_RDWR | O_CLOEXEC)) < 0) return false;
 	held = flock(fd, LOCK_EX | LOCK_NB) != 0;
 	close(fd);
@@ -2204,7 +2198,6 @@ bool plat_resident_send(const plat_game *g)
 		dsend("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
 		/* Answered from the first turn of the game's loop: see diatom_wait. */
 		if (dsend("SPEED")) d_owe();
-		d_save_due = d_exited && plat_now_ms() - d_exited_at < HANG_STOP_MS;
 		return true;
 	}
 
@@ -2953,7 +2946,7 @@ static int diatom_wait(void)
 		plat_mute_poll(false);
 		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
 		while ((l = dline(100))) {
-			if      (strncmp(l, "RUNNING", 7) == 0) { d_got_running = 1; d_exited = d_save_due = false; }
+			if      (strncmp(l, "RUNNING", 7) == 0) d_got_running = 1;
 			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_owe(); }
 			else if (strncmp(l, "SPEED\t", 6) == 0) d_owed = stopping || d_stopping;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
@@ -3003,8 +2996,6 @@ static int diatom_wait(void)
 				if (strncmp(l, "EXIT\treason=user", 16) != 0)
 					fprintf(stderr, "diatom: %s\n", l);
 				d_apply_levels();
-				d_exited = true;
-				d_exited_at = plat_now_ms();
 				return RES_EXIT;
 			}
 			else if (strncmp(l, "ERROR", 5) == 0) {
@@ -3127,7 +3118,7 @@ static int diatom_wait(void)
 		if (!sent_stop) {
 			unsigned now = plat_now_ms();
 			bool down = menu_down();
-			bool saving = stopping || d_stopping || d_save_due;
+			bool saving = stopping || d_stopping;
 
 			if (down && !menu_was) { menu_at = now; asked = false; }
 			menu_was = down;
@@ -3136,7 +3127,8 @@ static int diatom_wait(void)
 				if (dsend("SPEED")) d_owe();
 			}
 			if (down && d_owed && now - menu_at >= HANG_HOLD_MS &&
-			    now - d_owed_at >= (saving ? HANG_STOP_MS : HANG_MS)) {
+			    now - d_owed_at >= (saving ? HANG_STOP_MS : HANG_MS) &&
+			    (now - d_owed_at >= HANG_STOP_MS || !plat_resident_saving())) {
 				fprintf(stderr, "diatom: silent for %u ms and Menu held, ending it\n",
 				        now - d_owed_at);
 				/* As if told to stop, so it is not started again. */
@@ -3174,11 +3166,11 @@ static int diatom_wait(void)
 		 * state took 2.4 s on the Brick's card, and the TERM at 2.5 s then
 		 * ended the RESIDENT after the game, so the next one ran as a
 		 * one-shot (plorpos-44vk). A save that never finishes still ends
-		 * in the KILL, later. */
+		 * in the KILL, later. The lock is a save it began without saying. */
 		if (sent_stop && stop_at) {
 			unsigned waited = plat_now_ms() - stop_at;
 			pid_t pid = diatom_pid();
-			if (waited > (stopping ? 30000u : 5000u)) {
+			if (waited > 30000u || (waited > 5000u && !stopping && !plat_resident_saving())) {
 				if (pid > 0) kill(pid, SIGKILL);
 				dclose();
 				return RES_DEAD;

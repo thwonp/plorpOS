@@ -237,8 +237,8 @@ bool plat_resident_ready(void);
 /* The same, for a launch: a Diatom that is up but still starting gets up to
  * 8 s to say READY rather than 400 ms (plorpos-7ny.34). */
 bool plat_resident_ready_wait(void);
-/* No resident to connect to, because it is still writing the last game's state;
- * it comes back by itself (plorpos-0spp.60). */
+/* The last game's state is still on its way to the card: no start, no power off
+ * before it is there (plorpos-0spp.60). */
 bool plat_resident_saving(void);
 /* A child's sound device, followed by native PICO-8's pico8sdl.so and by the
  * video player: NULL nothing, "" the default, else a PCM name with the
