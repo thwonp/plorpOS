@@ -40,12 +40,16 @@
 #include "avcodec.h"
 #include "codec_internal.h"
 #include "decode.h"
+#include "h264.h"
+#include "h2645_parse.h"
 #include "h264_parse.h"
 #include "h264_ps.h"
+#include "hevc/hevc.h"
 #include "hevc/parse.h"
 #include "hevc/ps.h"
 #include "hevc/sei.h"
 #include "internal.h"
+#include "startcode.h"
 
 enum { CEDAR_H264 = 0x115, CEDAR_HEVC = 0x116 };
 enum { CEDAR_YV12 = 4 };
@@ -151,6 +155,9 @@ typedef struct CedarContext {
                                     ///< for it, or it would go on with what follows a header it never saw
     int width, height;              ///< of the stream it was opened for
     int coded_width, coded_height;  ///< and before its edges are cut off
+    uint32_t start_code;            ///< the last bytes seen, for check_packet
+    H264ParamSets h264;             ///< the headers so far
+    HEVCParamSets hevc;
 } CedarContext;
 
 #define TIME_BASE_US ((AVRational){ 1, 1000000 })
@@ -234,61 +241,118 @@ static int take_size(AVCodecContext *avctx, int coded_w, int coded_h, int w, int
     return ff_set_dimensions(avctx, w, h);
 }
 
-/* Whether the library can take what these headers (extradata, or a packet that may hold some) announce: 8 bits, 4:2:0,
- * no larger than 1080p, and no other size than it was opened for. Headers there are none of say nothing. */
-static int check_headers(AVCodecContext *avctx, const uint8_t *data, int size)
+static int refuse(AVCodecContext *avctx)
 {
-    int a, b, ok = 1;
+    av_log(avctx, AV_LOG_VERBOSE, "not a stream for the video engine\n");
+    return AVERROR_PATCHWELCOME;
+}
 
-    if (avctx->codec_id == AV_CODEC_ID_H264) {
-        H264ParamSets *ps = av_mallocz(sizeof(*ps));
+/* Whether the library can take what the headers so far announce: 8 bits, 4:2:0, no larger than 1080p, and no other size
+ * than it was opened for. */
+static int check_headers(AVCodecContext *avctx)
+{
+    CedarContext *s = avctx->priv_data;
 
-        if (!ps)
-            return AVERROR(ENOMEM);
-        ff_h264_decode_extradata(data, size, ps, &a, &b, 0, avctx);
-        for (int i = 0; i < MAX_SPS_COUNT; i++) {
-            const SPS *sps = ps->sps_list[i];
-            if (!sps)
-                continue;
-            ok &= sps->bit_depth_luma == 8 && sps->bit_depth_chroma == 8 && sps->chroma_format_idc == 1 &&
-                  (sps->profile_idc == 66 || sps->profile_idc == 77 || sps->profile_idc == 100);
-            ok = ok && !take_size(avctx, 16 * sps->mb_width, 16 * sps->mb_height,
-                                  16 * sps->mb_width  - sps->crop_left - sps->crop_right,
-                                  16 * sps->mb_height - sps->crop_top  - sps->crop_bottom);
-            take_vui(avctx, &sps->vui);
-        }
-        ff_h264_ps_uninit(ps);
-        av_free(ps);
-    } else {
-        HEVCParamSets *ps = av_mallocz(sizeof(*ps));
-        HEVCSEI *sei = av_mallocz(sizeof(*sei));
-
-        if (!ps || !sei) {
-            av_free(ps);
-            av_free(sei);
-            return AVERROR(ENOMEM);
-        }
-        ff_hevc_decode_extradata(data, size, ps, sei, &a, &b, 0, 1, avctx);
-        for (int i = 0; i < HEVC_MAX_SPS_COUNT; i++) {
-            const HEVCSPS *sps = ps->sps_list[i];
-            if (!sps)
-                continue;
-            ok &= sps->bit_depth == 8 && sps->bit_depth_chroma == 8 && sps->chroma_format_idc == 1;
-            ok = ok && !take_size(avctx, sps->width, sps->height,
-                                  sps->width  - sps->output_window.left_offset - sps->output_window.right_offset,
-                                  sps->height - sps->output_window.top_offset  - sps->output_window.bottom_offset);
-            take_vui(avctx, &sps->vui.common);
-        }
-        ff_hevc_ps_uninit(ps);
-        ff_hevc_reset_sei(sei);
-        av_free(ps);
-        av_free(sei);
+    for (int i = 0; i < MAX_SPS_COUNT; i++) {
+        const SPS *sps = s->h264.sps_list[i];
+        if (!sps)
+            continue;
+        if (sps->bit_depth_luma != 8 || sps->bit_depth_chroma != 8 || sps->chroma_format_idc != 1 ||
+            (sps->profile_idc != 66 && sps->profile_idc != 77 && sps->profile_idc != 100) ||
+            take_size(avctx, 16 * sps->mb_width, 16 * sps->mb_height,
+                      16 * sps->mb_width  - sps->crop_left - sps->crop_right,
+                      16 * sps->mb_height - sps->crop_top  - sps->crop_bottom))
+            return refuse(avctx);
+        take_vui(avctx, &sps->vui);
     }
-    if (!ok) {
-        av_log(avctx, AV_LOG_VERBOSE, "not a stream for the video engine\n");
-        return AVERROR_PATCHWELCOME;
+    for (int i = 0; i < HEVC_MAX_SPS_COUNT; i++) {
+        const HEVCSPS *sps = s->hevc.sps_list[i];
+        if (!sps)
+            continue;
+        if (sps->bit_depth != 8 || sps->bit_depth_chroma != 8 || sps->chroma_format_idc != 1 ||
+            take_size(avctx, sps->width, sps->height,
+                      sps->width  - sps->output_window.left_offset - sps->output_window.right_offset,
+                      sps->height - sps->output_window.top_offset  - sps->output_window.bottom_offset))
+            return refuse(avctx);
+        take_vui(avctx, &sps->vui.common);
     }
     return 0;
+}
+
+/* What it cannot read of these says nothing: the filter before this repeats them in the stream. */
+static int read_extradata(AVCodecContext *avctx)
+{
+    CedarContext *s = avctx->priv_data;
+    int a, b;
+
+    if (avctx->codec_id == AV_CODEC_ID_H264) {
+        ff_h264_decode_extradata(avctx->extradata, avctx->extradata_size, &s->h264, &a, &b, 0, avctx);
+    } else {
+        HEVCSEI *sei = av_mallocz(sizeof(*sei));
+
+        if (!sei)
+            return AVERROR(ENOMEM);
+        ff_hevc_decode_extradata(avctx->extradata, avctx->extradata_size, &s->hevc, sei, &a, &b, 0, 0, avctx);
+        ff_hevc_reset_sei(sei);
+        av_free(sei);
+    }
+    return check_headers(avctx);
+}
+
+/* One header, from its start code on. */
+static int read_header(AVCodecContext *avctx, const uint8_t *data, int size)
+{
+    CedarContext *s = avctx->priv_data;
+    H2645Packet nals = { 0 };
+    int ret = ff_h2645_packet_split(&nals, data, size, avctx, 0, avctx->codec_id, H2645_FLAG_SMALL_PADDING);
+
+    if (ret >= 0) {
+        H2645NAL *n = nals.nals;
+
+        if (nals.nb_nals != 1)
+            ret = AVERROR_INVALIDDATA;
+        else if (avctx->codec_id == AV_CODEC_ID_H264)
+            /* Not one for a second view, whose size nothing here reads. */
+            ret = n->type == H264_NAL_SPS ? ff_h264_decode_seq_parameter_set(&n->gb, avctx, &s->h264, 0) :
+                                            AVERROR_PATCHWELCOME;
+        else if (n->nuh_layer_id)
+            ret = AVERROR_PATCHWELCOME;
+        else
+            ret = n->type == HEVC_NAL_VPS ? ff_hevc_decode_nal_vps(&n->gb, avctx, &s->hevc) :
+                                            ff_hevc_decode_nal_sps(&n->gb, avctx, &s->hevc, 0, 0);
+    }
+    ff_h2645_packet_uninit(&nals);
+    return ret;
+}
+
+/* The headers in a packet, wherever they are: only the container says which packets are key frames. One there that
+ * cannot be read is refused, for the library would read it. */
+static int check_packet(AVCodecContext *avctx, const uint8_t *data, int size)
+{
+    CedarContext *s = avctx->priv_data;
+    const uint8_t *p = data, *end = data + size, *from = NULL;
+    int found = 0;
+
+    while (p < end) {
+        int type, h264 = avctx->codec_id == AV_CODEC_ID_H264;
+
+        p = avpriv_find_start_code(p, end, &s->start_code);
+        if ((s->start_code & 0xffffff00) != 0x100)
+            break;
+        if (from && read_header(avctx, from, p - 4 - from) < 0)
+            return refuse(avctx);
+        from = NULL;
+        type = h264 ? s->start_code & 31 : s->start_code >> 1 & 63;
+        if (h264 ? type != H264_NAL_SPS && type != H264_NAL_SUB_SPS : type != HEVC_NAL_VPS && type != HEVC_NAL_SPS)
+            continue;
+        if (p - data < 4)               /* its start code began in the packet before */
+            return refuse(avctx);
+        from = p - 4;
+        found = 1;
+    }
+    if (from && read_header(avctx, from, end - from) < 0)
+        return refuse(avctx);
+    return found ? check_headers(avctx) : 0;
 }
 
 static av_cold int cedar_close(AVCodecContext *avctx)
@@ -301,6 +365,8 @@ static av_cold int cedar_close(AVCodecContext *avctx)
     leave();
     s->dec = NULL;
     av_packet_free(&s->pkt);
+    ff_h264_ps_uninit(&s->h264);
+    ff_hevc_ps_uninit(&s->hevc);
     return 0;
 }
 
@@ -338,10 +404,10 @@ static av_cold int cedar_init(AVCodecContext *avctx)
         return AVERROR(ENOSYS);
     }
     avctx->pix_fmt = AV_PIX_FMT_YUV420P;
+    s->start_code = -1;
     if (!(s->pkt = av_packet_alloc()))
         return AVERROR(ENOMEM);
-    if (avctx->extradata_size > 0 &&
-        (ret = check_headers(avctx, avctx->extradata, avctx->extradata_size)) < 0)
+    if (avctx->extradata_size > 0 && (ret = read_extradata(avctx)) < 0)
         return ret;
     if (!s->width)
         return 0;
@@ -365,15 +431,13 @@ static int submit(AVCodecContext *avctx)
     int na, nb, ret;
     CedarPacket p = { .size = s->pkt->size, .pts = -1, .first = 1, .last = 1, .valid = 1 };
 
-    if (s->pkt->flags & AV_PKT_FLAG_KEY || !s->dec) {
-        ret = s->refused = check_headers(avctx, s->pkt->data, s->pkt->size);
-        if (!ret && !s->dec)
-            ret = s->width ? (s->refused = open_decoder(avctx)) : AVERROR_INVALIDDATA;  /* no header yet */
-        if (ret < 0) {
-            av_packet_unref(s->pkt);
-            s->have = 0;
-            return ret;
-        }
+    ret = s->refused = check_packet(avctx, s->pkt->data, s->pkt->size);
+    if (!ret && !s->dec)
+        ret = s->width ? (s->refused = open_decoder(avctx)) : AVERROR_INVALIDDATA;  /* no header yet */
+    if (ret < 0) {
+        av_packet_unref(s->pkt);
+        s->have = 0;
+        return ret;
     }
     if (api.request_buffer(s->dec, p.size, &a, &na, &b, &nb, 0) || na + nb < p.size)
         return 1;
@@ -499,6 +563,7 @@ static av_cold void cedar_flush(AVCodecContext *avctx)
     av_packet_unref(s->pkt);
     s->have = s->eof = s->blind = s->stuck = s->ends = 0;
     s->idle = 1;
+    s->start_code = -1;
 }
 
 #define CEDAR_DECODER(x, X, bsf) \
