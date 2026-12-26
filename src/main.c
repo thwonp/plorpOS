@@ -27253,11 +27253,16 @@ static bool last_save_wait(app *a)
 	unsigned t0 = plat_now_ms();
 	ui_pace pace = {0};
 
-	while (plat_resident_saving()) {
-		unsigned el = plat_now_ms() - t0;
+	/* A Power press begun here ends here: the game would read its end as a tap. */
+	while (plat_resident_saving() || a->in.down[IN_POWER]) {
+		unsigned el, t1;
 
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested || a->in.pressed[IN_BACK]) return false;
+		t1 = plat_now_ms();
+		if (power_check(a) == PWR_POWEROFF) { power_off(a); return false; }
+		t0 += plat_now_ms() - t1;   /* time asleep is not time waited */
+		el = plat_now_ms() - t0;
 		if (el > 60000u) {
 			fprintf(stderr, "resident emulator still saving after %u ms, not starting a second\n", el);
 			shelf_notice(a, "Game would not close");
