@@ -143,6 +143,11 @@ bool vp_held(void);
 void vp_sink_playing(bool on);
 /* For the panel to follow, where it can without a blink. NAN: unknown. */
 void vp_frame_rate(double fps);
+static inline void explicit_bzero(void *p, size_t n)   /* not in Android's libc */
+{
+	__builtin_memset(p, 0, n);
+	__asm__ volatile("" : : "r"(p) : "memory");
+}
 #endif
 
 #endif

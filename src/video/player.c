@@ -1069,11 +1069,7 @@ static void opt(const char *k, const char *v)
 
 /* libass loads a whole folder of fonts, and the card's lie among much else:
  * a folder of links to the ones this needs. */
-#ifdef PLATFORM_ANDROID
-#define FONT_DIR PLAT_TMP "/video-fonts"
-#else
-#define FONT_DIR "/tmp/plorpos-video-fonts"
-#endif
+#define FONT_DIR PLAT_TMP "/plorpos-video-fonts"
 static void fonts(void)
 {
 	static const char *const names[] = { "menu.ttf", "head.ttf", "lato.ttf", "jp.ttf" };

@@ -31,6 +31,22 @@
 #define HEVC_60 1080
 #define H264_KBPS 20500
 #define HEVC_KBPS 8500
+#elif defined(PLATFORM_ANDROID)
+/* Any device: what its own decoders say they take. For a codec they have not,
+ * the CPU's work then, the A133P's lines below: few devices are slower. At 60
+ * frames none of that. A bit rate is what the decoder takes; more than 60 Mbit/s
+ * is no file's average. Said by Android, not measured, but on the MagicX One 35
+ * and the Anbernic Vita (see the report of pdroid-40n.4). */
+#include "pd_bridge.h"
+#define CAP(codec, field, none) (pd_video_caps_get()->codec.h ? pd_video_caps_get()->codec.field : (none))
+#define MOST(kbps) ((kbps) > 60000 ? 60000 : (kbps))
+#define H264 CAP(h264, h, 1080)
+#define HEVC CAP(hevc, h, 720)
+#define H264_60 CAP(h264, h60, 0)
+#define HEVC_60 CAP(hevc, h60, 0)
+#define HEVC_TEN CAP(hevc10, h, 0)
+#define H264_KBPS MOST(CAP(h264, kbps, 12000))
+#define HEVC_KBPS MOST(CAP(hevc, kbps, 5000))
 #elif defined(PLATFORM_MIYOO)           /* 2 A7: no Video there */
 #define H264 480
 #define HEVC 0
