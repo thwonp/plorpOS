@@ -13791,7 +13791,11 @@ static int eq_build(void *ctx, menu_row *rows, int max, const char **heading)
 	rows[n++] = (menu_row){ "Manage Profiles...", NULL, true };
 	if (!g_eq_nfiles) {
 		rows[n++] = MENU_RULE;
+#if defined(PLATFORM_ANDROID)   /* the folder is the app's own, out of the player's reach */
+		rows[n++] = MENU_NOTE("Download or create one above");
+#else
 		rows[n++] = MENU_NOTE("Put ParametricEQ profiles in plorpOS/EQ");
+#endif
 	}
 	return n;
 }
@@ -14164,7 +14168,11 @@ static int eq_man_build(void *ctx, menu_row *rows, int max, const char **heading
 		rows[n++] = (menu_row){ g_eq_files[i],
 		                        eq_is_preset(g_eq_files[i]) ? (eq_is_hidden(g_eq_files[i]) ? "Hidden" : "Shown")
 		                                                    : "Delete", true };
+#if defined(PLATFORM_ANDROID)
+	if (!n) rows[n++] = MENU_NOTE("No profiles");
+#else
 	if (!n) rows[n++] = MENU_NOTE("No profiles in plorpOS/EQ");
+#endif
 	else {
 		rows[n++] = MENU_RULE;
 		rows[n++] = MENU_NOTE("Presets hide, your own delete");
@@ -31792,6 +31800,26 @@ static void android_background(bool entering)
 	vid_tick_all();                  /* a video's place still to be told, downloads */
 }
 
+/* Requests a killed launcher left: their settings can hold a server's token,
+ * and nothing empties this folder as a boot does /tmp. The sockets and what
+ * :game and :muse keep there have other names. */
+static void requests_tidy(void)
+{
+	char p[LIB_PATH];
+	struct dirent *e;
+	DIR *d = opendir(PLAT_TMP);
+
+	if (!d) return;
+	while ((e = readdir(d))) {
+		size_t n = strlen(e->d_name);
+
+		if (strncmp(e->d_name, "tortos-", 7) && !(n > 5 && !strcmp(e->d_name + n - 5, ".curl"))) continue;
+		snprintf(p, sizeof p, PLAT_TMP "/%s", e->d_name);
+		unlink(p);
+	}
+	closedir(d);
+}
+
 /* Before the scan. */
 static void android_begin(app *a)
 {
@@ -32418,6 +32446,7 @@ int main(int argc, char *argv[])
 	g_face_swap = db_get_int(db_dev(), "pad.faceswap", pd_face_swap_default()) != 0;
 	pd_face_swap(g_face_swap);
 	if (pd_menu_hold_is_home()) ctl_hold_keys = "Start, Select (held)";
+	requests_tidy();                 /* before anything asks a server */
 #endif
 		g_sc_hold = db_get_int(db_dev(), "shortcut.hold", SC_SWITCHER);
 		if (g_sc_hold < 0 || g_sc_hold >= SC_COUNT) g_sc_hold = SC_SWITCHER;
