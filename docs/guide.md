@@ -614,9 +614,10 @@ Hotkeys**).
 - A bonus system: most games run at full speed, heavy scenes may dip.
 - **Resolution** and **Edge Coverage**: game shelf X menu > Game Overrides > Display Mode, or shelf menu > Defaults (see above).
 - Buttons and the D-pad as Stick: see Button Mapping above.
-- The first game on a device builds its graphics programs, so its first start
-  waits several seconds on a black screen; they are kept in `.userdata/` (not
-  synced) and later starts are quick.
+- Graphics programs are built on the device and kept in `.userdata/` (not
+  synced). The first start of the first game, and of each game after an update
+  that changed them, can wait up to about 25 seconds: the screen says
+  **Preparing graphics** and counts up. Later starts are quick.
 - No rewind. Save states work.
 
 ### Sega Saturn

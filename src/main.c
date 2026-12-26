@@ -5688,6 +5688,20 @@ static void on_notice(const char *code)
 		plat_resident_line("OVERLAY\tpath=%s\tms=3500", p);
 }
 
+/* A core works before the game's first picture and says how far it is: arqN64 makes the shaders the game used before again
+ * when an update changed them, 20 s on the H700 (plorpos-0spp.72). A new notice for each value, gone at 100; its own time
+ * is for a core that stops saying. */
+#define PROGRESS_HEAD "Preparing graphics"
+static void on_progress(int percent)
+{
+	const char *p = "/tmp/tortos_progress.dtov";   /* not the card: one for every value */
+	char body[16];
+
+	snprintf(body, sizeof body, "%d%%", percent);
+	if (percent >= 100) plat_resident_line("OVERLAY\tpath=\tms=0");
+	else if (notice_render(PROGRESS_HEAD, body, p)) plat_resident_line("OVERLAY\tpath=%s\tms=5000", p);
+}
+
 /* The Screenshot hotkey's file reached the card (plorpos-gkd.86.2). Like an
  * unlock: mid-game, so rendered here and composited by Diatom - which waits
  * until the file is written before it says so, so the notice is never in it. */
@@ -27441,22 +27455,30 @@ static void disc_bios_for(const system_cfg *s, const char *rom, char *out, size_
 	         head[0x20B] == 0x64 ? 'E' : head[0x20B] == 0xA1 ? 'J' : 'U');
 }
 
-/* arqN64 has compiled nothing on this device yet: its first start takes seconds
- * before the first frame (9 s on the H700), a later one half a second
- * (plorpos-0spp.31). The folder is mk/patches/arqn64-cache-userdata.patch's. */
+/* The first start with this build of arqN64: the GPU programs every game needs are not made for it yet, and the load
+ * takes seconds before the first frame (H700: 9 s with none, 5 s after an update, else 2; plorpos-0spp.31, .72). The
+ * folder is mk/patches/arqn64-cache-userdata.patch's; core.id in it names the core that was started last. A game's own
+ * programs come after the load, with a count: on_progress. */
 #define N64_FIRST_MSG "First start: preparing graphics"
-static bool n64_cache_empty(void)
+static bool n64_first_start(const char *core)
 {
-	char p[LIB_PATH];
-	struct dirent *e;
-	bool empty = true;
-	DIR *d;
+	char p[LIB_PATH], now[64] = "", was[64] = "";
+	struct stat st;
+	FILE *f;
 
-	snprintf(p, sizeof p, "%s/arqn64", P_USERDATA);
-	if (!(d = opendir(p))) return true;
-	while (empty && (e = readdir(d))) empty = strncmp(e->d_name, "gl-program-", 11) != 0;
-	closedir(d);
-	return empty;
+	if (stat(core, &st) == 0)
+		snprintf(now, sizeof now, "%lld %lld\n", (long long)st.st_size, (long long)st.st_mtime);
+	snprintf(p, sizeof p, "%s/arqn64/core.id", P_USERDATA);
+	if ((f = fopen(p, "r"))) {
+		if (!fgets(was, sizeof was, f)) was[0] = '\0';
+		fclose(f);
+		if (!strcmp(was, now)) return false;
+	}
+	*strrchr(p, '/') = '\0';
+	mkdir(p, 0755);
+	strcat(p, "/core.id");
+	if ((f = fopen(p, "w"))) { fputs(now, f); fclose(f); }
+	return true;
 }
 
 static void launch_one(app *a);
@@ -27867,7 +27889,7 @@ static void launch_one(app *a)
 		};
 		/* The last frame drawn here stays up until the game's first. On every
 		 * page of the display: Diatom's GPU start shows another one of them. */
-		if (!strcmp(s->tag, "N64") && n64_cache_empty()) {
+		if (!strcmp(s->tag, "N64") && n64_first_start(core)) {
 			for (int page = 0; page < 3; page++) {
 				draw_shelf(a);
 				toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
@@ -31497,6 +31519,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_shot(on_shot);
 		plat_resident_on_toggle(on_toggle);
 		plat_resident_on_notice(on_notice);
+		plat_resident_on_progress(on_progress);
 		plat_resident_on_tick(on_game_tick);
 
 		/* Without this every HTTPS request fails verification, because the
