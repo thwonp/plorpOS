@@ -190,6 +190,9 @@ int main(void)
 	form("mgba", "GBA", "82025BD4 270F", "82025BD4+270F");
 	form("armgba", "GBA", "82025BD4270F+4A5C8D1E 9B3F0A72", "82025BD4+270F+4A5C8D1E+9B3F0A72");
 	form("armgba", "GBA", "82025BD4", "-");
+	form("armgba", "GB", "010238CD+01FF16D0;00A-17B", "010238CD\n01FF16D0\n00A-17B");
+	form("armgba", "GBC", "3EB-7DF-F7A", "3EB-7DF-F7A");
+	form("armgba", "GBC", "910238D0", "910238D0");
 	form("gpsp", "GBA", "82025BD4+270F", "82025BD4+270F");
 	form("gpsp", "GBA", "4A5C8D1E+9B3F0A72", "-");
 	form("picodrive", "MD", "AJDA-AA4L+FFFE12:0009", "AJDA-AA4L\nFFFE12:0009");
