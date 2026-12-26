@@ -154,6 +154,7 @@ typedef struct CedarContext {
     int refused;                    ///< the error, from the first packet it is not to have: from there on nothing is
                                     ///< for it, or it would go on with what follows a header it never saw
     int width, height;              ///< of the stream it was opened for
+    int timed;                      ///< a packet had a time
     int coded_width, coded_height;  ///< and before its edges are cut off
     uint32_t start_code;            ///< the last bytes seen, for check_packet
     H264ParamSets h264;             ///< the headers so far
@@ -431,7 +432,9 @@ static int submit(AVCodecContext *avctx)
     int na, nb, ret;
     CedarPacket p = { .size = s->pkt->size, .pts = -1, .first = 1, .last = 1, .valid = 1 };
 
-    ret = s->refused = check_packet(avctx, s->pkt->data, s->pkt->size);
+    s->timed |= s->pkt->pts != AV_NOPTS_VALUE;
+    /* H.264 in AVI has only the times to decode at, which the library does not hand on with the pictures. */
+    ret = s->refused = s->timed ? check_packet(avctx, s->pkt->data, s->pkt->size) : refuse(avctx);
     if (!ret && !s->dec)
         ret = s->width ? (s->refused = open_decoder(avctx)) : AVERROR_INVALIDDATA;  /* no header yet */
     if (ret < 0) {
