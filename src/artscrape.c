@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* See artscrape.h for where the rules came from and why they are these. */
+#include "plat_tmp.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <stdarg.h>
@@ -655,7 +656,7 @@ static void read_roms(const char *dir, const char *exts)
  * A scan for `href="..."` ending in .png rather than an HTML parse, which is
  * what the Python does and is all this needs: the page is a generated file
  * listing, not a document. */
-#define INDEX_TMP "/tmp/tortos-artindex"
+#define INDEX_TMP PLAT_TMP "/tortos-artindex"
 
 /* A catalog's repo on the mirror: its name with spaces as underscores. Checked
  * for every catalog in MAP on 2026-11-26; no other character differs. */
@@ -825,7 +826,7 @@ static bool match(const char *base, char *out, size_t outn)
 
 /* ---- the checksum ------------------------------------------------------- */
 
-#define DAT_TMP "/tmp/tortos-artdat"
+#define DAT_TMP PLAT_TMP "/tortos-artdat"
 
 /* Eight megabytes, like the index: the largest list, NES, was 3.2MB on
  * 2026-09-14, and a list cut short would name nothing past the cut. */

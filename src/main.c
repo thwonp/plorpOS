@@ -11,6 +11,12 @@
  * Wi-Fi, Bluetooth audio and play time - each one row in one menu, and none of
  * it in the way of starting a game.
  */
+#include "plat_tmp.h"
+#if defined(PLATFORM_ANDROID)
+#include "apps.h"
+#include "coredl.h"
+#include "pd_bridge.h"
+#endif
 #include "abswap.h"
 #include "atomic.h"
 #include "cheevos.h"
@@ -305,7 +311,7 @@ static void font_apply(bool head, int k)
  * member: Overlay, Offset, Even Split, Single Screen where the port draws a
  * split; Overlay, Single Screen, Hybrid on the Brick and H700. Diatom's
  * layout_step rings match. */
-#if defined(PLATFORM_GKD) || defined(PLATFORM_ROTATE)
+#if defined(PLATFORM_GKD) || defined(PLATFORM_ROTATE) || defined(PLATFORM_ANDROID)
 static const int DS_RING[] = { 11, 4, 6, 7 };
 #elif defined(PLATFORM_ZERO40)
 /* Even Split first: on the Zero 40's 480x800 the DS frame as it comes, top
@@ -461,6 +467,24 @@ typedef struct {
 static void refresh_favorites_shelf(app *a);
 static void build_muse_shelf(app *a, bool bg);
 static void order_systems(app *a);
+#if defined(PLATFORM_ANDROID)
+/* What only an Android app has: other apps on a shelf, cores to download, a
+ * Home button. src/apps.h, src/coredl.h; the screens are before main(). */
+static bool is_apps(const system_cfg *s);
+static int  apps_hidden_count(void);
+static void hidden_apps_screen(app *a);
+static void app_item_screen(app *a);
+static bool app_open(app *a);
+static void apps_shelf_row(app *a);
+static const char *cores_label(void);
+static const char *core_name(const char *id, const char **plays);
+static void about_droid_screen(app *a);
+static void cores_screen(app *a);
+static bool core_ensure(app *a);
+static void apps_fill_view(sysview *v);
+static void android_home_tick(app *a);
+static bool g_droid_files;      /* files access, as last seen */
+#endif
 static void refresh_favorites_shelf(app *a);
 static void muse_walk_poll(app *a);
 /* How a Muse screen was left: back one level, Muse closed altogether, or the
@@ -507,8 +531,9 @@ static void album_art_screen(app *a);
 static void rescan_all(app *a);
 static void muse_refresh(app *a);
 /* Video (plorpos-b94k): its card, its screens and its plays are in vid_ui.h.
- * Not on the Miyoo Flip: two A7 cores and 101 MB. */
-#if defined(PLATFORM_MIYOO)
+ * Not on the Miyoo Flip: two A7 cores and 101 MB. Nor on Android until its
+ * player is there: this line is the switch (pdroid-40n.1). */
+#if defined(PLATFORM_MIYOO) || defined(PLATFORM_ANDROID)
 #define is_video(s) ((void)(s), false)
 #define vid_open(a) ((void)(a))
 #define vid_textures_forget() ((void)0)
@@ -642,6 +667,10 @@ static void display_load(app *a)
 	 * across the width (plorpos-auv.4). */
 	if (UI_PORTRAIT)
 		for (i = 0; i < a->sys.count; i++) a->view[i].dmode = DMODE_ASPECT;
+#if defined(PLATFORM_ANDROID)
+	/* 16:9 and wider: Stretch would pull every system out of shape. */
+	for (i = 0; i < a->sys.count; i++) a->view[i].dmode = DMODE_ASPECT;
+#endif
 	for (i = 0; i < a->sys.count; i++) {
 		snprintf(key, sizeof key, "display.%s", a->sys.systems[i].tag);
 		if (!db_get_str(db_dev(), key, name, sizeof name, NULL)) continue;
@@ -1084,6 +1113,11 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	/* mGBA's own core with the PokeDaisy companion over it: the Game Boy, Color and Advance
 	 * shelves share the mgba core, so one row serves all three. Chosen per game, not per shelf: PokeDaisy is
 	 * for the Pokemon games, mGBA stays every other game's (plorpos-oe0.28). */
+#if defined(PLATFORM_ANDROID)
+	/* The Game Boy and Color shelves are arqGBA's there (its Game Boy side is arqGB), and PokeDaisy is over arqGB. */
+	{ "armgba", "arqGBA", "pokedaisy_gbc", "PokeDaisy", "armgba", ALT_ON_ALL, true, "GB", "pokedaisy" },
+	{ "armgba", "arqGBA", "pokedaisy_gbc", "PokeDaisy", "armgba", ALT_ON_ALL, true, "GBC", "pokedaisy" },
+#endif
 	/* PokeDaisy is two cores, one per job (plorpos-oe0.45). The Game Boy Advance shelf's pokedaisy_gba is the companion over
 	 * armGBA (a recompiler: a frame takes 4.2 ms on the Brick against 7.1 with mGBA, EXPAND on); its Game Boy side (Gambatte,
 	 * GPL-2.0 only) cannot be in the core, so the Game Boy and Color shelves' pokedaisy_gbc is the companion over mGBA. A tag
@@ -1133,7 +1167,7 @@ static const char *alt_core_label(int k, int j)
 static int alt_core(const system_cfg *s)
 {
 	size_t k;
-#if defined(PLATFORM_GKD) || defined(PLATFORM_ROTATE)
+#if defined(PLATFORM_GKD) || defined(PLATFORM_ROTATE) || defined(PLATFORM_ANDROID)
 	const int here = ALT_ON_GKD_ROTATE;
 #elif defined(PLATFORM_MIYOO)
 	const int here = ALT_ON_MIYOO; /* its own rows only (PokeDaisy crashed there; its mgba shelves went to Gambatte); before H700, which it also defines */
@@ -1148,8 +1182,29 @@ static int alt_core(const system_cfg *s)
 	for (k = 0; k < sizeof ALT_CORES / sizeof *ALT_CORES; k++)
 		if (!strcmp(s->core, ALT_CORES[k].core) && (ALT_CORES[k].on & here) &&
 		    (!ALT_CORES[k].tag || !strcmp(s->tag, ALT_CORES[k].tag)))
+#if defined(PLATFORM_ANDROID)
+		{
+			/* One choice is none: the alternatives are those the manifest has. */
+			for (int j = 1; j < alt_n((int)k); j++)
+				if (coredl_find(alt_core_name((int)k, j))) return (int)k;
+			return -1;
+		}
+#else
 			return (int)k;
+#endif
 	return -1;
+}
+
+/* The j'th core of row k can be had here. Everywhere but on Android each port
+ * ships all of its rows' cores. */
+static bool alt_here(int k, int j)
+{
+#if defined(PLATFORM_ANDROID)
+	return coredl_find(alt_core_name(k, j)) != NULL;
+#else
+	(void)k; (void)j;
+	return true;
+#endif
 }
 
 /* DSperate's states used to be in <shelf>/dsperate on the GKD, GKD BasedOS, RG DS and Rotate (plorpos-0spp.42). One folder
@@ -1162,7 +1217,7 @@ static void ds_states_fold(const app *a)
 		int k = alt_core(&a->sys.systems[i]);
 
 		if (k < 0 || strcmp(ALT_CORES[k].core, "dsperate")) continue;
-		snprintf(to, sizeof to, "%s/.tortos/%s", P_SHARED, a->sys.systems[i].folder);
+		snprintf(to, sizeof to, "%s/%s", P_STATES, a->sys.systems[i].folder);
 		snprintf(from, sizeof from, "%s/dsperate", to);
 		statemig_fold(from, to);
 	}
@@ -1178,8 +1233,8 @@ static void arqgba_states_copy(const app *a)
 		int k = alt_core(&a->sys.systems[i]);
 
 		if (k < 0 || strcmp(ALT_CORES[k].core, "armgba")) continue;
-		snprintf(from, sizeof from, "%s/.tortos/%s/armgba", P_SHARED, a->sys.systems[i].folder);
-		snprintf(to, sizeof to, "%s/.tortos/%s/arqgba", P_SHARED, a->sys.systems[i].folder);
+		snprintf(from, sizeof from, "%s/%s/armgba", P_STATES, a->sys.systems[i].folder);
+		snprintf(to, sizeof to, "%s/%s/arqgba", P_STATES, a->sys.systems[i].folder);
 		statemig_copy_once(from, to, ".from-armgba");
 	}
 }
@@ -1191,12 +1246,29 @@ static void save_dirs_ensure(const app *a)
 {
 	char d[LIB_PATH * 2];
 
+#if defined(PLATFORM_ANDROID)
+	mkdir(P_CARD, 0755);
+	mkdir(P_ROMS, 0755);
+	{
+		static const char *const top[] = { "Bios", "Music", "Audiobooks" };
+
+		for (size_t k = 0; k < sizeof top / sizeof top[0]; k++) {
+			snprintf(d, sizeof d, "%s/%s", P_CARD, top[k]);
+			mkdir(d, 0755);
+		}
+	}
+#endif
 	snprintf(d, sizeof d, "%s/Saves", P_CARD);
 	mkdir(d, 0755);
 	for (int i = 0; i < a->sys.count; i++) {
 		const system_cfg *s = &a->sys.systems[i];
 
 		if (!s->folder[0] || is_ports(s) || is_muse(s) || !strcmp(s->tag, "FAV")) continue;
+#if defined(PLATFORM_ANDROID)
+		/* The folders a card has from its zip: a player looks for them. */
+		snprintf(d, sizeof d, "%s/%s", P_ROMS, s->folder);
+		mkdir(d, 0755);
+#endif
 		snprintf(d, sizeof d, "%s/Saves/%s", P_CARD, s->folder);
 		mkdir(d, 0755);
 		if (strcmp(s->tag, "PSP")) continue;
@@ -1248,7 +1320,7 @@ static const char *shelf_core(app *a, int sys, const char *file)
 		snprintf(path, sizeof path, "%s/res/maps/fbneo-family.txt", P_ROOT);
 		if ((f = setmap_title(path, base ? base + 1 : file))) {
 			snprintf(fam, sizeof fam, "fbneo_%s", f);
-			snprintf(path, sizeof path, "%s/cores/%s_libretro.so", P_ROOT, fam);
+			snprintf(path, sizeof path, "%s/%s_libretro.so", P_CORES, fam);
 			if (access(path, R_OK) == 0) return fam;
 		}
 	}
@@ -1281,11 +1353,22 @@ static void colorcorr_key(char *out, size_t n, const char *tag, const game_entry
 	snprintf(out, n, "colorcorr.%s.%s", tag, base ? base + 1 : g->file);
 }
 
+/* colorcorr_opt's answer for `core` on shelf `tag`. */
+static const char *cc_opt(const char *tag, const char *core, int on)
+{
+#if defined(PLATFORM_ANDROID)
+	if (gb_palette_tag(tag) && !strcmp(core, "armgba")) core = "armgba GB";
+#else
+	(void)tag;
+#endif
+	return colorcorr_opt(core, on);
+}
+
 /* 0 or 1; -1 for a core with no such option, or where it can do nothing: mGBA told to be an original Game Boy, as it is
  * on the Game Boy shelf (db.c's mgba_gb_model), runs even a Color game as one. */
 static int colorcorr_default_of(const char *tag, const char *core)
 {
-	const char *off = colorcorr_opt(core, 0), *v;
+	const char *off = cc_opt(tag, core, 0), *v;
 	char key[40];
 	int on;
 
@@ -2021,6 +2104,11 @@ static const char *muse_local_none(void)
 {
 	muse_src s = muse_src_shown();
 
+#if defined(PLATFORM_ANDROID)
+	if (!g_droid_files && ((s == MSRC_BOOKS && !ml_count(&g_muse, true)) ||
+	                       (s == MSRC_MUSIC && !ml_count(&g_muse, false))))
+		return MUSE_NO_ACCESS;
+#endif
 	if (s == MSRC_BOOKS && !ml_count(&g_muse, true)) return MUSE_NO_BOOKS;
 #if defined(PLATFORM_MIYOO)
 	if (s == MSRC_MUSIC && !ml_count(&g_muse, false)) return MUSE_NO_MUSIC_CARD;
@@ -2683,7 +2771,22 @@ static void muse_poll(void)
 	vid2_tick();                       /* here: the one poll that every loop runs, a game's too */
 	usbkeys_poll(!g_poll_in_game);     /* first: its track keys are musec_poll's */
 	musec_poll();
+#if defined(PLATFORM_ANDROID)
+	{
+		unsigned at;
+		bool end;
+
+		if (musec_sleep_take(&at, &end)) {   /* set before this process started */
+			if (at) { g_sleep_at = at; g_sleep_min = (sleep_timer_left() + 59) / 60; }
+			if (end) sleep_timer_end(true);
+		}
+	}
+#endif
 	sleep_timer_tick();
+#if defined(PLATFORM_ANDROID)
+	/* Muse pauses by itself when this process is gone by then. */
+	musec_sleep(g_sleep_at, g_sleep_end && g_sleep_end_ch >= 0 ? musec_chapter_at(g_sleep_end_ch + 1) : 0);
+#endif
 	plays_tick();
 	mn = musec_now();
 	/* Here, not in the shelf's polls: read in Muse+'s screens and menus too,
@@ -3029,8 +3132,8 @@ static void preview_path(app *a, int s, const game_entry *g, char *out, size_t n
 {
 	const char *base = strrchr(g->file, '/');
 	base = base ? base + 1 : g->file;
-	snprintf(out, n, "%s/.tortos/%s/%s.%s.bmp",
-	         P_SHARED, persist_folder(a, s, g->file), base, slot_name(SLOT_AUTO));
+	snprintf(out, n, "%s/%s/%s.%s.bmp",
+	         P_STATES, persist_folder(a, s, g->file), base, slot_name(SLOT_AUTO));
 }
 
 /* Where Diatom writes the frame it hands over, which is NOT the Auto card's
@@ -3066,8 +3169,8 @@ static void slot_state_path(app *a, int s, const game_entry *g, int slot,
 {
 	const char *base = strrchr(g->file, '/');
 	base = base ? base + 1 : g->file;
-	snprintf(out, n, "%s/.tortos/%s/%s.%s.state",
-	         P_SHARED, persist_folder(a, s, g->file), base, slot_name(slot));
+	snprintf(out, n, "%s/%s/%s.%s.state",
+	         P_STATES, persist_folder(a, s, g->file), base, slot_name(slot));
 }
 
 static void slot_preview_path(app *a, int s, const game_entry *g, int slot,
@@ -3075,8 +3178,8 @@ static void slot_preview_path(app *a, int s, const game_entry *g, int slot,
 {
 	const char *base = strrchr(g->file, '/');
 	base = base ? base + 1 : g->file;
-	snprintf(out, n, "%s/.tortos/%s/%s.%s.bmp",
-	         P_SHARED, persist_folder(a, s, g->file), base, slot_name(slot));
+	snprintf(out, n, "%s/%s/%s.%s.bmp",
+	         P_STATES, persist_folder(a, s, g->file), base, slot_name(slot));
 }
 
 static void state_path(app *a, int s, const game_entry *g, char *out, size_t n)
@@ -3126,11 +3229,10 @@ static bool db_paths_ready(char *dev, size_t ndev, char *lib, size_t nlib,
 static void persist_dir_ensure(app *a, int s, const char *file)
 {
 	char d[LIB_PATH * 2];
-	snprintf(d, sizeof d, "%s/.tortos", P_SHARED);
+	mkdir(P_STATES, 0755);
+	snprintf(d, sizeof d, "%s/%s", P_STATES, a->sys.systems[s].folder);
 	mkdir(d, 0755);
-	snprintf(d, sizeof d, "%s/.tortos/%s", P_SHARED, a->sys.systems[s].folder);
-	mkdir(d, 0755);
-	snprintf(d, sizeof d, "%s/.tortos/%s", P_SHARED, persist_folder(a, s, file));
+	snprintf(d, sizeof d, "%s/%s", P_STATES, persist_folder(a, s, file));
 	mkdir(d, 0755);
 }
 
@@ -3213,6 +3315,14 @@ static bool card_art_path(const system_cfg *s, const game_entry *g, char *out, s
 	size_t fl = strlen(g->file);
 	bool box = has_box_art(folder, g->name);
 
+#if defined(PLATFORM_ANDROID)
+	if (is_apps(s)) {
+		const app_row *ap = apps_find(g->file);
+
+		snprintf(out, n, "%s", ap ? ap->icon : "");
+		return ap != NULL;
+	}
+#endif
 	if (!box && is_splore(s, g->file)) {
 		snprintf(out, n, "%s/cards/splore.png", P_ROOT);
 		return true;
@@ -3345,8 +3455,16 @@ static void texload_drain(app *a)
 	int s, i;
 
 	unsigned ft0 = g_ft ? ft_us() : 0, ft_n = 0;
+#if defined(PLATFORM_ANDROID)
+	unsigned t0 = ft_us();
 
+	/* A card is 4 ms of upload on a slow Android handheld, and seven at once
+	 * were a dropped frame or two: the rest waits for the next frame, which
+	 * texload_ready asks for. */
+	while (ft_us() - t0 < 5000 && texload_take(&s, &i, &surf)) {
+#else
 	while (texload_take(&s, &i, &surf)) {
+#endif
 		sysview *v;
 
 		ft_n++;
@@ -3379,6 +3497,10 @@ static void texload_drain(app *a)
 		/* A cover is squared and given a card's corners, the way Now
 		 * Playing draws it, so one album looks the same in both places. */
 		if (surf && is_muse(&a->sys.systems[s])) cover_shape(&surf);
+#if defined(PLATFORM_ANDROID)
+		if (surf && is_apps(&a->sys.systems[shelf_owner(a, s, i)]))
+			ui_app_card(&surf, a->sys.systems[shelf_owner(a, s, i)].accent);
+#endif
 		if (surf) {
 			v->cb[i] = content_bottom(surf);
 			v->tex[i] = SDL_CreateTextureFromSurface(a->r, surf);
@@ -4317,6 +4439,9 @@ static int  g_sc_select = SC_MUSE;
 /* Menu Hold (plorpos-bn9.13): what MENU held - a swipe up on the Rotate -
  * opens, db "shortcut.hold". */
 static int  g_sc_hold = SC_SWITCHER;
+#if defined(PLATFORM_ANDROID)
+static bool g_face_swap;    /* Swap A/B and X/Y: pd_face_swap, done where the keys come in */
+#endif
 #if defined(PLATFORM_RGDS)
 static bool g_right_videos = true;      /* Right Swipe (plorpos-b94k.40) */
 #endif
@@ -4362,7 +4487,7 @@ static const char *aout_bt_sink(void)
 	primed = true;
 	last = now;
 	sink[0] = g_bt_link[0] = '\0';
-	f = fopen("/tmp/tortos_btsink", "r");
+	f = fopen(PLAT_TMP "/tortos_btsink", "r");
 	if (f) {
 		if (fgets(sink, sizeof sink, f)) sink[strcspn(sink, "\r\n")] = '\0';
 		if (fgets(g_bt_link, sizeof g_bt_link, f))
@@ -4675,7 +4800,7 @@ static void bt_volume_follow(const char *out, bool fresh)
 	 * number (sent 32, back came 28), so adopting the echo stepped the level
 	 * back and forth. A real press that close to a key press costs one step. */
 	if (now - looked >= 100) {
-		FILE *f = stat("/tmp/tortos_btvol", &st) == 0 ? fopen("/tmp/tortos_btvol", "r") : NULL;
+		FILE *f = stat(PLAT_TMP "/tortos_btvol", &st) == 0 ? fopen(PLAT_TMP "/tortos_btvol", "r") : NULL;
 		char who[64];
 		int  hv, want;
 		long stamp;
@@ -4842,6 +4967,9 @@ static void cpu_gov_follow(bool game)
 	int want = game ? (int)g_game_gov : musec_playing() ? GOV_POWERSAVE : GOV_ONDEMAND;
 	char path[96];
 
+#if defined(PLATFORM_ANDROID)
+	return;   /* no app may set a governor */
+#endif
 	if (want == GOV_POWERSAVE && vid2_heard()) want = GOV_ONDEMAND;   /* it decodes in software */
 
 	gpuf_follow(game && g_game_gpu_floor, plat_now_ms());
@@ -5671,12 +5799,17 @@ static void on_toggle(const char *name, bool on)
 /* Coming back to the shelf you left is worth four lines of file handling: the
  * launcher restarts after every game, and starting at the beginning of the
  * list every time would undo the point of it being quick. */
+#if defined(PLATFORM_ANDROID)
+#define P_PLACE P_USERDATA   /* P_ROOT is the app's own files, unpacked again by an update */
+#else
+#define P_PLACE P_ROOT
+#endif
 static void remember_place(app *a)
 {
 	char p[CFG_STR * 2];
 	sysview *v = &a->view[a->sys_cursor];
 	FILE *f;
-	snprintf(p, sizeof p, "%s/.last", P_ROOT);
+	snprintf(p, sizeof p, "%s/.last", P_PLACE);
 	f = atomic_open(p, 0644);
 	if (!f) return;
 	fprintf(f, "%s\n%s\n", a->sys.systems[a->sys_cursor].tag,
@@ -5695,7 +5828,7 @@ static void remember_place(app *a)
  * Beside `.last` and in the same shape, because it is the same two facts. */
 static void playing_path(char *out, size_t n)
 {
-	snprintf(out, n, "%s/.playing", P_ROOT);
+	snprintf(out, n, "%s/.playing", P_PLACE);
 }
 
 /* The two bookmarks a launch writes, off the launch path. Each is a write,
@@ -5764,7 +5897,7 @@ static void bookmarks_behind(app *a, bool wait)
 	bookmarks_finish();
 	if (v->list.count == 0) return;
 	if (!(b = calloc(1, sizeof *b))) return;
-	snprintf(b->root, sizeof b->root, "%s", P_ROOT);
+	snprintf(b->root, sizeof b->root, "%s", P_PLACE);
 	snprintf(b->tag, sizeof b->tag, "%s", a->sys.systems[a->sys_cursor].tag);
 	snprintf(b->own, sizeof b->own, "%s",
 	         a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)].tag);
@@ -5829,7 +5962,7 @@ static void restore_place(app *a)
 {
 	char p[CFG_STR * 2], tag[64] = { 0 }, file[LIB_PATH] = { 0 };
 	FILE *f;
-	snprintf(p, sizeof p, "%s/.last", P_ROOT);
+	snprintf(p, sizeof p, "%s/.last", P_PLACE);
 	f = fopen(p, "r");
 	if (!f) return;
 	if (fgets(tag, sizeof tag, f)) tag[strcspn(tag, "\r\n")] = 0;
@@ -6033,6 +6166,9 @@ static Uint32 g_batt_warn_until;
 /* True the moment it fires, for the caller to show it where it can. */
 static bool battery_warn_tick(void)
 {
+#if defined(PLATFORM_ANDROID)
+	return false;   /* Android warns, and turns the device off itself */
+#endif
 	battery_poll();
 	if (!g_batt_ok) return false;
 	if (g_batt_charging) { g_batt_warned = false; return false; }
@@ -6137,6 +6273,9 @@ static unsigned muse_pause_delay_ms(const app *a)
 
 static bool idle_due(app *a)
 {
+#if defined(PLATFORM_ANDROID)
+	return false;   /* the screen's timeout is Android's */
+#endif
 	int b, secs;
 #if !defined(PLATFORM_MIYOO)
 	bool screen_off;          /* Muse's Screen Off is the clock: nothing holds it */
@@ -6386,6 +6525,9 @@ static cf_layout sys_layout(const cf_layout *base)
 	cf_layout lay = *base;
 
 	lay.reflect_gap = CARD_SETS[g_cards].reflect_gap;
+#if defined(PLATFORM_ANDROID)
+	if (!UI_PORTRAIT) lay.size = 0.76f;   /* air above the card, on a big wide screen */
+#endif
 	/* Plain Jane in the portrait column: a square card, 72% of the screen
 	 * across (owner, 2026-11-17). Its 640x820 drawings widen by stretching
 	 * x 55 and 584, columns that are flat all the way down on every card
@@ -6523,6 +6665,10 @@ static void draw_systems(app *a)
 		 * starts empty and grows one at a time, but any system with a single
 		 * ROM has always said it. */
 		if (gc > 0)
+#if defined(PLATFORM_ANDROID)
+			if (is_apps(label)) snprintf(line, sizeof line, "%d app%s", gc, gc == 1 ? "" : "s");
+			else
+#endif
 			snprintf(line, sizeof line, "%d game%s", gc, gc == 1 ? "" : "s");
 		else
 			/* The folder is bounded by CFG_STR and this line is not, so
@@ -9532,12 +9678,20 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		const system_cfg *sc = &a->sys.systems[sys];
 
 		u.sys_name   = sc->name;
+#if defined(PLATFORM_ANDROID)
+		u.sys_core   = core_name(sc->core, NULL);
+#else
 		u.sys_core   = sc->core;
+#endif
 		/* By what it HAS, not by its name or its position: a shelf with no
 		 * core and no folder is the built one, and a check can hand that
 		 * over without inventing a flag day. */
 		u.muse       = is_muse(sc);
 		u.fav        = !u.muse && sc->core[0] == '\0' && sc->folder[0] == '\0';
+#if defined(PLATFORM_ANDROID)
+		u.apps       = is_apps(sc);
+		u.hidden_apps = apps_hidden_count();
+#endif
 		/* Podcasts: every episode, not the tab's list (plorpos-7ni.4). */
 		u.game_count = !is_muse(sc) || !g_muse_pod ? a->view[sys].list.count
 		             : muse_src_offline() ? muse_offline_count() : g_muse.nalbums;
@@ -9560,7 +9714,9 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.engine     = engine_label(a, sys);
 		u.shader     = a->shaders.e[a->view[sys].shader].name;
 		u.shader_live = a->shaders.count > 1 && !(is_pico8(sc) && a->view[sys].native);
+#if !defined(PLATFORM_ANDROID)
 		u.governor   = u.muse || u.fav ? NULL : GOV_NAME[sys_gov(a, sys)];
+#endif
 		u.muse_books = u.muse && muse_books_shown();
 		u.muse_list = u.muse && muse_tab() == MT_ARTISTS && muse_artist_filter() < 0;
 		u.muse_src   = u.muse ? muse_src_shown() : MSRC_MUSIC;
@@ -9608,8 +9764,16 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.audio_policy = ao.policy;
 		u.audio_dest   = aout_actual(&ao);
 		for (int d = AOUT_SPK; d <= AOUT_USB; d++) u.vlim[d] = aout_limit_pct((aout_dest)d);
+#if defined(PLATFORM_ANDROID)
+		u.home_app = pd_is_home();
+		u.no_files = !g_droid_files;
+		u.hidden_apps = apps_hidden_count();
+#endif
 		u.sc_select = g_sc_select;
 		u.sc_hold = g_sc_hold;
+#if defined(PLATFORM_ANDROID)
+		u.face_swap = g_face_swap;
+#endif
 #if defined(PLATFORM_RGDS)
 		u.right_videos = g_right_videos;
 #endif
@@ -9670,6 +9834,18 @@ static int menu_build(app *a, screen_id screen, int sys,
  * while it happens. Painting the reason first is the difference between a
  * device that is working and a device that has hung: the picture is identical
  * otherwise, and the second reading is the one that gets a power cycle. */
+/* Rows on a panel over the shelf, drawn once. */
+static void panel_draw(app *a, const char *heading, const menu_row *rows, int n)
+{
+	draw_shelf(a);
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
+	SDL_RenderFillRect(a->r, NULL);
+	menu_draw(a, heading, rows, n, -1, 0, MENU_ACCENT);
+	draw_chrome(a->r);
+	plat_present(a->r);
+}
+
 /* One line on a panel over the shelf, for the moments something is happening
  * and there is nothing yet to show. The heading is a parameter because it was
  * not: this began as the Wi-Fi screen's own and said "Wi-Fi" over every
@@ -9679,13 +9855,7 @@ static void wait_panel(app *a, const char *heading, const char *msg)
 {
 	menu_row row = { msg, NULL, false };
 
-	draw_shelf(a);
-	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
-	SDL_RenderFillRect(a->r, NULL);
-	menu_draw(a, heading, &row, 1, -1, 0, MENU_ACCENT);
-	draw_chrome(a->r);
-	plat_present(a->r);
+	panel_draw(a, heading, &row, 1);
 }
 
 /* MENU CLOSES THE WHOLE MENU, from any depth in it. B is back one level.
@@ -9720,6 +9890,9 @@ static bool menu_leaving(app *a)
 /* ...and its general form: `n` answers, then Cancel. Returns the answer's
  * index, or -1 for Cancel and everything confirm_panel counts as "not that".
  * Settings > Scraping's import is the caller with two (TortOS-mh0). */
+#if defined(PLATFORM_ANDROID)
+static bool g_pick_first;   /* the next panel opens on its first answer: nothing there can be lost */
+#endif
 static int pick_panel_ex(app *a, const char *heading, const char *msg,
                          const char *const *opts, int n, const char *no_label)
 {
@@ -9740,6 +9913,10 @@ static int pick_panel_ex(app *a, const char *heading, const char *msg,
 	for (i = 0; i < n; i++) rows[m + i] = (menu_row){ opts[i], NULL, true };
 	rows[m + n] = (menu_row){ no_label, NULL, true };
 	sel = m + n;
+#if defined(PLATFORM_ANDROID)
+	if (g_pick_first) sel = m;
+	g_pick_first = false;
+#endif
 
 	ui_pace pace = {0};
 
@@ -11000,7 +11177,7 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 
 	snprintf(logs, sizeof logs, "%s/logs", P_USERDATA);
 	snprintf(name, nn, "%s.tar.gz", folder);
-	snprintf(path, pn, "/tmp/%s", name);
+	snprintf(path, pn, PLAT_TMP "/%s", name);
 	if (!logpack_build(logs, about, secrets, n, folder, path, err, sizeof err)) {
 		fprintf(stderr, "logs: could not pack them: %s\n", err);
 		return false;
@@ -11566,6 +11743,9 @@ static bool rs_skip_shelf(const system_cfg *s)
 {
 	/* Favorites too: its games are other shelves', hashed there, and it has
 	 * no folder of its own - each one failed as Roms//<file>. */
+#if defined(PLATFORM_ANDROID)
+	if (is_apps(s)) return true;
+#endif
 	return is_pico8(s) || is_ports(s) || is_muse(s) || is_video(s) || !strcmp(s->tag, "FAV");
 }
 
@@ -11970,7 +12150,9 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
 	u.shaders = a->shaders.count > 1;
 	u.shader = c->shader >= 0 ? a->shaders.e[c->shader].name : NULL;
+#if !defined(PLATFORM_ANDROID)
 	u.governors = true;
+#endif
 	u.governor = c->gov >= 0 ? GOV_NAME[c->gov] : NULL;
 	/* Not played in diatom (Ports, Splore, native PICO-8): the governor is all there is. */
 	u.gov_only = is_ports(s) || is_splore(s, c->g->file) || (is_pico8(s) && a->view[c->owner].native);
@@ -12006,7 +12188,7 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 	switch (c->ids[sel]) {
 	case GO_CORE:
 		if ((k = alt_core(s)) < 0) break;
-		for (n = 0; n < alt_n(k); n++) opts[n] = n;
+		for (int j = 0; j < alt_n(k); j++) if (alt_here(k, j)) opts[n++] = j;
 		v = go_step(opts, n, c->core, d);
 		engine_game_key(key_, sizeof key_, s, g->file);
 		if (v < 0) db_del(db_dev(), key_);
@@ -12821,6 +13003,7 @@ static bool stats_screen(app *a)
 	return false;
 }
 
+#if !defined(PLATFORM_ANDROID)   /* about_droid_screen */
 static void about_screen(app *a)
 {
 	char ver[48], addr[80], batt[32], up[48];
@@ -12891,6 +13074,8 @@ static void about_screen(app *a)
 		plat_present(a->r);
 	}
 }
+
+#endif
 
 /* Which page the shelf's controls are described on. See controls.h: the page
  * follows Gamelist Layout, because which axis moves is what that setting does. */
@@ -13281,6 +13466,16 @@ static int muse_set_build(void *ctx, menu_row *rows, int max,
 	(void)ctx;
 	(void)max;
 	*heading = "Playback Settings";
+#if defined(PLATFORM_ANDROID)
+	{
+		bool music = muse_src_shown() == MSRC_MUSIC || srv_of(muse_src_shown());
+
+		rows[0] = (menu_row){ "Games Reset Sleep Timer",
+		                      db_get_int(db_dev(), "muse.sleepreset", 1) ? "On" : "Off", true };
+		rows[1] = (menu_row){ "Auto Rewind", !music && auto_rewind_on() ? "On" : "Off", !music };
+		return 2;   /* the screen and its lock are Android's: PS_ANDROID below */
+	}
+#endif
 	rows[PS_WAKE] = (menu_row){ "Wake Screen On Press",
 	                      db_get_int(db_dev(), "muse.wake", 1) ? "Yes" : "No",
 	                      true };
@@ -13364,11 +13559,13 @@ static int muse_hk_build(void *ctx, menu_row *rows, int max, const char **headin
 		          ? (menu_row){ "Press L/R or directional", NULL, false }
 		          : (menu_row){ MA_LABEL[MHK_ACT[k]], v[0] ? v : "None", true };
 	}
+#if !defined(PLATFORM_ANDROID)   /* the volume keys are Android's */
 	g_mhk_row[n] = -1; rows[n++] = (menu_row){ "Global", "", false };
 	for (i = MH_VOLUP; i < MH_N; i++) {
 		g_mhk_row[n] = i;
 		rows[n++] = (menu_row){ MUSE_HK[i].label, MA_LABEL[muse_hk_get(i)], true };
 	}
+#endif
 	g_mhk_row[n] = -2; rows[n++] = (menu_row){ "Reset to Default", "", true };
 	rows[n++] = MENU_RULE;
 	rows[n++] = MENU_NOTE(ab_text(g_mhk_rec != MA_NONE ? "B: cancel" : "A: set    X: clear"));
@@ -14114,6 +14311,9 @@ static menu_result muse_set_key(app *a, void *ctx, in_button key, int sel)
 {
 	int at;
 
+#if defined(PLATFORM_ANDROID)
+	sel = sel == 0 ? PS_SLEEPRESET : PS_REWIND;   /* muse_set_build's two rows */
+#endif
 	(void)a;
 	(void)ctx;
 	if (sel == PS_WAKE && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT))
@@ -15900,7 +16100,7 @@ static void scraping_screen(app *a)
  * follow their own system's zone until one is chosen here: ROCKNIX has a zone
  * setting of its own, and a launcher default would quietly overrule it. The
  * GKD on the BasedOS fork has no system zone, so it takes the Brick's. */
-#if (defined(PLATFORM_GKD) && !defined(PLATFORM_BASEDOS)) || defined(PLATFORM_H700)
+#if (defined(PLATFORM_GKD) && !defined(PLATFORM_BASEDOS)) || defined(PLATFORM_H700) || defined(PLATFORM_ANDROID)
 #define TZ_DEFAULT ""
 #else
 #define TZ_DEFAULT "America/New_York"
@@ -16051,6 +16251,15 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : 0;
 
 	(void)ctx;
+#if defined(PLATFORM_ANDROID)
+	if (sel <= ST_HIDDEN) {
+		if (key != IN_ACCEPT) return MENU_STAY;
+		if (sel == ST_ANDROID) pd_open_settings(PD_SET_MAIN);
+		if (sel == ST_HOMEAPP) pd_open_settings(PD_SET_HOME);
+		if (sel == ST_HIDDEN)  hidden_apps_screen(a);
+		return MENU_STAY;
+	}
+#else
 	/* Auto Sleep, on the left/right idiom Display mode uses. */
 	if (d && sel == ST_SLEEP) {
 		int k, at = AUTO_OFF_COUNT - 1;
@@ -16115,6 +16324,7 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		aout_apply(true);
 		return MENU_STAY;
 	}
+#endif   /* !PLATFORM_ANDROID */
 #if SYS_HAS_VLIM
 	/* A door (plorpos-bn9.9): only A opens it. */
 	if (sel == ST_VOLLIM) {
@@ -16149,12 +16359,27 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		return MENU_STAY;
 	}
 #endif
+#if defined(PLATFORM_ANDROID)
+	/* Swap Buttons: plorpOS's Swap A and B in Menus, then plorp's own, games too
+	 * (pd_face_swap, where the keys come in). One row, as both at once undo each other. */
+	if (sel == ST_FACESWAP && (d || key == IN_ACCEPT)) {
+		int k = ((g_face_swap ? 2 : ab_swapped()) + (d < 0 ? 2 : 1)) % 3;
+
+		g_face_swap = k == 2;
+		ab_swap_set(k == 1);
+		db_set_int(db_dev(), "pad.faceswap", g_face_swap);
+		db_set_int(db_dev(), "menu.abswap", ab_swapped());
+		pd_face_swap(g_face_swap);
+		return MENU_STAY;
+	}
+#else
 	/* Swap A and B in Menus (plorpos-ip8t): from the next press (abswap.h). */
 	if (sel == ST_ABSWAP && (d || key == IN_ACCEPT)) {
 		ab_swap_set(!ab_swapped());
 		db_set_int(db_dev(), "menu.abswap", ab_swapped());
 		return MENU_STAY;
 	}
+#endif
 #if defined(PLATFORM_MIYOO)
 	/* Lid Close (f1p.61): sleep or nothing, a toggle. */
 	if (sel == ST_LID && (d || key == IN_ACCEPT)) {
@@ -16653,7 +16878,8 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 		int k = alt_core(sc);
 
 		if (is_pico8(sc)) v->native = !v->native;
-		else if (k >= 0) v->alt = ((v->alt + (d ? d : 1)) % alt_n(k) + alt_n(k)) % alt_n(k);
+		else if (k >= 0)
+			do v->alt = ((v->alt + (d ? d : 1)) % alt_n(k) + alt_n(k)) % alt_n(k); while (v->alt && !alt_here(k, v->alt));
 		else return MENU_STAY;
 		engine_save(a, sys);
 		/* Each core keeps its own states, and a card with no art shows
@@ -16839,6 +17065,14 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 		/* Favorites' menu is its own rows too, Sort By alone - see
 		 * SM_FAV_ROWS - so its Sort By is row 0 and not SM_SORT. */
 		if (a->view[a->sys_cursor].owner) sel = SM_SORT;
+#if defined(PLATFORM_ANDROID)
+		if (is_apps(&a->sys.systems[a->sys_cursor]) && sel == 1) {
+			if (key != IN_ACCEPT) return MENU_STAY;
+			hidden_apps_screen(a);
+			/* The shelf may have grown under this menu. */
+			return MENU_DONE;
+		}
+#endif
 		/* Sort order, on the same left/right idiom.
 		 *
 		 * The cursor follows the GAME, not its index. Re-sorting under a
@@ -16882,18 +17116,35 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	}
 
 	if (key != IN_ACCEPT) return MENU_STAY;
+#if defined(PLATFORM_ANDROID)
+	/* sys_menu.c puts this row first while access is missing. Closed with it:
+	 * the shelf's tick reads the card once access is there. */
+	if (!g_droid_files && sel-- == 0) {
+		pd_open_settings(PD_SET_FILES_ACCESS);
+		return MENU_DONE;
+	}
+#endif
 	switch (sel) {
+#if defined(PLATFORM_ANDROID)
+	case PM_WIFI:         pd_open_settings(PD_SET_WIFI); break;
+	case PM_BT:           pd_open_settings(PD_SET_BLUETOOTH); break;
+#else
 	case PM_WIFI:         wifi_screen(a); break;
+#endif
 	case PM_NET:          net_screen(a); break;
 	case PM_SYSTEM:       system_settings_screen(a); break;
 	case PM_UI:           ui_settings_screen(a); break;
 	case PM_GAME:         game_settings_screen(a); break;
-#if SYS_HAS_BT
+#if SYS_HAS_BT && !defined(PLATFORM_ANDROID)
 	case PM_BT:           bt_screen(a); break;
 #endif
 	case PM_STATS:        if (stats_screen(a)) return MENU_DONE; break;
 	case PM_CONTROLS:     controls_screen(a); break;
+#if defined(PLATFORM_ANDROID)
+	case PM_ABOUT:        about_droid_screen(a); break;
+#else
 	case PM_ABOUT:        about_screen(a); break;
+#endif
 	default: break;
 	}
 	return MENU_STAY;
@@ -16936,7 +17187,7 @@ static void build_child_env(void)
 	for (i = 0; plat_child_env[i]; i++) child_env[n++] = plat_child_env[i];
 	snprintf(env_buf[0], sizeof env_buf[0], "ROMS_PATH=%s", P_ROMS);
 	snprintf(env_buf[1], sizeof env_buf[1], "SYSTEM_PATH=%s", P_ROOT);
-	snprintf(env_buf[2], sizeof env_buf[2], "CORES_PATH=%s/cores", P_ROOT);
+	snprintf(env_buf[2], sizeof env_buf[2], "CORES_PATH=%s", P_CORES);
 	snprintf(env_buf[3], sizeof env_buf[3], "USERDATA_PATH=%s", P_USERDATA);
 	snprintf(env_buf[4], sizeof env_buf[4], "SHARED_USERDATA_PATH=%s", P_SHARED);
 	snprintf(env_buf[5], sizeof env_buf[5], "LOGS_PATH=%s/logs", P_USERDATA);
@@ -17810,7 +18061,7 @@ static void gm_color_step(app *a)
 	int sys;
 	const game_entry *g = playing(a, &sys);
 	int on = !gm_color_now(a, sys, g);
-	const char *opt = colorcorr_opt(shelf_core(a, sys, g->file), on), *eq = strchr(opt, '=');
+	const char *opt = cc_opt(a->sys.systems[sys].tag, shelf_core(a, sys, g->file), on), *eq = strchr(opt, '=');
 	char key[LIB_PATH + 32];
 
 	plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - opt), opt, eq + 1);
@@ -24050,7 +24301,7 @@ static void album_art_screen(app *a)
 	/* The one async slot, which an account answer from a game just quit may
 	 * still be holding - the same reason Box Art gives it up first. */
 	sync_abandon();
-	working = museart_begin(jobs, n, "/tmp/tortos-musicbrainz.json");
+	working = museart_begin(jobs, n, PLAT_TMP "/tortos-musicbrainz.json");
 	free(jobs);
 	fprintf(stderr, "album art: %d album%s to ask about\n", n, n == 1 ? "" : "s");
 
@@ -24718,7 +24969,11 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 /* Main menu > Game Settings (plorpos-pyz): how games start, stop and rewind,
  * for every system. Defaults are what plorpOS always did, Confirm off. */
 enum { GS_RESUME, GS_REWIND, GS_FF, GS_CONFIRM, GS_OVERRIDES, GS_RUMBLE, GS_RA_MENU,
-       GS_SCRAPE, GS_ROWS };
+       GS_SCRAPE,
+#if defined(PLATFORM_ANDROID)
+       GS_CORES,
+#endif
+       GS_ROWS };
 /* Game Settings > RetroAchievements (plorpos-bn9.1): the three rows that were
  * on Game Settings itself, unchanged. */
 enum { RA_ENABLED, RA_SIGNIN, RA_SETS, RA_ROWS };
@@ -24770,6 +25025,9 @@ static int game_settings_build(void *ctx, menu_row *rows, int max,
 	/* Moved here from the main menu (plorpos-icm). Always live: the gamelist
 	 * import needs no network - see sys_menu_scraping_build. */
 	rows[GS_SCRAPE]   = (menu_row){ "Scraping", NULL, true };
+#if defined(PLATFORM_ANDROID)
+	rows[GS_CORES]    = (menu_row){ "Cores", cores_label(), true };
+#endif
 	return GS_ROWS;
 }
 
@@ -24843,6 +25101,9 @@ static menu_result game_settings_key(app *a, void *ctx, in_button key, int sel)
 
 	(void)ctx;
 	if (!d || sel < 0 || sel >= GS_ROWS) return MENU_STAY;
+#if defined(PLATFORM_ANDROID)
+	if (sel == GS_CORES) { if (key == IN_ACCEPT) cores_screen(a); return MENU_STAY; }
+#endif
 	if (sel == GS_RA_MENU || sel == GS_SCRAPE) {
 		if (key == IN_ACCEPT) {
 			if (sel == GS_RA_MENU)
@@ -25318,6 +25579,9 @@ static bool swivel_check(app *a)
 static pwr_action power_check(app *a)
 {
 	(void)battery_warn_tick();      /* drawn by draw_chrome */
+#if defined(PLATFORM_ANDROID)
+	android_home_tick(a);
+#endif
 	pwr_action pa = plat_power_tap_or_hold(a->in.down[IN_POWER]);
 
 #if defined(PLATFORM_ROTATE)
@@ -25326,6 +25590,9 @@ static pwr_action power_check(app *a)
 
 	/* The sleep timer just ran out (plorpos-i8d.1) - just: one that ran out
 	 * in a game must not sleep the device when its menu opens much later. */
+#if defined(PLATFORM_ANDROID)
+	g_sleep_fired = 0;   /* the book is paused; the screen's timeout does the rest */
+#endif
 	if (pa == PWR_NONE && g_sleep_fired) {
 		if ((int)(plat_now_ms() - g_sleep_fired) < 60000) pa = PWR_SLEEP;
 		g_sleep_fired = 0;
@@ -25499,7 +25766,7 @@ static void palette_screen(app *a, gm_ctx *gm)
 	sysview *sv = &a->view[a->sys_cursor];
 	int o = shelf_owner(a, a->sys_cursor, sv->cursor);
 	pal_ctx c = { gm, &sv->list.items[sv->cursor], 0, a->sys.systems[o].tag,
-	              !strcmp(shelf_core(a, o, sv->list.items[sv->cursor].file), "gambatte") };
+	              !strcmp(shelf_core(a, o, sv->list.items[sv->cursor].file), GBPAL_OTHER) };
 	menu_style st = gm->st;
 
 	c.cur = palette_of(a, o, c.g);
@@ -26019,6 +26286,10 @@ static void respawn_resident(app *a)
 	(void)a;
 
 	if (plat_resident_ready()) return;
+#if defined(PLATFORM_ANDROID)
+	pd_game_service_start();
+	return;
+#endif
 
 	/* The resident is Diatom. It maps every core in the directory it is given
 	 * and keeps them (its ADR-0006), so the directory is the only thing handed
@@ -26032,7 +26303,7 @@ static void respawn_resident(app *a)
 	 * only one of them means every restart after the first silently loses it.
 	 * That is exactly what happened: the log showed a premapped boot, then a
 	 * dlopen on every launch once this path had restarted it. */
-	snprintf(cores, sizeof cores, "%s/cores", P_ROOT);
+	snprintf(cores, sizeof cores, "%s", P_CORES);
 	argv[0] = elf;
 	argv[1] = (char *)"--socket";
 	argv[2] = (char *)plat_resident_socket();
@@ -26895,6 +27166,9 @@ static void whats_new(app *a)
 	const char *p;
 	int n = 0, nn = 0, page, per, pages, i, id, w;
 
+#if defined(PLATFORM_ANDROID)
+	return;   /* plorpOS's notes, not plorp's */
+#endif
 	if (!a->running || getenv("TORTOS_AUTOLAUNCH")) return;
 	snprintf(path, sizeof path, "%s/RELEASE-NOTES.txt", P_ROOT);
 	if (!rn_load(path, NOTES_PLAT, text, sizeof text)) return;
@@ -27061,7 +27335,7 @@ static int run_pico8(app *a, const char *bin, const char *folder,
 		fprintf(stderr, "pico8_64: audio %s\n", dev);
 	}
 #endif
-#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
+#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_ANDROID)
 	/* The Brick's Diatom keeps its device open between games - the codec's
 	 * dmix shares, a headset's PCM does not - so it is moved off the headset
 	 * first, or pico8_64's open of it is refused and the game has no sound.
@@ -27099,7 +27373,7 @@ static int run_pico8(app *a, const char *bin, const char *folder,
 	if (splore) argv[n++] = (char *)"-splore";
 	else { argv[n++] = (char *)"-run"; argv[n++] = (char *)rom; }
 	argv[n] = NULL;
-#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
+#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_ANDROID)
 	{
 		int r = run_alone(a, argv, native_menu, native_tick);
 
@@ -27160,6 +27434,10 @@ static void launch(app *a)
 {
 	int sys, item;
 
+#if defined(PLATFORM_ANDROID)
+	if (app_open(a) || !core_ensure(a)) return;
+#endif
+
 #if defined(PLATFORM_RGDS)
 	/* The secondary off before the game starts: a DS game lights the bottom
 	 * panel for its own second screen, and an off sent after that would win.
@@ -27183,10 +27461,46 @@ static void launch(app *a)
 		a->sys_cursor = sys;
 		a->view[sys].cursor = item;
 		a->screen = SCREEN_GAMES;
+#if defined(PLATFORM_ANDROID)
+		if (!core_ensure(a)) break;
+#endif
 		launch_one(a);
 	}
 	gpuf_follow(false, 0);   /* the game is over, however it ended: no grace period */
 }
+
+#if defined(PLATFORM_ANDROID)
+static app *g_droid;             /* main's, for the hooks without one */
+static bool g_gave_up;           /* the player stopped a game that did not start */
+
+/* plat_resident_on_slow's. Its first call drops the presses from before the
+ * panel, so nobody stops a game with a key meant for the shelf. */
+static bool slow_start(bool first)
+{
+	static ui_pace pace;
+	app *a = g_droid;
+	sysview *v = &a->view[a->sys_cursor];
+	menu_row rows[] = { MENU_NOTE("Still starting…"), MENU_RULE,
+	                    MENU_NOTE("B or Menu: stop it") };
+
+	if (first) {
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		pace = (ui_pace){0};
+	}
+	plat_input_poll(&a->in);
+	g_gave_up = a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU] || a->in.pressed[IN_SWITCHER];
+	if (!g_gave_up && screen_draw_due(a, &pace, 0)) {
+		panel_draw(a, v->list.items[v->cursor].title, rows, 3);
+		/* A tap beside a panel is B, and B ends the game here. No panel to
+		 * tap beside: a tap is then A, which does nothing. */
+		ui_hit_clear();
+		ui_hit_frame();
+	}
+	return g_gave_up;
+}
+static void saving_panel(void) { wait_panel(g_droid, "Please wait", "Saving the last game…"); }
+#endif
 
 static void launch_one(app *a)
 {
@@ -27225,12 +27539,15 @@ static void launch_one(app *a)
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
 	if (v->list.count == 0) return;
+#if defined(PLATFORM_ANDROID)
+	g_gave_up = false;
+#endif
 	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.color = g_sess.skip = -1;   /* a new session (plorpos-bn9.4) */
 #if defined(PLAT_STILL)
 	g_still_up = false;                  /* a video's, long drawn over */
 #endif
 
-	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, shelf_core(a, o, v->list.items[v->cursor].file));
+	snprintf(core, sizeof core, "%s/%s_libretro.so", P_CORES, shelf_core(a, o, v->list.items[v->cursor].file));
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
 	/* Captured once, beside the path it goes into: play time is keyed on the
 	 * launch path the same way favorites are, and reading the cursor again
@@ -27245,10 +27562,10 @@ static void launch_one(app *a)
 		const game_entry *g = &v->list.items[v->cursor];
 		int pal = palette_of(a, o, g);
 		if (pal >= 0 && (!nes_palette_tag(s->tag) || shelf_or_game_has("palette", s->tag, g)))
-			pal_opts(s->tag, pal, !strcmp(shelf_core(a, o, romfile), "gambatte"),
+			pal_opts(s->tag, pal, !strcmp(shelf_core(a, o, romfile), GBPAL_OTHER),
 			         palp, sizeof palp, palc, sizeof palc);
 		pal = colorcorr_of(a, o, g);
-		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = colorcorr_opt(shelf_core(a, o, romfile), pal);
+		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = cc_opt(s->tag, shelf_core(a, o, romfile), pal);
 	}
 	{
 		const core_setting *cs = core_setting_res(s->tag);
@@ -27458,6 +27775,9 @@ static void launch_one(app *a)
 	flip_trim_for_launch(a, o);
 #endif
 	t_prep = plat_now_ms();
+#if defined(PLATFORM_ANDROID)
+	pd_game_service_start();   /* bound already, unless it died a moment ago */
+#endif
 	if (!native && plat_resident_ready_wait()) {
 		t_ready = plat_now_ms();
 		/* The emulator is already up, holding its context and every core,
@@ -27769,6 +28089,32 @@ static void launch_one(app *a)
 		/* It was ending anyway, only too slowly: a core stuck in one long
 		 * frame when Quit or a power hold came. Not started again
 		 * (plorpos-d4g6). */
+#if defined(PLATFORM_ANDROID)
+	} else if (!resident && !want_quit) {
+		/* No emulator can run in this process: the service is asked for again
+		 * and the player told. */
+		pd_game_service_start();
+		if (g_gave_up) {
+			wait_panel(a, v->list.items[v->cursor].title, "Stopped: the game did not start");
+			SDL_Delay(1800);
+		} else if (!pd_game_service_up()) {
+			/* Its process never came: seen on an Android 12 handheld, for
+			 * every game, until the app was installed again. */
+			menu_row why[4] = { MENU_NOTE("Android did not start the emulator."),
+			                    MENU_NOTE("Restart the device if this stays."),
+			                    MENU_RULE, MENU_NOTE(ab_text("A: OK")) };
+
+			fprintf(stderr, "launch: no :game process\n");
+			plat_input_flush();
+			memset(&a->in, 0, sizeof a->in);
+			note_panel(a, v->list.items[v->cursor].title, why, 4);
+		} else {
+			wait_panel(a, v->list.items[v->cursor].title, "The game could not start");
+			SDL_Delay(1800);
+		}
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+#else
 	} else if (!resident && !want_quit) {
 		/* One game per process, the old way: the fallback for a resident that
 		 * is missing or has died. Diatom standalone IS the one-shot mode -
@@ -27824,6 +28170,7 @@ static void launch_one(app *a)
 		vid2_stop();                 /* nothing ticks it in there */
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));
 		if (!a->running) return;
+#endif
 	}
 
 	t_back0 = plat_now_ms();
@@ -27835,7 +28182,7 @@ static void launch_one(app *a)
 #if defined(PLAT_STILL)
 	if (!g_still_up) present_black(a);
 	g_still_up = false;
-#elif !defined(PLATFORM_ROTATE)
+#elif !defined(PLATFORM_ROTATE) && !defined(PLATFORM_ANDROID)   /* nor on Android: the game's surface covers us until the shelf is drawn */
 	present_black(a);
 #endif
 
@@ -27891,6 +28238,14 @@ static void launch_one(app *a)
 	 * it is time spent easing in a picture the player has already been looking
 	 * at all the way up to the moment they quit. render() is right here: it
 	 * draws and presents exactly once. */
+#if defined(PLATFORM_ANDROID)
+	/* The card has just lost its picture for the one this game left: until
+	 * the worker has it, for a tenth of a second at most, the game's last
+	 * frame or menu stays up rather than a shelf with a hole in it. */
+	for (int w, h; a->running && plat_now_ms() - t_back0 < 100 &&
+	               !game_get_tex(a, a->view[a->sys_cursor].cursor, &w, &h, NULL); texload_drain(a))
+		SDL_Delay(2);
+#endif
 	render(a);
 	fprintf(stderr, "exit: back in %u ms\n", plat_now_ms() - t_back0);
 	/* Seventy-nine open/write/close round trips through sysfs, measured at
@@ -28138,6 +28493,12 @@ static void update_games(app *a)
 	}
 	/* X opens the game. Y marks it. The pair sits together because they are
 	 * the two things you do to a card without launching it. */
+#if defined(PLATFORM_ANDROID)
+	if (a->in.pressed[IN_X] && n > 0 && is_apps(&a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)])) {
+		app_item_screen(a);
+		return;
+	}
+#endif
 	if (a->in.pressed[IN_X] && n > 0) { game_info_screen(a); return; }
 	/* Y favorites what is under the cursor. Written through immediately:
 	 * there is no confirm step to hang the save off, and the alternative is
@@ -29141,8 +29502,14 @@ static void scan_all(app *a, bool bg)
 	 * reads), titles_apply (names, art lookups), the rest. */
 	Uint32 t_lib = 0, t_titles = 0, t_adds = 0, t_rest = 0, t0 = SDL_GetTicks(), t1;
 
+#if defined(PLATFORM_ANDROID)
+	apps_shelf_row(a);
+#endif
 	for (int i = 0; i < a->sys.count; i++) {
 		sysview *v = &a->view[i];
+#if defined(PLATFORM_ANDROID)
+		if (is_apps(&a->sys.systems[i])) { apps_fill_view(v); continue; }
+#endif
 		t1 = SDL_GetTicks();
 		lib_scan(P_ROMS, a->sys.systems[i].folder, a->sys.systems[i].exts, &v->list);
 		t_lib += SDL_GetTicks() - t1;
@@ -30596,6 +30963,898 @@ static void details_tick(app *a)
 }
 #endif
 
+#if defined(PLATFORM_ANDROID)
+/* ---------- Android: the Apps shelf --------------------------------------- */
+
+#define APPS_ACCENT 0x3DDC84u
+
+static unsigned g_apps_gen;      /* the list the shelf was built from */
+
+static bool is_apps(const system_cfg *s) { return !strcmp(s->tag, "APPS"); }
+
+static void app_hide_key(char *k, size_t n, const char *component)
+{
+	snprintf(k, n, "apphide.%s", component);
+}
+
+static bool app_hidden(const app_row *ap)
+{
+	char k[sizeof ap->component + 16];
+
+	app_hide_key(k, sizeof k, ap->component);
+	return db_get_int(db_dev(), k, 0) != 0;
+}
+
+static void app_hide(const char *component, bool hide)
+{
+	char k[sizeof ((app_row *)0)->component + 16];
+
+	app_hide_key(k, sizeof k, component);
+	if (hide) db_set_int(db_dev(), k, 1);
+	else      db_del(db_dev(), k);
+}
+
+/* Asked by a menu every frame, so kept until something is hidden or the list
+ * is read again. */
+static int g_nhidden = -1;
+
+static int apps_hidden_count(void)
+{
+	if (g_nhidden < 0) {
+		g_nhidden = 0;
+		for (int i = 0; i < apps_count(); i++) g_nhidden += app_hidden(apps_at(i));
+	}
+	return g_nhidden;
+}
+
+static void apps_read(void)
+{
+	const char *files = getenv("PD_FILES");
+	char p[CFG_STR * 2];
+
+	g_apps_gen = pd_apps_generation();
+	g_nhidden = -1;
+	snprintf(p, sizeof p, "%s/apps/apps.tsv", files ? files : P_USERDATA);
+	apps_load(p);
+}
+
+/* A system with no core and no folder, as Favorites is: its games are apps,
+ * `file` the component to start. Last of the systems until A-Z. */
+static void apps_shelf_row(app *a)
+{
+	system_cfg *s;
+
+	if (a->sys.count >= CFG_MAX_SYSTEMS) return;
+	s = &a->sys.systems[a->sys.count++];
+	memset(s, 0, sizeof *s);
+	snprintf(s->name, CFG_STR, "Apps");
+	snprintf(s->tag, sizeof s->tag, "APPS");
+	snprintf(s->card, CFG_STR, "APPS.png");
+	s->accent = APPS_ACCENT;
+	s->row = s->maker = 1000;
+	order_systems(a);
+}
+
+static void apps_fill_view(sysview *v)
+{
+	int n = apps_count(), k = 0;
+
+	memset(&v->list, 0, sizeof v->list);
+	v->tex = NULL; v->tw = v->th = NULL; v->cb = NULL;
+	if (n <= 0) return;
+	v->list.items = calloc((size_t)n, sizeof *v->list.items);
+	v->tex = calloc((size_t)n, sizeof *v->tex);
+	v->tw = calloc((size_t)n, sizeof *v->tw);
+	v->th = calloc((size_t)n, sizeof *v->th);
+	v->cb = calloc((size_t)n, sizeof *v->cb);
+	if (v->list.items && v->tex && v->tw && v->th && v->cb)
+		for (int i = 0; i < n; i++) {
+			const app_row *ap = apps_at(i);
+			game_entry *g = &v->list.items[k];
+
+			if (app_hidden(ap)) continue;
+			snprintf(g->name, sizeof g->name, "%s", ap->label);
+			snprintf(g->title, sizeof g->title, "%s", ap->label);
+			snprintf(g->file, sizeof g->file, "%s", ap->component);
+			k++;
+		}
+	v->list.count = k;
+	v->list.scanned = true;
+	if (!k) {
+		free(v->list.items); free(v->tex); free(v->tw); free(v->th); free(v->cb);
+		memset(&v->list, 0, sizeof v->list);
+		v->tex = NULL; v->tw = v->th = NULL; v->cb = NULL;
+	}
+	fprintf(stderr, "scan: %-16s %d of %d\n", "Apps", k, n);
+}
+
+/* The shelf again after an app came, went, was hidden or shown. Only this
+ * shelf: a rescan would read every ROM folder. Its coming or going altogether
+ * does need one, which is what puts shelves in and out. */
+static void apps_refill(app *a)
+{
+	int i, n = 0, cur;
+	sysview *v;
+
+	g_nhidden = -1;
+	for (i = 0; i < a->sys.count && !is_apps(&a->sys.systems[i]); i++) ;
+	for (int k = 0; k < apps_count(); k++) n += !app_hidden(apps_at(k));
+	if ((i < a->sys.count) != (n > 0)) { rescan_all(a); return; }
+	if (!n) return;
+	texload_bump();
+	v = &a->view[i];
+	cur = v->cursor;
+	for (int k = 0; k < v->list.count; k++) if (v->tex[k]) SDL_DestroyTexture(v->tex[k]);
+	free(v->tex); free(v->tw); free(v->th); free(v->cb);
+	lib_free(&v->list);
+	apps_fill_view(v);
+	sort_shelf(a, i);
+	v->cursor = cur < v->list.count ? cur : v->list.count - 1;
+	cf_reset(&v->cf, v->cursor);
+	refresh_favorites_shelf(a);
+	ui_redraw_now();
+}
+
+static void app_start(app *a, const char *component, const char *title)
+{
+	fprintf(stderr, "app: open %s\n", component);
+	if (!pd_app_launch(component)) {
+		wait_panel(a, title, "Could not be opened");
+		SDL_Delay(1500);
+	}
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+/* A on a card, when it is an app's: true. */
+static bool app_open(app *a)
+{
+	sysview *v = &a->view[a->sys_cursor];
+
+	if (!v->list.count || !is_apps(&a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)])) return false;
+	app_start(a, v->list.items[v->cursor].file, v->list.items[v->cursor].title);
+	return true;
+}
+
+/* X on an app: what a game's info screen is to a game. */
+enum { AI_OPEN, AI_FAV, AI_HIDE, AI_INFO, AI_ROWS };
+typedef struct { char file[LIB_PATH], title[LIB_NAME]; } app_item;
+
+static int app_item_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	app_item *it = ctx;
+
+	(void)max;
+	*heading = it->title;
+	rows[AI_OPEN] = (menu_row){ "Open", NULL, true };
+	rows[AI_FAV]  = (menu_row){ "Favorite", fav_is("APPS", it->file) ? "on" : "off", true };
+	rows[AI_HIDE] = (menu_row){ "Hide", NULL, true };
+	rows[AI_INFO] = (menu_row){ "App Info", NULL, true };
+	return AI_ROWS;
+}
+
+static menu_result app_item_key(app *a, void *ctx, in_button key, int sel)
+{
+	app_item *it = ctx;
+
+	if (key == IN_X) return MENU_DONE;
+	if (sel == AI_FAV && (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT)) {
+		fav_toggle("APPS", it->file);
+		fav_save();
+		refresh_favorites_shelf(a);
+		return MENU_STAY;
+	}
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (sel == AI_OPEN) { app_start(a, it->file, it->title); return MENU_DONE; }
+	if (sel == AI_INFO) { pd_app_info(it->file); return MENU_DONE; }
+	if (sel == AI_HIDE) {
+		if (!confirm_panel(a, it->title, "Bring it back under Hidden Apps", "Hide")) return MENU_STAY;
+		app_hide(it->file, true);
+		apps_refill(a);
+		return MENU_DONE;
+	}
+	return MENU_STAY;
+}
+
+static void app_item_screen(app *a)
+{
+	sysview *v = &a->view[a->sys_cursor];
+	app_item it;
+
+	snprintf(it.file, sizeof it.file, "%s", v->list.items[v->cursor].file);
+	snprintf(it.title, sizeof it.title, "%s", v->list.items[v->cursor].title);
+	menu_run(a, &(menu_style){ .accent = APPS_ACCENT, .fixed_w = menu_std_width(a) },
+	         app_item_build, app_item_key, &it);
+}
+
+/* System Settings > Hidden Apps, and the Apps shelf's own menu. */
+typedef struct { const app_row *ap[MENU_RUN_ROWS]; int n; bool changed; } hidden_ctx;
+
+static int hidden_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	hidden_ctx *h = ctx;
+	int n = 0;
+
+	*heading = "Hidden Apps";
+	h->n = 0;
+	for (int i = 0; i < apps_count() && n < max - 2; i++) {
+		if (!app_hidden(apps_at(i))) continue;
+		h->ap[h->n++] = apps_at(i);
+		rows[n++] = (menu_row){ apps_at(i)->label, NULL, true };
+	}
+	if (!n) rows[n++] = (menu_row){ "No hidden apps", NULL, false };
+	rows[n++] = MENU_RULE;
+	rows[n++] = MENU_NOTE(h->n ? ab_text("A: show again") : "X on an app hides it");
+	return n;
+}
+
+static menu_result hidden_key(app *a, void *ctx, in_button key, int sel)
+{
+	hidden_ctx *h = ctx;
+
+	(void)a;
+	if (key != IN_ACCEPT || sel < 0 || sel >= h->n) return MENU_STAY;
+	app_hide(h->ap[sel]->component, false);
+	g_nhidden = -1;
+	h->changed = true;
+	return MENU_STAY;
+}
+
+static void hidden_apps_screen(app *a)
+{
+	static hidden_ctx h;
+
+	memset(&h, 0, sizeof h);
+	menu_run(a, &(menu_style){ .accent = APPS_ACCENT, .fixed_w = menu_std_width(a) },
+	         hidden_build, hidden_key, &h);
+	if (h.changed) apps_refill(a);
+}
+
+/* ---------- Android: cores ------------------------------------------------- */
+
+/* "3 MB", as the prompt and the list say a size. */
+static const char *mb_label(long long bytes, char *out, size_t n)
+{
+	if (bytes < 10 * 1048576) snprintf(out, n, "%.1f MB", (double)bytes / 1048576);
+	else                      snprintf(out, n, "%lld MB", (bytes + 524288) / 1048576);
+	return out;
+}
+
+/* A core as the list names it: what it plays first, for that is what a player
+ * looks for. A manifest row that is not here yet shows its id. */
+static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
+	{ "fceumm",            "NES",               "FCEUmm" },
+	{ "gambatte",          "GB, GB Color",      "Gambatte" },
+	{ "armgba",            "GB, GBC, GBA",      "arqGBA" },
+	{ "mgba",              "GB, Advance",       "mGBA" },
+	{ "snes9x2010",        "SNES",              "Snes9x 2010" },
+	{ "arq_snes",          "SNES",              "arqSNES" },
+	{ "arq_n64",           "Nintendo 64",       "arqN64" },
+	{ "dsperate",          "Nintendo DS",       "DSperate" },
+	{ "pokedaisy_gbc",     "Pokemon GB",       "PokeDaisy" },
+	{ "pokedaisy_gba",     "Pokemon GBA",       "PokeDaisy" },
+	{ "pokedaisy_ds",      "Pokemon DS",        "PokeDaisy" },
+	{ "picodrive",         "Sega 8/16-bit",     "PicoDrive" },
+	{ "yabanjin",          "Saturn",            "Yabanjin" },
+	{ "flycastrophe",      "Dreamcast",         "Flycastrophe" },
+	{ "mednafen_pce_fast", "TurboGrafx-16",     "PCE Fast" },
+	{ "fbneo",             "Arcade, Neo Geo",   "FBNeo" },
+	{ "mednafen_ngp",      "Neo Geo Pocket",    "NeoPop" },
+	{ "pcsx_rearmed",      "PlayStation",       "PCSX" },
+	{ "ppsspp",            "PSP",               "PPSSPP" },
+	{ "fake08",            "PICO-8",            "fake-08" },
+};
+
+static const char *core_name(const char *id, const char **plays)
+{
+	for (size_t i = 0; i < sizeof CORE_NAME / sizeof CORE_NAME[0]; i++)
+		if (!strcmp(CORE_NAME[i].id, id)) {
+			if (plays) *plays = CORE_NAME[i].plays;
+			return CORE_NAME[i].name;
+		}
+	if (plays) *plays = id;
+	return id;
+}
+
+/* What getting it means: the core and its own files, less what is there. */
+static long long core_bytes(const core_row *c)
+{
+	const core_row *x = coredl_assets(c);
+
+	return (coredl_state(c) != CORE_OK ? c->size : 0) + (x && coredl_state(x) != CORE_OK ? x->size : 0);
+}
+
+/* One line said until a button, for what cannot go on. */
+static void core_say(app *a, const char *head, const char *msg)
+{
+	menu_row rows[3] = { MENU_NOTE(msg), MENU_RULE, MENU_NOTE(ab_text("A: OK")) };
+
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	note_panel(a, head, rows, 3);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+/* The cores in `list`, one after another behind a panel. B stops. True when
+ * all of them are in. */
+static bool core_get(app *a, const char *head, const core_row *const *cores, int ncores)
+{
+	const core_row *list[COREDL_MAX];
+	ui_pace pace = {0};
+	bool ok = true, stale = false;
+	core_dl d;
+	int n = 0;
+
+	/* A core's own files before it, so it is never there without them. */
+	for (int i = 0; i < ncores; i++) {
+		const core_row *x = coredl_assets(cores[i]);
+
+		if (x && coredl_state(x) != CORE_OK && n < COREDL_MAX) list[n++] = x;
+		if (coredl_state(cores[i]) != CORE_OK && n < COREDL_MAX) list[n++] = cores[i];
+	}
+
+	if (!net_online()) { core_say(a, head, "Downloading needs a network"); return false; }
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	pd_keep_screen_on(true);
+	for (int i = 0; i < n && ok && a->running; i++) {
+		bool had = !coredl_is_assets(list[i]) && coredl_state(list[i]) != CORE_NONE;
+
+		coredl_start(&d, list[i]);
+		while (CDL_BUSY(&d)) {
+			char l1[128], l2[64], g[24], t[24];
+			menu_row rows[4];
+
+			coredl_step(&d);
+			plat_input_poll(&a->in);
+			muse_poll();
+			if (a->in.quit_requested || !a->running) { coredl_cancel(&d); a->running = false; break; }
+			if (menu_leaving(a)) { coredl_cancel(&d); break; }
+			if (n > 1) snprintf(l1, sizeof l1, "%s (%d of %d)", core_name(list[i]->id, NULL), i + 1, n);
+			else       snprintf(l1, sizeof l1, "Downloading %s", core_name(list[i]->id, NULL));
+			if (d.phase != CDL_FETCH) snprintf(l2, sizeof l2, d.phase == CDL_VERIFY ? "Checking..." : "Unpacking...");
+			else snprintf(l2, sizeof l2, "%s of %s", mb_label(d.got, g, sizeof g),
+			              mb_label(list[i]->size, t, sizeof t));
+			rows[0] = MENU_NOTE(l1);
+			rows[1] = MENU_NOTE(l2);
+			rows[2] = MENU_RULE;
+			rows[3] = MENU_NOTE(ab_text("B: cancel"));
+			if (!screen_draw_due(a, &pace, menu_fingerprint(head, rows, 4, -1))) { SDL_Delay(IDLE_POLL_MS); continue; }
+			tick_tint(a);
+			shelf_dim_cached(a, 120);
+			menu_draw(a, head, rows, 4, -1, menu_std_width(a), MENU_ACCENT);
+			draw_chrome(a->r);
+			plat_present(a->r);
+		}
+		ok = d.phase == CDL_DONE;
+		if (ok && had) stale = true;
+		if (!ok && a->running && strcmp(d.err, "cancelled")) core_say(a, head, d.err);
+	}
+	pd_keep_screen_on(false);
+	if (stale) plat_resident_restart();
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return ok;
+}
+
+/* Whether the game under the cursor has its core, asking to download it when
+ * not: false when it cannot be played now. */
+static bool core_ensure(app *a)
+{
+	sysview *v = &a->view[a->sys_cursor];
+	int o;
+	const game_entry *g;
+	const core_row *c;
+	const char *core;
+	char p[CFG_STR * 2], msg[96], sz[24];
+
+	if (!v->list.count) return false;
+	o = shelf_owner(a, a->sys_cursor, v->cursor);
+	g = &v->list.items[v->cursor];
+	core = shelf_core(a, o, g->file);
+	snprintf(p, sizeof p, "%s/%s_libretro.so", P_CORES, core);
+	if (access(p, R_OK) == 0) {
+		/* The core alone, put there by hand or its files gone from the card.
+		 * It plays without them, so playing on is one of the answers. */
+		static const char *const opt[] = { "Download", "Play Without" };
+		const core_row *x = (c = coredl_find(core)) ? coredl_assets(c) : NULL;
+		int r;
+
+		if (!x || coredl_state(x) != CORE_NONE || !net_online()) return true;
+		snprintf(msg, sizeof msg, "%s's own files are missing.\nDownload them? %s", core_name(core, NULL),
+		         mb_label(x->size, sz, sizeof sz));
+		g_pick_first = true;
+		r = pick_panel(a, g->title, msg, opt, 2);
+		return r == 1 || (r == 0 && core_get(a, g->title, &x, 1));
+	}
+	if (!(c = coredl_find(core))) {
+		snprintf(msg, sizeof msg, "No %s core for Android yet", core_name(core, NULL));
+		core_say(a, g->title, msg);
+		return false;
+	}
+	snprintf(msg, sizeof msg, "Download core? %s", mb_label(core_bytes(c), sz, sizeof sz));
+	g_pick_first = true;
+	return confirm_panel(a, g->title, msg, "Download") && core_get(a, g->title, &c, 1);
+}
+
+/* Game Settings > Cores: what the shelves with games lack, in one go, then
+ * every core there is. */
+enum { CO_ALL, CO_FIRST };
+typedef struct {
+	app *a;
+	const core_row *want[COREDL_MAX], *row[COREDL_MAX];
+	int  nwant, nrow;
+	char all[40], val[COREDL_MAX][64];
+} cores_ctx;
+
+static void cores_want(cores_ctx *c)
+{
+	c->nwant = 0;
+	for (int i = 0; i < coredl_count(); i++) {
+		const core_row *r = coredl_at(i);
+		core_state st = coredl_state(r);
+		bool want = st == CORE_OLD || (st == CORE_OK && core_bytes(r) > 0);
+
+		if (coredl_is_assets(r)) continue;
+
+		for (int s = 0; st == CORE_NONE && s < c->a->sys.count && !want; s++)
+			want = c->a->view[s].list.count > 0 && !c->a->view[s].owner &&
+			       !strcmp(shelf_core(c->a, s, NULL), r->id);
+		if (want) c->want[c->nwant++] = r;
+	}
+}
+
+static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	cores_ctx *c = ctx;
+	long long sum = 0;
+	char sz[24];
+	int n = 0;
+
+	*heading = "Cores";
+	cores_want(c);
+	for (int i = 0; i < c->nwant; i++) sum += core_bytes(c->want[i]);
+	if (c->nwant) snprintf(c->all, sizeof c->all, "%d, %s", c->nwant, mb_label(sum, sz, sizeof sz));
+	rows[n++] = (menu_row){ "Get All for My Games", c->nwant ? c->all : "up to date", c->nwant > 0 };
+	c->nrow = 0;
+	for (int i = 0; i < coredl_count() && n < max; i++) {
+		const core_row *r = coredl_at(i);
+		core_state st = coredl_state(r);
+
+		if (coredl_is_assets(r)) continue;
+		c->row[c->nrow++] = r;
+		const char *plays, *name = core_name(r->id, &plays);
+
+		const core_row *x = coredl_assets(r);
+
+		/* Before "update", which a core put there by hand always says. */
+		if (st != CORE_NONE && x && coredl_state(x) == CORE_NONE) snprintf(c->val[i], sizeof c->val[i], "%s, files missing", name);
+		else if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "%s, installed", name);
+		else snprintf(c->val[i], sizeof c->val[i], "%s, %s", name,
+		              st == CORE_OLD ? "update" : mb_label(core_bytes(r), sz, sizeof sz));
+		rows[n++] = (menu_row){ plays, c->val[i], true };
+	}
+	return n;
+}
+
+static menu_result cores_key(app *a, void *ctx, in_button key, int sel)
+{
+	cores_ctx *c = ctx;
+	const core_row *r;
+
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (sel == CO_ALL) {
+		const core_row *list[COREDL_MAX];
+		int n = c->nwant;
+
+		memcpy(list, c->want, sizeof list);
+		core_get(a, "Cores", list, n);
+		return MENU_STAY;
+	}
+	if (sel - CO_FIRST >= c->nrow) return MENU_STAY;
+	r = c->row[sel - CO_FIRST];
+	if (core_bytes(r) > 0) { core_get(a, "Cores", &r, 1); return MENU_STAY; }
+	if (confirm_panel(a, core_name(r->id, NULL), "Its games need it to play. Saves stay.", "Remove")) coredl_remove(r);
+	return MENU_STAY;
+}
+
+static void cores_screen(app *a)
+{
+	static cores_ctx c;
+
+	c.a = a;
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         cores_build, cores_key, &c);
+}
+
+static const char *cores_label(void)
+{
+	static char v[32];
+	int n = 0, all = 0;
+
+	for (int i = 0; i < coredl_count(); i++) {
+		if (coredl_is_assets(coredl_at(i))) continue;
+		all++;
+		n += coredl_state(coredl_at(i)) != CORE_NONE;
+	}
+	snprintf(v, sizeof v, "%d of %d", n, all);
+	return v;
+}
+
+/* The cover of a queued track, for Android's media notification. */
+static bool muse_art(const char *rel, char *out, size_t n)
+{
+	int al = muse_album_of(rel);
+
+	return al >= 0 && cover_file(al, out, n);
+}
+
+/* ---------- Android: About, with the licenses ------------------------------- */
+
+/* A text file a page at a time, wrapped to the screen. */
+typedef struct { char **line; int n, cap; } text_lines;
+
+static void text_line(text_lines *t, const char *s, size_t len)
+{
+	if (t->n == t->cap) {
+		char **l = realloc(t->line, (size_t)(t->cap + 512) * sizeof *l);
+
+		if (!l) return;
+		t->line = l;
+		t->cap += 512;
+	}
+	if ((t->line[t->n] = strndup(s, len))) t->n++;
+}
+
+/* One line of the file as many as it needs on the screen. A table's bars are
+ * drawn as dots, its ruler not at all. */
+static void text_fold(text_lines *t, TTF_Font *f, char *s, int w)
+{
+	char buf[512], *row = NULL;
+
+	if (s[0] == '|') {
+		char *o;
+
+		if (strspn(s, "|-: ") == strlen(s)) return;
+		if (!(o = row = malloc(strlen(s) * 2 + 1))) return;
+		for (char *p = s + 1; *p; p++) {
+			if (*p != '|') *o++ = *p;
+			else if (p[1]) { memcpy(o, "\xc2\xb7", 2); o += 2; }   /* a middle dot */
+		}
+		*o = '\0';
+		s = row + strspn(row, " ");
+	}
+	do {
+		size_t fit = 0, k = 0;
+
+		while (s[k] && k < sizeof buf - 8) {
+			size_t e = k + strspn(s + k, " \t");
+
+			e += strcspn(s + e, " \t");
+			if (e >= sizeof buf - 8) break;
+			snprintf(buf, sizeof buf, "%.*s", (int)e, s);
+			if (ui_text_width(f, buf) > w) break;
+			fit = k = e;
+		}
+		if (!fit) {        /* a word wider than the screen: cut, on a character */
+			for (fit = 1; s[fit]; fit++) {
+				if (((unsigned char)s[fit] & 0xC0) == 0x80) continue;
+				if (fit >= sizeof buf - 8) break;
+				snprintf(buf, sizeof buf, "%.*s", (int)fit, s);
+				if (ui_text_width(f, buf) > w) break;
+			}
+			if (!s[0]) fit = 0;
+		}
+		text_line(t, s, fit);
+		s += fit;
+		s += strspn(s, " \t");
+	} while (*s);
+	free(row);
+}
+
+static void text_screen(app *a, const char *title, const char *path)
+{
+	TTF_Font *ft = ui_font(UI_F_LABEL), *f = ui_font(UI_F_META);
+	int lh = ui_font_line(UI_F_META), top = 0, y0 = GL_PAD + ui_font_line(UI_F_LABEL) + GL_PAD / 2, page;
+	text_lines t = { 0 };
+	char *buf = NULL, *p;
+	ui_pace pace = {0};
+	long len = 0;
+	FILE *fp = fopen(path, "rb");
+
+	if (fp && fseek(fp, 0, SEEK_END) == 0 && (len = ftell(fp)) >= 0 && len < 1 << 20 &&
+	    fseek(fp, 0, SEEK_SET) == 0 && (buf = malloc((size_t)len + 1)))
+		buf[fread(buf, 1, (size_t)len, fp)] = '\0';
+	if (fp) fclose(fp);
+	if (!buf) return;
+	for (p = buf; *p; ) {
+		char *e = p + strcspn(p, "\n"), *next = *e ? e + 1 : e;
+
+		*e = '\0';
+		if (e > p && e[-1] == '\r') e[-1] = '\0';
+		text_fold(&t, f, p, TORTOS_SCREEN_W - 2 * GL_PAD);
+		p = next;
+	}
+	free(buf);
+	page = (TORTOS_SCREEN_H - y0 - GL_PAD - lh) / lh;
+	if (page < 1) page = 1;
+#ifdef UI_VSCROLL
+	list_view v = { .content = t.n * lh, .view_h = page * lh };
+	vs_touch t1;
+#endif
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while (a->running && !want_quit) {
+		int most = t.n > page ? t.n - page : 0, was = top;
+		char at[32];
+
+#ifdef UI_VSCROLL
+		lv_poll(a, &v, lv_how(&v), &t1);
+		if (v.free && lv_nav(&a->in)) {     /* the keys go on from the line at the top */
+			top = (int)ceilf((v.s.off - 1) / (lh * plat_scale()));
+			v.free = v.s.flinging = false;
+		}
+		lv_take(&v, &t1);
+#else
+		plat_input_poll(&a->in);
+#endif
+		muse_poll();
+		if (a->in.quit_requested) { a->running = false; break; }
+		(void)power_check(a);
+		if (menu_leaving(a)) break;
+		if (in_repeat(&a->in, IN_UP))   top--;
+		if (in_repeat(&a->in, IN_DOWN)) top++;
+		if (in_repeat(&a->in, IN_L1) || in_repeat(&a->in, IN_LEFT))  top -= page - 1;
+		if (in_repeat(&a->in, IN_R1) || in_repeat(&a->in, IN_RIGHT)) top += page - 1;
+		top = top < 0 ? 0 : top > most ? most : top;
+		if (top != was) ui_redraw_now();
+#ifdef UI_VSCROLL
+		if (v.free) top = (int)(v.s.off / (lh * plat_scale()));
+		else v.s.off = (float)lv_px(top * lh);
+#endif
+		if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		SDL_SetRenderDrawColor(a->r, 12, 12, 16, 255);
+		SDL_RenderClear(a->r);
+		ui_text(a->r, ft, title, GL_PAD, GL_PAD, -1, UI_TEXT);
+		snprintf(at, sizeof at, "%d%%", most ? top * 100 / most : 100);
+		ui_text(a->r, f, at, TORTOS_SCREEN_W - GL_PAD, GL_PAD, 1, UI_TEXT_DIM);
+#ifdef UI_VSCROLL
+		for (int i = top > 0 ? top - 1 : 0; v.free && i < t.n && i < top + page + 2; i++) {
+			SDL_Rect hit;
+
+			if (lv_row(a->r, &v, y0, 0, i * lh, lh, &hit)) ui_text(a->r, f, t.line[i], GL_PAD, 0, -1, UI_TEXT);
+		}
+		if (v.free) {
+			lv_row_end(a->r);
+			lv_bar(a->r, &v, TORTOS_SCREEN_W - 10, y0);
+		} else
+#endif
+		for (int i = 0; i < page && top + i < t.n; i++)
+			ui_text(a->r, f, t.line[top + i], GL_PAD, y0 + i * lh, -1, UI_TEXT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+	for (int i = 0; i < t.n; i++) free(t.line[i]);
+	free(t.line);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+/* Every license text the package holds: those named so in res/, then the
+ * folder of whole texts. */
+#define LIC_MAX 40
+typedef struct { char path[LIC_MAX][CFG_STR], name[LIC_MAX][64]; int n; } lic_ctx;
+
+static int lic_cmp(const void *x, const void *y) { return strcasecmp(x, y); }
+
+static void lic_dir(lic_ctx *c, const char *dir, bool all)
+{
+	char names[LIC_MAX][64];
+	struct dirent *e;
+	DIR *d = opendir(dir);
+	int n = 0;
+
+	while (d && (e = readdir(d)) && n < LIC_MAX)
+		if (e->d_name[0] != '.' && strlen(e->d_name) < sizeof names[0] &&
+		    (all || strstr(e->d_name, "LICENSE") || !strcmp(e->d_name, "NOTICE")) &&
+		    strcmp(e->d_name, "LICENSES"))
+			snprintf(names[n++], sizeof names[0], "%s", e->d_name);
+	if (d) closedir(d);
+	qsort(names, (size_t)n, sizeof names[0], lic_cmp);
+	for (int i = 0; i < n && c->n < LIC_MAX; i++) {
+		char *dot;
+
+		snprintf(c->path[c->n], sizeof c->path[0], "%s/%s", dir, names[i]);
+		snprintf(c->name[c->n], sizeof c->name[0], "%s", names[i]);
+		if ((dot = strrchr(c->name[c->n], '.')) && (!strcmp(dot, ".md") || !strcmp(dot, ".txt"))) *dot = '\0';
+		c->n++;
+	}
+}
+
+static int lic_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	lic_ctx *c = ctx;
+	int n = 0;
+
+	*heading = "Licenses";
+	while (n < c->n && n < max) { rows[n] = (menu_row){ c->name[n], NULL, true }; n++; }
+	if (!n) rows[n++] = (menu_row){ "None found", NULL, false };
+	return n;
+}
+
+static menu_result lic_key(app *a, void *ctx, in_button key, int sel)
+{
+	lic_ctx *c = ctx;
+
+	if (key == IN_ACCEPT && sel < c->n) text_screen(a, c->name[sel], c->path[sel]);
+	return MENU_STAY;
+}
+
+static void licenses_screen(app *a)
+{
+	static lic_ctx c;
+	char d[CFG_STR];
+
+	c.n = 0;
+	lic_dir(&c, P_ROOT, false);
+	snprintf(d, sizeof d, "%s/LICENSES", P_ROOT);
+	lic_dir(&c, d, true);
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         lic_build, lic_key, &c);
+}
+
+typedef struct { char addr[80], batt[32]; } about_ctx;
+
+static int about_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	about_ctx *c = ctx;
+	char ssid[WIFI_SSID_MAX], ip[64];
+
+	(void)max;
+	battery_poll();
+	snprintf(c->addr, sizeof c->addr, "%s", wifi_status(ssid, sizeof ssid, ip, sizeof ip) == WIFI_CONNECTED
+	                                        ? ip : "not connected");
+	if (g_batt_ok) snprintf(c->batt, sizeof c->batt, "%d%%%s", g_batt_pct, g_batt_charging ? " charging" : "");
+	else           snprintf(c->batt, sizeof c->batt, "unknown");
+	*heading = "About";
+#if defined(PLATFORM_ANDROID)
+	rows[0] = (menu_row){ "plorp", TORTOS_VERSION, false };
+#else
+	rows[0] = (menu_row){ "Version", TORTOS_VERSION, false };
+#endif
+	rows[1] = (menu_row){ "Address", c->addr, false };
+	rows[2] = (menu_row){ "Battery", c->batt, false };
+	rows[3] = (menu_row){ "Licenses", NULL, true };
+	return 4;
+}
+
+static menu_result about_key(app *a, void *ctx, in_button key, int sel)
+{
+	(void)ctx;
+	if (key == IN_ACCEPT && sel == 3) licenses_screen(a);
+	return MENU_STAY;
+}
+
+static void about_droid_screen(app *a)
+{
+	about_ctx c;
+
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	         about_build, about_key, &c);
+}
+
+/* ---------- Android: the app's life ----------------------------------------- */
+
+/* Off the screen: what a kill would lose is written at once, and Muse is
+ * heard out - its next track, a book's place - until the app is back. */
+static void android_background(bool entering)
+{
+	if (entering && g_droid) {
+		fprintf(stderr, "app: in the background\n");
+		if (!g_droid->game_on) remember_place(g_droid);
+		book_keep(true);
+		if (g_queue_file[0]) musec_queue_save(g_queue_file);
+	}
+	muse_poll();
+}
+
+/* Before the scan. */
+static void android_begin(app *a)
+{
+	char m[CFG_STR * 2], b[CFG_STR * 2], bios[CFG_STR * 2];
+
+	g_droid = a;
+	plat_on_background(android_background);
+	pd_game_service_start();         /* it maps the cores while we scan */
+	snprintf(m, sizeof m, "%s/manifest.tsv", P_ROOT);
+	/* A test server's address, in debug builds alone: it would outlive an update. */
+	snprintf(b, sizeof b, "%s/cores-url", P_USERDATA);
+	if (!getenv("PD_DEBUGGABLE")) b[0] = '\0';
+	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
+	fprintf(stderr, "cores: %d in the manifest\n", coredl_load(m, b, P_CORES, bios));
+	coredl_tidy();
+	apps_read();
+	pd_apps_refresh();
+}
+
+/* The Home button, when plorp is the home app: everything open closes and
+ * the systems row is next. Menus by g_menu_closing, Muse+ by the SELECT that
+ * closes it. Not over a paused game, whose menu stays; and not for longer than
+ * a moment, for a screen that answers to neither. */
+#define HOME_GO_MS 1500u
+static unsigned g_home_at;
+
+static void android_home_tick(app *a)
+{
+	unsigned now = plat_now_ms();
+
+	if (pd_home_event() && !a->game_on) g_home_at = now | 1;
+	if (!g_home_at) return;
+	if (now - g_home_at > HOME_GO_MS) g_home_at = 0;
+	else if (g_muse_up) a->in.pressed[IN_SELECT] = true;
+	else g_menu_closing = true;
+}
+
+/* Once a pass of the shelf's loop, where nothing else is open. */
+static void android_shelf_tick(app *a)
+{
+	static bool asked, first = true;
+	static unsigned size_seen;
+
+	if (first) {
+		first = false;
+		size_seen = plat_size_generation();
+	}
+	if (g_home_at) {
+		g_home_at = 0;
+		a->screen = SCREEN_SYSTEMS;
+		ui_redraw_now();
+	}
+	if (size_seen != plat_size_generation()) {
+		/* Type and generated cards are made at the panel's scale. */
+		size_seen = plat_size_generation();
+		free_all_textures(a);
+		ui_quit();
+		ui_init(a->r, P_FONT);
+		a->menu_w = 0;
+		cf_reset(&a->cf_sys, sys_shown_at(a, a->sys_cursor));
+		cf_reset(&a->view[a->sys_cursor].cf, a->view[a->sys_cursor].cursor);
+		ui_redraw_now();
+	}
+	if (g_apps_gen != pd_apps_generation()) {
+		apps_read();
+		apps_refill(a);
+	}
+	if (!g_droid_files) {
+		static unsigned looked;
+
+		if (!asked) {
+			static const char *const allow[] = { "Allow in Settings" };
+
+			asked = g_pick_first = true;
+			/* Away in Settings, plat_input_poll does not return until the
+			 * app is back; the look below then finds the answer. */
+			if (pick_panel(a, "Files", "Games and music need access to your files", allow, 1) == 0)
+				pd_open_settings(PD_SET_FILES_ACCESS);
+			plat_input_flush();
+			memset(&a->in, 0, sizeof a->in);
+		}
+		/* Allowed there and then, or any time later. */
+		if (plat_now_ms() - looked >= 1000) {
+			looked = plat_now_ms();
+			if ((g_droid_files = pd_has_files_access())) {
+				fprintf(stderr, "files: access allowed\n");
+				wait_panel(a, "Files", "Reading your games...");
+				save_dirs_ensure(a);
+				rescan_all(a);
+			}
+		}
+	}
+}
+#endif
+
+
 int main(int argc, char *argv[])
 {
 	app a = { 0 };
@@ -30740,7 +31999,9 @@ int main(int argc, char *argv[])
 
 	signal(SIGTERM, on_sigterm);
 	signal(SIGINT, on_sigterm);
+#if !defined(PLATFORM_ANDROID)
 	gpuf_recover();   /* a floor a dead launcher left up */
+#endif
 
 	/* Nothing on the device can read a database - there is no sqlite3 binary -
 	 * so losing the ability to SEE a setting would be a real loss where losing
@@ -31046,7 +32307,11 @@ int main(int argc, char *argv[])
 	{
 		char tz[64];
 
+#if defined(PLATFORM_ANDROID)
+		tz[0] = '\0';   /* Android's zone */
+#else
 		tz_get(tz, sizeof tz);
+#endif
 		if (tz[0]) plat_clock_zone(tz);
 	}
 
@@ -31095,6 +32360,10 @@ int main(int argc, char *argv[])
 		plat_resident_on_toggle(on_toggle);
 		plat_resident_on_notice(on_notice);
 		plat_resident_on_tick(on_game_tick);
+#if defined(PLATFORM_ANDROID)
+		plat_resident_on_slow(slow_start);
+		plat_resident_on_saving(saving_panel);
+#endif
 
 		/* Without this every HTTPS request fails verification, because the
 		 * device has no trust store of its own - res/ssl/README.md. */
@@ -31112,6 +32381,10 @@ int main(int argc, char *argv[])
 		vlim_load();
 		g_sc_select = db_get_int(db_dev(), "shortcut.select", SC_MUSE);
 		if (g_sc_select < 0 || g_sc_select >= SC_COUNT) g_sc_select = SC_MUSE;
+#if defined(PLATFORM_ANDROID)
+	g_face_swap = db_get_int(db_dev(), "pad.faceswap", pd_face_swap_default()) != 0;
+	pd_face_swap(g_face_swap);
+#endif
 		g_sc_hold = db_get_int(db_dev(), "shortcut.hold", SC_SWITCHER);
 		if (g_sc_hold < 0 || g_sc_hold >= SC_COUNT) g_sc_hold = SC_SWITCHER;
 		plat_menu_hold(g_sc_hold != SC_OFF);      /* plorpos-bn9.21 */
@@ -31162,6 +32435,9 @@ int main(int argc, char *argv[])
 			musec_set_online(net_online);
 			musec_set_on_card(muse_on_card);
 			musec_set_gain(muse_gain);
+#if defined(PLATFORM_ANDROID)
+			musec_set_art(muse_art);
+#endif
 			musec_set_auto_rewind(db_get_int(db_dev(), "muse.autorewind", 0) != 0);
 			musec_set_replaygain(muse_rg());
 			musec_set_gapless(db_get_int(db_dev(), "muse.gapless", 1) != 0);
@@ -31196,7 +32472,7 @@ int main(int argc, char *argv[])
 	/* Scan every system now, not when one is opened: it is three directory
 	 * reads, it happens behind the boot animation, and it means walking into
 	 * a system is a frame rather than a wait. */
-#if defined(PLATFORM_MIYOO) || defined(PLATFORM_BRICK)
+#if defined(PLATFORM_MIYOO) || defined(PLATFORM_BRICK) || defined(PLATFORM_ANDROID)
 	/* Cold vfat directory reads were 2.7 s of the Flip's boot and 4.5 s of a
 	 * big Brick card's (plorpos-act.2): answer from the last scan while the
 	 * folders are unchanged. A rescan (menu, upload) reads the card and
@@ -31204,10 +32480,22 @@ int main(int argc, char *argv[])
 	{
 		char cdir[CFG_STR];
 
+#if defined(PLATFORM_ANDROID)
+		g_droid_files = pd_has_files_access();
+#endif
 		snprintf(cdir, sizeof cdir, "%s/libcache", P_USERDATA);
+#if defined(PLATFORM_ANDROID)
+		/* Without access every folder reads as empty, and the cache would keep that. */
+		if (g_droid_files)
+#endif
+		{
 		lib_cache_dir(cdir);
 		lib_cache_use(true);
+		}
 	}
+#endif
+#if defined(PLATFORM_ANDROID)
+	android_begin(&a);
 #endif
 	save_dirs_ensure(&a);   /* before the scan, which drops the shelves with no games */
 	scan_all(&a, true);
@@ -31553,6 +32841,9 @@ int main(int argc, char *argv[])
 		/* Back on the shelf, so any menu MENU closed is closed: put the flag
 		 * down before anything here can open another. See menu_leaving. */
 		g_menu_closing = false;
+#if defined(PLATFORM_ANDROID)
+		android_shelf_tick(&a);
+#endif
 		if (g_sw_shelf) {
 			g_sw_shelf = false;
 			a.screen = SCREEN_SYSTEMS;
@@ -31663,5 +32954,8 @@ done:
 	 *
 	 * A battery pull still leaves a WAL, which is what WAL recovery is for. */
 	db_shutdown();
+#if defined(PLATFORM_ANDROID)
+	_exit(0);   /* this process keeps the statics: a second main() would find them used */
+#endif
 	return 0;
 }

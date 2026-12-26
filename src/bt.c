@@ -6,6 +6,7 @@
  * escaping around it. A MAC is validated besides, because it is the one thing
  * here that is ever passed back out as an argument.
  */
+#include "plat_tmp.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -226,7 +227,7 @@ int bt_sweep_cache(const char *root)
 
 /* The TrimUI radio, and the H700's under BaseOS (plorpos-7ny.26), which has
  * the same BlueZ tools but no hcitool. */
-#if defined(__linux__)
+#if defined(__linux__) && !defined(PLATFORM_ANDROID)
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -646,7 +647,7 @@ bool bt_pair(const char *mac, char *err, size_t n)
  * A file it polls once a second; see bt_reconnect. */
 static void publish_soon(void)
 {
-	int fd = open("/tmp/tortos_btpass", O_WRONLY | O_CREAT, 0644);
+	int fd = open(PLAT_TMP "/tortos_btpass", O_WRONLY | O_CREAT, 0644);
 
 	if (fd >= 0) close(fd);
 }

@@ -4,6 +4,15 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(PLATFORM_ANDROID)
+/* arqGBA's arq_gba_gb_screen, and the nearest of the palettes PokeDaisy over arqGB has, by mGBA's names. */
+static const struct { const char *label, *value, *pokedaisy; } PAL[GBPAL_COUNT] = {
+	{ "Grayscale",   "grayscale",       "Grayscale" },
+	{ "Game Boy",    "measured",        "DMG Green" },
+	{ "GB Pocket",   "pocket measured", "GB Pocket" },
+	{ "GB Light",    "light",           "GB Light" },
+};
+#else
 /* Values exactly as mgba 0.11 declares mgba_gb_colors - arrows and all, they
  * are the buttons held at a Game Boy Color's boot - and labels without the
  * arrows, which the menu font may not have.
@@ -36,6 +45,7 @@ static const struct { const char *label, *value, *gambatte; } PAL[GBPAL_COUNT] =
 	{ "GBC Dark Green",  "GBC Dark Green →A", "GBC - Dark Green" },
 	{ "GBC Reverse",     "GBC Reverse →B", "GBC - Inverted" },
 };
+#endif
 
 const char *gbpal_label(int i)
 {
@@ -52,12 +62,21 @@ int gbpal_find(const char *label)
 	return 0;
 }
 
-int gbpal_opts(int i, int gambatte, char *preset, size_t pcap, char *colors, size_t ccap)
+int gbpal_opts(int i, int other, char *preset, size_t pcap, char *colors, size_t ccap)
 {
 	int a, b;
 
 	if (i < 0 || i >= GBPAL_COUNT) i = 0;
-	if (gambatte) {
+#if defined(PLATFORM_ANDROID)
+	if (other) {
+	a = snprintf(preset, pcap, "mgba_gb_colors_preset=0");
+	b = snprintf(colors, ccap, "mgba_gb_colors=%s", PAL[i].pokedaisy);
+	} else {
+	a = snprintf(preset, pcap, "arq_gba_gb_screen=%s", PAL[i].value);
+	b = snprintf(colors, ccap, "arq_gba_gb_contrast=0");   /* its default; the right stick turns it */
+	}
+#else
+	if (other) {
 	/* Gambatte (plorpos-f1p.77, every port's since plorpos-ssa): a colorization mode, and under Internal
 	 * the palette's name. Both apply as the game runs, Auto included once the core re-reads them, but
 	 * Auto's per-game table is read at load, as mgba's was. Auto sends a fixed one beside it, which
@@ -69,6 +88,7 @@ int gbpal_opts(int i, int gambatte, char *preset, size_t pcap, char *colors, siz
 	a = snprintf(preset, pcap, "mgba_gb_colors_preset=%d", i == 0 ? 1 : 0);
 	b = snprintf(colors, ccap, "mgba_gb_colors=%s", PAL[i].value);
 	}
+#endif
 	return a > 0 && (size_t)a < pcap && b > 0 && (size_t)b < ccap;
 }
 
@@ -145,6 +165,10 @@ static const struct { const char *core, *off, *on; } CC[] = {
 	{ "gambatte",      "gambatte_gbc_color_correction=disabled", "gambatte_gbc_color_correction=GBC only" },
 	{ "gpsp",          "gpsp_color_correction=disabled",         "gpsp_color_correction=enabled" },
 	{ "armgba",        "arq_gba_color_correction=disabled",      "arq_gba_color_correction=enabled" },
+#if defined(PLATFORM_ANDROID)
+	/* ... which there plays the Game Boy Color too (main.c's cc_opt). PokeDaisy over arqGB corrects nothing. */
+	{ "armgba GB",     "arq_gba_gb_color_correction=disabled",   "arq_gba_gb_color_correction=enabled" },
+#endif
 	{ "pokedaisy_gba", "arq_gba_color_correction=disabled",      "arq_gba_color_correction=enabled" },
 	{ "mgba",          "mgba_color_correction=OFF",              "mgba_color_correction=Auto" },
 };

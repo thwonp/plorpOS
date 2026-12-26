@@ -9,7 +9,7 @@
 
 /* The one switch: lists scroll by touch, the view apart from the focus. Where
  * it is off, every list and the touch engine are as they were. */
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40) || defined(PLATFORM_ANDROID)
 #define UI_VSCROLL 1
 #endif
 

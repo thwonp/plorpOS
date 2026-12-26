@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* See rafetch.h. The network is net.c, the JSON is rajson.c, the hash is
  * rahash.c; this is the RetroAchievements workflow those three serve. */
+#include "plat_tmp.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -260,7 +261,7 @@ void ra_fetch_begin(const char *rom_hash, const char *set_path)
 
 	snprintf(g_fq_hash, sizeof g_fq_hash, "%s", rom_hash);
 	snprintf(g_fq_set, sizeof g_fq_set, "%s", set_path);
-	snprintf(g_fq_tmp, sizeof g_fq_tmp, "/tmp/tortos-ra-fetch-%ld.json",
+	snprintf(g_fq_tmp, sizeof g_fq_tmp, PLAT_TMP "/tortos-ra-fetch-%ld.json",
 	         (long)getpid());
 
 	f[0].k = "r"; f[0].v = "gameid";
@@ -373,7 +374,7 @@ void ra_sync_begin(long gameid)
 	if (gameid <= 0 || !ra_signed_in() || !net_online()) return;
 
 	snprintf(g, sizeof g, "%ld", gameid);
-	snprintf(g_sync_path, sizeof g_sync_path, "/tmp/tortos-ra-unlocks-%ld.json",
+	snprintf(g_sync_path, sizeof g_sync_path, PLAT_TMP "/tortos-ra-unlocks-%ld.json",
 	         (long)getpid());
 
 	f[0].k = "r"; f[0].v = "unlocks";

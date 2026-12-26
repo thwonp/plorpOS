@@ -19,7 +19,8 @@ bool touch_long_take(void);
 bool touch_spread_take(void);
 #ifdef UI_VSCROLL
 /* One finger, where it came down and is, or last was, in layout units: 1 down,
- * 0 lifted, -1 not to go by (a second one joined, or an edge's swipe). */
+ * 0 lifted, -1 not to go by (a second one joined, an edge's swipe, or Android
+ * took it). */
 int touch_one(int *x0, int *y0, int *x);
 /* What gave the last ui_hit_take: IN_ACCEPT a tap, IN_Y a long press, IN_X two fingers. */
 in_button touch_id_by(void);

@@ -63,7 +63,7 @@ typedef enum {
 /* A side mute switch: the Bricks only. The GKD, the H700s (the Rotate
  * defines PLATFORM_H700 too) and the oakMOSS boards (Brick code, no switch) have
  * none; Playback Settings' Sleep Button Lock is a plain software toggle there. */
-#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_OAKMOSS)
+#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_OAKMOSS) && !defined(PLATFORM_ANDROID)
 #define SYS_HAS_MUTESW 1
 #else
 #define SYS_HAS_MUTESW 0
@@ -73,13 +73,17 @@ typedef enum {
  * the port can tell apart - Bluetooth where there is a radio, a USB DAC, and
  * the 3.5 mm jack where its switch is read. The Flip has none of the three
  * (no row at all there), the Rotate no jack. The speaker has no limit. */
+#if defined(PLATFORM_ANDROID)   /* the volume and its limits are Android's */
+#define VL_HAS_BT 0
+#else
 #define VL_HAS_BT SYS_HAS_BT
-#if !defined(PLATFORM_MIYOO)
+#endif
+#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ANDROID)
 #define VL_HAS_DAC 1
 #else
 #define VL_HAS_DAC 0
 #endif
-#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ROTATE)
+#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_ANDROID)
 #define VL_HAS_WIRED 1
 #else
 #define VL_HAS_WIRED 0
@@ -105,6 +109,12 @@ typedef enum { SC_MUSE, SC_SWITCHER, SC_OFF, SC_COUNT } sc_action;
 /* Settings > System Settings: the clock, the two timers, the battery
  * indicator, and the side switch where there is one. */
 typedef enum {
+#if defined(PLATFORM_ANDROID)
+	/* Doors: Android's settings, always there whatever is hidden on the Apps
+	 * shelf; the choice of home app; and the apps hidden. The clock, the
+	 * sound's output and the timers are Android's. */
+	ST_ANDROID, ST_HOMEAPP, ST_HIDDEN,
+#else
 	ST_CLOCK,
 	ST_AUDIO,                   /* Audio Output, from the top menu (plorpos-eiz) */
 #if SYS_HAS_VLIM
@@ -118,12 +128,17 @@ typedef enum {
 #endif
 	ST_SLEEP,                   /* Battery Percentage: UI Settings (plorpos-bn9.11) */
 #endif
+#endif   /* !PLATFORM_ANDROID */
 	ST_SELECT,                  /* Select Shortcut (plorpos-bn9.12) */
 	ST_HOLD,                    /* Menu Hold (plorpos-bn9.13) */
 #if defined(PLATFORM_RGDS)
 	ST_RIGHT,                   /* the secondary's right edge (plorpos-b94k.40) */
 #endif
+#if defined(PLATFORM_ANDROID)
+	ST_FACESWAP,                /* a pad that says A for its B, games too: pd_face_swap */
+#else
 	ST_ABSWAP,                  /* Swap A and B in Menus (plorpos-ip8t) */
+#endif
 #if defined(PLATFORM_ROTATE)
 	ST_SW_CLOSED, ST_SW_OPEN,   /* what a turn of the swivel does (plorpos-5eq.1) */
 	ST_SW_GAME,                 /* opening never leaves a running game (5eq.23) */
@@ -270,7 +285,7 @@ int sys_menu_muse_rows(bool books, muse_src src, bool dlq, sm_muse_row *out);
  * MENU_MAX_ROWS < PM_ROWS` is `13 < 0`, false forever, a guard that compiles
  * and protects nothing. Written that way first, and only caught by putting the
  * cap back to 12 and watching the build succeed. */
-_Static_assert(MENU_MAX_ROWS >= PM_ROWS, "MENU_MAX_ROWS < PM_ROWS");
+_Static_assert(MENU_MAX_ROWS > PM_ROWS, "MENU_MAX_ROWS <= PM_ROWS");   /* one over: Android's files row */
 _Static_assert(MENU_MAX_ROWS >= SM_ROWS, "MENU_MAX_ROWS < SM_ROWS");
 _Static_assert(MENU_MAX_ROWS >= SC_ROWS, "MENU_MAX_ROWS < SC_ROWS");
 _Static_assert(MENU_MAX_ROWS >= ST_ROWS, "MENU_MAX_ROWS < ST_ROWS");
@@ -290,6 +305,12 @@ typedef struct { char a[24], b[CFG_STR], c[16], d[40];
 typedef struct {
 	bool games;              /* the system menu, rather than TortOS's own */
 	bool fav;                /* and that shelf is Favorites; see SM_FAV_ROWS */
+#if defined(PLATFORM_ANDROID)
+	bool apps;               /* that shelf is Apps: Sort By and Hidden Apps */
+	int  hidden_apps;        /* how many are hidden */
+	bool home_app;           /* plorp is the home app */
+	bool no_files;           /* no files access: a row for it leads the plorp menu */
+#endif
 	bool muse;               /* or Muse's; see SM_MUSE_ROWS */
 	bool muse_books;         /* and it shows books rather than music */
 	muse_src muse_src;       /* and the Source chosen (plorpos-9rf.2) */
@@ -333,6 +354,9 @@ typedef struct {
 	aout_dest   audio_dest;
 	int         vlim[AOUT_USB + 1]; /* Volume Limiter, percent, by aout_dest (bn9.9) */
 	int         sc_select;   /* Select Shortcut, an sc_action (bn9.12) */
+#if defined(PLATFORM_ANDROID)
+	bool        face_swap;   /* Swap A/B and X/Y */
+#endif
 	int         sc_hold;     /* Menu Hold, an sc_action (bn9.13) */
 	bool        right_videos; /* RG DS: Right Swipe opens Videos (b94k.40) */
 	bool        ab_swap;     /* Swap A and B in Menus (ip8t) */

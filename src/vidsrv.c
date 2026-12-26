@@ -27,6 +27,7 @@
 
 #include "atomic.h"
 #include "net.h"
+#include "plat_tmp.h"
 #include "tailscale.h"
 #include "vidmark.h"
 #include "vidname.h"
@@ -254,7 +255,7 @@ static void tmpf(vsrv *v, const char *tag, char *out, size_t n)
 {
 	static unsigned seq;
 
-	snprintf(out, n, "/tmp/tortos-v%s-%s-%ld-%u", v->o->tag, tag, (long)getpid(),
+	snprintf(out, n, PLAT_TMP "/tortos-v%s-%s-%ld-%u", v->o->tag, tag, (long)getpid(),
 	         __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED));
 }
 
@@ -1594,7 +1595,7 @@ again:
 	}
 	if (code != 200) { if (s.conv) conv_close(v, s.sid); goto out; }
 	if (beside && v->o->sub(j->id, &m[mi], beside, url, sizeof url)) {
-		snprintf(p.sub, sizeof p.sub, "/tmp/tortos-v%s-sub%s.%s", v->o->tag, j->pl ? "2" : "", beside->ext);
+		snprintf(p.sub, sizeof p.sub, PLAT_TMP "/tortos-v%s-sub%s.%s", v->o->tag, j->pl ? "2" : "", beside->ext);
 		unlink(p.sub);
 		if (fetch(v, url, p.sub, 0, NULL, 15, NULL) != 200) p.sub[0] = '\0';
 		else p.sub_on = file && beside == u;

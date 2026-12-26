@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* See podcast.h. */
+#include "plat_tmp.h"
 #include "podcast.h"
 
 #include <errno.h>
@@ -291,7 +292,7 @@ static void tmp_for(const char *tag, char *out, size_t n)
 	unsigned k;
 
 	LOCK(); k = ++seq; UNLOCK();
-	snprintf(out, n, "/tmp/tortos-pod-%s-%ld-%u", tag, (long)getpid(), k);
+	snprintf(out, n, PLAT_TMP "/tortos-pod-%s-%ld-%u", tag, (long)getpid(), k);
 }
 
 /* ---- the index (<show>/eps.tsv) ---------------------------------------------------------- *
@@ -1066,7 +1067,7 @@ static char g_dl_key[32];                /* the one being fetched */
 static char g_dl_part[800];
 /* The download's response headers, for its size (plorpos-7ni.14). In RAM:
  * nothing on the card for a few lines read twice a second. */
-#define POD_DL_HDR "/tmp/plorpos-pod-dl.hdr"
+#define POD_DL_HDR PLAT_TMP "/plorpos-pod-dl.hdr"
 static volatile int g_dl_cancel, g_dl_changed;
 static int g_dl_landing;                 /* the one fetched is being moved into place */
 static pthread_cond_t g_dl_cv = PTHREAD_COND_INITIALIZER;

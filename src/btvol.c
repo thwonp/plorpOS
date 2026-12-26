@@ -7,7 +7,7 @@
 
 /* bluealsa on the TrimUI and the H700. The GKD takes the host stubs until
  * gkd.9. */
-#if defined(__linux__) && !defined(PLATFORM_GKD)
+#if defined(__linux__) && !defined(PLATFORM_GKD) && !defined(PLATFORM_ANDROID)
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>

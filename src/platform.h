@@ -2,6 +2,7 @@
 #ifndef TORTOS_PLATFORM_H
 #define TORTOS_PLATFORM_H
 
+#include "plat_tmp.h"
 #include <SDL.h>
 #include <stdbool.h>
 #include <time.h>
@@ -11,7 +12,7 @@
  * every stream mixes, the default sink is the output and moves the streams
  * with it, and nothing hands the codec over. The audio paths in main.c and
  * platform.c that the GKD wrote for it are the Rotate's too. */
-#if defined(PLATFORM_GKD) || defined(PLATFORM_ROTATE)
+#if defined(PLATFORM_GKD) || defined(PLATFORM_ROTATE) || defined(PLATFORM_ANDROID)   /* Android mixes the same way */
 #define PLAT_PIPEWIRE 1
 #endif
 
@@ -40,14 +41,17 @@ float plat_scale(void);
 void plat_geometry_init(SDL_Renderer *r);
 
 /* launch.sh polls for this and powers the device down when it appears. */
-#define TORTOS_POWEROFF_FLAG "/tmp/tortos_poweroff"
+#define TORTOS_POWEROFF_FLAG PLAT_TMP "/tortos_poweroff"
 /* And reboots it: the Rotate's new device tree, an installed update (plorpos-koo). */
-#define TORTOS_REBOOT_FLAG "/tmp/tortos_reboot"
+#define TORTOS_REBOOT_FLAG PLAT_TMP "/tortos_reboot"
 
 /* Overridable at runtime so the launcher can be pointed at a test tree. */
 extern const char *P_ROOT;     /* /mnt/SDCARD/plorpOS      */
 extern const char *P_CARD;     /* /mnt/SDCARD             */
 extern const char *P_ROMS;     /* /mnt/SDCARD/Roms        */
+extern const char *P_CORES;    /* P_ROOT/cores, or TORTOS_CORES */
+extern const char *P_STATES;   /* save states and their previews: P_SHARED/.tortos; on Android
+                                * P_CARD/States, where they outlive the app */
 extern const char *P_USERDATA; /* /mnt/SDCARD/.userdata/tg3040 */
 extern const char *P_SHARED;   /* /mnt/SDCARD/.userdata/shared */
 extern const char *P_WEB;      /* /mnt/SDCARD/plorpOS/res/web - Hare's page */
@@ -85,7 +89,7 @@ bool plat_two_sticks(void);
  * /etc/asound.conf's Playback (softvol over dmix), which is all default is
  * without a DAC - not sysdefault, the bare card, which would not share. Muse
  * gets the same name in MUSE_CODEC for its own fallback. */
-#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && defined(__aarch64__)
+#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_ANDROID) && defined(__aarch64__)
 #define AOUT_CODEC_PCM "Playback"   /* the Bricks; not the desktop build */
 #else
 #define AOUT_CODEC_PCM ""
@@ -140,7 +144,26 @@ bool plat_video_init_over_child(void);
 void plat_window_show(bool on);
 #endif
 void plat_present(SDL_Renderer *r);
-#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_GKD) && !defined(PLATFORM_MIYOO)
+#if defined(PLATFORM_ANDROID)
+/* Called when the app leaves the screen (entering) and then ten times a second
+ * until it is back; the launcher's thread waits in plat_input_poll meanwhile. */
+void plat_on_background(void (*fn)(bool entering));
+/* Counts the screen's changes of size: a turned or folded phone. */
+unsigned plat_size_generation(void);
+/* The resident ends (saving first) and the app starts it again: it keeps every
+ * core it has loaded, so one that was updated is the old one until then. */
+void plat_resident_restart(void);
+/* SDL's events while a game runs, from diatom_wait. True: the app is in the
+ * background, where nothing may be drawn. */
+bool plat_android_pump(void);
+/* A game still not RUNNING SLOW_START_MS after its RUN: a big one, or a core
+ * that hangs. fn is called from plat_resident_wait ten times a second from then
+ * on, `first` on its first call, with the input and the screen its own; true
+ * ends the emulator (RES_DEAD). Nothing is ended by the clock. */
+void plat_resident_on_slow(bool (*fn)(bool first));
+void plat_resident_on_saving(void (*fn)(void));   /* fn draws while a save holds up the emulator's end */
+#endif
+#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_GKD) && !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ANDROID)
 /* Where the launcher's window goes for a child and is made again after it,
  * a third of a second on the Brick (plorpos-b94k.13): the frame just drawn, not
  * presented, is kept over the run, and put on the panel by the CPU as soon as
@@ -780,7 +803,7 @@ bool plat_touch_drag_get(touch_drag_state *d);
 /* The touch now down stopped the screen's own coast: it is not a tap
  * (plorpos-3yv.110, a list's fling). */
 void plat_touch_catch(void);
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40) || defined(PLATFORM_ANDROID)
 float plat_density(void);   /* 1 is 160 dpi, as Android counts */
 #endif
 #if defined(PLATFORM_ZERO40)

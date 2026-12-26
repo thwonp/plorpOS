@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* See msrv.h. Split out of plex.c (plorpos-vgr.9) as it was, behaviour and
  * files unchanged; the comments that explain a choice came along with it. */
+#include "plat_tmp.h"
 #include "msrv.h"
 
 #include <ctype.h>
@@ -233,7 +234,7 @@ void msrv_tmpfile(msrv *m, const char *tag, char *out, size_t n)
 	unsigned k;
 
 	LOCK(); k = ++seq; UNLOCK();
-	snprintf(out, n, "/tmp/tortos-%s-%s-%ld-%u", m->o->tag, tag, (long)getpid(), k);
+	snprintf(out, n, PLAT_TMP "/tortos-%s-%s-%ld-%u", m->o->tag, tag, (long)getpid(), k);
 }
 
 /* Tabs and newlines are the index's structure. */

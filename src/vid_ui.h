@@ -8,8 +8,9 @@
  * The rows are the source's and move when it is polled, so anything kept past
  * a frame is copied, and the cursor is kept by the item's id. */
 
-#define VID_SESSION "/tmp/plorpos-video.session"
-#define VID_STATUS  "/tmp/plorpos-video.status"
+#include "plat_tmp.h"
+#define VID_SESSION PLAT_TMP "/plorpos-video.session"
+#define VID_STATUS  PLAT_TMP "/plorpos-video.status"
 #define VID_UPNEXT_MS 8000u
 #define GL_KEY_VIDEO (-8)
 

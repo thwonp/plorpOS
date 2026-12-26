@@ -45,7 +45,7 @@ static void *dl_sqlite(void)
 {
 	static const char *names[] = {
 		"libsqlite3.so.0",      /* what the device actually ships */
-		"libsqlite3.so",
+		"libsqlite3.so",        /* and the Android app's own build */
 		"libsqlite3.dylib",     /* so the check runs on a dev machine */
 	};
 	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
@@ -131,6 +131,13 @@ static const db_default library_defaults[] = {
 	{ "coreopt.GBA.arq_gba_l2_r2",            "off" },
 	{ "coreopt.GBA.arq_gba_l3_button",        "off" },
 	{ "coreopt.GBA.arq_gba_fast_flash_saves", "enabled" },
+#if defined(PLATFORM_ANDROID)
+	/* arqGBA plays the Game Boy and Color shelves there too. */
+	{ "coreopt.GB.arq_gba_l2_r2",             "off" },
+	{ "coreopt.GB.arq_gba_l3_button",         "off" },
+	{ "coreopt.GBC.arq_gba_l2_r2",            "off" },
+	{ "coreopt.GBC.arq_gba_l3_button",        "off" },
+#endif
 	/* snes9x2010 ships with frameskip disabled. Star Fox (Super FX) runs at
 	 * 91.6% on the Flip without it; auto drops only the drawing of a late
 	 * frame, never emulation or the Super FX clock (plorpos-f1p.28). */
@@ -228,6 +235,10 @@ static const db_default library_defaults[] = {
 	 * aux/2D-A/2D-B/emu threads to the first four cpus, which on the RK3576 are the LITTLE A53s (cpu4-7 are the
 	 * A72s): MKDS ran ~32 fps, vs 59.83 with the pinning released. "free" is also PokeDaisy DS's own default. Seeded
 	 * only when absent, at every open, so existing cards get it and a saved choice is never overwritten. */
+	{ "coreopt.NDS.dsperate_threads",                  "free" },
+#endif
+#if defined(PLATFORM_ANDROID)
+	/* As on the GKD: the first four cores are the slow ones of any phone chip. */
 	{ "coreopt.NDS.dsperate_threads",                  "free" },
 #endif
 #if defined(PLATFORM_GKD)

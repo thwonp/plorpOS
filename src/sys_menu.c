@@ -4,6 +4,9 @@
  *
  * No SDL, no device reads, no forks. Everything this needs arrives in sys_ui. */
 #include <stdio.h>
+#if defined(PLATFORM_ANDROID)
+#include <string.h>
+#endif
 
 #include "sys_menu.h"
 #include "shaderlist.h"
@@ -74,6 +77,13 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * them and it has none. See SM_FAV_ROWS. */
 		if (u->fav) {
 			out[0] = (menu_row){ "Sort By", u->sort ? u->sort : "Name", true };
+#if defined(PLATFORM_ANDROID)
+			if (u->apps) {
+				snprintf(b->a, sizeof b->a, "%d", u->hidden_apps);
+				out[1] = (menu_row){ "Hidden Apps", b->a, true };
+				return SM_FAV_ROWS + 1;
+			}
+#endif
 			return SM_FAV_ROWS;
 		}
 		if (u->muse) {
@@ -159,7 +169,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		return SM_ROWS;
 	}
 
+#if defined(PLATFORM_ANDROID)
+	*heading = "plorp";
+#else
 	*heading = "plorpOS";
+#endif
 	/* The network's name, not its address. A settings row should say what the
 	 * setting IS; the address is a fact about the machine and lives on the
 	 * About page with the other ones. */
@@ -175,7 +189,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	out[PM_WIFI]         = (menu_row){ "Wi-Fi", b->b, true };
 #if SYS_HAS_BT
 	out[PM_BT]           = (menu_row){ "Bluetooth",
+#if defined(PLATFORM_ANDROID)
+	                                   NULL,   /* a door to Android's page */
+#else
 	                                   u->bt_name ? u->bt_name : "not connected",
+#endif
 	                                   true  };
 #endif
 	out[PM_NET]          = (menu_row){ "Network Services", NULL, true };
@@ -189,6 +207,13 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * is which button opens Muse. See src/controls.h. */
 	out[PM_CONTROLS]     = (menu_row){ "Controls",    NULL,   true  };
 	out[PM_ABOUT]        = (menu_row){ "About",       NULL,   true  };
+#if defined(PLATFORM_ANDROID)
+	if (u->no_files) {
+		memmove(out + 1, out, PM_ROWS * sizeof *out);
+		out[0] = (menu_row){ "Allow Files Access", NULL, true };
+		return PM_ROWS + 1;
+	}
+#endif
 	return PM_ROWS;
 }
 
@@ -211,6 +236,12 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * back. It and Auto Sleep are mutually exclusive - main.c's
 	 * ST_SLEEP/ST_AUTO_OFF handling - so at most one of those two labels is
 	 * ever a real interval, and why the two sit together, Auto Off on top. */
+#if defined(PLATFORM_ANDROID)
+	out[ST_ANDROID]  = (menu_row){ "Android Settings", NULL, true };
+	out[ST_HOMEAPP]  = (menu_row){ "Use as Home Screen", u->home_app ? "yes" : "no", true };
+	snprintf(b->a, sizeof b->a, "%d", u->hidden_apps);
+	out[ST_HIDDEN]   = (menu_row){ "Hidden Apps", b->a, true };
+#else
 	/* Date & Time leads: setup, where the timers are settings (upstream
 	 * b3b4483, which put it in the top menu; ours is regrouped - z0d.1). */
 	out[ST_CLOCK]    = (menu_row){ "Date & Time", u->clock, true };
@@ -243,12 +274,17 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 #endif
 	sys_menu_auto_off_label(u->auto_off, b->c, sizeof b->c);
 	out[ST_SLEEP]    = (menu_row){ "Auto Sleep",      b->c, true };
+#endif   /* !PLATFORM_ANDROID */
 	/* plorpos-bn9.12: SELECT where it opened Muse+ - Muse+, the game switcher,
 	 * or nothing. */
 	/* plorpos-bn9.13: MENU held - the switcher, Muse+ from anywhere, a game
 	 * included, or nothing. On a touch panel the edge swipes follow the two:
 	 * from the top as SELECT, from the bottom as the hold (plorpos-d98.21). */
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
+#if defined(PLATFORM_ANDROID)
+	out[ST_SELECT]   = (menu_row){ "Select, 3-Finger Tap", sys_menu_sc_label(u->sc_select), true };
+	out[ST_HOLD]     = (menu_row){ "Menu Hold, Pinch In", sys_menu_sc_label(u->sc_hold), true };
+	out[ST_FACESWAP] = (menu_row){ "Swap Buttons", u->face_swap ? "A/B and X/Y" : u->ab_swap ? "A/B in menus" : "off", true };
+#elif defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
 	out[ST_SELECT]   = (menu_row){ "Select Shortcut (Top Swipe)", sys_menu_sc_label(u->sc_select), true };
 	out[ST_HOLD]     = (menu_row){ "Menu Hold (Bottom Swipe)", sys_menu_sc_label(u->sc_hold), true };
 #else
@@ -260,7 +296,9 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	out[ST_RIGHT]    = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
 #endif
 	/* The launcher's screens only; a game's buttons are Button Mapping's. */
+#if !defined(PLATFORM_ANDROID)
 	out[ST_ABSWAP]   = (menu_row){ "Swap A and B in Menus", u->ab_swap ? "on" : "off", true };
+#endif
 #if defined(PLATFORM_ROTATE)
 	{
 		/* In SWC_ / SWO_ order (platform.h). Opening always wakes a sleeping

@@ -7,8 +7,9 @@
  * a game too. vid2_stop ends it, its place told. vid2_on: what it is, asked for
  * or on, NULL none. vid2_heard: its sound is on, so the game's should not be. */
 
-#define VID2_SESSION "/tmp/plorpos-video2.session"
-#define VID2_STATUS  "/tmp/plorpos-video2.status"
+#include "plat_tmp.h"
+#define VID2_SESSION PLAT_TMP "/plorpos-video2.session"
+#define VID2_STATUS  PLAT_TMP "/plorpos-video2.status"
 
 static bool g_vid2_ran;              /* one has been on, this run */
 static bool g_vid2_over;             /* one has ended, and Video's list has its old place */

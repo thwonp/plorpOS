@@ -117,6 +117,19 @@ void musec_set_on_card(bool (*on_card)(const char *rel, char *out, size_t n));
 /* `gain`: a server's loudness figures for its track (msrv_gain), for
  * ReplayGain on a file with no tags: 1 known, 0 on their way, -1 none. */
 void musec_set_gain(int (*gain)(const char *rel, char *out, size_t n));
+#if defined(PLATFORM_ANDROID)
+/* `art`: the cover file the launcher shows for a queue entry, for the
+ * notification; false when there is none or not yet. */
+void musec_set_art(bool (*art)(const char *rel, char *out, size_t n));
+/* The Sleep Timer, for Muse to pause by itself where this process is frozen
+ * or gone: when it runs out (plat_now_ms, 0 off), and the End of Chapter's
+ * place in the file (0 none). Asked on every poll; sent when it changes. */
+void musec_sleep(unsigned at_ms, double chapter_end);
+/* Once, after this process started and found Muse with a Sleep Timer set by
+ * the one before it, and once the queue is what Muse plays: at_ms as above,
+ * `end` for End of Chapter. Nothing is sent by musec_sleep until then. */
+bool musec_sleep_take(unsigned *at_ms, bool *end);
+#endif
 /* Auto Rewind: on, a book paused 10 s or more resumes 3 to 30 s back. The
  * steps, for a book opened again from its kept place. */
 void   musec_set_auto_rewind(bool on);

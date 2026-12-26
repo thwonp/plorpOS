@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* See ota.h. */
+#include "plat_tmp.h"
 #include "ota.h"
 
 #ifdef OTA_PORT
@@ -28,10 +29,10 @@
 /* Ten is plenty: a port's newest zip is never further back than that. A card
  * can point the check at a test mirror: one URL in <card>/.ota-url. */
 #define OTA_API   "https://api.github.com/repos/thwonp/plorpOS/releases?per_page=10"
-#define REL_JSON  "/tmp/plorpos-ota-releases.json"
-#define SUMS_TMP  "/tmp/plorpos-ota-SHA256SUMS"
-#define STATE     "/tmp/plorpos-ota.state"
-#define CFG       "/tmp/plorpos-ota.curl"
+#define REL_JSON  PLAT_TMP "/plorpos-ota-releases.json"
+#define SUMS_TMP  PLAT_TMP "/plorpos-ota-SHA256SUMS"
+#define STATE     PLAT_TMP "/plorpos-ota.state"
+#define CFG       PLAT_TMP "/plorpos-ota.curl"
 #define MARGIN_MB 64
 
 static unsigned now_ms(void)

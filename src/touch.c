@@ -19,7 +19,11 @@
 #define TOUCH_STEP_PX   200    /* then each this much farther, one more */
 #define TOUCH_HOLD_MS   500
 #define TOUCH_SLOP_PX   30     /* a tap or long press never strayed farther than this */
+#if defined(PLATFORM_ANDROID)
+#define TOUCH_EDGE_PX   (w / 24)   /* as MainActivity's, over a game: Android's 24 dp or a little more */
+#else
 #define TOUCH_EDGE_PX   32     /* a touch starting this close to a side is back */
+#endif
 #define FLICK_MIN_PX    200    /* a flick has come this far: shorter is a nudge */
 #define FLICK_MIN_PXMS  3.0f   /* lifted moving this fast (px/ms): it coasts */
 #define FLICK_FRESH_MS  60     /* ... if it was still moving this recently */
@@ -65,6 +69,11 @@ static struct {
 } touch;
 static fingers multi;              /* the same touch, all its fingers */
 static bool spread;
+#if defined(PLATFORM_ANDROID)
+static bool taken;                 /* the last touch, by Android */
+#else
+enum { taken = 0 };
+#endif
 
 bool touch_spread_take(void) { bool was = spread; spread = false; return was; }
 
@@ -140,7 +149,8 @@ void touch_scroll_back(int ask) { touch_scroll(ask >> 1, ask & 1); }
  *   the top edge = Select (Muse, from anywhere - plorpos-3yv.46), swipe up
  *   from the bottom edge or two fingers pinched together = the game
  *   switcher (plorpos-gl5), which two spread apart close. Start has
- *   nothing to do on the shelf.
+ *   nothing to do on the shelf. On Android the swipes from the top and the
+ *   bottom are the system's, and a quick three-finger tap is Select.
  *
  * A touch that starts within TOUCH_EDGE_PX of a side is only ever back, and
  * one that starts that close to the top or bottom (sides win in the corners)
@@ -290,6 +300,19 @@ void touch_event(const SDL_Event *e, float w, float h)
 		fingers_did did;
 
 		touch_note();
+#if defined(PLATFORM_ANDROID)
+		if (e->type == SDL_FINGERDOWN && touch.fingers == 0) taken = false;
+		if (e->type == SDL_FINGERUP && e->tfinger.pressure < 0) {   /* MainActivity.cancelled */
+			/* Android took the touch, for its bars or a gesture: none of it was for us. */
+			touch.fingers = touch.steps = touch.qn = 0;
+			touch.moved = touch.rel = touch.coasting = false;
+			touch.held = true;
+			touch.lock = -1;
+			taken = true;
+			memset(&multi, 0, sizeof multi);
+			return;
+		}
+#endif
 		if (e->type == SDL_FINGERDOWN && touch.fingers == 0) spread = false;
 		did = fingers_step(&multi, e->type == SDL_FINGERDOWN ? FINGER_DOWN : e->type == SDL_FINGERUP ? FINGER_UP : FINGER_MOVE,
 		             e->tfinger.fingerId, e->tfinger.x * w, e->tfinger.y * h, w < h ? w : h);
@@ -324,6 +347,9 @@ void touch_event(const SDL_Event *e, float w, float h)
 			touch.slop = 0;
 			touch.track.n = 0;
 			if (touch.how) {
+#if defined(PLATFORM_ANDROID)
+				touch.vedge = 0;           /* those swipes are the system's */
+#endif
 				vs_track_add(&touch.track, e->tfinger.timestamp, touch.y0);
 				if (touch.moving) { touch.caught = true; touch.lock = 1; }
 			}
@@ -362,7 +388,9 @@ void touch_event(const SDL_Event *e, float w, float h)
 			}
 			if (touch.most == 1 && !touch.held && touch.vedge &&
 			    (touch.y - touch.y0) * touch.vedge >= TOUCH_SWIPE_PX) {
+#if !defined(PLATFORM_ANDROID)
 				touch_queue(touch.vedge > 0 ? IN_SELECT : IN_SWITCHER, 1);
+#endif
 				touch.held = true;
 			}
 		}
@@ -401,7 +429,13 @@ void touch_event(const SDL_Event *e, float w, float h)
 				touch.cpos = 0;
 				touch.ct = plat_now_ms();
 			}
+#if defined(PLATFORM_ANDROID)
+		} else if (touch.most >= 3) {
+			if (touch.most == 3 && !multi.strayed && now - touch.t0 <= FINGERS_TAP_MS) touch_queue(IN_SELECT, 1);
+		}
+#else
 		} else if (touch.most >= 3) touch_queue(IN_MENU, 1);
+#endif
 		else if (touch.most == 2) {
 			/* A quick one: a finger resting while another taps is none. */
 			if (!multi.strayed && now - touch.t0 <= FINGERS_TAP_MS) touch_at(IN_X);
@@ -479,7 +513,7 @@ int touch_one(int *x0, int *y0, int *x)
 	*y0 = (int)(touch.y0 / s);
 	*x  = (int)(touch.x / s);
 	/* None since a flush (a menu opened over the drag) is no release at x 0. */
-	return touch.most != 1 || touch.edge || touch.vedge ? -1 : touch.fingers > 0;
+	return taken || touch.most != 1 || touch.edge || touch.vedge ? -1 : touch.fingers > 0;
 }
 #endif
 
