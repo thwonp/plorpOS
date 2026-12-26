@@ -32,6 +32,7 @@ typedef struct {
 	atomic_bool drop;                  /* the stream breaks, once */
 	atomic_bool eof;                   /* or ends, once */
 	atomic_bool dry;                   /* nothing comes: buffering */
+	atomic_bool hang;                  /* the video engine's library does not come back */
 	atomic_int pos;                    /* the place, s */
 	atomic_int key;                    /* pressed next, + 1 */
 	atomic_int touch;                  /* SDL's type of a finger's event, 0 none; where, in thousandths */
@@ -133,9 +134,15 @@ int mpv_set_property_string(mpv_handle *h, const char *k, const char *v)
 	return 0;
 }
 
+atomic_llong cedar_since;
 int mpv_get_property(mpv_handle *h, const char *k, mpv_format f, void *out)
 {
 	(void)h;
+	if (atomic_load(&W->hang)) {
+		atomic_store(&cedar_since, ms_now());
+		while (atomic_load(&W->hang)) usleep(2000);
+		atomic_store(&cedar_since, 0);
+	}
 	if (!strcmp(k, "time-pos") && atomic_load(&W->pos) >= 0) { *(double *)out = atomic_load(&W->pos); return 0; }
 	if (!strcmp(k, "paused-for-cache") && f == MPV_FORMAT_FLAG) { *(int *)out = atomic_load(&W->dry); return 0; }
 	return -1;
@@ -643,6 +650,36 @@ static void offer(void)
 	g_more = "";
 }
 
+/* The video engine hangs, and mpv's calls with it: over by itself, or with B,
+ * and not for the time asleep. */
+static void hangs(void)
+{
+	enum { BY_ITSELF, WITH_B, TOLD, ASLEEP, KINDS };
+	static play p[KINDS];
+
+	g_more = "hw=1\n";
+	for (int i = 0; i < KINDS; i++) begin(&p[i], i, 500000, false, true);
+	for (int i = 0; i < KINDS; i++) OK(until(&p[i], VPL_PLAYING), "plays");
+	for (int i = 0; i < KINDS; i++) atomic_store(&p[i].w->hang, true);
+	usleep(300000);
+	press_key(&p[WITH_B], IN_BACK);
+	kill(p[TOLD].pid, SIGTERM);
+	freeze(&p[ASLEEP]);
+	usleep(100000);
+	OK(!over(&p[WITH_B]), "B alone is no sign of it");
+	thaw(&p[ASLEEP], 36000);
+	OK(until_over(&p[WITH_B]) && WEXITSTATUS(p[WITH_B].rc) == VP_X_HUNG_LEFT, "with B: %x", p[WITH_B].rc);
+	OK(until_over(&p[TOLD]) && WEXITSTATUS(p[TOLD].rc) == VP_X_HUNG_LEFT, "told to end: %x", p[TOLD].rc);
+	OK(!over(&p[ASLEEP]), "the time asleep counted");
+	atomic_store(&p[ASLEEP].w->hang, false);
+	OK(!over(&p[BY_ITSELF]), "given up too soon");
+	OK((until_over(&p[BY_ITSELF]) || until_over(&p[BY_ITSELF])) && WEXITSTATUS(p[BY_ITSELF].rc) == VP_X_HUNG &&
+	   p[BY_ITSELF].s.state == VPL_PLAYING && p[BY_ITSELF].s.at_ms == 500000, "by itself: %x at %ld", p[BY_ITSELF].rc, p[BY_ITSELF].s.at_ms);
+	OK(until(&p[ASLEEP], VPL_PAUSED), "slept in a picture: paused after it");
+	for (int i = 0; i < KINDS; i++) end(&p[i]);
+	g_more = "";
+}
+
 /* The number that failed; *n more were run. */
 int play_check(int *n)
 {
@@ -664,6 +701,7 @@ int play_check(int *n)
 	offer();
 	orphan(false);
 	orphan(true);
+	hangs();
 	snprintf(cmd, sizeof cmd, "rm -rf %s", where);
 	if (system(cmd) != 0) { }
 	*n += runs;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #if !defined(PLATFORM_MIYOO)
 #include "vidplay.h"
+#include "video/session.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -98,7 +99,7 @@ void vpl_ask(vid_on *o)
 	o->also = NULL;
 	memset(&o->p, 0, sizeof o->p);
 	memset(&o->st, 0, sizeof o->st);
-	o->any = o->quit = o->shown = false;
+	o->any = o->quit = o->shown = o->hw = false;
 	o->told = VPL_NONE;
 	o->told_at = 0;
 	o->back = false;
@@ -204,6 +205,19 @@ vpl_step vpl_result(vid_on *o, int rc, bool autonext, unsigned now)
 		o->same = true;
 		return VPL_AGAIN;
 	}
+	/* It went down in the video engine, or was left hanging there: the same
+	 * video from its place, which the engine is not given again (vid_hw_done). */
+	if (o->hw && !o->quit && (rc == -1 || rc == VP_X_HUNG)) {
+		fprintf(stderr, "video: on in software\n");
+		o->was = o->want;
+		o->change = NULL;
+		o->notice = "Hardware decoding failed: it may stutter now";
+		o->start_ms = o->len > 6000 && o->at > o->len - 6000 ? o->len - 6000 : o->at;     /* later, the player starts over */
+		o->paused = st->state == VPL_PAUSED;
+		o->same = true;
+		return VPL_AGAIN;
+	}
+	if (rc == VP_X_HUNG_LEFT) return VPL_OVER;
 	o->was = o->want;
 	o->change = o->quit ? NULL : want_take(o);
 	if (o->change) o->old = want_on(o);

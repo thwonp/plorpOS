@@ -29,7 +29,9 @@
 
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
@@ -115,6 +117,24 @@ static struct {
     void (*log_level)(int);
 } api;
 static int api_ok;
+
+/* For the player, which is linked with this (src/video/player.c): when a call into the library began, in
+ * CLOCK_BOOTTIME's ms, and 0 outside of one. One that stays has hung, with every thread that waits for this one. */
+extern atomic_llong cedar_since;
+atomic_llong cedar_since;
+
+static void enter(void)
+{
+    struct timespec t;
+
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    atomic_store(&cedar_since, t.tv_sec * 1000LL + t.tv_nsec / 1000000);
+}
+
+static void leave(void)
+{
+    atomic_store(&cedar_since, 0);
+}
 
 typedef struct CedarContext {
     void *dec;
@@ -275,8 +295,10 @@ static av_cold int cedar_close(AVCodecContext *avctx)
 {
     CedarContext *s = avctx->priv_data;
 
+    enter();
     if (s->dec)
         api.destroy(s->dec);
+    leave();
     s->dec = NULL;
     av_packet_free(&s->pkt);
     return 0;
@@ -321,7 +343,12 @@ static av_cold int cedar_init(AVCodecContext *avctx)
     if (avctx->extradata_size > 0 &&
         (ret = check_headers(avctx, avctx->extradata, avctx->extradata_size)) < 0)
         return ret;
-    return s->width ? open_decoder(avctx) : 0;
+    if (!s->width)
+        return 0;
+    enter();
+    ret = open_decoder(avctx);
+    leave();
+    return ret;
 }
 
 static int gave_up(AVCodecContext *avctx, const char *at, int n)
@@ -394,7 +421,7 @@ static int output(AVCodecContext *avctx, AVFrame *frame, CedarPicture *p)
     return ret;
 }
 
-static int cedar_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+static int receive_frame(AVCodecContext *avctx, AVFrame *frame)
 {
     CedarContext *s = avctx->priv_data;
 
@@ -451,12 +478,24 @@ static int cedar_receive_frame(AVCodecContext *avctx, AVFrame *frame)
     }
 }
 
+static int cedar_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+{
+    int ret;
+
+    enter();
+    ret = receive_frame(avctx, frame);
+    leave();
+    return ret;
+}
+
 static av_cold void cedar_flush(AVCodecContext *avctx)
 {
     CedarContext *s = avctx->priv_data;
 
+    enter();
     if (s->dec)
         api.reset(s->dec);
+    leave();
     av_packet_unref(s->pkt);
     s->have = s->eof = s->blind = s->stuck = s->ends = 0;
     s->idle = 1;

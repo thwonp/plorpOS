@@ -40,6 +40,7 @@
 #include "../abswap.h"
 #include "../platform.h"
 #include "player.h"
+#include "session.h"
 #ifdef VIDEO_HOST
 #include "host.h"
 #endif
@@ -53,6 +54,11 @@
 #define QUIET_SEEK_MS 5000     /* a conversion that sends nothing: see quiet() */
 #define QUIET_MS    10000
 #define NUDGE_MS    8000       /* more than the segments servers make */
+#define HUNG_MS     4000       /* one picture in the video engine: 0.01 s, and at most 1 s with a damaged file */
+#define HUNG_B_MS   1000
+
+/* mk/cedardec.c, in the players that have it: since when it is in the engine's library, in ms_now's time; 0 not. */
+extern atomic_llong cedar_since __attribute__((weak));
 
 static vp_session ses;
 static mpv_handle *mpv;
@@ -1348,6 +1354,24 @@ static void picture_off(void)
 	}
 }
 
+/* A video engine that does not come back holds up its decoder's thread, and with
+ * it everything that asks mpv for something: `control`, so all the buttons. No
+ * thread can be got out of there, so the process goes, and the launcher starts
+ * another without the engine. `awake`: since the last freeze or sleep, which may
+ * have come in the middle of a picture. */
+static void watch_engine(long long now, long long awake, bool back)
+{
+	long long t = &cedar_since ? atomic_load(&cedar_since) : 0;
+	bool left = back || got_term;
+
+	if (!t) return;
+	if (t < awake) t = awake;
+	if (now - t < (left ? HUNG_B_MS : HUNG_MS)) return;
+	fprintf(stderr, "video: the video engine hangs\n");
+	vp_sink_forget();
+	_exit(left ? VP_X_HUNG_LEFT : VP_X_HUNG);
+}
+
 int main(int argc, char **argv)
 {
 	struct sigaction sa = { .sa_handler = on_term };
@@ -1361,6 +1385,8 @@ int main(int argc, char **argv)
 	SDL_Window *w;
 	pthread_t th;
 	vp_turn shown;
+	long long awake = 0;
+	bool back = false;                 /* B, while the engine had a picture */
 	int rc;
 
 	if (argc != 2) { fprintf(stderr, "usage: plorpos-video SESSION\n"); return 1; }
@@ -1441,6 +1467,7 @@ int main(int argc, char **argv)
 			fing.down = false;
 			q_put((vp_event){ E_THAW, IN_NONE, 0, (long)(now - atomic_load(&last_beat)) });
 		}
+		if (now - atomic_load(&last_beat) > 500) awake = now;
 		atomic_store(&last_beat, now);
 		while (SDL_PollEvent(&e)) {
 			if (e.type == SDL_QUIT) { got_term = 1; mpv_wakeup(mpv); }
@@ -1448,6 +1475,10 @@ int main(int argc, char **argv)
 				finger(&e.tfinger, e.type);
 		}
 		if (!ses.second) pad(&st);
+		if (ses.hw) {
+			back = &cedar_since && atomic_load(&cedar_since) && (back || st.pressed[IN_BACK]);
+			watch_engine(now, awake, back);
+		}
 		/* Asked every time: under sway the window gets its size later. */
 		SDL_GL_GetDrawableSize(w, &ww, &wh);
 		atomic_store(&panel_up, wh > ww);

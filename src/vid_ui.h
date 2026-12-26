@@ -858,7 +858,7 @@ static int vid_run(app *a, bool has_next)
 	unlink(VID_STATUS);
 	vid_quiet_muse();
 	plat_child_audio_reset();
-	ses.s.hw = vid_hw_start(VR.it.id);
+	ses.s.hw = VR.hw = vid_hw_start(VR.it.id);
 	if (!vr_write(VID_SESSION, &VR.p, &ses.s)) { if (ses.s.hw) vid_hw_done(VR.it.id, false); return -2; }
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
 	/* As run_pico8: Diatom off the headset for as long as the player runs. */
@@ -879,7 +879,7 @@ static int vid_run(app *a, bool has_next)
 	g_vid_slept = 0;
 	g_vid_idle_from = plat_now_ms();
 	rc = run_alone(a, argv, vid_on_menu, vid_tick);
-	if (ses.s.hw) vid_hw_done(VR.it.id, rc == -1);
+	if (ses.s.hw) vid_hw_done(VR.it.id, rc == -1 || rc == VP_X_HUNG || rc == VP_X_HUNG_LEFT);
 	a->in_video = false;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
 	g_pico8_runs = false;
@@ -1026,7 +1026,10 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		if (plat_run_power_pressed()) { power_off(a); return; }
 		if (vid_leaving(a)) return;
 		step = vpl_result(&VR, rc, V.autonext, plat_now_ms());
-		if (step == VPL_AGAIN) continue;
+		if (step == VPL_AGAIN) {
+			if (VR.hw && rc != 0) asked = true;      /* in software from here: it plays already */
+			continue;
+		}
 		if (step == VPL_OVER) {
 			if (VR.say) vid_say(a, VR.say);
 			return;

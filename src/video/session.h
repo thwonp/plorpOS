@@ -52,6 +52,12 @@
  *   gone=0|1            failed: `url` is of no more use, as a conversion's after
  *                       a sleep. The launcher asks for a new one, from at_ms
  *
- * Exit status: 0 left or ended, 1 failed (state says which). */
+ * Exit status: 0 left or ended, 1 failed (state says which), or one of these:
+ * the video engine did not answer any more, and mpv with it. at_ms is up to a
+ * second old. The launcher keeps the video from the engine, as after a crash. */
+enum {
+	VP_X_HUNG = 3,       /* to be gone on with in software */
+	VP_X_HUNG_LEFT = 4,  /* B was pressed, or it was told to end, meanwhile */
+};
 
 #endif

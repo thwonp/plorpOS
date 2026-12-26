@@ -24,6 +24,7 @@ typedef struct {
 	vid_play p;
 	vr_status st;
 	bool any, quit;                  /* a status was read; the menu over it ended it */
+	bool hw;                         /* it was let use the video engine (vidhw.h) */
 	bool shown;                      /* there was a picture */
 	char alang[VPL_LANG], slang[VPL_LANG];       /* the settings it was started with */
 	vr_state told;

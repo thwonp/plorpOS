@@ -82,6 +82,7 @@
 #include "vidmenu.h"
 #include "vidplay.h"
 #include "vidrun.h"
+#include "video/session.h"
 #include "replace.h"
 
 #include <SDL.h>
