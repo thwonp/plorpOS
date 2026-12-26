@@ -47,7 +47,8 @@
 
 enum { CEDAR_H264 = 0x115, CEDAR_HEVC = 0x116 };
 enum { CEDAR_YV12 = 4 };
-enum { DEC_FAILED = -1, DEC_NO_BUFFER = 4, DEC_NO_DATA = 5 };   /* 0 to 3: it got on */
+enum { DEC_NO_BUFFER = 4, DEC_NO_DATA = 5 };    /* 0 to 3: it got on. Below, or over: it did not, as with 6,
+                                                 * another size, which it says again at every call */
 
 typedef struct CedarStream {
     int codec, width, height, fps, duration, aspect, is_3d, extra_size;
@@ -126,6 +127,8 @@ typedef struct CedarContext {
     int idle;                       ///< nothing left to decode in what it was given
     int blind;                      ///< packets given since the last picture
     int stuck;                      ///< calls in a row that led nowhere
+    int refused;                    ///< the error, from the first packet it is not to have: from there on nothing is
+                                    ///< for it, or it would go on with what follows a header it never saw
     int width, height;              ///< of the stream it was opened for
     int coded_width, coded_height;  ///< and before its edges are cut off
 } CedarContext;
@@ -336,8 +339,10 @@ static int submit(AVCodecContext *avctx)
     CedarPacket p = { .size = s->pkt->size, .pts = -1, .first = 1, .last = 1, .valid = 1 };
 
     if (s->pkt->flags & AV_PKT_FLAG_KEY || !s->dec) {
-        if ((ret = check_headers(avctx, s->pkt->data, s->pkt->size)) < 0 ||
-            (!s->dec && (ret = s->width ? open_decoder(avctx) : AVERROR_INVALIDDATA) < 0)) {
+        ret = s->refused = check_headers(avctx, s->pkt->data, s->pkt->size);
+        if (!ret && !s->dec)
+            ret = s->width ? (s->refused = open_decoder(avctx)) : AVERROR_INVALIDDATA;  /* no header yet */
+        if (ret < 0) {
             av_packet_unref(s->pkt);
             s->have = 0;
             return ret;
@@ -393,6 +398,8 @@ static int cedar_receive_frame(AVCodecContext *avctx, AVFrame *frame)
 {
     CedarContext *s = avctx->priv_data;
 
+    if (s->refused)
+        return s->refused;
     for (;;) {
         CedarPicture *p = s->dec ? api.request_picture(s->dec, 0) : NULL;
         int ret;
@@ -424,7 +431,7 @@ static int cedar_receive_frame(AVCodecContext *avctx, AVFrame *frame)
         if (s->blind > MAX_BLIND)
             return gave_up(avctx, "no picture", s->blind);
         ret = api.decode(s->dec, s->eof && !s->have, 0, 0, 0);
-        if (ret == DEC_FAILED)
+        if (ret < 0 || ret > DEC_NO_DATA)
             return gave_up(avctx, "decoding", ret);
         s->idle = ret == DEC_NO_DATA;
         if (s->idle && s->eof && !s->have) {
