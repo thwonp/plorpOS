@@ -152,6 +152,9 @@ static struct {
 	char what[64];                 /* "h264 1280x720", and frames dropped, for the log */
 	int64_t drops[2];
 	int touches, edges, edge;      /* as in vp_status */
+#ifdef PLATFORM_ANDROID
+	bool fingers;                  /* a finger was last, not a button */
+#endif
 } c;
 
 static double pd(const char *name)
@@ -606,6 +609,35 @@ static void press(in_button b, int n)
 /* The next episode offered: wanted, or not after all. */
 static void offered(bool yes) { c.next = yes; finish(VP_ENDED, VP_E_NONE); }
 
+#ifdef PLATFORM_ANDROID
+/* The menu by a finger that came up at `at`, x << 16 | y of the window: a row is
+ * pressed, a swipe to a side changes the marked one's value. */
+static bool touched_menu(vp_touch t, long at)
+{
+	row_id r[VP_MENU_MAX];
+	vp_osd o = { .w = atomic_load(&win_w), .h = atomic_load(&win_h) };
+	int row;
+
+	c.fingers = true;
+	if (!c.menu) return false;
+	o.menu_n = menu_rows(r);
+	switch (t) {
+	case VP_T_TAP:
+		row = vp_osd_row(&o, (float)(at >> 16), (float)(at & 0xffff));
+		if (row == -2) menu_close(false);
+		if (row < 0) break;
+		c.menu_sel = row;
+		menu_press(IN_ACCEPT, 0);
+		break;
+	case VP_T_LEFT:  menu_press(IN_LEFT, 0); break;
+	case VP_T_RIGHT: menu_press(IN_RIGHT, 0); break;
+	case VP_T_LEAVE: menu_close(false); break;
+	default: break;
+	}
+	return true;
+}
+#endif
+
 /* On the second screen, where there is no menu and nothing else to press. */
 static void touched(vp_touch t)
 {
@@ -873,6 +905,10 @@ static void draw(void)
 	if (c.toast_until > ms_now()) o.toast = c.toast;
 	else if (ses.second && o.bar) o.toast = c.paused ? "Tap: Play   Swipe: 10 s   Swipe down: Close"
 	                                               : "Tap: Pause   Swipe: 10 s   Swipe down: Close";
+#ifdef PLATFORM_ANDROID
+	else if (c.fingers && o.bar) o.toast = o.w * 3 < o.h * 4 ? "Swipe down: Close   From a side: Menu"
+	                                     : "Swipe: 10 s   Swipe down: Close   From a side: Menu";
+#endif
 	if (c.menu) {
 		static const char *const names[] = { "Resume", "Audio", "Subtitles", "Subtitle Delay",
 		                                     "Aspect", "Rotate", "Next Episode", "Start Over", "Quit" };
@@ -1020,9 +1056,15 @@ static void *control(void *arg)
 		while (!c.over && q_take(&ev)) {
 			if (ev.kind == E_THAW) on_thaw(ev.ms);
 			else if (ev.kind == E_DOWN) { c.t_touch = ms_now(); c.touches++; }
+#ifdef PLATFORM_ANDROID
+			else if (ev.kind == E_TOUCH && touched_menu((vp_touch)ev.n, ev.ms)) { }
+#endif
 			else if (ev.kind == E_TOUCH) touched((vp_touch)ev.n);
 			else {
 				c.t_touch = ms_now();
+#ifdef PLATFORM_ANDROID
+				c.fingers = false;
+#endif
 				press(atomic_load(&panel_up) ? vp_turned(ev.b, atomic_load(&turn)) : ev.b, ev.n);
 			}
 		}
@@ -1325,6 +1367,27 @@ static void finger(const SDL_TouchFingerEvent *e, Uint32 type)
 	if (t != VP_T_NONE) q_put((vp_event){ E_TOUCH, IN_NONE, (int)t, 0 });
 }
 
+#ifdef PLATFORM_ANDROID
+static void pointer(void)
+{
+	static bool was;
+	int w = atomic_load(&win_w), h = atomic_load(&win_h), is;
+	float x, y;
+	vp_touch t = VP_T_NONE;
+
+	is = vp_pointer(&x, &y);
+	x *= w;
+	y *= h;
+	if (is == 1 && !was) {
+		vp_finger_down(&fing, x, y, w, h);
+		q_put((vp_event){ E_DOWN, IN_NONE, 0, 0 });
+	} else if (is == 1) t = vp_finger_move(&fing, x, y);
+	else if (was && !is) t = vp_finger_up(&fing, x, y, w, h);
+	was = is == 1;
+	if (t != VP_T_NONE) q_put((vp_event){ E_TOUCH, IN_NONE, (int)t, (long)x << 16 | (long)y });
+}
+#endif
+
 /* The screen is the launcher's from here: more than one's worth in the eventfd
  * it gave us (plat_run, CHLD_OFF_SCREEN). */
 static void off_screen(void)
@@ -1481,6 +1544,7 @@ int main(int argc, char **argv)
 		}
 #ifdef PLATFORM_ANDROID
 		if (held) continue;                /* nobody sees it, and a frame may never be taken */
+		pointer();
 #endif
 		if (!ses.second) pad(&st);
 		/* Asked every time: under sway the window gets its size later. */

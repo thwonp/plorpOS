@@ -120,7 +120,7 @@ void plat_video_quit(void)
 
 /* The game's surface is lowered only after a frame of ours is under it: until
  * the first one after a game or a pause, the game's last frame stays up. */
-static bool lower_game;
+static bool lower_game, lower_video;
 
 void plat_present(SDL_Renderer *r)
 {
@@ -129,6 +129,10 @@ void plat_present(SDL_Renderer *r)
 	if (lower_game) {
 		lower_game = false;
 		pd_game_show(false);
+	}
+	if (lower_video) {
+		lower_video = false;
+		pd_video_show(false);
 	}
 }
 
@@ -192,6 +196,22 @@ void screen_yield(bool to_game)
 	lower_game = true;
 	plat_android_pump();
 	bg_wait(NULL);
+}
+
+static bool video_dim;
+void plat_video_dim(bool dim)
+{
+	if (dim == video_dim) return;
+	video_dim = dim;
+	pd_keep_screen_on(!dim);
+}
+
+void plat_video_yield(bool to_video)
+{
+	lower_video = !to_video;
+	video_dim = !to_video;
+	pd_keep_screen_on(to_video);
+	if (to_video) pd_video_show(true);
 }
 
 /* ---- input ------------------------------------------------------------ */

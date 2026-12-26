@@ -119,6 +119,8 @@ typedef struct {
 
 /* The units osd.c draws in: 480 to the window's shorter side. */
 void vp_osd_size(int w, int h, int *ux, int *uy);
+/* The menu's row at x, y of the window: -1 none, -2 beside the menu. */
+int  vp_osd_row(const vp_osd *o, float x, float y);
 /* One ASS event per line, for mpv's osd-overlay. "" when nothing shows. */
 void vp_osd_draw(const vp_osd *o, char *out, size_t n);
 
@@ -139,6 +141,9 @@ int  vp_main(int argc, char **argv);
 void vp_exit(int rc) __attribute__((noreturn));   /* also from a signal's handler */
 /* The app is in the background, or a screen of the launcher's is on top. */
 bool vp_held(void);
+/* The one finger, over the window, 0 to 1: 1 down, 0 up again, -1 up and what it
+ * began is off (a second finger came). */
+int  vp_pointer(float *x, float *y);
 /* Asked each time round: takes the audio focus when it is to be heard. */
 void vp_sink_playing(bool on);
 /* For the panel to follow, where it can without a blink. NAN: unknown. */

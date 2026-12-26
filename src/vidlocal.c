@@ -1012,7 +1012,7 @@ static void play_ask(struct lplay *y, char *why, const vid_item *it, long start_
 	why[0] = '\0';
 	if (!safe_rel(it->id) || snprintf(y->p.url, sizeof y->p.url, "%s/%s", g_root, it->id) >= (int)sizeof y->p.url ||
 	    access(y->p.url, R_OK) != 0) {
-		snprintf(why, sizeof g_why, "The file is not on the card any more.");
+		snprintf(why, sizeof g_why, "The file is not on the " VID_CARD " any more.");
 		scan();
 		return;
 	}

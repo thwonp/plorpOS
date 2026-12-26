@@ -15,6 +15,13 @@
  * frame; it grows while pages come in, so a long library shows its first page
  * straight away. Nothing here touches SDL. */
 
+/* Where the files are, in what is said. */
+#if defined(PLATFORM_ANDROID)
+#define VID_CARD "device"
+#else
+#define VID_CARD "card"
+#endif
+
 typedef enum { VK_MOVIE, VK_SHOW, VK_SEASON, VK_EPISODE } vid_kind;
 
 typedef struct {

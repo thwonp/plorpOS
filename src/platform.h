@@ -156,6 +156,10 @@ void plat_resident_restart(void);
 /* SDL's events while a game runs, from diatom_wait. True: the app is in the
  * background, where nothing may be drawn. */
 bool plat_android_pump(void);
+/* The video player's surface up, with the pad, or down again with our next
+ * frame. dim: it is up, and the screen may go dark by itself. */
+void plat_video_yield(bool to_video);
+void plat_video_dim(bool dim);
 /* A game still not RUNNING SLOW_START_MS after its RUN: a big one, or a core
  * that hangs. fn is called from plat_resident_wait ten times a second from then
  * on, `first` on its first call, with the input and the screen its own; true
@@ -220,6 +224,12 @@ typedef run_sound (*run_tick_fn)(void *ctx);
  * array of "KEY=value" strings. */
 int  plat_run(char *const argv[], const char *const envkv[], const char *workdir,
               run_menu_fn on_menu, run_tick_fn on_tick, void *ctx);
+#if defined(PLATFORM_ANDROID)
+/* plat_run for the video player, a process of the app's: `session` is its
+ * argument, and there is no Reset. Its last picture stays until our next frame.
+ * -2: it never started. */
+int  plat_run_video(const char *session, run_menu_fn on_menu, run_tick_fn on_tick, void *ctx);
+#endif
 /* The next plat_run's child has a menu of its own on Menu (the video player,
  * plorpos-b94k.2): a tap is the child's, and only a hold or an edge swipe
  * freezes it under on_menu. Levels and power stay plat_run's. */

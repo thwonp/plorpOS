@@ -181,12 +181,37 @@ static void draw_bar(buf *b, const vp_osd *o, int ux, int uy)
 	}
 }
 
+enum { MENU_ROW = 36, MENU_BW = 7 };
+static void menu_box(const vp_osd *o, int ux, int uy, int *x, int *y, int *w, int *h)
+{
+	*w = ux - 40 < 440 ? ux - 40 : 440;
+	*h = 62 + o->menu_n * MENU_ROW + 12 + MENU_BW * 2;
+	*x = (ux - *w) / 2;
+	*y = (uy - *h) / 2;
+}
+
+int vp_osd_row(const vp_osd *o, float px, float py)
+{
+	int ux, uy, x, y, w, h, at;
+
+	if (o->w < 1 || o->h < 1) return -1;
+	vp_osd_size(o->w, o->h, &ux, &uy);
+	menu_box(o, ux, uy, &x, &y, &w, &h);
+	px = px * ux / o->w - x;
+	py = py * uy / o->h - y;
+	if (px < 0 || px >= w || py < 0 || py >= h) return -2;
+	at = (int)py - (MENU_BW + 58);
+	return at < 0 || at / MENU_ROW >= o->menu_n ? -1 : at / MENU_ROW;
+}
+
 static void draw_menu(buf *b, const vp_osd *o, int ux, int uy)
 {
-	const int row = 36, bw = 7, pad = 14;
-	int w = ux - 40 < 440 ? ux - 40 : 440, h = 62 + o->menu_n * row + 12 + bw * 2;
-	int x = (ux - w) / 2, y = (uy - h) / 2, in = w - (bw + pad) * 2 - 16;
-	int top = y + bw + 58;
+	const int row = MENU_ROW, bw = MENU_BW, pad = 14;
+	int x, y, w, h, in, top;
+
+	menu_box(o, ux, uy, &x, &y, &w, &h);
+	in = w - (bw + pad) * 2 - 16;
+	top = y + bw + 58;
 
 	rrect(b, 0, 0, ux, uy, 0, BACK, 0x60);
 	rrect(b, x, y, w, h, 14, ACCENT, 0);

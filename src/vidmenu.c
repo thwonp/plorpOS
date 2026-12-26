@@ -132,7 +132,7 @@ const char *vm_empty(vm_src s, vid_list_kind k, bool ready, bool waiting, const 
 		if (s == VSRC_LOCAL) return "No TV shows found.\nPut each one in its own folder\nin Videos/TV Shows/";
 		return "No TV shows on this server.";
 	default:
-		if (s == VSRC_LOCAL) return "No movies found.\nPut them in Videos/Movies/\non the card";
+		if (s == VSRC_LOCAL) return "No movies found.\nPut them in Videos/Movies/\non the " VID_CARD;
 		return "No movies on this server.";
 	}
 }
@@ -168,8 +168,8 @@ int vm_season_build(vm_season_ui *u, menu_row *rows, vm_season_row *ids, int max
 	}
 	if (s->going) ROW(VMN_CANCEL, "Cancel Download", NULL);
 	if (s->here + s->going && n + 2 <= max) {
-		if (s->here && s->going) snprintf(u->note, sizeof u->note, "%d on the card, %d on the way", s->here, s->going);
-		else snprintf(u->note, sizeof u->note, "%d %s", s->here + s->going, s->here ? "on the card" : "on the way");
+		if (s->here && s->going) snprintf(u->note, sizeof u->note, "%d on the " VID_CARD ", %d on the way", s->here, s->going);
+		else snprintf(u->note, sizeof u->note, "%d %s", s->here + s->going, s->here ? "on the " VID_CARD : "on the way");
 		ids[n] = VMN_COUNT; rows[n++] = MENU_RULE;
 		ids[n] = VMN_COUNT; rows[n++] = MENU_NOTE(u->note);
 	}

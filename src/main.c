@@ -484,6 +484,7 @@ static bool core_ensure(app *a);
 static void apps_fill_view(sysview *v);
 static void android_home_tick(app *a);
 static bool g_droid_files;      /* files access, as last seen */
+static unsigned g_home_at;      /* the Home button: android_home_tick */
 #endif
 static void refresh_favorites_shelf(app *a);
 static void muse_walk_poll(app *a);
@@ -531,9 +532,8 @@ static void album_art_screen(app *a);
 static void rescan_all(app *a);
 static void muse_refresh(app *a);
 /* Video (plorpos-b94k): its card, its screens and its plays are in vid_ui.h.
- * Not on the Miyoo Flip: two A7 cores and 101 MB. Nor on Android until its
- * player is there: this line is the switch (pdroid-40n.1). */
-#if defined(PLATFORM_MIYOO) || defined(PLATFORM_ANDROID)
+ * Not on the Miyoo Flip: two A7 cores and 101 MB. */
+#if defined(PLATFORM_MIYOO)
 #define is_video(s) ((void)(s), false)
 #define vid_open(a) ((void)(a))
 #define vid_textures_forget() ((void)0)
@@ -1250,7 +1250,7 @@ static void save_dirs_ensure(const app *a)
 	mkdir(P_CARD, 0755);
 	mkdir(P_ROMS, 0755);
 	{
-		static const char *const top[] = { "Bios", "Music", "Audiobooks" };
+		static const char *const top[] = { "Bios", "Music", "Audiobooks", "Videos", "Videos/Movies", "Videos/TV Shows" };
 
 		for (size_t k = 0; k < sizeof top / sizeof top[0]; k++) {
 			snprintf(d, sizeof d, "%s/%s", P_CARD, top[k]);
@@ -26441,7 +26441,10 @@ static run_choice native_menu(void *ctx)
 	nm_ctx c = { .choice = RUN_CONTINUE, .in_splore = a->pico8_splore, .a = a, .port = a->in_port || a->in_video };
 
 
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
+#if defined(PLATFORM_ANDROID)
+	/* Our window has been there all along, under the player's surface, which
+	 * plat_present lowers with the first frame. */
+#elif defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
 	/* run_alone's window, as it was; the child leaves the screen once the
 	 * menu's first frame is drawn (child_hide), and the window goes again
 	 * in child_restore. */
@@ -26551,7 +26554,8 @@ static run_choice native_menu(void *ctx)
 		}
 	}
 
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
+#if defined(PLATFORM_ANDROID)
+#elif defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
 	plat_input_quit();
 #else
 	free_all_textures(a);
@@ -31757,6 +31761,7 @@ static void android_background(bool entering)
 		if (g_queue_file[0]) musec_queue_save(g_queue_file);
 	}
 	muse_poll();
+	vid_tick_all();                  /* a video's place still to be told, downloads */
 }
 
 /* Before the scan. */
@@ -31780,16 +31785,15 @@ static void android_begin(app *a)
 
 /* The Home button, when plorp is the home app: everything open closes and
  * the systems row is next. Menus by g_menu_closing, Muse+ by the SELECT that
- * closes it. Not over a paused game, whose menu stays; and not for longer than
+ * closes it. Not over a paused game or video, whose menu stays; and not for longer than
  * a moment, for a screen that answers to neither. */
 #define HOME_GO_MS 1500u
-static unsigned g_home_at;
 
 static void android_home_tick(app *a)
 {
 	unsigned now = plat_now_ms();
 
-	if (pd_home_event() && !a->game_on) g_home_at = now | 1;
+	if (pd_home_event() && !a->game_on && !a->in_video) g_home_at = now | 1;
 	if (!g_home_at) return;
 	if (now - g_home_at > HOME_GO_MS) g_home_at = 0;
 	else if (g_muse_up) a->in.pressed[IN_SELECT] = true;
@@ -31848,6 +31852,7 @@ static void android_shelf_tick(app *a)
 				wait_panel(a, "Files", "Reading your games...");
 				save_dirs_ensure(a);
 				rescan_all(a);
+				vid_local_rescan();
 			}
 		}
 	}

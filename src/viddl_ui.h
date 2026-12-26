@@ -81,7 +81,7 @@ static void vid_season_menu(app *a, const vid_item *it)
 	if (r < 0) vid_say(a, s->why()[0] ? s->why() : "The server did not answer");
 	if (r <= 0) return;
 	if (!n->todo && !n->going) {
-		vid_say(a, n->n ? "The whole season is on this card already." : "No episodes here.");
+		vid_say(a, n->n ? "The whole season is on this " VID_CARD " already." : "No episodes here.");
 		return;
 	}
 	c.u.it = it;
