@@ -31850,9 +31850,9 @@ static void android_begin(app *a)
 
 static void android_home_tick(app *a)
 {
-	unsigned now = plat_now_ms();
+	unsigned now = plat_now_ms() | 1;    /* not 0; both sides of the 'since' below, or it wraps */
 
-	if (pd_home_event() && !a->game_on && !a->in_video) g_home_at = now | 1;
+	if (pd_home_event() && !a->game_on && !a->in_video) g_home_at = now;
 	if (!g_home_at) return;
 	if (now - g_home_at > HOME_GO_MS) g_home_at = 0;
 	else if (g_muse_up) a->in.pressed[IN_SELECT] = true;
