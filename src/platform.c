@@ -14,6 +14,9 @@
 
 #include "ui.h"   /* the settings line shares the rail's weight and palette */
 #include "platform_dev.h"
+#if defined(PLATFORM_ANDROID)
+#include "pd_bridge.h"
+#endif
 #include "config.h"   /* CFG_MAX_SYSTEMS: one hotkey row per shelf */
 
 #include <ctype.h>
@@ -1455,6 +1458,51 @@ out:
 	free(env);
 	return pid > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
+
+#if defined(PLATFORM_ANDROID)
+/* The player pauses and holds by itself while its surface is down or the app
+ * in the background, so nothing is frozen here. */
+int plat_run_video(const char *session, run_menu_fn on_menu, run_tick_fn on_tick, void *ctx)
+{
+	int rc = -2;
+	unsigned held = 0, ticked = 0;
+	bool spent = false, ending = false;
+
+	run_power_pressed = false;
+	run_asleep_ms = 0;
+	gesture_read();                          /* touches from before the run */
+	if (!pd_video_start(session)) return -2;
+	plat_video_yield(true);
+	while (pd_video_poll(&rc) == PD_VIDEO_ON) {
+		bool away = plat_android_pump();
+		gesture why = gesture_read();
+		unsigned now = plat_now_ms();
+
+		if (now - ticked >= 100) { ticked = now; on_tick(ctx); }
+		/* A tap of Menu is the player's; held alone it is the switcher. */
+		if (!pd_video_menu_held()) { held = 0; spent = false; }
+		else if (!held) held = now | 1;
+		else if (!spent && (int)(now - held) >= SWITCHER_HOLD_MS) { spent = true; why = GESTURE_SWITCHER; }
+		if (why == GESTURE_SWITCHER && menu_hold_off) why = GESTURE_NONE;
+		if (why != GESTURE_NONE && !away && !ending && !g_terminating) {
+			run_menu_why = why;
+			plat_video_yield(false);
+			if (on_menu(ctx) == RUN_QUIT) ending = true;
+			else plat_video_yield(true);
+			gesture_read();                  /* the screen's own touches */
+			spent = true;
+			if (ending) pd_video_stop();
+		} else if (g_terminating && !ending) {
+			ending = true;
+			pd_video_stop();
+		}
+		SDL_Delay(away ? 100 : 10);
+	}
+	plat_video_yield(false);
+	pd_home_event();                         /* a Home from during the video is over */
+	return rc;
+}
+#endif
 
 /* Start a child that outlives this process. Double-forked, so the middle
  * child is reaped here and the grandchild is inherited by init rather than

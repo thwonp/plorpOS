@@ -986,7 +986,7 @@ static vid_state l_poll(const vid_item **rows, int *n, unsigned *gen)
 	*gen = g_gen;
 	if (!walked) return g_tab ? VS_MORE : VS_WAIT;
 	if (bad && !g_tab->n) {
-		snprintf(g_why, sizeof g_why, "The card could not be read.");
+		snprintf(g_why, sizeof g_why, "The " VID_CARD " could not be read.");
 		return VS_FAILED;
 	}
 	return VS_DONE;
@@ -1012,7 +1012,7 @@ static void play_ask(struct lplay *y, char *why, const vid_item *it, long start_
 	why[0] = '\0';
 	if (!safe_rel(it->id) || snprintf(y->p.url, sizeof y->p.url, "%s/%s", g_root, it->id) >= (int)sizeof y->p.url ||
 	    access(y->p.url, R_OK) != 0) {
-		snprintf(why, sizeof g_why, "The file is not on the card any more.");
+		snprintf(why, sizeof g_why, "The file is not on the " VID_CARD " any more.");
 		scan();
 		return;
 	}

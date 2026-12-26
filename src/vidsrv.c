@@ -751,7 +751,7 @@ static void list_read(vsrv *v, const ask_t *a)
 		return;
 	}
 	if (had == -2 || (n = cache_read(v, srv, path, &r, &was, &mtime)) < 0) {
-		why_set(v, "The card could not be written");
+		why_set(v, "The " VID_CARD " could not be written");
 		put(v, a->seq, NULL, 0, 0, false, false, VS_DONE);
 		return;
 	}
@@ -2132,7 +2132,7 @@ bool vsrv_poster(vsrv *v, const vid_item *it, char *path, size_t n)
 
 /* ---- downloads: the work ------------------------------------------------------------------------- */
 
-static const char NO_ROOM[] = "Not enough space on the card";
+static const char NO_ROOM[] = "Not enough space on the " VID_CARD;
 
 typedef enum { DL_OK, DL_RETRY, DL_WAIT, DL_FAIL, DL_CANCEL } dl_res;
 
@@ -2346,6 +2346,15 @@ static side_t copy_new(const char *from, const char *to)
 #ifdef VIDSRV_CHECK
 int vsrv_check_rename(const char *from, const char *to);
 #define rename_new vsrv_check_rename
+#elif defined(PLATFORM_ANDROID)
+/* Android's shared storage refuses the flag, and before Android 11 an app is
+ * killed for the call. */
+static int rename_new(const char *from, const char *to)
+{
+	(void)from; (void)to;
+	errno = ENOSYS;
+	return -1;
+}
 #else
 static int rename_new(const char *from, const char *to)
 {
@@ -2490,7 +2499,7 @@ static dl_res dl_finish(vsrv *v, dl_t *d, const vid_item *it, const char *show, 
 		d->size = 0;
 		if (!listed) return DL_RETRY;
 		dl_note(v, d);
-		dl_err(v, "The card could not be written");
+		dl_err(v, "The " VID_CARD " could not be written");
 		return DL_FAIL;
 	}
 	snprintf(p, sizeof p, "%s.idx", part);
@@ -2579,7 +2588,7 @@ static dl_res dl_original(vsrv *v, dl_t *d, const vp_media *m, const char *part)
 	safe = dl_safe(idx, tag, have);
 	if (safe < 0 || (m->size && safe > m->size)) { unlink(part); unlink(idx); safe = -1; have = 0; }
 	else if (safe < have) have = truncate(part, (off_t)safe) == 0 ? safe : -1;
-	if (have < 0 || !(fit.j = fopen(idx, safe < 0 ? "w" : "a"))) { dl_err(v, "The card could not be written"); return DL_FAIL; }
+	if (have < 0 || !(fit.j = fopen(idx, safe < 0 ? "w" : "a"))) { dl_err(v, "The " VID_CARD " could not be written"); return DL_FAIL; }
 	if (safe < 0) { fputs(tag, fit.j); fflush(fit.j); }
 	fit.upto = have;
 	if (m->size > FAT_MAX && card_is_fat(v)) {
@@ -2597,7 +2606,7 @@ static dl_res dl_original(vsrv *v, dl_t *d, const vp_media *m, const char *part)
 	else if ((code == 200 || code == 206) && rc == 0 && (!m->size || size_of(part) == m->size)) res = DL_OK;
 	else if (!still_fits(&fit)) { dl_err(v, NO_ROOM); res = DL_FAIL; }
 	else if (code == 416 || rc == 33) { unlink(part); unlink(idx); goto out; }      /* not a place in this file */
-	else if (rc == 23) { dl_err(v, "The card could not be written"); res = DL_FAIL; }
+	else if (rc == 23) { dl_err(v, "The " VID_CARD " could not be written"); res = DL_FAIL; }
 	else if (code == 401 || code == 403 || code == 404) {
 		dl_err(v, code == 403 ? "This server does not allow downloads" : why_of(v, code));
 		res = DL_FAIL;
@@ -2678,7 +2687,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 	}
 	if ((fd = open(part, O_WRONLY | O_CREAT, 0644)) < 0 || ftruncate(fd, (off_t)len) != 0 ||
 	    lseek(fd, 0, SEEK_END) != (off_t)len) {
-		dl_err(v, "The card could not be written");
+		dl_err(v, "The " VID_CARD " could not be written");
 		res = DL_FAIL;
 		goto out;
 	}
@@ -2699,7 +2708,7 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 		unlink(idx);
 		goto out;
 	}
-	if (!(j = fopen(idx, next ? "a" : "w"))) { dl_err(v, "The card could not be written"); res = DL_FAIL; goto out; }
+	if (!(j = fopen(idx, next ? "a" : "w"))) { dl_err(v, "The " VID_CARD " could not be written"); res = DL_FAIL; goto out; }
 	if (!next) { fprintf(j, "h %d %dx%d %d%s", n, c.w, c.h, c.kbps, trk); fflush(j); }
 	for (i = next; i < n; i++) {
 		long long got;
@@ -2728,12 +2737,12 @@ static dl_res dl_convert(vsrv *v, dl_t *d, const vp_media *m, int mi, const char
 			res = DL_FAIL;
 			break;
 		}
-		if (!append(fd, seg, &got)) { dl_err(v, "The card could not be written"); res = DL_FAIL; break; }
+		if (!append(fd, seg, &got)) { dl_err(v, "The " VID_CARD " could not be written"); res = DL_FAIL; break; }
 		len += got;
 		if ((i + 1) % SEG_SYNC == 0 || i == n - 1) {
 			long ms = 0;
 
-			if (fdatasync(fd) != 0) { dl_err(v, "The card could not be written"); res = DL_FAIL; break; }
+			if (fdatasync(fd) != 0) { dl_err(v, "The " VID_CARD " could not be written"); res = DL_FAIL; break; }
 			if (i + 1 < n) vp_hls_segment(text, i + 1, NULL, 0, &ms);
 			fprintf(j, "%d %lld %ld\n", i + 1, len, ms);
 			fflush(j);

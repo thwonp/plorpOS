@@ -432,6 +432,9 @@ static void vid_describe(app *a, gl_list *L)
 	if (V.n <= 0) {
 		/* Nothing said for the moment a list usually takes. */
 		if (waiting && plat_now_ms() - V.asked < 200) { L->empty = ""; ui_redraw_at(V.asked + 200); }
+#if defined(PLATFORM_ANDROID)
+		else if (V.src == VSRC_LOCAL && !g_droid_files) L->empty = MUSE_NO_ACCESS;
+#endif
 		else L->empty = vm_empty(V.src, V.lv[V.depth].kind, s->ready(), waiting, waiting ? "" : s->why());
 		return;
 	}
@@ -726,7 +729,11 @@ static run_sound vid_tick(void *ctx)
 	if (musec_playing()) music_keys();
 	else plat_musickey_take();
 	recent_flush();
-#if defined(PLAT_PIPEWIRE)
+#if defined(PLATFORM_ANDROID)
+	/* The player hears of Muse and of a headset from Android itself, and the
+	 * sleep of a paused one is Android's screen timeout. */
+	plat_video_dim(V.sleep && VR.st.state == VPL_PAUSED);
+#elif defined(PLAT_PIPEWIRE)
 	/* PipeWire moves the sound; this only says that a headset went. */
 	plat_child_audio(musec_playing() ? NULL : out, out);
 #else
@@ -814,7 +821,9 @@ static void vid_black(app *a, void *ctx)
 	SDL_RenderClear(a->r);
 }
 
+#if !defined(PLATFORM_ANDROID)           /* there it is a part of the app */
 static const char NO_PLAYER[] = "The video player is missing from this card";
+#endif
 
 /* What any play tells the player, and where that is kept meanwhile. */
 typedef struct { vr_session s; char ca[CFG_STR * 2], ep[300], title[480]; } vid_ses;
@@ -836,15 +845,19 @@ static void vid_ses_make(vid_ses *b, const vid_on *o, const char *status)
 /* Hands the screen to the player and takes it back; VR says how it went. */
 static int vid_run(app *a, bool has_next)
 {
+#if !defined(PLATFORM_ANDROID)
 	char elf[CFG_STR * 2];
 	char *argv[] = { elf, (char *)VID_SESSION, NULL };
+#endif
 #if !defined(PLAT_PIPEWIRE)
 	aout_state as = aout_now();
 #endif
 	vid_ses ses;
 	int rc;
 
+#if !defined(PLATFORM_ANDROID)
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
+#endif
 	vid_ses_make(&ses, &VR, VID_STATUS);
 	ses.s.has_next = has_next;
 #if !defined(PLAT_PIPEWIRE)              /* there aout_device's is a label, no device */
@@ -856,7 +869,7 @@ static int vid_run(app *a, bool has_next)
 	vid_quiet_muse();
 	plat_child_audio_reset();
 	if (!vr_write(VID_SESSION, &VR.p, &ses.s)) return -2;
-#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
+#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_ANDROID)
 	/* As run_pico8: Diatom off the headset for as long as the player runs. */
 	g_pico8_runs = true;
 	if (aout_named(&as)) {
@@ -874,9 +887,15 @@ static int vid_run(app *a, bool has_next)
 	plat_run_own_menu();
 	g_vid_slept = 0;
 	g_vid_idle_from = plat_now_ms();
+#if defined(PLATFORM_ANDROID)
+	sleep_timer_game(true);              /* as run_alone, but our window stays */
+	rc = plat_run_video(VID_SESSION, vid_on_menu, vid_tick, a);
+	sleep_timer_game(false);
+#else
 	rc = run_alone(a, argv, vid_on_menu, vid_tick);
+#endif
 	a->in_video = false;
-#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700)
+#if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_ANDROID)
 	g_pico8_runs = false;
 #endif
 	cpu_gov_follow(false);
@@ -910,7 +929,13 @@ static bool vid_up_next(app *a, const vid_item *it)
 
 		snprintf(sec, sizeof sec, "%d", left);
 		if (left == 0) return true;
+#if defined(PLATFORM_ANDROID)
+		was = plat_now_ms();                 /* the app behind Home waits in the poll: as a sleep, below */
+#endif
 		plat_input_poll(&a->in);
+#if defined(PLATFORM_ANDROID)
+		if (plat_now_ms() - was > 1000) return false;
+#endif
 		muse_poll();
 		vid_tick_all();
 		vid_poll();                          /* the list behind it */
@@ -947,6 +972,9 @@ static bool vid_leaving(const app *a)
 	 * (SW_GO_GAME on) are taken where it was paused, or are over. */
 	go = go || (g_sw_go && g_sw_go < SW_GO_GAME);
 #endif
+#if defined(PLATFORM_ANDROID)
+	go = go || g_home_at;
+#endif
 #if defined(PLATFORM_RGDS)
 	go = go || (g_vid_sec && (g_vid_sec_over || plat_bottom_ended()));
 #endif
@@ -963,7 +991,9 @@ static bool vid_heavy_ok(app *a, const char *yes)
 static void vid_play_from(app *a, const vid_item *first, long start_ms, const char *sub)
 {
 	const vid_src *s = vid_cur();
+#if !defined(PLATFORM_ANDROID)
 	char elf[CFG_STR * 2];
+#endif
 	bool asked;
 	vid_next nx = { 0 };
 	void (*const under)(app *a, void *ctx) = g_shelf_under;
@@ -972,8 +1002,10 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 #if defined(PLATFORM_RGDS)
 	if (g_vid_sec) { vid2_pick(a, first, start_ms, sub); return; }
 #endif
+#if !defined(PLATFORM_ANDROID)
 	snprintf(elf, sizeof elf, "%s/plorpos-video", P_ROOT);
 	if (access(elf, X_OK) != 0) { vid_say(a, NO_PLAYER); return; }
+#endif
 	if (first->heavy && !vid_heavy_ok(a, "Play Anyway")) return;
 	asked = first->heavy;
 #if defined(PLATFORM_RGDS)
@@ -1010,6 +1042,9 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 			nx.until = plat_now_ms() + 500;
 			has = vid_wait(a, "Getting it ready...", vid_poll_next, &nx);
 			if (!a->running) { s->play_cancel(); return; }
+#if defined(PLATFORM_ANDROID)
+			if (vid_leaving(a)) { s->play_cancel(); return; }    /* Home, just now */
+#endif
 		}
 		vpl_ready(&VR);
 		rc = vid_run(a, has == 1);
@@ -1148,7 +1183,7 @@ static void vid_item_menu(app *a, const vid_item *row)
 #endif
 	case VMI_WATCHED:   s->set_watched(&it, !(it.watched && !it.at_ms)); break;
 	case VMI_WATCHLIST:
-		muse_toast(!vmk_set(s->name, &it, VMK_WATCH, !c.u.listed) ? "The card could not be written"
+		muse_toast(!vmk_set(s->name, &it, VMK_WATCH, !c.u.listed) ? "The " VID_CARD " could not be written"
 		           : c.u.listed ? "Removed from Watchlist" : "Added to Watchlist");
 		if (V.lv[V.depth].kind == VL_WATCHLIST) vid_ask(false);
 		break;
@@ -1163,9 +1198,9 @@ static void vid_item_menu(app *a, const vid_item *row)
 	case VMI_DL_CANCEL: s->dl_cancel(&it); muse_toast("Download cancelled"); break;
 	case VMI_DELETE:
 		if (it.dl < 0) { s->dl_cancel(&it); muse_toast("Deleted"); break; }   /* only a part, or nothing */
-		if (vid_confirm(a, "Delete", it.title, V.src != VSRC_LOCAL ? "Only the copy on the card is removed."
-		                : vid_local_sides(&it) ? "The video, its subtitles and pictures are removed from the card."
-		                                       : "The file is removed from the card.", "Delete"))
+		if (vid_confirm(a, "Delete", it.title, V.src != VSRC_LOCAL ? "Only the copy on the " VID_CARD " is removed."
+		                : vid_local_sides(&it) ? "The video, its subtitles and pictures are removed from the " VID_CARD "."
+		                                       : "The file is removed from the " VID_CARD ".", "Delete"))
 			muse_toast(s->del(&it) ? "Deleted" : "Could not delete");
 		break;
 	default: break;
@@ -1205,8 +1240,11 @@ static void vid_fav_tap(void)
 	const vid_item *it = &V.rows[V.cur];
 	const char *src = vid_cur()->name;
 
+#if defined(PLATFORM_ANDROID)
+	if (it->kind == VK_SEASON && vm_touch) { muse_toast("Hold a show or an episode to mark it"); return; }
+#endif
 	if (it->kind == VK_SEASON) { muse_toast("Y marks shows and episodes"); return; }
-	if (!vmk_set(src, it, VMK_FAV, !vmk_is(src, it, VMK_FAV))) muse_toast("The card could not be written");
+	if (!vmk_set(src, it, VMK_FAV, !vmk_is(src, it, VMK_FAV))) muse_toast("The " VID_CARD " could not be written");
 	/* Unmarked among the favorites, it leaves them. */
 	if (vid_list_marks(V.lv[V.depth].kind) && V.tab != VT_WATCHLIST) vid_ask(false);
 	else ui_redraw_now();
@@ -1240,6 +1278,9 @@ static void vid_screen(app *a)
 		in_state *in = &a->in;
 
 		pass++;
+#if defined(PLATFORM_ANDROID)
+		vm_touch = !plat_two_sticks();           /* a phone, with no pad */
+#endif
 		g_menu_closing = false;
 		muse_screen_poll();
 		vid_tick_all();
