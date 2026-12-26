@@ -717,6 +717,32 @@ static void sound_tick(void)
 		mpv_free(ao);
 	}
 #endif
+#ifdef PLATFORM_ANDROID
+#ifdef PD_DEBUG
+	{                                  /* plorp's VideoTest: no device opens */
+		static bool was;
+		bool off = access(PLAT_TMP "/debug-sound", F_OK) == 0;
+
+		if (off != was) set("ao", off ? "null" : "aaudio");
+		if (off && !was) mpv_command_string(mpv, "ao-reload");
+		was = off;
+	}
+#endif
+	/* mpv follows a change of route by itself, but tries once: too early, and
+	 * it is silent from then on. */
+	if (c.st == PLAYING && !c.paused && !snd.none && ms_now() >= snd.t_try) {
+		char *ao = mpv_get_property_string(mpv, "current-ao");
+		bool null = ao && !strcmp(ao, "null");
+
+		if (null) {
+			if (!snd.tries) fprintf(stderr, "video: no sound, asking again\n");
+			mpv_command_string(mpv, "ao-reload");
+		}
+		snd.tries = null ? snd.tries + 1 : 0;
+		snd.t_try = ms_now() + (snd.tries < 10 ? 500 : 10000);
+		mpv_free(ao);
+	}
+#endif
 }
 
 /* ---- control: the loop ---- */
