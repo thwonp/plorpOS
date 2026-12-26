@@ -59,6 +59,8 @@ static const cheat_core CORES[] = {
 	{ "fbneo",              NULL,  CHT_FBNEO,   CHEATS_ON_MAX, MEM_ANY },
 	{ "mednafen_ngp",       NULL,  CHT_NGP,     CHEATS_ON_MAX, 16u << 10 },
 	{ "race",               NULL,  CHT_NGP,     CHEATS_ON_MAX, 16u << 10 },
+	{ "arq_atr",            "A2600", CHT_A26,   CHEATS_ON_MAX, 128 },
+	{ "arq_atr",            "A7800", CHT_A78,   CHEATS_ON_MAX, 4u << 10 },
 	{ "fake08",             NULL,  CHT_LUA,     CHEATS_ON_MAX, 0 },
 };
 
@@ -467,7 +469,7 @@ typedef struct { char *desc, *code; bool poke, seen; mem_entry mem; } raw;
  * about the entry after it, and the database gives a cheat of several entries
  * as "Name", "Name (Continued)", ... The last one's index goes back in *i. All
  * or nothing, as with codes. */
-static char *memory_cheat(const raw *r, int top, int *i, unsigned size, int *lines)
+static char *memory_cheat(const raw *r, int top, int *i, const cheat_core *core, int *lines)
 {
 	static const char more[] = "(Continued)";
 	text t = { 0 };
@@ -475,11 +477,12 @@ static char *memory_cheat(const raw *r, int top, int *i, unsigned size, int *lin
 	int at = *i, next;
 
 	for (;; at = next) {
-		const mem_entry *m = &r[at].mem;
+		mem_entry place = r[at].mem;
+		const mem_entry *m = &place;
 		char line[MEM_LINE];
 		size_t len;
 
-		if (mem_line(m, size, line)) {
+		if (mem_place(core->kind, &place) && mem_line(m, core->mem, line)) {
 			if (t.n) put(&t, "\n", 1);
 			put(&t, line, strlen(line));
 			t.lines++;
@@ -555,7 +558,7 @@ bool cheats_load(cheat_list *l, const char *path, const char *core, const char *
 		if (!r[i].seen) continue;
 		/* A heading: there is nothing to say about it. */
 		if (!r[i].poke && (!r[i].code || !r[i].code[strspn(r[i].code, "+;, \t")])) continue;
-		codes = r[i].poke ? memory_cheat(r, top, &i, l->core->mem, &n) : convert(l->core, r[i].code, &n);
+		codes = r[i].poke ? memory_cheat(r, top, &i, l->core, &n) : convert(l->core, r[i].code, &n);
 		if (!codes) l->skipped++;
 		else cheats_add(l, r[first].desc, r[first].poke ? codes : r[first].code, first, codes, n, 0);
 	}

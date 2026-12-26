@@ -39,6 +39,24 @@ bool mem_field(mem_entry *m, const char *field, const char *value)
 	return false;
 }
 
+bool mem_place(cheat_kind kind, mem_entry *m)
+{
+	unsigned a = m->address;
+
+	if (kind == CHT_A26) {
+		/* 128 bytes at $80. The files count from either. */
+		if (a > 0xFF) return false;
+		m->address = a & 0x7F;
+	} else if (kind == CHT_A78) {
+		/* 4 KB at $1800, parts of it seen elsewhere too. */
+		if ((a >= 0x40 && a <= 0xFF) || (a >= 0x140 && a <= 0x1FF)) a += 0x2000;
+		else if (a >= 0x2800 && a <= 0x2FFF) a -= 0x800;
+		if (a < 0x1800 || a > 0x27FF) return false;
+		m->address = a - 0x1800;
+	}
+	return true;
+}
+
 bool mem_line(const mem_entry *m, unsigned size, char *out)
 {
 	unsigned bytes = m->size < 4 ? 1 : m->size == 4 ? 2 : 4;
@@ -97,12 +115,16 @@ bool mem_code(cheat_kind kind, const char *s, size_t n, char *out)
 		at = hex(s, 4);
 		value = hex(s + 5, 2);
 		size = 16u << 10;
+	} else if ((kind == CHT_A26 || kind == CHT_A78) && ((n == 7 && s[4] == ':') || (n == 5 && s[2] == ':'))) {
+		at = hex(s, (int)n - 3);
+		value = hex(s + n - 2, 2);
+		size = kind == CHT_A26 ? 128 : 4u << 10;
 	}
 	if (at < 0 || value < 0) return false;
 	m.address = (unsigned)at;
 	m.placed = true;
 	m.value = (unsigned)value;
-	return mem_line(&m, size, out);
+	return mem_place(kind, &m) && mem_line(&m, size, out);
 }
 
 /* ---------- FBNeo's files --------------------------------------------------

@@ -203,6 +203,13 @@ int main(void)
 	form("picodrive", "SMS", "00FF-FF09", "@poke 1 3 0 8191 9 1 1 0 0");
 	form("picodrive", "SMS", "00BF-FF09", "-");
 	form("picodrive", "SMS", "01C0-2505", "-");
+	form("arq_atr", "A2600", "00C0:48", "@poke 1 3 0 64 72 1 1 0 0");
+	form("arq_atr", "A2600", "40:48", "@poke 1 3 0 64 72 1 1 0 0");
+	form("arq_atr", "A2600", "F000:EA", "-");
+	form("arq_atr", "A7800", "20B1:04", "@poke 1 3 0 2225 4 1 1 0 0");
+	form("arq_atr", "A7800", "00B1:04", "@poke 1 3 0 2225 4 1 1 0 0");
+	form("arq_atr", "A7800", "28B1:04+1800:01", "@poke 1 3 0 2225 4 1 1 0 0\n@poke 1 3 0 0 1 1 1 0 0");
+	form("arq_atr", "A7800", "0001:04", "-");
 	form("picodrive", "GG", "00C0-25??", "-");
 	form("picodrive", "MD", "00C0-2505", "00C0-2505");     /* a Game Genie code there */
 	form("mednafen_ngp", "NGPC", "2B3F:09", "@poke 1 3 0 11071 9 1 1 0 0");
@@ -312,6 +319,14 @@ int main(void)
 		cheats_free(&l);
 		load(&l, AT("0", "A", "2047", "1") AT("1", "B", "2048", "1") "cheat2_desc = \"C\"\ncheat2_code = \"SXIOPO\"\n", "fceumm", "NES");
 		ck(l.n == 2 && !strcmp(l.e[1].codes, "SXIOPO"), "beside codes, where the core takes both");
+		cheats_free(&l);
+		load(&l, AT("0", "A", "8369", "4") AT("1", "B", "65", "1") AT("2", "C", "32768", "1"), "arq_atr", "A7800");
+		ck(l.n == 2 && l.skipped == 1 && !strcmp(l.e[0].codes, "@poke 1 3 0 2225 4 1 1 0 0") &&
+		   !strcmp(l.e[1].codes, "@poke 1 3 0 2113 1 1 1 0 0"), "the 7800's by the console's addresses");
+		cheats_free(&l);
+		load(&l, AT("0", "A", "64", "72") AT("1", "B", "157", "6"), "arq_atr", "A2600");
+		ck(l.n == 2 && !strcmp(l.e[0].codes, "@poke 1 3 0 64 72 1 1 0 0") && !strcmp(l.e[1].codes, "@poke 1 3 0 29 6 1 1 0 0"),
+		   "the 2600's from 0 or from $80");
 		cheats_free(&l);
 	}
 

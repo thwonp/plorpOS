@@ -29,6 +29,9 @@ bool mem_field(mem_entry *m, const char *field, const char *value);
  * bytes of memory. */
 #define MEM_LINE 112
 bool mem_line(const mem_entry *m, unsigned size, char *out);
+/* The database's Atari entries hold the console's addresses, not places in the
+ * memory Diatom sees: puts the entry's right. False: that address is not RAM. */
+bool mem_place(cheat_kind kind, mem_entry *m);
 static inline bool mem_is_condition(const mem_entry *m) { return m->type >= 4; }
 static inline bool mem_writes(const mem_entry *m) { return m->type >= 1 && m->type <= 3 && m->count; }
 
@@ -36,7 +39,8 @@ static inline bool mem_writes(const mem_entry *m) { return m->type >= 1 && m->ty
  *   Master System, Game Gear  00AA-AAVV, Action Replay
  *   SNES with Supafaust       7EAAAAVV, Pro Action Replay
  *   Game Boy with Gambatte    9BVVaaAA, GameShark, into bank B
- *   Neo Geo Pocket            AAAA:VV, from the start of its RAM */
+ *   Neo Geo Pocket            AAAA:VV, from the start of its RAM
+ *   Atari 2600, 7800          AAAA:VV or AA:VV, by the console's addresses */
 bool mem_code(cheat_kind kind, const char *s, size_t n, char *out);
 
 /* An FBNeo cheat file into the list: a row for each value a cheat offers. */
