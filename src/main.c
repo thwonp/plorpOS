@@ -27503,15 +27503,13 @@ static void launch(app *a)
 static app *g_droid;             /* main's, for the hooks without one */
 static bool g_gave_up;           /* the player stopped a game that did not start */
 
-/* plat_resident_on_slow's. Its first call drops the presses from before the
- * panel, so nobody stops a game with a key meant for the shelf. */
-static bool slow_start(bool first)
+/* A panel that B or Menu ends. Its first call drops the presses from before
+ * it, so nobody stops a game with a key meant for the shelf. */
+static bool stop_panel(bool first, const char *heading, const char *what, const char *keys)
 {
 	static ui_pace pace;
 	app *a = g_droid;
-	sysview *v = &a->view[a->sys_cursor];
-	menu_row rows[] = { MENU_NOTE("Still starting…"), MENU_RULE,
-	                    MENU_NOTE(ab_text("B or Menu: stop it")) };
+	menu_row rows[] = { MENU_NOTE(what), MENU_RULE, MENU_NOTE(ab_text(keys)) };
 
 	if (first) {
 		plat_input_flush();
@@ -27521,7 +27519,7 @@ static bool slow_start(bool first)
 	plat_input_poll(&a->in);
 	g_gave_up = a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU] || a->in.pressed[IN_SWITCHER];
 	if (!g_gave_up && screen_draw_due(a, &pace, 0)) {
-		panel_draw(a, v->list.items[v->cursor].title, rows, 3);
+		panel_draw(a, heading, rows, 3);
 		/* A tap beside a panel is B, and B ends the game here. No panel to
 		 * tap beside, only the line that says so. */
 		ui_hit_clear();
@@ -27530,7 +27528,25 @@ static bool slow_start(bool first)
 	}
 	return g_gave_up;
 }
-static void saving_panel(void) { wait_panel(g_droid, "Please wait", "Saving the last game…"); }
+/* The hooks of plat_resident_on_slow, _on_hung and _on_saving. */
+static const char *game_title(void)
+{
+	sysview *v = &g_droid->view[g_droid->sys_cursor];
+
+	return v->list.items[v->cursor].title;
+}
+static bool slow_start(bool first)
+{
+	return stop_panel(first, game_title(), "Still starting…", "B or Menu: stop it");
+}
+static bool hung_panel(bool first)
+{
+	return stop_panel(first, game_title(), "The game does not respond", "B or Menu: stop it");
+}
+static bool saving_panel(bool first)
+{
+	return stop_panel(first, "Please wait", "Saving the last game…", "B or Menu: back to the shelf");
+}
 #endif
 
 static void launch_one(app *a)
@@ -27808,6 +27824,7 @@ static void launch_one(app *a)
 	t_prep = plat_now_ms();
 #if defined(PLATFORM_ANDROID)
 	pd_game_service_start();   /* bound already, unless it died a moment ago */
+	g_gave_up = false;
 #endif
 	if (!native && plat_resident_ready_wait()) {
 		t_ready = plat_now_ms();
@@ -28121,6 +28138,12 @@ static void launch_one(app *a)
 		 * frame when Quit or a power hold came. Not started again
 		 * (plorpos-d4g6). */
 #if defined(PLATFORM_ANDROID)
+		if (plat_resident_gave_up() && !want_quit && !a->in.quit_requested) {
+			wait_panel(a, v->list.items[v->cursor].title, "Game stopped responding");
+			SDL_Delay(1800);
+			plat_input_flush();
+			memset(&a->in, 0, sizeof a->in);
+		}
 	} else if (!resident && !want_quit) {
 		/* No emulator can run in this process: the service is asked for again
 		 * and the player told. */
@@ -32423,6 +32446,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_tick(on_game_tick);
 #if defined(PLATFORM_ANDROID)
 		plat_resident_on_slow(slow_start);
+		plat_resident_on_hung(hung_panel);
 		plat_resident_on_saving(saving_panel);
 #endif
 

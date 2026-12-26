@@ -163,9 +163,16 @@ void plat_video_dim(bool dim);
 /* A game still not RUNNING SLOW_START_MS after its RUN: a big one, or a core
  * that hangs. fn is called from plat_resident_wait ten times a second from then
  * on, `first` on its first call, with the input and the screen its own; true
- * ends the emulator (RES_DEAD). Nothing is ended by the clock. */
+ * ends the emulator (RES_DEAD). Nothing is ended by the clock. So too from
+ * plat_resident_ready_wait, after 1.5 s without an answer. */
 void plat_resident_on_slow(bool (*fn)(bool first));
-void plat_resident_on_saving(void (*fn)(void));   /* fn draws while a save holds up the emulator's end */
+/* fn the same way while a game does not answer the Menu button. */
+void plat_resident_on_hung(bool (*fn)(bool first));
+/* fn the same way while a save holds up a start or the emulator's end; true
+ * goes back to the shelf, and the save goes on. */
+void plat_resident_on_saving(bool (*fn)(bool first));
+/* The last game did not answer STOP, and was ended (as plorpos-0spp.58). */
+bool plat_resident_gave_up(void);
 #endif
 #if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_GKD) && !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ANDROID)
 /* Where the launcher's window goes for a child and is made again after it,
