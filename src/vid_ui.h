@@ -929,7 +929,13 @@ static bool vid_up_next(app *a, const vid_item *it)
 
 		snprintf(sec, sizeof sec, "%d", left);
 		if (left == 0) return true;
+#if defined(PLATFORM_ANDROID)
+		was = plat_now_ms();                 /* the app behind Home waits in the poll: as a sleep, below */
+#endif
 		plat_input_poll(&a->in);
+#if defined(PLATFORM_ANDROID)
+		if (plat_now_ms() - was > 1000) return false;
+#endif
 		muse_poll();
 		vid_tick_all();
 		vid_poll();                          /* the list behind it */

@@ -906,7 +906,7 @@ static void draw(void)
 	else if (ses.second && o.bar) o.toast = c.paused ? "Tap: Play   Swipe: 10 s   Swipe down: Close"
 	                                               : "Tap: Pause   Swipe: 10 s   Swipe down: Close";
 #ifdef PLATFORM_ANDROID
-	else if (c.fingers && o.bar) o.toast = o.w * 3 < o.h * 4 ? "Swipe down: Close   From a side: Menu"
+	else if (c.fingers && o.bar && !c.menu) o.toast = o.w * 3 < o.h * 4 ? "Swipe down: Close   From a side: Menu"
 	                                     : "Swipe: 10 s   Swipe down: Close   From a side: Menu";
 #endif
 	if (c.menu) {
