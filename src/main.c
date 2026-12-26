@@ -27192,6 +27192,7 @@ static bool n64_cache_empty(void)
 }
 
 static void launch_one(app *a);
+static bool last_save_wait(app *a);
 
 /* A game, and then each game the switcher picked from inside it, in turn
  * (plorpos-gl5.3): the pick is looked up again after the shelves' rescan. */
@@ -27208,7 +27209,16 @@ static void launch(app *a)
 		bool ds = v->list.count > 0 &&
 		          is_nds_tag(a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)].tag);
 
-		if (ds) { vid2_stop(); plat_bottom_off(); }
+		if (ds) {
+			/* First: B here gives up the start, and the video goes on. */
+			if (!last_save_wait(a)) {
+				plat_input_flush();
+				memset(&a->in, 0, sizeof a->in);
+				return;
+			}
+			vid2_stop();
+			plat_bottom_off();
+		}
 	}
 #endif
 	launch_one(a);
