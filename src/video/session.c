@@ -67,6 +67,9 @@ bool vp_session_read(const char *path, vp_session *s)
 		else if (!strcmp(line, "strack")) track_read(s->strack, VP_STRACKS, &s->nstrack, v);
 		else if (!strcmp(line, "paused")) s->paused = atoi(v) != 0;
 		else if (!strcmp(line, "second")) s->second = atoi(v) != 0;
+#ifdef PLATFORM_ANDROID
+		else if (!strcmp(line, "soft")) s->soft = atoi(v) != 0;
+#endif
 		else if (!strcmp(line, "notice")) copy(s->notice, sizeof s->notice, v);
 		else if (!strcmp(line, "next")) copy(s->next, sizeof s->next, v);
 		else if (!strcmp(line, "has_next")) s->has_next = atoi(v) != 0;

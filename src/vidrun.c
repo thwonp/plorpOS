@@ -52,6 +52,9 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 	fprintf(f, "turn=%d\nabswap=%d\n", s->turn, s->abswap);
 	put(f, "status", s->status);
 	fprintf(f, "paused=%d\nsecond=%d\n", s->paused, s->second);
+#if defined(PLATFORM_ANDROID)
+	fprintf(f, "soft=%d\n", s->soft);
+#endif
 	put(f, "notice", s->notice);
 	put(f, "next", s->next);
 	put_tracks(f, "atrack", s->auds, s->naud);

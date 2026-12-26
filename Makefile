@@ -1163,6 +1163,7 @@ check-video: build-native/vidname-check build-native/vidlocal-check build-native
 	@./build-native/vidlocal-check
 	@./build-native/vidui-check
 	@./build-native/vidplay-check 2>/dev/null
+	@./build-native/vidplay-check-android 2>/dev/null
 	@./build-native/vid2-check 2>/dev/null
 	@./build-native/video-check
 
@@ -1192,6 +1193,7 @@ build-native/vid2-check: tools/vid2-check.c src/vid2_ui.h src/edge.h src/vidplay
 build-native/vidplay-check: tools/vidplay-check.c src/vidplay.c src/vidplay.h src/vidrun.c src/vidrun.h src/vid.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidplay-check.c src/vidplay.c src/vidrun.c
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -DPLATFORM_ANDROID -O1 -g -o $@-android tools/vidplay-check.c src/vidplay.c src/vidrun.c
 
 check-podfeed: build-native/podfeed-check
 	@./build-native/podfeed-check

@@ -2,6 +2,7 @@
 /* A play from its ask to its result (src/vidplay.c, plorpos-b94k.48), against a
  * source and a player made up here: the one beside everything else as muse_poll
  * ticks it, and the steps the full screen's loop takes. */
+#include "../src/video/session.h"
 #include "../src/vidplay.h"
 
 #include <stdio.h>
@@ -568,6 +569,40 @@ static void screen(void)
 	OK(vpl_answer(&o, 1) == VPL_GO && o.notice && !o.change, "played on with the server's own tracks");
 }
 
+#if defined(PLATFORM_ANDROID)
+/* MediaCodec hung, and the player with it: on in software, once. */
+static void hung(void)
+{
+	static vid_on o;
+	vid_item a = item("e1", VK_EPISODE), b = item("e2", VK_EPISODE);
+	vr_session s = { .status = g_status };
+	char path[] = "/tmp/vidplay-check-ses.XXXXXX", text[4096] = "";
+	int fd = mkstemp(path);
+	FILE *f;
+
+	fresh(true);
+	vpl_begin(&o, &S, false, &LANGS, &a, 0, NULL);
+	vpl_ask(&o);
+	vpl_answer(&o, play_poll(&o.p));
+	vpl_ready(&o);
+	o.any = true;
+	o.st = (vr_status){ .state = VPL_PAUSED, .at_ms = 50000, .len_ms = 100000 };
+	vpl_ended(&o);
+	OK(vpl_result(&o, VP_X_HUNG, true, 1) == VPL_AGAIN && o.soft && o.same && o.paused && o.start_ms == 50000 && o.notice, "on in software");
+	s.soft = o.soft;
+	OK(fd >= 0 && vr_write(path, &o.p, &s) && (f = fopen(path, "r")), "a session");
+	OK(fread(text, 1, sizeof text - 1, f) > 0 && strstr(text, "\nsoft=1\n"), "which says so");
+	fclose(f);
+	close(fd);
+	unlink(path);
+	OK(vpl_result(&o, VP_X_HUNG, true, 1) == VPL_OVER && o.say, "not a second time");
+	vpl_next(&o, &b);
+	OK(!o.soft, "the next one in hardware again");
+	o.quit = true;
+	OK(vpl_result(&o, VP_X_HUNG, true, 1) == VPL_OVER && !o.soft, "nor after Quit");
+}
+#endif
+
 int main(void)
 {
 	int fd = mkstemp(g_status);
@@ -581,6 +616,9 @@ int main(void)
 	asks();
 	beside_over();
 	screen();
+#if defined(PLATFORM_ANDROID)
+	hung();
+#endif
 	unlink(g_status);
 	if (fails) { printf("vidplay-check: %d of %d FAILED\n", fails, runs); return 1; }
 	printf("vidplay-check: %d cases\n", runs);

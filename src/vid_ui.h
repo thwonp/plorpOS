@@ -836,6 +836,9 @@ static void vid_ses_make(vid_ses *b, const vid_on *o, const char *status)
 	b->s = (vr_session){ .title = b->title, .subtitle = b->ep, .sink = "", .ca = b->ca, .alang = V.alang, .slang = V.slang,
 	                     .status = status, .auds = o->aud, .naud = o->naud, .subs = o->sub, .nsub = o->nsub,
 	                     .paused = o->paused, .notice = o->notice };
+#if defined(PLATFORM_ANDROID)
+	b->s.soft = o->soft;
+#endif
 }
 
 #if defined(PLATFORM_RGDS)
