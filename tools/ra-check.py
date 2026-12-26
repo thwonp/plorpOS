@@ -41,10 +41,13 @@ UA = "TortOS/1.0 (+achievement id check)"
 #         what the size test detects
 #   PCE   the same idea against a different block size
 #   MD/SMS/GG  an SMD-style header, likewise conditional
-#   GB/GBC/GBA  the whole file; there is no container to strip
+#   A7800  the .a78 header, 128 bytes, where there is one
+#   A2600/GB/GBC/GBA  the whole file; there is no container to strip
 def ra_body(tag, d):
     if tag == "NES":
         return d[16:] if d[:4] == b"NES\x1a" else d
+    if tag == "A7800":
+        return d[128:] if len(d) > 128 and d[1:10] == b"ATARI7800" else d
     if tag == "SFC":
         return d[512:] if len(d) % 1024 == 512 else d
     if tag == "PCE":

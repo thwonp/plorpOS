@@ -102,7 +102,7 @@ case $WHAT in vendor)
 	put "$ROOT/vendor/cores-brick/dsperate_libretro.so" "$ROOT/vendor/cores-brick/gambatte_libretro.so" "$ROOT/vendor/cores-brick/armgba_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_gba_libretro.so" "$ROOT/vendor/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_ds_libretro.so" "$ROOT/vendor/cores-brick/arq_snes_libretro.so" \
-	    "$ROOT/vendor/cores-brick/yabanjin_libretro.so" "$GKD:$P/cores/"
+	    "$ROOT/vendor/cores-brick/yabanjin_libretro.so" "$ROOT/vendor/cores-brick/arq_atr_libretro.so" "$GKD:$P/cores/"
 	echo "  + cores"
 esac
 $S sync

@@ -25,6 +25,9 @@ int main(void)
 	      "Genesis: six rows, C is retropad A");
 	CHECK(bm_rows("NEOGEO", &rows) == 4 && !strcmp(rows[3].label, "D") && !strcmp(rows[3].target, "x"),
 	      "Neo Geo: A B C D, D is retropad X");
+	CHECK(bm_rows("A2600", &rows) == 5 && !strcmp(rows[0].target, "b") && !strcmp(rows[4].target, "l2") &&
+	      bm_rows("A7800", &rows) == 5 && !strcmp(rows[2].label, "Pause") && !strcmp(rows[2].target, "x"),
+	      "Atari: fire on retropad B, the 7800's Pause on X");
 	CHECK(bm_rows("ARCADE", &rows) == 8, "an unlisted system gets the generic eight");
 
 	/* defaults */

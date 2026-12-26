@@ -935,7 +935,7 @@ static cgb_kind game_cgb(const app *a, int sys, const game_entry *g)
 	static cgb_kind kind;
 	char rom[LIB_PATH * 2];
 
-	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[sys].folder, g->file);
+	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, cfg_romdir(a->sys.systems[sys].folder), g->file);
 	if (strcmp(rom, seen)) {
 		kind = rom_cgb(rom);
 		snprintf(seen, sizeof seen, "%s", rom);
@@ -3237,7 +3237,7 @@ static const game_entry *playing(app *a, int *sys)
  * and draw another. */
 static void box_art_path(const char *folder, const char *name, char *out, size_t n)
 {
-	snprintf(out, n, "%s/%s/.media/%s.png", P_ROMS, folder, name);
+	snprintf(out, n, "%s/%s/.media/%s.png", P_ROMS, cfg_romdir(folder), name);
 }
 
 /* Whether it is there. An empty file is not art - the rule the info screen
@@ -3270,7 +3270,7 @@ static bool card_art_path(const system_cfg *s, const game_entry *g, char *out, s
 	if (!box && port_art(s, g, out, n)) return true;
 
 	if (!box && fl > 7 && !strcasecmp(g->file + fl - 7, ".p8.png")) {
-		snprintf(out, n, "%s/%s/%s", P_ROMS, folder, g->file);
+		snprintf(out, n, "%s/%s/%s", P_ROMS, cfg_romdir(folder), g->file);
 		return true;
 	}
 	box_art_path(folder, g->name, out, n);
@@ -11431,7 +11431,7 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 
 		for (i = 0; i < a->sys.count; i++)
 			if (!strcmp(a->sys.systems[i].folder, only)) { sys = &a->sys.systems[i]; break; }
-		snprintf(dir, sizeof dir, "%s/%s", P_ROMS, only);
+		snprintf(dir, sizeof dir, "%s/%s", P_ROMS, cfg_romdir(only));
 		if (sys && ss_run_begin(only, one_file, stem, dir, sys->exts)) {
 			bool ss_working = true;
 
@@ -11689,7 +11689,7 @@ static void ra_sets_screen(app *a)
 				chv_path(P_ROMS, s->folder, g->name, set, sizeof set);
 				if (access(set, R_OK) == 0) { cached++; continue; }
 
-				snprintf(g_rs.rom, sizeof g_rs.rom, "%s/%s/%s", P_ROMS, s->folder, g->file);
+				snprintf(g_rs.rom, sizeof g_rs.rom, "%s/%s/%s", P_ROMS, cfg_romdir(s->folder), g->file);
 				snprintf(g_rs.tag, sizeof g_rs.tag, "%s", s->tag);
 				ui_fit_text(ui_font(UI_F_LABEL), g->name, fit, sizeof fit,
 				            TORTOS_SCREEN_W * 3 / 4);
@@ -11900,10 +11900,10 @@ static void game_delete(app *a, int owner, const game_entry *g)
 	bool ok;
 
 	if (slash)
-		snprintf(path, sizeof path, "%s/%s/%.*s", P_ROMS, s->folder,
+		snprintf(path, sizeof path, "%s/%s/%.*s", P_ROMS, cfg_romdir(s->folder),
 		         (int)(slash - g->file), g->file);
 	else
-		snprintf(path, sizeof path, "%s/%s/%s", P_ROMS, s->folder, g->file);
+		snprintf(path, sizeof path, "%s/%s/%s", P_ROMS, cfg_romdir(s->folder), g->file);
 	wait_panel(a, "Delete Game", "Deleting...");
 	if (!slash && is_ports(s)) port_uninstall(path);
 	ok = slash ? nftw(path, rm_one, 8, FTW_DEPTH | FTW_PHYS) == 0
@@ -27605,7 +27605,7 @@ static void launch_one(app *a)
 	 * further down would be reading it at a different moment. */
 	const char *romfile = v->list.items[v->cursor].file;
 
-	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, s->folder, romfile);
+	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, cfg_romdir(s->folder), romfile);
 	/* A Game Boy game always says its palette, Auto included, so a value an
 	 * older card stored for the whole system cannot decide it. A NES game says one only once
 	 * it or its shelf has chosen: until then the core draws as it always has. */
@@ -29508,6 +29508,19 @@ static void scanlog_add(scanlog *l, const char *fmt, ...)
 	if (n > 0) l->len += (size_t)n < sizeof l->buf - l->len ? (size_t)n : sizeof l->buf - l->len - 1;
 }
 
+/* A shelf's games: from its own folder, or with none there from the first of
+ * its aliases that has some (cfg_romdir). */
+static void shelf_scan(const system_cfg *s, game_list *l)
+{
+	char dir[CFG_STR];
+	const char *found = s->folder;
+
+	lib_scan(P_ROMS, s->folder, s->exts, l);
+	for (int n = 0; !l->count && cfg_alias(s, n, dir, sizeof dir); n++)
+		if (lib_scan(P_ROMS, dir, s->exts, l)) found = dir;
+	cfg_romdir_set(s->folder, found);
+}
+
 static void scan_all(app *a, bool bg)
 {
 	scanlog sl = { .len = 0 };
@@ -29519,7 +29532,7 @@ static void scan_all(app *a, bool bg)
 	for (int i = 0; i < a->sys.count; i++) {
 		sysview *v = &a->view[i];
 		t1 = SDL_GetTicks();
-		lib_scan(P_ROMS, a->sys.systems[i].folder, a->sys.systems[i].exts, &v->list);
+		shelf_scan(&a->sys.systems[i], &v->list);
 		t_lib += SDL_GetTicks() - t1;
 		t1 = SDL_GetTicks();
 		ports_titles(&a->sys.systems[i], &v->list);

@@ -130,6 +130,13 @@ letters (S and L drawn to match - the frame only spells PICO-8 CARTRIDGE), and
 the frame's greys turned gold so it stands apart from the carts. Nothing of the
 source cart is left; the frame and logo are Lexaloffle's trade dress, as above.
 
+A2600.png and A7800.png joined on 2026-12-26 (plorpos-lxzb.3.2): Evan Amos's
+first-model Atari 2600, Commons `File:Atari-2600-Heavy-Sixer-FL.png`, and his
+North American Atari 7800, `File:Atari-7800-Console-FL.jpg` (both public
+domain, own work). The 7800's white background removed here; both trimmed to
+their alpha, longest side 369. The classic ones are drawn by
+`tools/genataricards.py` and labelled by `tools/relabel-cards.py`.
+
 NDS.png joined on 2026-10-18 (plorpos-3yv.48, the RG Rotate's Nintendo DS
 shelf): Evan Amos's `File:Nintendo-DS-Lite-Black-Open.png` (public domain,
 own work), processed the same way - trimmed to its alpha, longest side 369.

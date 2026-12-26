@@ -85,7 +85,7 @@ case $WHAT in vendor)
 	put "$V/cores-brick/dsperate_libretro.so" "$V/cores-brick/gambatte_libretro.so" "$V/cores-brick/armgba_libretro.so" \
 	    "$V/cores-brick/pokedaisy_gba_libretro.so" "$V/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$V/cores-brick/pokedaisy_ds_libretro.so" "$V/cores-brick/arq_snes_libretro.so" \
-	    "$V/cores-brick/yabanjin_libretro.so" "$RGDS:$P/cores/"
+	    "$V/cores-brick/yabanjin_libretro.so" "$V/cores-brick/arq_atr_libretro.so" "$RGDS:$P/cores/"
 	echo "  + cores"
 esac
 $S sync

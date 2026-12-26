@@ -211,6 +211,7 @@ static void the_system_ids(void)
 	ck(ss_system_id("PlayStation") == 57, "PlayStation");
 	ck(ss_system_id("PSP") == 61, "PSP");
 	ck(ss_system_id("Saturn") == 22, "Saturn");
+	ck(ss_system_id("Atari 2600") == 26 && ss_system_id("Atari 7800") == 41, "the Ataris");
 	ck(ss_system_id("Nintendo 64") == 14, "Nintendo 64");
 	ck(ss_system_id("Dreamcast") == 23, "Dreamcast");
 	ck(ss_system_id("Arcade") == 75, "Arcade");

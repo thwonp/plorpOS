@@ -99,6 +99,8 @@ is in the [main guide](docs/guide.md).
 |---|---|---|---|---|
 | PICO-8 | `Roms/Pico-8` | `.p8` `.png` | fake-08, or native PICO-8 | `pico8.dat`, `pico8_64` (Mini Flip: `pico8_dyn`) |
 | Arcade | `Roms/Arcade` | `.zip` `.7z` | FBNeo | Per game; non-merged ROMs recommended |
+| Atari 2600 | `Roms/Atari 2600` | `.a26` `.bin` `.zip` | arqATR | - |
+| Atari 7800 | `Roms/Atari 7800` | `.a78` `.bin` `.zip` | arqATR | - |
 | Game Boy | `Roms/Game Boy` | `.gb` `.dmg` `.zip` | Gambatte, or PokeDaisy, mGBA or arqGBA (per game; the Miyoo Flip and RG Nano have Gambatte alone) | - |
 | Game Boy Color | `Roms/Game Boy Color` | `.gbc` `.cgb` `.zip` | Gambatte, or PokeDaisy, mGBA or arqGBA (per game; the Miyoo Flip and RG Nano have Gambatte alone) | - |
 | Game Boy Advance | `Roms/Game Boy Advance` | `.gba` `.agb` `.zip` | arqGBA, or PokeDaisy over arqGBA, or mGBA (per game) | Optional: `gba_bios.bin` |

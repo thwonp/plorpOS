@@ -211,7 +211,7 @@ devices. Not on the Miyoo Mini Flip.
 |---|---|
 | **UI Theme** | `Plain Jane` (a drawn card per system) or `Fancy Pants` (a photo of the console, name under it). Art is in `plorpOS/cards/` |
 | **Gamelist Layout** | `Coverflow`, `Detailed List` or `Art List`. See [Shelves](#shelves) |
-| **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first, Video and Muse+ last |
+| **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Atari, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first, Video and Muse+ last |
 | **Fonts** | below |
 | **Battery Percentage** | the charge in a disc top right, green ring charging, red low. Off: only a red dot when low |
 | **Visible Tiles** | which shelves have a card on the systems row: Ports, Muse+, Video, every system with games. A or Left/Right toggles; the row changes when you close the list |
@@ -448,6 +448,7 @@ All are off until you turn them on. Your choice is kept for that game.
 | Saturn | Action Replay |
 | Dreamcast | memory |
 | TurboGrafx-16, PlayStation, PSP | the collection's, memory |
+| Atari 2600, Atari 7800 | the collection's, memory |
 | Neo Geo Pocket, Color | the collection's, memory |
 | Arcade, Neo Geo | FBNeo `.ini`, memory |
 | PICO-8 (fake-08) | a line of Lua |
@@ -524,6 +525,10 @@ Game Overrides) or per console (<Shelf> Defaults).
 
 - A row per button as the console names it (A, B, C, X, Y, Z on the Genesis; A
   to D on the Neo Geo; I and II on the TurboGrafx-16).
+- The Atari 2600's default: fire on **B** or **A**, the difficulty switches on
+  **L1** and **R1**, color or B&W on **L2**. The Atari 7800's: left button on
+  **B**, right on **A**, Pause on **X**, difficulty on **L1** and **R1**. On both
+  **START** is Reset and **SELECT** is Select.
 - The Saturn's default, the same on every device: A on **B**, B on **A**, C on
   **R1**; X on **Y**, Y on **X**, Z on **L1**; L on **L2**, R on **R2**. A
   three-button game (A, B, C) is easier with C moved to **Y** or **X**.
@@ -560,6 +565,18 @@ Hotkeys**).
   Overrides) drops the game's own.
 - A turbo follows Button Mapping: with A and B swapped, X set to Turbo A fires
   the game's B.
+
+### Atari 2600 and 7800
+
+- `.a26`, `.bin` or `.zip` in `Roms/Atari 2600/`; `.a78`, `.bin` or `.zip` in
+  `Roms/Atari 7800/`. No BIOS.
+- **START** is the console's Reset: many 2600 games begin with it. **SELECT**
+  picks the game's variation.
+- Paddle games (Breakout, Kaboom!) turn with the D-pad or the left stick.
+- Folders from other firmwares work as they are when ours has no games:
+  `atari2600`, `A2600`, `Atari 2600 (A2600)` or `ATARI`; `atari7800`, `A7800`,
+  `Atari 7800 (A7800)` or `SEVENTYEIGHTHUNDRED`. Saves, states and cheats still
+  go under `Atari 2600` and `Atari 7800`.
 
 ### Nintendo DS
 

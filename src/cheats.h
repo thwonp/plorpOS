@@ -36,6 +36,8 @@ typedef enum {
 	CHT_PSP,       /* CWCheat, _L 0x... 0x... */
 	CHT_DS,        /* Action Replay DS 8+8, cheats_ds.h */
 	CHT_NGP,       /* xxxx:xx, written into memory (cheatmem.h) */
+	CHT_A26,       /* the same, by the 2600's own addresses */
+	CHT_A78,       /* and the 7800's */
 	CHT_FBNEO,     /* the core's own files, <game>.ini (cheatmem.h) */
 	CHT_MEMORY,    /* no codes: RetroArch's memory entries alone */
 	CHT_LUA,       /* PICO-8: a line of Lua, run in the cart (plorpos-4k08.3) */
