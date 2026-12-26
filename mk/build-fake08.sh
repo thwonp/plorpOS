@@ -56,12 +56,15 @@
 #   texts and moved numbers byte by byte; states take under half the time and
 #   keep their format (plorpos-gkd.50.8).
 #
-# Both reach into the z8lua submodule. Their tests are in thwonp/fake-08, branch
-# fix/204-pico8 (test/envtests.cpp).
+#   fake08-sin.patch - the sine table was one entry short, so cos(0) and
+#   sin(0.75) returned what followed it, about 1.4 (plorpos-gkd.50.27).
+#
+# All three reach into the z8lua submodule. Their tests are in thwonp/fake-08, branch
+# fix/204-pico8 (test/envtests.cpp, trigtests.cpp).
 #
 # The pin is the commit ROCKNIX ships (fake08-lr package.mk), which is also
 # upstream master as of 2026-10-01 (still master on 2026-12-17). Pinned sha
-# 951966d4 is the build WITH all seven patches (9aa81716: without the last two).
+# bd520e9c is the build WITH all eight patches (951966d4: without the last).
 # z8lua is a submodule.
 #
 # Needs: docker, and the tortos-toolchain image (mk/toolchain.Dockerfile).
@@ -69,7 +72,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-/tmp/tortos-fake08}
 PIN=814991a2571ad3970e386cef48f3b148aa1c27b9   # jtothebell/fake-08 master, 2026-06-13
-SHA=951966d45dda83afc3d7f6c0d50a25a17cf84c5fe2c53cf24dc09e5e30079c81
+SHA=bd520e9ca05969ca22e06695cc2b9a8fb0baa2edbf5128731c85c431a1a7f4fd
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 
@@ -87,6 +90,7 @@ git apply "$ROOT/mk/patches/fake08-stderr.patch"
 git apply "$ROOT/mk/patches/fake08-cheats.patch"
 git apply "$ROOT/mk/patches/fake08-env.patch"
 git apply "$ROOT/mk/patches/fake08-fast-states.patch"
+git apply "$ROOT/mk/patches/fake08-sin.patch"
 EPOCH=$(git log -1 --format=%ct)
 
 # Flags through the environment: the Makefile appends to CFLAGS and CXXFLAGS.
