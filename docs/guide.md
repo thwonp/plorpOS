@@ -70,7 +70,7 @@ RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 - In a game: the two edge swipes and the pinch. Not the pinch in a DS game on
   the RG Rotate and the Zero 40, where the fingers are the game's.
 - In a game, a long press opens the in-game menu on the RG DS and the RG Rotate
-  (on the Rotate, not in a DS or PokeDaisy game).
+  (not in a PokeDaisy game; on the Rotate, not in a DS game either).
 
 ### Game switcher
 
@@ -401,9 +401,8 @@ time you start the game. The Brick, Zero 40 and Zero 28 start Dreamcast at 320x2
 - A game that hangs (while starting, playing or quitting) shows no menu. Hold
   MENU: once it has not answered for 15 seconds (30 while quitting) it is ended
   and the shelf comes back.
-- After an N64, PSP or Dreamcast game, a game started while the last one is still
-  being saved waits for it. After a second the shelf says "Saving the last game…";
-  B gives up the start.
+- A game started while the last one is still being saved waits for it. After a
+  second the shelf says "Saving the last game…"; B gives up the start.
 
 ### Hotkeys
 
@@ -425,7 +424,8 @@ own; none are set for you.
 - START works only under a modifier (MENU+START, SELECT+START); alone it
   stays the game's.
 - Rewind is greyed ("off in settings") while **Rewind Speed** is Off.
-- Rewind stops where you last loaded a state; it never goes back past it.
+- Rewind stops where you last loaded a state, reset the game or changed the
+  disc; it never goes back past it.
 - Modifiers and triggers per device: the README's
   [FAQ](../README.md#faq).
 
