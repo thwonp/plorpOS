@@ -67,6 +67,7 @@ if [ -z "${INNER:-}" ]; then
 		docker build -q -t $IMAGE -f "$ROOT/mk/toolchain-video.Dockerfile" "$ROOT/mk" >/dev/null
 	docker run --rm -e INNER=1 -e ARCH="$ARCH" -e WORK=/w -e JOBS="${JOBS:-}" -v "$WORK:/w:z" \
 		-v "$ROOT/mk/build-video-libs.sh:/build.sh:ro,z" -v "$ROOT/mk/mpv-thin.patch:/mpv-thin.patch:ro,z" \
+		-v "$ROOT/mk/cedardec.c:/cedardec.c:ro,z" \
 		$IMAGE bash /build.sh
 	rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"
 	cp -r "$WORK/out-$ARCH" "$OUT"
@@ -136,8 +137,7 @@ b_mbedtls() {
 		-DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF -DGEN_FILES=OFF -DUSE_SHARED_MBEDTLS_LIBRARY=OFF
 	cmake --build b -j"$J"; cmake --install b
 }
-b_ffmpeg() { # what films and episodes come in, and the servers' HLS; no encoders, no muxers
-	cd "$S/ffmpeg-8.1.4"
+conf_ffmpeg() { # what films and episodes come in, and the servers' HLS; no encoders, no muxers
 	./configure $CROSS --prefix="$P" --pkg-config=pkg-config --pkg-config-flags=--static \
 		--enable-static --disable-shared --enable-pic --disable-programs --disable-doc --disable-debug \
 		--disable-autodetect --disable-avdevice --enable-version3 --enable-mbedtls --enable-zlib --enable-libdav1d \
@@ -148,9 +148,27 @@ b_ffmpeg() { # what films and episodes come in, and the servers' HLS; no encoder
 		--enable-decoder=h264,hevc,mpeg4,mpeg2video,mpegvideo,mpeg1video,vp9,libdav1d,aac,aac_latm,ac3,eac3,dca,mp3,mp3float,mp2float,opus,vorbis,flac,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_u8,pcm_bluray,pcm_dvd,srt,subrip,ass,ssa,text,webvtt,movtext,pgssub \
 		--enable-parser=h264,hevc,mpeg4video,mpegvideo,vp9,av1,aac,aac_latm,ac3,dca,mpegaudio,opus,vorbis,flac \
 		--enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,vp9_superframe_split,av1_frame_merge,null \
-		--enable-filter=buffer,buffersink,abuffer,abuffersink,scale,format,aformat,aresample,yadif,bwdif,transpose,hflip,vflip,rotate,null,anull
+		--enable-filter=buffer,buffersink,abuffer,abuffersink,scale,format,aformat,aresample,yadif,bwdif,transpose,hflip,vflip,rotate,null,anull "$@"
 	grep -q '^#define FFMPEG_LICENSE "LGPL version 3 or later"' config.h
+}
+b_ffmpeg() {
+	cd "$S/ffmpeg-8.1.4"
+	conf_ffmpeg
 	make -j"$J" install
+}
+b_cedar() { # libavcodec once more with mk/cedardec.c, for the Brick's player alone (mk/cross.mk)
+	mkdir "$S/cedar"
+	tar --no-same-owner --strip-components=1 -xf "$WORK/dl/ffmpeg-8.1.4.tar.xz" -C "$S/cedar"
+	cd "$S/cedar"
+	cp "$HERE/cedardec.c" libavcodec/
+	# After FFmpeg's own, which are the first by codec, as they were.
+	sed -i -E 's/^extern const FFCodec ff_(h264|hevc)_decoder;$/&\nextern const FFCodec ff_\1_cedar_decoder;/' libavcodec/allcodecs.c
+	printf '%s\n' 'OBJS-$(CONFIG_H264_CEDAR_DECODER) += cedardec.o' 'OBJS-$(CONFIG_HEVC_CEDAR_DECODER) += cedardec.o' \
+		>> libavcodec/Makefile
+	conf_ffmpeg --enable-decoder=h264_cedar,hevc_cedar
+	grep -q '^#define CONFIG_HEVC_CEDAR_DECODER 1$' config_components.h
+	make -j"$J" libavcodec/libavcodec.a
+	mkdir "$P/lib/cedar"; cp libavcodec/libavcodec.a "$P/lib/cedar/"
 }
 b_libplacebo() { # mpv will not build without it; the tarball leaves two header-only submodules out
 	local t=$S/libplacebo-v7.387.0/3rdparty
@@ -167,6 +185,7 @@ step fribidi mes fribidi-1.0.16 -Ddocs=false -Dbin=false -Dtests=false
 step harfbuzz mes harfbuzz-10.4.0 -Dauto_features=disabled -Dtests=disabled -Ddocs=disabled -Dutilities=disabled
 step libass mes libass-0.17.5 -Dauto_features=disabled -Drequire-system-font-provider=false -Dasm=enabled
 step ffmpeg b_ffmpeg
+[ "$ARCH" != aarch64 ] || step cedar b_cedar
 step libplacebo b_libplacebo
 # Turning a subtitle track on reads the stream again from 10 s back, for a line that began before: over Wi-Fi the
 # picture stands still for 6 s and more meanwhile. From 1 s back instead.

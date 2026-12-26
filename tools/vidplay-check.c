@@ -3,6 +3,7 @@
  * source and a player made up here: the one beside everything else as muse_poll
  * ticks it, and the steps the full screen's loop takes. */
 #include "../src/vidplay.h"
+#include "../src/video/session.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -568,6 +569,40 @@ static void screen(void)
 	OK(vpl_answer(&o, 1) == VPL_GO && o.notice && !o.change, "played on with the server's own tracks");
 }
 
+/* The player went down in the video engine, or hung there: on from its place. */
+static void engine(void)
+{
+	static const struct { int rc; bool hw, quit, on; } T[] = {
+		{ -1, true, false, true }, { VP_X_HUNG, true, false, true }, { VP_X_HUNG_LEFT, true, false, false },
+		{ -1, false, false, false }, { -1, true, true, false }, { 0, true, false, false }, { 1, true, false, false },
+	};
+	vid_item a = item("e1", VK_EPISODE);
+	vid_on o;
+
+	for (size_t i = 0; i < sizeof T / sizeof *T; i++) {
+		fresh(true);
+		vpl_begin(&o, &S, false, &LANGS, &a, 0, NULL);
+		vpl_ask(&o);
+		vpl_answer(&o, play_poll(&o.p));
+		vpl_ready(&o);
+		o.any = true;
+		o.hw = T[i].hw;
+		o.quit = T[i].quit;
+		o.st = (vr_status){ .state = VPL_PAUSED, .at_ms = 50000, .len_ms = 100000 };
+		vpl_ended(&o);
+		OK((vpl_result(&o, T[i].rc, true, 1) == VPL_AGAIN) == T[i].on, "%d, engine %d, quit %d", T[i].rc, T[i].hw, T[i].quit);
+		if (T[i].rc == VP_X_HUNG_LEFT) OK(!o.say, "left while it hung: nothing said");
+		if (!T[i].on) continue;
+		g_log[0] = '\0';
+		vpl_ask(&o);
+		OK(o.paused && o.notice && was("ask e1 50000 same;") && !o.hw, "from its place, and as it was");
+		o.hw = o.any = true;
+		o.st = (vr_status){ .state = VPL_PLAYING, .at_ms = 98000, .len_ms = 100000 };
+		vpl_ended(&o);
+		OK(vpl_result(&o, -1, true, 1) == VPL_AGAIN && o.start_ms == 94000 && !o.paused, "at its end: from %ld", o.start_ms);
+	}
+}
+
 int main(void)
 {
 	int fd = mkstemp(g_status);
@@ -581,6 +616,7 @@ int main(void)
 	asks();
 	beside_over();
 	screen();
+	engine();
 	unlink(g_status);
 	if (fails) { printf("vidplay-check: %d of %d FAILED\n", fails, runs); return 1; }
 	printf("vidplay-check: %d cases\n", runs);

@@ -135,7 +135,7 @@ creds:
 	@cmp -s $(CREDS).new $(CREDS) 2>/dev/null || mv -f $(CREDS).new $(CREDS)
 	@rm -f $(CREDS).new
 
-$(BUILD)/tortos.elf: $(SRC) $(CREDS) $(wildcard src/*.h) $(TP_OBJ)
+$(BUILD)/tortos.elf: $(SRC) $(CREDS) $(wildcard src/*.h) src/video/session.h $(TP_OBJ)
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(TP_OBJ) $(LDLIBS)
 
@@ -171,6 +171,8 @@ $(BUILD)/muse: $(MUSE_SRC) $(wildcard src/muse/*.h)
 # every launcher source is compiled apart into an archive, the link takes the
 # few it calls for, and --gc-sections drops the rest of those.
 VIDEO := vendor/video/aarch64
+# The libavcodec that can use the firmware's decoder (mk/cedardec.c), before the plain one.
+VP_CEDAR := $(if $(filter brick,$(PLATFORM)),-L$(VIDEO)/lib/cedar)
 VP_SRC := $(filter-out src/video/host.c,$(wildcard src/video/*.c))
 VP_LIB := $(patsubst src/%.c,$(BUILD)/vp/%.o,$(filter-out src/main.c,$(SRC)))
 VP_OBJ := $(patsubst src/%.c,$(BUILD)/vp/%.o,$(VP_SRC))
@@ -182,10 +184,12 @@ $(BUILD)/plorpos-video: $(VP_OBJ) $(VP_LIB) $(VIDEO)/link.txt
 	@grep -aq vd-lavc-thin $(VIDEO)/lib/libmpv.a || { \
 		echo "$(VIDEO) is older than mk/mpv-thin.patch, and mpv ignores an option it lacks without a word;" \
 		     "run: mk/build-video-libs.sh" >&2; exit 1; }
+	@[ -z "$(VP_CEDAR)" ] || [ -f $(VIDEO)/lib/cedar/libavcodec.a ] || { \
+		echo "$(VIDEO) is older than mk/cedardec.c; run: mk/build-video-libs.sh" >&2; exit 1; }
 	@rm -f $(BUILD)/vp/launcher.a
 	@$(patsubst %gcc,%ar,$(CC)) rcs $(BUILD)/vp/launcher.a $(VP_LIB)
 	$(patsubst %gcc,%g++,$(CC)) -s -o $@ $(VP_OBJ) $(BUILD)/vp/launcher.a \
-	      $$(sed 's#@P@#$(VIDEO)#g' $(VIDEO)/link.txt) $(LDFLAGS) -lSDL2 -lm -ldl -lpthread \
+	      $(VP_CEDAR) $$(sed 's#@P@#$(VIDEO)#g' $(VIDEO)/link.txt) $(LDFLAGS) -lSDL2 -lm -ldl -lpthread \
 	      -static-libstdc++ -static-libgcc -Wl,--gc-sections -Wl,--as-needed
 
 # Talks to Muse by hand over ssh; the device's BusyBox nc has no -U.

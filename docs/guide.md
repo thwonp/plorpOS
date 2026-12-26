@@ -945,9 +945,14 @@ Movies and TV shows from the card, Plex and Jellyfin. The card is beside Muse+
 - Only `Movies/` and `TV Shows/` are listed.
 
 A file that is more than the device plays smoothly says so, and asks first.
-1080p at 60 fps plays at about 36 pictures a second on the Brick family, the
-Zeros, the H700s and the RG DS, or at up to 60 if it is a phone's or a game
-capture's. The GKD and the RG Rotate show all 60.
+1080p at 60 fps plays at about 36 pictures a second on the Zeros, the H700s and
+the RG DS, or at up to 60 if it is a phone's or a game capture's. The Brick, the
+Brick Pro, the GKD and the RG Rotate show all 60.
+
+The Brick and the Brick Pro play H.264 and HEVC up to 1080p with their video
+chip, which leaves the CPU cool. 10-bit video does without it. So does one that
+ever crashed the player, and everything after a TrimUI firmware update this
+version of plorpOS doesn't know yet.
 
 ### Buttons
 

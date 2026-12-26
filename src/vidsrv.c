@@ -28,6 +28,7 @@
 #include "atomic.h"
 #include "net.h"
 #include "tailscale.h"
+#include "vidhw.h"
 #include "vidmark.h"
 #include "vidname.h"
 
@@ -1517,7 +1518,7 @@ static void do_play(vsrv *v, vjob *j)
 	const char *want = NULL;
 	char show[320], why[160] = "", url[1200];
 	const char *px;
-	vid_caps_t c;
+	vid_caps_t c, dev;
 	int code = -1, nm = 0, mi, i, nt = 0, na = 0;
 	bool direct = false, file = false, wanted, left, tall = false, orig = false;
 
@@ -1532,9 +1533,12 @@ static void do_play(vsrv *v, vjob *j)
 	if (code != 200 || !wanted) goto out;
 again:
 	c = j->pl ? *vid_caps_beside() : *vid_caps();
+	dev = *vid_caps_device();
+	vid_hw_caps(&c, j->id);
+	vid_hw_caps(&dev, j->id);
 	if (orig || c.h264_h >= VN_NO_LIMIT) {       /* orig: below. Convert Videos: Never */
-		mi = orig ? vp_small(m, nm, vid_caps_device()) : -1;
-		if (mi < 0) mi = vp_original(m, nm, vid_caps_device(), &p.heavy);
+		mi = orig ? vp_small(m, nm, &dev) : -1;
+		if (mi < 0) mi = vp_original(m, nm, &dev, &p.heavy);
 		direct = mi >= 0;
 		if (!direct) mi = 0;
 	} else mi = vp_pick(m, nm, &c, &direct);
@@ -1583,7 +1587,7 @@ again:
 	if (code == 200 && !url_ok(p.url)) { code = -1; snprintf(why, sizeof why, "The server gave an address that cannot be used"); }
 	/* The server answered that it cannot: the original, which is asked about. */
 	if (tall && !direct && code != 200 && (code > 0 || why[0]) && !v->o->slow() && !GET(y->play_off) &&
-	    vp_original(m, nm, vid_caps_device(), &p.heavy) >= 0) {
+	    vp_original(m, nm, &dev, &p.heavy) >= 0) {
 		if (s.conv) conv_close(v, s.sid);
 		memset(&s, 0, sizeof s);
 		memset(&p, 0, sizeof p);

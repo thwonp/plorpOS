@@ -51,7 +51,7 @@ bool vr_write(const char *path, const vid_play *p, const vr_session *s)
 	put(f, "slang", s->slang);
 	fprintf(f, "turn=%d\nabswap=%d\n", s->turn, s->abswap);
 	put(f, "status", s->status);
-	fprintf(f, "paused=%d\nsecond=%d\n", s->paused, s->second);
+	fprintf(f, "paused=%d\nsecond=%d\nhw=%d\n", s->paused, s->second, s->hw);
 	put(f, "notice", s->notice);
 	put(f, "next", s->next);
 	put_tracks(f, "atrack", s->auds, s->naud);
@@ -93,6 +93,7 @@ bool vr_read(const char *path, vr_status *out)
 		else if (!strcmp(l, "idle_ms"))  st.idle_ms = atol(v);
 		else if (!strcmp(l, "touches"))  st.touches = atoi(v);
 		else if (!strcmp(l, "edges"))    st.edges = atoi(v);
+		else if (!strcmp(l, "fast"))     st.fast = atoi(v) != 0;
 		else if (!strcmp(l, "edge")) {
 			for (int i = VRE_TOP; i <= VRE_RIGHT; i++) if (!strcmp(v, E[i])) st.edge = (vr_edge)i;
 		}

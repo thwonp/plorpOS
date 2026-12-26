@@ -84,7 +84,7 @@ static void rows(void)
 	CHECK(vp_iso("") == 0, "no date");
 }
 
-static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0, 0, 0, 0 };
+static const vid_caps_t CAPS = { 640, 480, 1500, 1080, 720, 12000, 5000, 0, 0, 0, 0, 0 };
 
 /* A season's listing: no Stream in it. */
 static void listed(void)
@@ -181,7 +181,12 @@ static void decision(void)
 		CHECK(!vp_direct(&m, &sixty), "not over the bit rate");
 		m.kbps = 0; snprintf(m.vcodec, sizeof m.vcodec, "hevc"); m.h = 720; m.w = 1280;
 		CHECK(vp_direct(&m, &sixty), "720p60 hevc as before");
-		sixty.h264_h = sixty.hevc_h = 0;
+		sixty.hw_kbps = sixty.hw60_kbps = 25000;             /* the video engine */
+		m.w = 1920; m.h = 1080; m.kbps = 12000;
+		CHECK(vp_direct(&m, &sixty), "1080p60 hevc in the video engine");
+		m.kbps = 12001;
+		CHECK(!vp_direct(&m, &sixty), "but no more than Wi-Fi is trusted with");
+		sixty.h264_h = sixty.hevc_h = sixty.hw_kbps = sixty.hw60_kbps = 0;
 		m = T[2].m;
 		CHECK(!vp_direct(&m, &sixty), "Convert Videos: Always");
 	}
