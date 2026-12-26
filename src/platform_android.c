@@ -211,7 +211,14 @@ void plat_video_yield(bool to_video)
 	lower_video = !to_video;
 	video_dim = !to_video;
 	pd_keep_screen_on(to_video);
-	if (to_video) pd_video_show(true);
+	if (!to_video) return;
+	pd_video_show(true);
+	/* Black under it: ours shows for a moment between two plays, as when a
+	 * converted video comes again with another track. */
+	SDL_SetRenderTarget(plat_renderer(), NULL);
+	SDL_SetRenderDrawColor(plat_renderer(), 0, 0, 0, 255);
+	SDL_RenderClear(plat_renderer());
+	SDL_RenderPresent(plat_renderer());
 }
 
 /* ---- input ------------------------------------------------------------ */
