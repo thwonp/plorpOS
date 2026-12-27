@@ -1021,6 +1021,27 @@ void plat_beside_freeze(bool on)
 static pwr_action run_idle;
 void plat_run_idle(pwr_action what) { run_idle = what; }
 
+/* After a sleep, before the child is thawed: it is told where its sound goes
+ * now, at the level sent again, and not left with what was true before
+ * (plorpos-lxzb.48). A DAC the wake makes anew gets a second to come back, or a
+ * film would pause as if it had been pulled. */
+static void child_wake(run_tick_fn on_tick, void *ctx)
+{
+#if !defined(PLAT_PIPEWIRE)
+	bool dac = strstr(pa_said, "CARD=") != NULL;
+	unsigned t0 = plat_now_ms();
+
+	if (!on_tick) return;
+	for (;;) {
+		on_tick(ctx);
+		if (!dac || strstr(pa_said, "CARD=") || plat_now_ms() - t0 > 1000) return;
+		usleep(20000);
+	}
+#else
+	(void)on_tick; (void)ctx;
+#endif
+}
+
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
              run_menu_fn on_menu, run_tick_fn on_tick, void *ctx)
 {
@@ -1238,6 +1259,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 					else if (music_grace_ms && now - dark_stopped >= music_grace_ms) {
 						bool awake = plat_light_sleep(now - dark_stopped);
 
+						if (awake) child_wake(on_tick, ctx);
 						group_kill(pid, SIGCONT);
 						plat_beside_freeze(false);
 						dark = false;
@@ -1271,6 +1293,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				group_kill(pid, SIGSTOP);
 				plat_beside_freeze(true);
 				awake = plat_light_sleep(0);
+				if (awake) child_wake(on_tick, ctx);
 				group_kill(pid, SIGCONT);
 				plat_beside_freeze(false);
 				run_asleep_ms += plat_now_ms() - t0;
@@ -3400,6 +3423,9 @@ void plat_screen_off(void)
 #endif
 }
 
+static unsigned light_wakes;
+unsigned plat_wakes(void) { return light_wakes; }
+
 bool plat_light_sleep(unsigned waited_ms)
 {
 	bool awake = true;
@@ -3490,6 +3516,7 @@ bool plat_light_sleep(unsigned waited_ms)
 #if defined(PLATFORM_ROTATE)
 	(void)plat_swivel_dark();             /* closed while asleep: not a turn */
 #endif
+	light_wakes++;
 	pwr_since = 0;
 	resume_at = plat_now_ms();
 	if (!resume_at) resume_at = 1;

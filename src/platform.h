@@ -469,6 +469,7 @@ bool plat_sleep(void);
  * time the screen has already been dark (main.c's music_dark, after the
  * music stopped), counted toward PLAT_SUSPEND_AFTER_S; 0 otherwise. */
 bool plat_light_sleep(unsigned waited_ms);
+unsigned plat_wakes(void);   /* how many of them have ended */
 #if defined(PLATFORM_RGDS) || defined(PLATFORM_OAKMOSS)
 /* adb over USB (USB Debugging, plorpos-rgds.11): whether it is turned on, and
  * turning it on or off - now, and from every boot (sd/rgds/adb/adb.sh). On

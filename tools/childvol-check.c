@@ -5,10 +5,13 @@
  * Makefile, on a made-up DAC that wakes at full volume. The PipeWire ports are
  * pwvol-check.c's. */
 #include "../src/audioout.h"
+#include "../src/outgate.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define PLAT_VOL_MAX 20
 #define PLAT_OUT_CAP 6
@@ -51,14 +54,17 @@ static void plat_volume_nudge(int d)
 static int plat_resident_volume(int *count) { *count = g_game < 0 ? 0 : PLAT_VOL_MAX + 1; return g_game; }
 static bool plat_resident_volume_set(int v) { g_asked = v; return true; }
 static const char *aout_link(const aout_state *s) { return aout_named(s) ? g_link : ""; }
-static bool btvol_set(const char *out, int v)
+static unsigned plat_wakes(void) { return 0; }
+static bool btvol_set(const char *out, int v, bool afresh)
 {
-	(void)out;
+	(void)out; (void)afresh;
 	if (g_refuses) return false;
 	g_dac = v;
 	return true;
 }
 
+#include "outnodes.inc"
+static char g_bt_link[48];
 #include "childvol.inc"
 
 static int fails;
@@ -87,11 +93,12 @@ int main(void)
 
 	g_link = "001/002#1";
 	g_refuses = true;
-	ck(!child_volume(&dac), "a DAC that has not taken a level yet is not given to the child");
+	out = child_volume(&dac);
+	ck(!strcmp(out, "Playback"), "a DAC that has not taken a level yet is not given to the child");
 	ck(g_level == 6, "and the level is at the cap already");
 	g_refuses = false;
 	g_clk += 100;
-	ck(!child_volume(&dac), "nor until it is asked again");
+	ck(!strcmp(child_volume(&dac), "Playback"), "nor until it is asked again");
 	g_clk += 2000;
 	out = child_volume(&dac);
 	ck(out && !strcmp(out, DAC) && g_dac == 38, "then it is, at level 6");
@@ -122,11 +129,23 @@ int main(void)
 	plat_volume_nudge(+20);
 	ck(g_level == 20, "back on the speaker the keys go all the way");
 	g_link = "128";
+	mkdir("build-native/og/bt", 0755);
+	mkdir("build-native/og/bt/hci0:128", 0755);
+	nodes_bt(&g_bt_nodes, g_link);
+	snprintf(g_bt_link, sizeof g_bt_link, "%s", g_link);
 	g_refuses = true;
 	out = child_volume(&bt);
-	ck(out && !strcmp(out, BT) && g_level == 6, "a headset is capped, and never waited for");
+	ck(!strcmp(out, "Playback") && g_level == 6, "a headset is capped, and waited for like a DAC");
 	g_refuses = false;
+	g_clk += 2000;
+	ck(!strcmp(child_volume(&bt), BT) && g_dac == 38, "then given to the child, at its level");
+	plat_volume_nudge(+3);
+	g_refuses = true;
+	ck(!strcmp(child_volume(&bt), BT) && g_dac == 38, "a later level it does not take leaves it where it is");
+	g_refuses = false;
+	g_clk += 2000;
 
+	rmdir("build-native/og/bt/hci0:128");
 	child_volume(&spk);
 	g_game_ticking = true;
 	g_game = 17;
