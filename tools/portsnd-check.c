@@ -40,7 +40,7 @@ static bool there(const char *dir)
 
 /* What the port is heard at on the DAC; -1: it is on the codec, or there is no DAC. */
 static int heard_in(const char *dir) { return there("dev") && there(dir) ? g_out : -1; }
-static int heard(void) { return heard_in("port"); }
+static int port_heard(void) { return heard_in("port"); }
 static int heard_before(void) { return heard_in("dev"); }   /* without a /dev/snd of its own */
 
 static bool conf_has(const char *what)
@@ -80,38 +80,38 @@ int main(void)
 	   access(W "port/timer", F_OK) == 0, "the codec and the timer are the port's");
 	g_clk += 500;
 	look();
-	ck(heard_before() == 127 && heard() == -1 && !conf_has("default"), "a DAC that refuses its level: the codec (before: 127)");
+	ck(heard_before() == 127 && port_heard() == -1 && !conf_has("default"), "a DAC that refuses its level: the codec (before: 127)");
 	g_refuses = false;
 	g_clk += 2000;
 	look();
-	ck(heard() == 38 && conf_has("pcm.!default \"" DAC "\""), "once it takes it: the DAC, at 38");
+	ck(port_heard() == 38 && conf_has("pcm.!default \"" DAC "\""), "once it takes it: the DAC, at 38");
 
 	swap_dac();
-	ck(heard_before() == 127 && heard() == -1 && !conf_has("default"), "pulled and put back with no look between: the codec (before: 127)");
+	ck(heard_before() == 127 && port_heard() == -1 && !conf_has("default"), "pulled and put back with no look between: the codec (before: 127)");
 	look();
-	ck(heard() == 38, "then the DAC at 38");
+	ck(port_heard() == 38, "then the DAC at 38");
 
 	pull();
 	usleep(50000);
 	ck(!there("port") && !conf_has("default"), "pulled: the codec");
 	push();
-	ck(heard() == -1, "mid-port: not before the launcher looked");
+	ck(port_heard() == -1, "mid-port: not before the launcher looked");
 	g_clk += 500;
 	look();
-	ck(heard() == 38, "then at 38");
+	ck(port_heard() == 38, "then at 38");
 
 	/* In a suspend nothing runs, the watch neither: gone and back at once. */
 	pull(); push();
 	g_wakes++;
 	look();                            /* before the thaw */
-	ck(heard() == 38, "another DAC after a sleep: 38 before the thaw");
+	ck(port_heard() == 38, "another DAC after a sleep: 38 before the thaw");
 	usleep(50000);
-	ck(heard() == 38, "and it stays, the old one's events notwithstanding");
+	ck(port_heard() == 38, "and it stays, the old one's events notwithstanding");
 	g_out = 127;
 	g_wakes++;
 	g_refuses = true;
 	look();
-	ck(heard() == -1, "kept over the sleep and refusing: the codec");
+	ck(port_heard() == -1, "kept over the sleep and refusing: the codec");
 	g_refuses = false;
 	g_clk += 2000;
 	look();
@@ -120,14 +120,14 @@ int main(void)
 	unlink(W "port/pcmC1D0p");
 	put(W "dev/pcmC1D0p", "");
 	usleep(50000);
-	ck(heard() == 38, "a node that comes after the first is the port's too");
+	ck(port_heard() == 38, "a node that comes after the first is the port's too");
 
 	g_heard = true;
 	look();
 	ck(!there("port") && !conf_has("default"), "Muse has the DAC: the codec");
 	g_heard = false;
 	look();
-	ck(heard() == 38, "and it is the port's again");
+	ck(port_heard() == 38, "and it is the port's again");
 	portsnd_end();
 	ck(!there("port") && access(W "port/controlC0", F_OK) != 0, "after the port: nothing left");
 
@@ -148,7 +148,7 @@ int main(void)
 		case 6: if (g_level < 9) plat_volume_nudge(+1); break;
 		default: look(); break;
 		}
-		if (heard() > 57) loud++;
+		if (port_heard() > 57) loud++;
 	}
 	portsnd_end();
 	printf("  (%d loud of 20000)\n", loud);
