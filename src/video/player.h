@@ -137,7 +137,7 @@ void vp_sink_now(const char *raw);   /* what is open, for plat_run; NULL nothing
 void vp_sink_forget(void);           /* at the end: the file goes */
 
 #if defined(PLATFORM_ANDROID)
-/* ---- github.com/thwonp/plorp, native/video/pd_video.c ----
+/* ---- github.com/thwonp/plorp-android, native/video/pd_video.c ----
  * It has audio.c's part too: `none` is the audio focus lost, a headset pulled
  * out is one answer that is not `named`. */
 int  vp_main(int argc, char **argv);

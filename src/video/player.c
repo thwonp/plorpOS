@@ -15,7 +15,7 @@
  * While it runs plat_run (platform.c) has power, sleep, the lid, the levels
  * and Menu held down, as for any port, and freezes this process for them.
  *
- * On Android (github.com/thwonp/plorp, native/video) main is a thread of a
+ * On Android (github.com/thwonp/plorp-android, native/video) main is a thread of a
  * process of its own, SDL's calls are answered over EGL, MediaCodec decodes,
  * and what freezes this elsewhere holds it: player.h, vp_held. */
 #include <errno.h>

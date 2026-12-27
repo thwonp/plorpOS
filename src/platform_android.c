@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* An Android app (github.com/thwonp/plorp): the launcher is libmain.so
+/* An Android app (github.com/thwonp/plorp-android): the launcher is libmain.so
  * inside an SDLActivity, and this file is its device. What the other device
  * files read from the kernel comes from SDL (video, pads, fingers) and from
  * the app through pd_bridge.h (battery, the game's surface, the screen).
