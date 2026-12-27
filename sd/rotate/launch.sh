@@ -77,6 +77,8 @@ bt_reconnect() {
 }
 start_resident() {
 	pgrep -f "plorpOS/diatom --socket" > /dev/null && return
+	# One still waiting below is not called diatom yet.
+	[ -n "$WAITER" ] && kill -0 "$WAITER" 2> /dev/null && return
 	[ -x "$DIR/diatom" ] || return
 	rm -f "$TORTOS_DIATOM_SOCKET"
 	# Not before the speaker's sink exists: session.sh starts PipeWire beside
@@ -100,6 +102,7 @@ start_resident() {
 		exec "$DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" --cores "$DIR/cores" \
 			--save "$SD/Saves" --system "$SD/Bios"
 	) >> "$LOG" 2>&1 &
+	WAITER=$!
 }
 
 # Wi-Fi as the player left it (boot.env, which the launcher writes on every

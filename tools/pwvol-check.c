@@ -506,6 +506,30 @@ int main(void)
 		ck(key, "and the keys work on it");
 	}
 
+	/* A limit lowered for a DAC or headset not in use. */
+	{
+		bool low = true;
+
+		for (int n = 0; n < 2; n++) {
+			g_name = NAME[n];
+			plug(17, 6, 100);
+			hold(6000);
+			second();
+			plat_audio_speaker_only(true);
+			route_look(true);
+			second();
+			aout_limit_set(n ? AOUT_BT : AOUT_USB, 10);
+			second();
+			g_loud = 0;
+			plat_audio_speaker_only(false);
+			route_look(true);
+			for (int i = 0; i < 24; i++) { g_clk += 250; route_look(sink_holding); }
+			second();
+			low &= !g_gate && g_def_dac && g_loud && g_loud <= 2 && g_dac <= 2;
+		}
+		ck(low, "a limit lowered while its output is not in use: not heard over it after");
+	}
+
 	/* Review 20, L1: pipewire-pulse went and came back under one that plays. */
 	{
 		bool low = true, again = true;
@@ -588,6 +612,14 @@ int main(void)
 		ck(g_spk == (lv < 6 ? lv : 6), lv < 6 ? "a cable and a DAC in at the start: a quiet built-in output is left alone"
 		                                      : "a loud one is at the 3.5mm limit before the DAC can be pulled");
 	}
+	/* The limit lowered in the menu under a DAC that plays. */
+	g_spk = 5;
+	aout_limit_set(AOUT_WIRED, 10);
+	route_look(false);
+	ck(g_spk == 2, "the 3.5mm limit lowered under a DAC: the built-in output follows at once");
+	aout_limit_set(AOUT_WIRED, 100);
+	route_look(false);
+	ck(g_spk == 2, "raised again: left alone");
 	g_cable = g_in = g_def_dac = false;
 	route_look(true);
 #endif

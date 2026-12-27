@@ -2805,6 +2805,11 @@ static void *route_worker(void *arg)
 			}
 			if (sink_holding) dirty = true;
 			bool came = false;
+			/* The 3.5mm limit lowered in the menu, maybe under a DAC. */
+			static int wired = VOL_MAX;
+			int limit = aout_limit_level(AOUT_WIRED, VOL_MAX);
+			if (limit < wired && plat_headphones_present()) jack_cap(true);
+			wired = limit;
 			if (dirty) {
 				pthread_mutex_lock(&sink_mu);
 				came = route_eval(&on);
