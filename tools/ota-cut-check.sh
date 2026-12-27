@@ -93,10 +93,13 @@ whole() {
 }
 bad() {
 	fails=$((fails + 1))
-	echo "FAIL $PORT: cut $1"; head -3 "$T/diff" 2> /dev/null; echo "     started: $(tr '\n' ' ' < "$T/started")"
+	echo "FAIL $RUN: cut $1"; head -3 "$T/diff" 2> /dev/null; echo "     started: $(tr '\n' ' ' < "$T/started")"
 }
 
-for PORT in miyoo brick oakmoss h700 gkdb; do
+# PORT+left: the update does not change the hook, and a cut-off copy of it from
+# an earlier power cut lies beside it. That copy must never become the hook.
+for RUN in miyoo brick oakmoss h700 gkdb miyoo+left brick+left oakmoss+left h700+left gkdb+left; do
+	PORT=${RUN%+left}
 	rm -rf "$T/before" "$T/want" "$C"
 	version $PORT "$T/before" old
 	mkdir -p "$T/before/plorpOS/ssh" "$T/before/Saves/GB"
@@ -107,13 +110,19 @@ for PORT in miyoo brick oakmoss h700 gkdb; do
 	version $PORT "$T/before/.ota/new" new
 	mkdir -p "$T/before/.ota/new/Roms/NEW"
 	printf 'new\n9.9\n' > "$T/before/.ota/ready"
+	if [ $RUN != $PORT ]; then
+		( cd "$T/before/.ota/new" && find .tmp_update System -type f 2> /dev/null ) > "$T/hook"
+		read -r h < "$T/hook"
+		cp "$T/before/.ota/new/$h" "$T/before/$h"
+		head -c 3 "$T/before/$h" > "$T/before/$h.ota-new"
+	fi
 
 	fresh; rm -f "$T/mid"; start 0
 	steps=$(cat "$T/n"); cp "$T/log" "$T/steps"
 	cp -a "$C" "$T/want"
 	if [ "$(cat "$T/started")" != new ] || [ ! -f "$C/plorpOS/cores/added.so" ] || [ ! -f "$C/plorpOS/ssh/authorized_keys" ] ||
 	   [ ! -f "$C/plorpOS/.last" ] || [ -e "$C/plorpOS.prev" ] || [ ! -d "$C/Roms/NEW" ] || [ "$steps" -lt 15 ]; then
-		echo "FAIL $PORT: the uncut install"; cat "$T/out"; fails=$((fails + 1)); continue
+		echo "FAIL $RUN: the uncut install"; cat "$T/out"; fails=$((fails + 1)); continue
 	fi
 	cuts=0 before=$fails
 	n=1
@@ -144,6 +153,6 @@ for PORT in miyoo brick oakmoss h700 gkdb; do
 		done
 		n=$((n + 1))
 	done
-	[ $fails = "$before" ] && echo "ok   $PORT: $steps steps, $cuts cuts, the next start always ends in the whole new version"
+	[ $fails = "$before" ] && echo "ok   $RUN: $steps steps, $cuts cuts, the next start always ends in the whole new version"
 done
 [ $fails -eq 0 ] && echo "ota cut: all passed" || { echo "ota cut: $fails FAILED"; exit 1; }

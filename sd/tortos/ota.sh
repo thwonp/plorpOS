@@ -112,7 +112,8 @@ apply)
 	sync
 	# All the copies first, then the renames, each on the card before the next: the
 	# boot hook is one of these files, and FAT can lose a rename that is half
-	# written when the power goes. Files that did not change are left alone.
+	# written when the power goes. Files that did not change are left alone, also
+	# when an earlier power cut left a cut-off .ota-new beside one.
 	for step in copy rename; do
 		( cd "$S" && find . ! -path ./plorpOS ! -path './plorpOS/*' ) | while IFS= read -r f; do
 			f=${f#./}
@@ -121,7 +122,7 @@ apply)
 				[ -d "$CARD/$f" ] || mkdir -p "$CARD/$f"
 			elif [ $step = copy ]; then
 				cmp -s "$S/$f" "$CARD/$f" || cp "$S/$f" "$CARD/$f.ota-new" || rm -f "$CARD/$f.ota-new"
-			elif [ -f "$CARD/$f.ota-new" ]; then
+			elif [ -f "$CARD/$f.ota-new" ] && ! cmp -s "$S/$f" "$CARD/$f"; then
 				mv -f "$CARD/$f.ota-new" "$CARD/$f"
 				sync
 			fi

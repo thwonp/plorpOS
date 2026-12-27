@@ -87,6 +87,28 @@ rm -rf "$C/plorpOS.prev"
 PATH="$T/ro:$PATH" $OTA apply "$C" > /dev/null 2>&1; rc=$?
 ok "  also with nothing to finish"     '[ $rc -ne 0 ]'
 
+# --- a cut-off copy of the boot hook from an earlier power cut
+for d in cmp; do
+	mkdir "$T/$d"
+	for c in sh mv rm cp mkdir cat sed find dirname wc date cmp md5sum; do
+		case $d$c in nocmpcmp|nonecmp|nonemd5sum) continue ;; esac
+		ln -s "$(command -v $c)" "$T/$d/$c"
+	done
+	printf '#!/bin/sh\necho x >> "%s"\n' "$T/syncs" > "$T/$d/sync"; chmod +x "$T/$d/sync"
+	for hook in same changed; do
+		mkcard; mkdir -p "$C/.ota/new/plorpOS" "$C/.ota/new/.tmp_update" "$C/.ota/new/Bios" "$C/Bios"
+		echo new-elf > "$C/.ota/new/plorpOS/tortos.elf"; printf 'new\n1.10\n' > "$C/.ota/ready"
+		echo new-updater > "$C/.ota/new/.tmp_update/updater"
+		[ $hook = same ] && echo new-updater > "$C/.tmp_update/updater"
+		printf new > "$C/.tmp_update/updater.ota-new"
+		for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo $i > "$C/Bios/$i"; echo $i > "$C/.ota/new/Bios/$i"; done
+		: > "$T/syncs"
+		( PATH=$T/$d; sh "$R/sd/tortos/ota.sh" apply "$C" ) > "$T/out" 2>&1; rc=$?
+		ok "cut-off hook copy, $d, hook $hook"  '[ $rc -eq 0 ] && [ "$(cat "$C/.tmp_update/updater")" = new-updater ] && grep -q new-elf "$C/plorpOS/tortos.elf"'
+		[ $d = none ] || ok "  no sync for unchanged files"   '[ "$(wc -l < "$T/syncs")" -lt 10 ]'
+	done
+done
+
 # --- the GKD: copy_to_sd/ is the card; system.d/ is not touched
 mkcard; mkzip plorpOS-v1.10-gkd.zip gkd; cp "$T/plorpOS-v1.10-gkd.zip" "$C/.ota/"
 stage plorpOS-v1.10-gkd.zip "$(sum "$T/plorpOS-v1.10-gkd.zip")"; rc=$?
