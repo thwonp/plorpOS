@@ -724,7 +724,7 @@ build-native/portsnd-check: tools/portsnd-check.c src/portsnd.c src/portsnd.h bu
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok-port"' \
 	      -DPORTSND_CONF='"build-native/og/port.conf"' -DPORTSND_DEV='"build-native/og/dev"' \
 	      -DPORTSND_DIR='"build-native/og/port"' -DPORTSND_CARDS='"build-native/og/proc/cards"' \
-	      -DPORTSND_SYS='"build-native/og/sys"' -o $@ tools/portsnd-check.c src/audioout.c -lpthread
+	      -DPORTSND_SYS='"build-native/og/sys"' -o $@ tools/portsnd-check.c src/audioout.c -lpthread -lm
 
 # The same for the PipeWire ports, each on its own output code.
 PWVOL_gkd    = /^static pthread_mutex_t vol_mu/,/^static void backlight_write/p; \
