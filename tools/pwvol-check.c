@@ -410,6 +410,11 @@ int main(void)
 			route_look(false);
 			game &= g_dac == k && plat_sink_level() == k;
 		}
+		/* Pressed for longer than the output takes to follow. */
+		g_asked = -1;
+		for (int k = 11; k > 3; k--) { g_game = k; g_clk += 100; plat_sink_follow(true); }
+		game &= g_asked == -1;
+		g_game = 11;
 		dac_put(20);
 		route_look(false);
 		game &= g_dac == 11 && plat_sink_level() == 11;

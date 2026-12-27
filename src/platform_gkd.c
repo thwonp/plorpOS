@@ -2859,7 +2859,7 @@ bool sink_new(void)
 void plat_sink_follow(bool game)
 {
 	static unsigned since;
-	static int seen = -1;
+	static int seen = -1, had = -1;
 	int count, resident = plat_resident_volume(&count);
 	int have = game && resident >= 0 ? resident : plat_volume_get();
 	int want = __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
@@ -2867,7 +2867,8 @@ void plat_sink_follow(bool game)
 
 	__atomic_store_n(&out_game, game, __ATOMIC_RELAXED);
 	if (want < 0 || have < 0 || want == have) { seen = -1; return; }
-	if (want != seen) { seen = want; since = now; return; }
+	/* From the last key on: while keys go up in a game the output is behind. */
+	if (want != seen || have != had) { seen = want; had = have; since = now; return; }
 	if (now - since < 500) return;
 	seen = -1;
 	fprintf(stderr, "audio: output is at level %d, was %d\n", want, have);
