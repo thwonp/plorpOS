@@ -107,7 +107,7 @@ static int fake_spawn(pid_t *pid, const char *file, const void *fa, const void *
 	*pid = 0;
 	called();
 	pthread_mutex_lock(&pw);
-	if (!strcmp(argv[0], "sh")) { if (strstr(argv[2], "pw-cli s $0") && !strcmp(argv[3], "31")) g_gate = false; }
+	if (!strcmp(argv[0], "sh")) { if (strstr(argv[2], "pw-cli s $0") && !strcmp(argv[3], "31")) g_gate = argv[4] && atof(argv[4]) == 0; }
 	else if (!strcmp(argv[1], "set-default-sink")) {
 		g_def_dac = !strcmp(argv[2], g_name);
 		snprintf(g_conf, sizeof g_conf, "%s", argv[2]);
@@ -160,7 +160,8 @@ static bool plat_resident_volume_set(int v) { g_asked = v; return true; }
 int plat_volume_get(void);
 void plat_volume_nudge(int delta);
 void plat_volume_ceiling(int top);
-__attribute__((unused)) static bool plat_headphones_present(void) { return false; }
+static bool g_cable;             /* in the GKD's own socket */
+__attribute__((unused)) static bool plat_headphones_present(void) { return g_cable; }
 __attribute__((unused)) static bool musec_heard(void) { return false; }
 #define fprintf(f, ...) ((void)0)           /* the port's log lines */
 #pragma GCC diagnostic push
@@ -205,7 +206,7 @@ static void settle(void)
 
 static void tick(void)
 {
-	aout_state s = { .policy = AOUT_AUTO, .codec = "",
+	aout_state s = { .policy = route_speaker_only ? AOUT_SPEAKER : AOUT_AUTO, .wired = g_cable, .codec = "",
 	                 .usb_sink = plat_usb_audio() ? "usb" : "", .bt_sink = plat_bt_audio() ? "bluetooth" : "" };
 
 	g_clk += 100;
@@ -429,6 +430,47 @@ int main(void)
 		ck(set, "one that says it later still is set back, to what was asked for");
 		ck(mine, "the player's own keys stay, and its own buttons work after 10 s");
 		ck(game, "and so in a Diatom game");
+	}
+
+	/* Connected, but the sound is on the speaker or a cable; chosen long after. */
+	{
+		bool shut = true, quiet = true, soon = true, same = true;
+
+		for (int n = 0; n < 2; n++) for (int cable = 0; cable < 2; cable++) for (int used = 0; used < 2; used++)
+		for (int lv = 3; lv <= 20; lv += 17) {
+#ifdef PWVOL_rotate
+			if (cable) continue;            /* it has no socket */
+#else
+			if (cable && !n) continue;      /* a DAC goes before a cable */
+#endif
+			g_name = NAME[n];
+#define AWAY(on) do { if (cable) g_cable = on; else plat_audio_speaker_only(on); route_look(true); } while (0)
+			if (!used) AWAY(true);
+			plug(17, 3, 100);
+			for (int i = 0; i < 80; i++) { g_clk += 250; route_look(sink_holding); }
+			if (used) {
+				plat_volume_nudge(6);       /* the player's own, 9 */
+				settle();
+				AWAY(true);
+			}
+			second();
+			shut &= g_gate && !g_def_dac && !sink_holding;
+			dac_put(lv);                    /* 20: it says so only now */
+			route_look(false);
+			second();
+			g_loud = 0;
+			AWAY(false);
+			int t = 0;
+			for (; t < 6000 && (g_gate || !g_def_dac); t += 250) { g_clk += 250; route_look(sink_holding); }
+			second();
+			soon &= t <= 750;
+			quiet &= g_loud <= 6 && g_dac <= 6;
+			same &= g_dac == (lv < 6 ? lv : 6) && plat_volume_get() == g_dac;
+		}
+		ck(shut, "a DAC or headset not in use is silent, and not looked at all the time");
+		ck(quiet, "chosen, it does not play at a level it got meanwhile");
+		ck(soon, "it is heard within a second then");
+		ck(same, "at the arrival level, or its own if that is quieter");
 	}
 
 	/* S1: headsets with few volume steps of their own. */
