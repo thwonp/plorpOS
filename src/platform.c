@@ -3755,7 +3755,27 @@ Uint32 plat_osd_until(void)
 	return osd_kind ? osd_shown_at + OSD_WINDOW_MS + 1 : UINT32_MAX;
 }
 
-int plat_volume_get(void)     { return cur_vol; }
+int plat_volume_get(void)
+{
+#if defined(PLAT_PIPEWIRE)
+	/* A DAC or headset came with a level of its own, at most the arrival cap:
+	 * that is the level at once, before a key or a limit is reckoned from the
+	 * last output's. Nothing is set: the output is at it (plorpos-lxzb.44). */
+	if (sink_new()) {
+		int lv = plat_sink_level(), was = cur_vol;
+
+		if (lv < 0) lv = was < PLAT_OUT_CAP ? was : PLAT_OUT_CAP;
+		plat_volume_ceiling(aout_limit_level(plat_usb_audio() ? AOUT_USB : AOUT_BT, VOL_MAX));
+		if (lv != was) {
+			fprintf(stderr, "audio: new output is at level %d, was %d\n", lv, was);
+			cur_vol = lv;
+			levels_save();
+			plat_osd_show(2, cur_vol, VOL_MAX);
+		}
+	}
+#endif
+	return cur_vol;
+}
 int plat_brightness_get(void) { return cur_bright; }
 
 void plat_draw_osd(SDL_Renderer *r)
@@ -3786,10 +3806,10 @@ void plat_volume_ceiling(int top) { vol_top = clampi(top, 0, VOL_MAX); }
 
 void plat_volume_nudge(int delta)
 {
-	int v;
+	int v = plat_volume_get();
 
 	if (mixer_fd < 0) return;
-	v = clampi((cur_vol < 0 ? 0 : cur_vol) + delta, 0, VOL_MAX);
+	v = clampi((v < 0 ? 0 : v) + delta, 0, VOL_MAX);
 	if (delta > 0 && v > vol_top) v = vol_top;
 	apply_volume(v);
 	levels_save();

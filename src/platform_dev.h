@@ -43,6 +43,9 @@ extern int cur_vol, cur_bright;
 int  clampi(int v, int lo, int hi);
 void levels_save(void);
 void apply_volume(int v);
+/* PipeWire: true once after the sound went to a new DAC or headset. The level
+ * is the output's from then on, plat_sink_level (plorpos-lxzb.44). */
+bool sink_new(void);
 void apply_brightness(int b);
 void backlight_off(void);
 /* Forget what was remembered about the jack and the mute switch - called when

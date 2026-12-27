@@ -714,7 +714,7 @@ static void vid_tick_sec(void) { plat_child_quiet(vid_tick(NULL) != RUN_HEARD); 
 static run_sound vid_tick(void *ctx)
 {
 	aout_state s = aout_now();
-	const char *out = aout_device(&s);
+	const char *out = child_volume(&s);  /* before the player is told of a DAC */
 
 	muse_poll();
 	/* The video engine leaves the CPU so little to do that ondemand clocks it too
@@ -733,8 +733,8 @@ static run_sound vid_tick(void *ctx)
 	/* PipeWire moves the sound; this only says that a headset went. */
 	plat_child_audio(musec_playing() ? NULL : out, out);
 #else
-	plat_child_audio(musec_playing() ? NULL : out, aout_link(&s));
-	bt_volume_follow(aout_named(&s) ? out : "", false);
+	if (musec_playing()) plat_child_audio(NULL, NULL);
+	else if (out) plat_child_audio(out, aout_link(&s));
 #endif
 	vid_report();
 	if (ctx) vid_idle(ctx);
@@ -851,7 +851,7 @@ static int vid_run(app *a, bool has_next)
 	vid_ses_make(&ses, &VR, VID_STATUS);
 	ses.s.has_next = has_next;
 #if !defined(PLAT_PIPEWIRE)              /* there aout_device's is a label, no device */
-	ses.s.sink = aout_device(&as);
+	if (!(ses.s.sink = child_volume(&as))) ses.s.sink = AOUT_CODEC_PCM;   /* vid_tick moves it */
 #endif
 	ses.s.turn = V.turn;
 	ses.s.abswap = ab_swapped();
