@@ -5,6 +5,7 @@
 #include "clock.h"   /* CLOCK_ZONES[].posix: plat_clock_zone without a zone file */
 #include "db.h"
 #include "platform.h"
+#include "portsnd.h"
 #include "procwait.h"
 #ifdef __linux__
 #include "chldwait.h"
@@ -425,7 +426,7 @@ static pid_t run_fork(char *const argv[], char **env, const char *workdir)
 #if defined(PLAT_STILL)
 		if (g_end.fd >= 0) fcntl(g_end.fd, F_SETFD, 0);   /* off_screen_env's */
 #endif
-		execve(argv[0], argv, env);
+		if (portsnd_enter()) execve(argv[0], argv, env);
 		/* write, not fprintf - see child_environ. */
 		w = write(2, "execve ", 7);
 		w = write(2, argv[0], alen);

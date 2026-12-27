@@ -48,6 +48,7 @@
 #include "wifi.h"
 #include "audioout.h"
 #include "outgate.h"
+#include "portsnd.h"
 #include "menu.h"
 #include "musec.h"
 #include "plex.h"
@@ -4389,8 +4390,8 @@ static void nodes_bt(out_nodes *o, const char *link)
 }
 
 static char g_bt_link[48];    /* the published link (see bt_reconnect) @ its node */
-/* Native PICO-8 is running and may hold the headset: Diatom stays off it, as
- * for Muse (aout_apply). Set on the Brick only, see run_pico8. plorpos-cdd. */
+/* Native PICO-8 or a port is running and may hold the headset or the DAC:
+ * Diatom stays off it, as for Muse (aout_apply). Set on the Brick only, see run_pico8. plorpos-cdd. */
 static bool g_pico8_runs;
 #endif
 
@@ -26335,6 +26336,20 @@ static menu_result nm_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_DONE;
 }
 
+/* The DAC is the port's while it has its level and Muse does not play on it:
+ * one opener at a time (plorpos-lxzb.55). `out` is child_volume's answer. */
+static void port_sound(const aout_state *s, const char *out)
+{
+	const char *dac = s->usb_sink;
+
+#if !defined(PLATFORM_OAKMOSS)
+	/* The Bricks' alsa-lib finds a DAC for "default" by itself, it may be past
+	 * the software volume of one that has no other: the speaker. */
+	if (dac && !strncmp(dac, "dacvol:", 7)) dac = NULL;
+#endif
+	portsnd_follow(dac && dac[0] && !strcmp(out, dac) && !musec_playing() ? dac : NULL);
+}
+
 static run_choice native_menu(void *ctx)
 {
 	app *a = ctx;
@@ -26452,6 +26467,13 @@ static run_choice native_menu(void *ctx)
 		}
 	}
 
+	/* A sleep in the menu: before the port goes on. */
+	if (a->in_port && AOUT_CODEC_PCM[0]) {
+		aout_state s = aout_now();
+
+		port_sound(&s, child_volume(&s));
+	}
+
 #if defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
 	plat_input_quit();
 #else
@@ -26499,6 +26521,7 @@ static run_sound native_tick(void *ctx)
 		 * plorpos-7ny.35, plorpos-cdd. */
 		if (musec_playing()) plat_child_audio(NULL, NULL);
 		else plat_child_audio(out, aout_link(&s));
+		port_sound(&s, out);
 #else
 		(void)out;
 #endif
@@ -27112,7 +27135,7 @@ static void whats_new(app *a)
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
-	char *argv[] = { (char *)"/bin/sh", run, script, NULL };
+	char *argv[] = { (char *)"/bin/sh", run, script, NULL, NULL, NULL };
 	int r;
 
 	pm_here(run, sizeof run, "pm-run.sh");
@@ -27126,17 +27149,37 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 	a->in_port = true;
 	a->pico8_splore = false;
 #if !defined(PLAT_PIPEWIRE)
-	/* A port opens "default", a DAC on the Bricks when there is one: not one
-	 * that has not taken its level (plorpos-lxzb.50). */
+	/* The Bricks and Zeros: a DAC in reach of the port only while it has its
+	 * level (portsnd.h), and Diatom off it first, as for PICO-8. */
 	if (AOUT_CODEC_PCM[0]) {
+		static char conf[512];
+		const char *was = getenv("ALSA_CONFIG_PATH");
 		aout_state as = aout_now();
 
-		if (as.usb_sink[0] && strcmp(child_volume(&as), as.usb_sink)) setenv("AUDIODEV", AOUT_CODEC_PCM, 1);
+		snprintf(conf, sizeof conf, "ALSA_CONFIG_PATH=%s:" PORTSND_CONF,
+		         was && was[0] ? was : "/usr/share/alsa/alsa.conf");
+		argv[0] = (char *)"/usr/bin/env";
+		argv[1] = conf;
+		argv[2] = (char *)"/bin/sh";
+		argv[3] = run;
+		argv[4] = script;
+		g_pico8_runs = true;
+		plat_resident_audio_drain();
+		aout_apply(false);
+		if (aout_named(&as) && !plat_resident_audio_wait(AOUT_CODEC_PCM, 500))
+			fprintf(stderr, "port: Diatom NOT off %s\n", aout_device(&as));
+		if (!portsnd_begin()) {
+			fprintf(stderr, "port: no /dev/snd of its own, not started\n");
+			g_pico8_runs = a->in_port = false;
+			return -1;
+		}
+		port_sound(&as, child_volume(&as));
 	}
 #endif
 	r = run_alone(a, argv, native_menu, native_tick);
 #if !defined(PLAT_PIPEWIRE)
-	unsetenv("AUDIODEV");
+	portsnd_end();
+	g_pico8_runs = false;
 #endif
 	a->in_port = false;
 	/* PortMaster may have installed or removed ports: the shelf again, on

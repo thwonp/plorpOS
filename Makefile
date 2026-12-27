@@ -686,9 +686,10 @@ build-native/audioout-check: tools/audioout-check.c src/audioout.c \
 
 # The volume of a DAC or headset under a video or PICO-8: main.c's own lines
 # (plorpos-lxzb.44).
-check-childvol: build-native/childvol-check build-native/outgate-check build-native/pwvol-check-gkd build-native/pwvol-check-rotate
+check-childvol: build-native/childvol-check build-native/outgate-check build-native/portsnd-check build-native/pwvol-check-gkd build-native/pwvol-check-rotate
 	@./build-native/childvol-check
 	@./build-native/outgate-check
+	@./build-native/portsnd-check
 	@./build-native/pwvol-check-gkd
 	@./build-native/pwvol-check-rotate
 
@@ -716,6 +717,14 @@ build-native/outgate-check: tools/outgate-check.c src/outgate.h build-native/chi
 	sed -n '/^static void aout_apply(bool force)$$/,/^}/p' src/main.c > build-native/outapply.inc
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok"' \
 	      -o $@ tools/outgate-check.c src/audioout.c
+
+# A port's own /dev/snd (plorpos-lxzb.55), over the same made-up one.
+build-native/portsnd-check: tools/portsnd-check.c src/portsnd.c src/portsnd.h build-native/outgate-check FORCE
+	sed -n '/^static void port_sound(/,/^}/p' src/main.c > build-native/portsound.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok-port"' \
+	      -DPORTSND_CONF='"build-native/og/port.conf"' -DPORTSND_DEV='"build-native/og/dev"' \
+	      -DPORTSND_DIR='"build-native/og/port"' -DPORTSND_CARDS='"build-native/og/proc/cards"' \
+	      -DPORTSND_SYS='"build-native/og/sys"' -o $@ tools/portsnd-check.c src/audioout.c -lpthread
 
 # The same for the PipeWire ports, each on its own output code.
 PWVOL_gkd    = /^static pthread_mutex_t vol_mu/,/^static void backlight_write/p; \
