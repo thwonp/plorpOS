@@ -74,6 +74,8 @@ fi >> "$LOG" 2>&1
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
 start_resident() {
 	pgrep -f "plorpOS/diatom --socket" > /dev/null && return
+	# One still waiting below is not called diatom yet.
+	[ -n "$WAITER" ] && kill -0 "$WAITER" 2> /dev/null && return
 	rm -f "$TORTOS_DIATOM_SOCKET"
 	# Not before WirePlumber has chosen an output: until then it refuses a
 	# stream, and a Diatom that got there first ran silent all boot ("Could not
@@ -95,6 +97,7 @@ start_resident() {
 		exec "$DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" --cores "$DIR/cores" \
 			--save "$CARD/Saves" --system "$CARD/Bios"
 	) >> "$LOG" 2>&1 &
+	WAITER=$!
 }
 
 # essway starts as soon as sway.service has, before sway has made its socket:

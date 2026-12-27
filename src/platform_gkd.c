@@ -2286,7 +2286,7 @@ static bool               route_speaker_only;   /* Audio Output = Speaker */
  * switch to the headphones 100 ms later (plorpos-lxzb.56): the launcher's own
  * look is up to 0.35 s away. Its level is the speaker's too, as when the
  * launcher caps it. */
-static void jack_cap(void);
+static void jack_cap(bool look);
 #define JACK_LOOK_MS 10
 #define JACK_FIX_MS  250
 
@@ -2324,7 +2324,7 @@ static void *jack_worker(void *arg)
 
 		if (det && seen == 0) {
 			__atomic_store_n(&jack_in, true, __ATOMIC_RELAXED);
-			jack_cap();
+			jack_cap(false);
 		}
 		seen = det;
 		if (looks++ % (JACK_FIX_MS / JACK_LOOK_MS)) continue;
@@ -2496,6 +2496,8 @@ typedef struct {
 #define HOLD_USB_MS 1000
 #define HOLD_BT_MS  4000
 
+static bool out_gate(char *id, bool open);
+
 /* One look at an output not in use: its level, once it may be used; -1 until
  * then. outgate.sh's rule keeps it silent from its creation (plorpos-lxzb.49) until
  * it has been there long enough for a level of its own to come, and both its
@@ -2509,6 +2511,8 @@ static int sink_resync(const char *name, out_dev *h)
 	bool same, lowest;
 
 	if (!id[0]) return -1;
+	/* Open from before a new `pactl subscribe`: not heard during what follows. */
+	if (!h->nudged) out_gate(id, false);
 	lv = wpctl_get(id);
 	over = lv > now ? lv : now;
 	if (over > h->was) h->was = over;
@@ -2609,7 +2613,8 @@ static int wpctl_level_safe(void)
 
 static char builtin_sink[128];      /* its name, for jack_cap; under vol_mu */
 
-static void jack_cap(void)
+/* `look`: ask PipeWire, whatever sink_level says. */
+static void jack_cap(bool look)
 {
 	int top = aout_limit_level(AOUT_WIRED, VOL_MAX), lv;
 	char name[128], id[16], pct[16];
@@ -2622,9 +2627,9 @@ static void jack_cap(void)
 	if (!name[0]) return;
 	/* The level known is the default output's; a headset's or DAC's says nothing
 	 * here. Set under a DAC too: pulled, the sound is here at once. */
-	lv = __atomic_load_n(&route_bt, __ATOMIC_RELAXED) ||
-	     __atomic_load_n(&route_usb, __ATOMIC_RELAXED) ? sink_look(name, id)
-	                                                   : __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
+	lv = look || __atomic_load_n(&route_bt, __ATOMIC_RELAXED) ||
+	     __atomic_load_n(&route_usb, __ATOMIC_RELAXED) ? -1 : __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
+	if (lv < 0) lv = sink_look(name, id);
 	if (lv >= 0 && lv <= top) return;
 	snprintf(pct, sizeof pct, "%d%%", top * 100 / VOL_MAX);
 	pactl_run(set);
@@ -2672,6 +2677,9 @@ static bool route_eval(int *on)
 		pthread_mutex_lock(&vol_mu);
 		snprintf(builtin_sink, sizeof builtin_sink, "%s", builtin);
 		pthread_mutex_unlock(&vol_mu);
+		/* A cable in since before the start, or since before this name was
+		 * known, under a DAC: pulled, the sound is here at once. */
+		if (plat_headphones_present()) jack_cap(true);
 	}
 	bool holding = false, came;
 	for (int i = 0; i < n; i++) {

@@ -692,6 +692,7 @@ check-childvol: build-native/childvol-check build-native/outgate-check build-nat
 	@./build-native/portsnd-check
 	@./build-native/pwvol-check-gkd
 	@./build-native/pwvol-check-rotate
+	@sh tools/resident-check.sh
 
 build-native/childvol-check: tools/childvol-check.c src/main.c src/platform_brick.c src/audioout.c src/audioout.h src/jackwatch.h FORCE
 	@mkdir -p build-native

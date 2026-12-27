@@ -60,6 +60,8 @@ static struct btl_transport {
 	int  mode;
 	bool late;              /* soft, and now it did report */
 } g_tr[TRANSPORTS];
+static char g_mended[32];       /* the headset asked again last, and when that ended */
+static long g_mended_at;
 static long g_btl_void;         /* the question whose answer was taken back */
 
 /* /org/bluez/hci0/dev_A8_F5_E1_4A_93_71/sep1/fd8 is bt_A8_F5_E1_4A_93_71, the
@@ -104,10 +106,21 @@ static void btl_gone(const char *path)
 	if (t) t->path[0] = '\0';
 }
 
+/* btplayer has just asked this one for its volume again. One that makes its
+ * stream anew at that is not asked once more for the new stream: it would do so
+ * each time, and never be used. */
+#define BTL_MENDED_MS 10000
+
+static void btl_mended(const char *transport)
+{
+	if (btl_pcm(transport, g_mended, sizeof g_mended)) g_mended_at = now_ms();
+}
+
 /* The oldest makes room. */
 static struct btl_transport *btl_added(const char *path)
 {
 	struct btl_transport *t = btl_at(path);
+	char pcm[32];
 
 	btl_withdraw(path);
 	for (int i = 0; !t && i < TRANSPORTS; i++) if (!g_tr[i].path[0]) t = &g_tr[i];
@@ -118,6 +131,8 @@ static struct btl_transport *btl_added(const char *path)
 	memset(t, 0, sizeof *t);
 	snprintf(t->path, sizeof t->path, "%s", path);
 	t->seen = now_ms();
+	if (btl_pcm(path, pcm, sizeof pcm) && !strcmp(pcm, g_mended) && t->seen - g_mended_at < BTL_MENDED_MS)
+		t->stage = 1;
 	return t;
 }
 

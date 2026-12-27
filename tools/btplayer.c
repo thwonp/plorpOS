@@ -425,7 +425,8 @@ static int on_signal(void *conn, void *msg, void *data)
 
 /* Stage 0 is the first look at a new transport, two seconds after it appears -
  * a headset whose AVRCP comes up after the transport reports into it by
- * itself; stage 1 is after a mend, and the last. */
+ * itself; stage 1 is after a mend, and the last, also for a stream the mend
+ * made anew (btl_mended). */
 static void look(void *conn)
 {
 	int i;
@@ -446,6 +447,7 @@ static void look(void *conn)
 		} else if (t->stage == 0) {
 			fprintf(stderr, "btplayer: %s came up without a volume; asking again\n", t->path);
 			mend(conn, t->path);
+			btl_mended(t->path);
 			g_quiet_until = now_ms() + 4000;
 			t->stage = 1;
 			t->due = now_ms() + 3000;

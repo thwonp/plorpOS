@@ -134,6 +134,8 @@ fi
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
 start_resident() {
 	pidof diatom > /dev/null && return
+	# One still waiting below is not called diatom yet.
+	[ -n "$WAITER" ] && kill -0 "$WAITER" 2> /dev/null && return
 	[ -x "$DIR/diatom" ] || return
 	rm -f "$TORTOS_DIATOM_SOCKET"
 	# Not before WirePlumber has chosen an output: until then it refuses a
@@ -155,6 +157,7 @@ start_resident() {
 		exec "$DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" --cores "$DIR/cores" \
 			--save "$SD/Saves" --system "$SD/Bios"
 	) >> "$LOG" 2>&1 &
+	WAITER=$!
 }
 
 # poweroff and reboot only ask init and return: wait here, or frontend-session

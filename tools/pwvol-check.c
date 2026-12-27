@@ -34,6 +34,7 @@ static bool g_in, g_def_dac;     /* the DAC is there; it is the default */
 static int  g_serial = 50;       /* the DAC's */
 static bool g_gate;              /* outgate.sh's rule: silent until opened */
 static int  g_loud;              /* the loudest the DAC was heard at */
+static bool g_nudge;             /* and a step up on it was heard */
 static int  g_steps;             /* a headset with so many volume steps, 0 fine ones */
 static bool g_up, g_split;       /* it rounds up; only its node shows that, not wpctl */
 static int  g_pct;               /* and is at, in percent */
@@ -124,6 +125,8 @@ static int fake_spawn(pid_t *pid, const char *file, const void *fa, const void *
 		if (dac && !def && g_late >= 0) { dac_put(g_late); g_late = -1; }
 		if (dac && def) g_set = true;
 	}
+	else if (!strcmp(argv[1], "set-volume") && strchr(argv[3], '+') && !strcmp(argv[2], "31"))
+		g_nudge |= g_in && g_def_dac && !g_gate;
 	heard();
 	pthread_mutex_unlock(&pw);
 	return 0;
@@ -503,6 +506,28 @@ int main(void)
 		ck(key, "and the keys work on it");
 	}
 
+	/* Review 20, L1: pipewire-pulse went and came back under one that plays. */
+	{
+		bool low = true, again = true;
+
+		for (int n = 0; n < 2; n++) {
+			g_name = NAME[n];
+			plug(17, 6, 100);
+			hold(6000);
+			second();
+			nouts = 0;                      /* as route_worker does */
+			out_id[0] = '\0';
+			g_loud = 0;
+			g_nudge = false;
+			for (int i = 0; i < 24; i++) { g_clk += 250; route_look(i == 0 || sink_holding); }
+			second();
+			low &= !g_nudge && g_loud <= 6;
+			again &= !g_gate && g_def_dac && g_dac == 6;
+		}
+		ck(low, "PipeWire's server started anew: one in use is not heard over its level");
+		ck(again, "and is used again");
+	}
+
 #ifdef PWVOL_rotate
 	/* A speaker sink made anew while a DAC plays: re-synced on the output in use. */
 	for (int known = 0; known < 2; known++) {
@@ -529,26 +554,42 @@ int main(void)
 	snprintf(builtin_sink, sizeof builtin_sink, "%s", SPK_NAME);
 	g_spk = sink_level = 17;
 	aout_limit_set(AOUT_WIRED, 100);
-	jack_cap();
+	jack_cap(false);
 	ck(g_spk == 17, "headphones without a limit play at the speaker's level");
 	aout_limit_set(AOUT_WIRED, 30);
 	route_usb = true;
 	sink_level = 3;
-	jack_cap();
+	jack_cap(false);
 	ck(g_spk == 6, "a DAC in use: set too, the sound is there the moment the DAC is pulled");
 	route_usb = false;
 	g_spk = sink_level = 17;
-	jack_cap();
+	jack_cap(false);
 	ck(g_spk == 6, "a 3.5mm limit is set at the plug");
 	g_spk = sink_level = 4;
-	jack_cap();
+	jack_cap(false);
 	ck(g_spk == 4, "a level under it is not raised");
 	g_spk = 17;
 	sink_level = 3;
 	route_bt = true;
-	jack_cap();
+	jack_cap(false);
 	ck(g_spk == 6, "nor is a headset's level taken for the built-in output's");
 	route_bt = false;
+	/* Review 20, L3: both in at the start, so no plug is seen; the level known
+	 * is the DAC's. */
+	for (int lv = 4; lv <= 17; lv += 13) {
+		builtin_sink[0] = '\0';
+		g_name = NAME[0];
+		g_cable = g_in = g_def_dac = true;
+		g_serial++;
+		g_gate = PWVOL_GATE;
+		g_spk = lv;
+		g_dac = sink_level = 3;
+		route_look(true);
+		ck(g_spk == (lv < 6 ? lv : 6), lv < 6 ? "a cable and a DAC in at the start: a quiet built-in output is left alone"
+		                                      : "a loud one is at the 3.5mm limit before the DAC can be pulled");
+	}
+	g_cable = g_in = g_def_dac = false;
+	route_look(true);
 #endif
 
 	/* In a Diatom game the level is the game's: 17 until it answers. */

@@ -218,7 +218,7 @@ static const char *tick(void)
 }
 /* btplayer's look() at a new transport, 2 s old and without a volume: mend()
  * reads no signals for a second, and this headset makes its stream anew then. */
-static bool g_remakes;
+static bool g_remakes, g_always;            /* once; at every mend */
 static void bt_look(void)
 {
 	struct btl_transport *t = btl_at(g_fd);
@@ -235,9 +235,10 @@ static void bt_look(void)
 		if (opened(BT) >= 0) g_open = true;
 		listen();
 	}
+	btl_mended(t->path);
 	t->stage = 1;
 	if (!g_remakes) return;
-	g_remakes = false;
+	g_remakes = g_always;
 	btl_added(g_fd)->due = now_ms() + 2000;
 	g_open = false;
 }
@@ -448,6 +449,15 @@ int main(void)
 	run(3500);
 	ck(!g_remakes && g_loudest <= 40, "a new stream while btplayer is busy with it: not heard at its own level");
 	ck(!strcmp(run(4000), BT) && H.soft && near(opened(BT)), "used after, turned down");
+
+	/* Review 20, S2: and one that does so every time. */
+	run(10000);
+	arrive(127, -1);
+	btl_at(g_fd)->due = now_ms() + 2000;
+	g_remakes = g_always = true;
+	ck(!strcmp(run(9000), BT) && H.soft && near(opened(BT)), "one that makes a new stream each time it is asked: used all the same");
+	ck(g_loudest <= 40, "never at its own level");
+	g_remakes = g_always = false;
 
 	/* Its stream made anew on the link it had: the launcher sees no change. */
 	arrive(127, -1);

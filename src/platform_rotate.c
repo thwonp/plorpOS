@@ -1049,6 +1049,8 @@ typedef struct {
 #define HOLD_USB_MS 1000
 #define HOLD_BT_MS  4000
 
+static bool out_gate(char *id, bool open);
+
 /* One look at an output not in use: its level, once it may be used; -1 until
  * then. outgate.sh's rule keeps it silent from its creation (plorpos-lxzb.49) until
  * it has been there long enough for a level of its own to come, and both its
@@ -1062,6 +1064,8 @@ static int sink_resync(const char *name, out_dev *h)
 	bool same, lowest;
 
 	if (!id[0]) return -1;
+	/* Open from before a new `pactl subscribe`: not heard during what follows. */
+	if (!h->nudged) out_gate(id, false);
 	lv = wpctl_get(id);
 	over = lv > now ? lv : now;
 	if (over > h->was) h->was = over;
