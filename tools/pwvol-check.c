@@ -108,6 +108,9 @@ static int fake_spawn(pid_t *pid, const char *file, const void *fa, const void *
 	called();
 	pthread_mutex_lock(&pw);
 	if (!strcmp(argv[0], "sh")) { if (strstr(argv[2], "pw-cli s $0") && !strcmp(argv[3], "31")) g_gate = argv[4] && atof(argv[4]) == 0; }
+	else if (!strcmp(argv[1], "set-sink-volume")) {
+		if (!strcmp(argv[2], SPK_NAME)) g_spk = atoi(argv[3]) / 5;
+	}
 	else if (!strcmp(argv[1], "set-default-sink")) {
 		g_def_dac = !strcmp(argv[2], g_name);
 		snprintf(g_conf, sizeof g_conf, "%s", argv[2]);
@@ -515,6 +518,35 @@ int main(void)
 		ck(g_dac == 6, known ? "a new speaker sink does not raise the DAC in use"
 		                     : "nor while the DAC's level is not known");
 	}
+#endif
+
+#ifdef PWVOL_gkd
+	/* Headphones in the jack: their limit on the built-in output, before the
+	 * driver switches to them (plorpos-lxzb.56). */
+	g_in = g_def_dac = false;
+	route_speaker_only = false;
+	route_bt = route_usb = false;
+	snprintf(builtin_sink, sizeof builtin_sink, "%s", SPK_NAME);
+	g_spk = sink_level = 17;
+	aout_limit_set(AOUT_WIRED, 100);
+	jack_cap();
+	ck(g_spk == 17, "headphones without a limit play at the speaker's level");
+	aout_limit_set(AOUT_WIRED, 30);
+	route_usb = true;
+	jack_cap();
+	ck(g_spk == 17, "a DAC in use: the cable is not heard, nothing is set");
+	route_usb = false;
+	jack_cap();
+	ck(g_spk == 6, "a 3.5mm limit is set at the plug");
+	g_spk = sink_level = 4;
+	jack_cap();
+	ck(g_spk == 4, "a level under it is not raised");
+	g_spk = 17;
+	sink_level = 3;
+	route_bt = true;
+	jack_cap();
+	ck(g_spk == 6, "nor is a headset's level taken for the built-in output's");
+	route_bt = false;
 #endif
 
 	/* In a Diatom game the level is the game's: 17 until it answers. */

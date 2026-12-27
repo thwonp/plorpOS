@@ -2282,6 +2282,14 @@ static volatile uint32_t *jack_regs;
 static bool               jack_in;
 static bool               route_speaker_only;   /* Audio Output = Speaker */
 
+/* The 3.5mm limit on the built-in output, between the plug and the driver's
+ * switch to the headphones 100 ms later (plorpos-lxzb.56): the launcher's own
+ * look is up to 0.35 s away. Its level is the speaker's too, as when the
+ * launcher caps it. */
+static void jack_cap(void);
+#define JACK_LOOK_MS 10
+#define JACK_FIX_MS  250
+
 static bool jack_names_ok(void)
 {
 	static const char *want[] = {
@@ -2307,12 +2315,19 @@ static bool jack_names_ok(void)
 static void *jack_worker(void *arg)
 {
 	const uint32_t mask = 1u << (16 + JACK_HP_CON) | 1u << (16 + JACK_SPK_CON);
-	int  last  = -1;
+	int  last  = -1, seen = -1, looks = 0;
 	bool fixed = false;
 	(void)arg;
 
-	for (;;) {
+	for (;; usleep(JACK_LOOK_MS * 1000)) {
 		int      det = jack_regs[JACK_EXT] >> JACK_DET & 1;
+
+		if (det && seen == 0) {
+			__atomic_store_n(&jack_in, true, __ATOMIC_RELAXED);
+			jack_cap();
+		}
+		seen = det;
+		if (looks++ % (JACK_FIX_MS / JACK_LOOK_MS)) continue;
 		uint32_t out = jack_regs[JACK_DR_L];
 		int      hp  = out >> JACK_HP_CON & 1, spk = out >> JACK_SPK_CON & 1;
 		int      phones = det && !__atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED);
@@ -2329,7 +2344,6 @@ static void *jack_worker(void *arg)
 		}
 		fixed = fix;
 		last  = det;
-		usleep(250 * 1000);
 	}
 	return NULL;
 }
@@ -2593,6 +2607,29 @@ static int wpctl_level_safe(void)
 	return cur;
 }
 
+static char builtin_sink[128];      /* its name, for jack_cap; under vol_mu */
+
+static void jack_cap(void)
+{
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX), lv;
+	char name[128], id[16], pct[16];
+	char *set[] = { "pactl", "set-sink-volume", name, pct, NULL };
+
+	if (top >= VOL_MAX || __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED) ||
+	    __atomic_load_n(&route_usb, __ATOMIC_RELAXED)) return;
+	pthread_mutex_lock(&vol_mu);
+	snprintf(name, sizeof name, "%s", builtin_sink);
+	pthread_mutex_unlock(&vol_mu);
+	if (!name[0]) return;
+	/* The level known is the default output's; a headset's says nothing here. */
+	lv = __atomic_load_n(&route_bt, __ATOMIC_RELAXED) ? sink_look(name, id)
+	                                                  : __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
+	if (lv >= 0 && lv <= top) return;
+	snprintf(pct, sizeof pct, "%d%%", top * 100 / VOL_MAX);
+	pactl_run(set);
+	fprintf(stderr, "jack: headphones in, level %d down to %d\n", lv, top);
+}
+
 #define FRESH 4
 static out_dev outs[FRESH];         /* the DACs and headsets there are */
 static int nouts;
@@ -2630,6 +2667,11 @@ static bool route_eval(int *on)
 			snprintf(builtin, sizeof builtin, "%s", sink);
 	}
 	pclose(f);
+	if (builtin[0]) {
+		pthread_mutex_lock(&vol_mu);
+		snprintf(builtin_sink, sizeof builtin_sink, "%s", builtin);
+		pthread_mutex_unlock(&vol_mu);
+	}
 	bool holding = false, came;
 	for (int i = 0; i < n; i++) {
 		at[i] = h[i].open ? 0 : sink_resync(name[i], &h[i]);
