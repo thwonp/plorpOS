@@ -195,7 +195,7 @@ $(BUILD)/musectl: tools/musectl.c
 
 # Registers a do-nothing media player with BlueZ so a headset's absolute
 # volume is not dropped; see the file. libdbus by dlopen, like ALSA in Muse.
-$(BUILD)/btplayer: tools/btplayer.c
+$(BUILD)/btplayer: tools/btplayer.c src/btlevel.h src/outgate.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(CPU) -Wall -Wextra -std=gnu11 -o $@ $< -ldl
 

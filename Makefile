@@ -686,18 +686,36 @@ build-native/audioout-check: tools/audioout-check.c src/audioout.c \
 
 # The volume of a DAC or headset under a video or PICO-8: main.c's own lines
 # (plorpos-lxzb.44).
-check-childvol: build-native/childvol-check build-native/pwvol-check-gkd build-native/pwvol-check-rotate
+check-childvol: build-native/childvol-check build-native/outgate-check build-native/pwvol-check-gkd build-native/pwvol-check-rotate
 	@./build-native/childvol-check
+	@./build-native/outgate-check
 	@./build-native/pwvol-check-gkd
 	@./build-native/pwvol-check-rotate
 
-build-native/childvol-check: tools/childvol-check.c src/main.c src/platform_brick.c src/audioout.c src/audioout.h FORCE
+build-native/childvol-check: tools/childvol-check.c src/main.c src/platform_brick.c src/audioout.c src/audioout.h src/jackwatch.h FORCE
 	@mkdir -p build-native
 	sed -n "/^static bool g_game_ticking/,/^\/\* Where the system's sound goes, for both players/p" src/main.c \
 	      | sed '$$d' > build-native/childvol.inc
-	sed -n '/^#define \(GAIN\|HP\|SPK\)_RAW_/p; /^#define \(GAIN\|SPEAKER\|HP\)_CTL/p; /^static int jack_was/p; /^void apply_volume(int v)$$/,/^}/p; /^void plat_audio_jack_poll(void)$$/,/^}/p' \
+	sed -n '/^#define \(GAIN\|HP\|SPK\)_RAW_/p; /^#define \(GAIN\|SPEAKER\|HP\)_CTL/p; /^static int jack_was/p; /^void apply_volume(int v)$$/,/^}/p; /^void plat_audio_jack_poll(void)$$/,/^}/p; /^static bool jack_quiet/,/^}/p; /^static void jack_loud/,/^}/p' \
 	    src/platform_brick.c > build-native/jackvol.inc
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -o $@ tools/childvol-check.c src/audioout.c
+	mkdir -p build-native/og
+	sed -n '/^\/\* What the kernel made for a connection/,/^static char g_bt_link/p' src/main.c \
+	      | sed '$$d; $(OG_PATHS)' > build-native/outnodes.inc
+	sed -i '$(OG_PATHS)' build-native/childvol.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok-child"' \
+	      -o $@ tools/childvol-check.c src/audioout.c -lm
+
+# Who may open a DAC or headset, and when (plorpos-lxzb.48, .50): the launcher's
+# look at them and aout_apply too, on a made-up /proc, /dev and /sys.
+OG_PATHS = s,/proc/asound/,build-native/og/proc/,g; s,/dev/snd/,build-native/og/dev/,g; \
+           s,/sys/class/bluetooth,build-native/og/bt,g; s,/tmp/tortos_bt,build-native/og/bt_,g
+build-native/outgate-check: tools/outgate-check.c src/outgate.h src/btlevel.h build-native/childvol-check FORCE
+	sed -n '/^\/\* What the kernel made for a connection/,/^static aout_state aout_now/p' src/main.c \
+	      | sed '1i #if 1  /* the PLAT_PIPEWIRE one it stands in */' \
+	      | sed '/^static aout_state aout_now/d; $(OG_PATHS)' > build-native/outlook.inc
+	sed -n '/^static void aout_apply(bool force)$$/,/^}/p' src/main.c > build-native/outapply.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok"' \
+	      -o $@ tools/outgate-check.c src/audioout.c -lm
 
 # The same for the PipeWire ports, each on its own output code.
 PWVOL_gkd    = /^static pthread_mutex_t vol_mu/,/^static void backlight_write/p; \

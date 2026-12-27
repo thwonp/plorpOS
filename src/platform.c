@@ -1021,6 +1021,27 @@ void plat_beside_freeze(bool on)
 static pwr_action run_idle;
 void plat_run_idle(pwr_action what) { run_idle = what; }
 
+/* After a sleep, before the child is thawed: it is told where its sound goes
+ * now, at the level sent again, and not left with what was true before
+ * (plorpos-lxzb.48). A DAC the wake makes anew gets a second to come back, or a
+ * film would pause as if it had been pulled. */
+static void child_wake(run_tick_fn on_tick, void *ctx)
+{
+#if !defined(PLAT_PIPEWIRE)
+	bool dac = strstr(pa_said, "CARD=") != NULL;
+	unsigned t0 = plat_now_ms();
+
+	if (!on_tick) return;
+	for (;;) {
+		on_tick(ctx);
+		if (!dac || strstr(pa_said, "CARD=") || plat_now_ms() - t0 > 1000) return;
+		usleep(20000);
+	}
+#else
+	(void)on_tick; (void)ctx;
+#endif
+}
+
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
              run_menu_fn on_menu, run_tick_fn on_tick, void *ctx)
 {
@@ -1238,6 +1259,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 					else if (music_grace_ms && now - dark_stopped >= music_grace_ms) {
 						bool awake = plat_light_sleep(now - dark_stopped);
 
+						if (awake) child_wake(on_tick, ctx);
 						group_kill(pid, SIGCONT);
 						plat_beside_freeze(false);
 						dark = false;
@@ -1271,6 +1293,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				group_kill(pid, SIGSTOP);
 				plat_beside_freeze(true);
 				awake = plat_light_sleep(0);
+				if (awake) child_wake(on_tick, ctx);
 				group_kill(pid, SIGCONT);
 				plat_beside_freeze(false);
 				run_asleep_ms += plat_now_ms() - t0;
@@ -1838,8 +1861,9 @@ static char d_turbo_old[600];     /* "turbo.<TAG>/<rom file>": the bits it repla
  * by the in-game Hotkeys screen for this session (plorpos-bn9.4). */
 static char d_hk[320], d_bm[160];
 /* Every volume SETLEVEL carries the Volume Limiter's ceiling (plorpos-bn9.20):
- * Diatom then never sets or shows a level above it. vol_top is set below. */
-#define SETLEVEL_VOLUME "SETLEVEL\tkind=volume\tindex=%d\tcount=%d\tmax=%d"
+ * Diatom then never sets or shows a level above it. vol_top is set below.
+ * maxjack is the one a cable will have, for when it goes in (plorpos-lxzb.56). */
+#define SETLEVEL_VOLUME "SETLEVEL\tkind=volume\tindex=%d\tcount=%d\tmax=%d\tmaxjack=%d"
 static int vol_top;
 
 bool plat_save_overrides(void) { return db_get_int(db_dev(), "saveoverrides", 1) != 0; }
@@ -2147,7 +2171,8 @@ bool plat_resident_send(const plat_game *g)
 		 * Both are written off the shared maxima now. */
 		vol = plat_volume_get();
 		bri = plat_brightness_get();
-		if (vol >= 0) dsend(SETLEVEL_VOLUME, vol, PLAT_VOL_MAX + 1, vol_top);
+		if (vol >= 0) dsend(SETLEVEL_VOLUME, vol, PLAT_VOL_MAX + 1, vol_top,
+		                    aout_limit_plug_level(PLAT_VOL_MAX));
 		if (bri >= 0) dsend("SETLEVEL\tkind=brightness\tindex=%d\tcount=%d",
 		                    bri, PLAT_BRIGHT_MAX + 1);
 #ifdef PLATFORM_RGDS
@@ -2271,7 +2296,8 @@ bool plat_resident_line(const char *fmt, ...)
 
 bool plat_resident_volume_set(int index)
 {
-	return plat_resident_line(SETLEVEL_VOLUME, index, PLAT_VOL_MAX + 1, vol_top);
+	return plat_resident_line(SETLEVEL_VOLUME, index, PLAT_VOL_MAX + 1, vol_top,
+	                          aout_limit_plug_level(PLAT_VOL_MAX));
 }
 
 const char *plat_resident_last_preview(void) { return d_preview; }
@@ -3400,6 +3426,9 @@ void plat_screen_off(void)
 #endif
 }
 
+static unsigned light_wakes;
+unsigned plat_wakes(void) { return light_wakes; }
+
 bool plat_light_sleep(unsigned waited_ms)
 {
 	bool awake = true;
@@ -3490,6 +3519,7 @@ bool plat_light_sleep(unsigned waited_ms)
 #if defined(PLATFORM_ROTATE)
 	(void)plat_swivel_dark();             /* closed while asleep: not a turn */
 #endif
+	light_wakes++;
 	pwr_since = 0;
 	resume_at = plat_now_ms();
 	if (!resume_at) resume_at = 1;

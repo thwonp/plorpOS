@@ -847,7 +847,7 @@ static int vid_run(app *a, bool has_next)
 	vid_ses_make(&ses, &VR, VID_STATUS);
 	ses.s.has_next = has_next;
 #if !defined(PLAT_PIPEWIRE)              /* there aout_device's is a label, no device */
-	if (!(ses.s.sink = child_volume(&as))) ses.s.sink = AOUT_CODEC_PCM;   /* vid_tick moves it */
+	ses.s.sink = child_volume(&as);
 #endif
 	ses.s.turn = V.turn;
 	ses.s.abswap = ab_swapped();

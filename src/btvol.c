@@ -80,16 +80,16 @@ static void *usb_mixer(const char *sink)
 	return mixer;
 }
 
-bool btvol_usb_mixerless(const char *sink)
+int btvol_usb_mixerless(const char *sink)
 {
 	void *mixer = usb_mixer(sink), *e;
-	bool none = true;
+	int none = 1;
 
-	if (!mixer) return false;
+	if (!mixer) return -1;
 	for (e = m_first(mixer); e && none; e = m_next(e)) {
 		const char *name = m_name(e);
 
-		if (m_has_volume(e) && !(name && !strcmp(name, SOFTVOL))) none = false;
+		if (m_has_volume(e) && !(name && !strcmp(name, SOFTVOL))) none = 0;
 	}
 	m_close(mixer);
 	return none;
@@ -105,9 +105,11 @@ bool btvol_usb_mixerless(const char *sink)
  * straight onto the range: a DAC's raw steps are usually decibels, and the
  * software one's are (-51 to 0 dB), so straight is already a curve. Level 0
  * also turns the switch off where there is one, because the bottom of a
- * range is often only very quiet; the software one is silent at 0. -1: no
+ * range is often only very quiet; the software one is silent at 0. `afresh`:
+ * another value goes first, the bottom, because alsa-lib and the driver both
+ * skip one equal to what they believe the DAC has (plorpos-lxzb.48). -1: no
  * such control. */
-static int usb_set_once(const char *sink, int level, bool soft)
+static int usb_set_once(const char *sink, int level, bool soft, bool afresh)
 {
 	void *mixer = usb_mixer(sink), *e, *pick = NULL;
 	long lo = 0, hi = 0;
@@ -125,7 +127,9 @@ static int usb_set_once(const char *sink, int level, bool soft)
 		if (!m_is_mono(e)) break;
 	}
 	if (pick) {
-		done = m_set_all(pick, lo + ((hi - lo) * level + 63) / 127) >= 0;
+		long v = lo + ((hi - lo) * level + 63) / 127;
+
+		done = (!afresh || m_set_all(pick, v > lo ? lo : lo + 1) >= 0) && m_set_all(pick, v) >= 0;
 		if (m_has_switch(pick)) m_switch_all(pick, level > 0);
 	}
 	m_close(mixer);
@@ -138,33 +142,24 @@ static int usb_set_once(const char *sink, int level, bool soft)
  * open and close of the PCM, before the level goes to it. The caller sets the
  * level before telling any player where to play (aout_apply).
  *
- * A DAC with no volume control that is still named plughw (an .asoundrc
- * older than dacvol) has nothing to set: true, logged once, so the caller
- * does not retry a mixer open every two seconds forever. */
-static bool usbvol_set(const char *sink, int level)
+ * No control to set, by either name: false, and it is not played to
+ * (plorpos-lxzb.50). */
+static bool usbvol_set(const char *sink, int level, bool afresh)
 {
-	static char warned[48];
 	bool soft = !strncmp(sink, "dacvol:", 7);
-	int r = usb_set_once(sink, level, soft);
+	int r = usb_set_once(sink, level, soft, afresh);
 
 	if (r < 0 && soft) {
 		void *pcm = NULL;
 
 		if (m_pcm_open(&pcm, sink, 0 /* playback */, 1 /* nonblock */) >= 0) m_pcm_close(pcm);
-		r = usb_set_once(sink, level, soft);
-	}
-	if (r < 0) {
-		if (strcmp(warned, sink)) {
-			fprintf(stderr, "audio: %s has no volume control; it plays at full scale\n", sink);
-			snprintf(warned, sizeof warned, "%s", sink);
-		}
-		return !soft;
+		r = usb_set_once(sink, level, soft, afresh);
 	}
 	return r > 0;
 }
 
 
-bool btvol_set(const char *sink, int level)
+bool btvol_set(const char *sink, int level, bool afresh)
 {
 	char card[48];
 	void *mixer = NULL, *e;
@@ -174,7 +169,7 @@ bool btvol_set(const char *sink, int level)
 	if (level < 0) level = 0;
 	if (level > 127) level = 127;
 	if (sink && (!strncmp(sink, "plughw:CARD=", 12) || !strncmp(sink, "dacvol:CARD=", 12)))
-		return usbvol_set(sink, level);
+		return usbvol_set(sink, level, afresh);
 	/* bt_C0_86_B3_A7_48_7F back to C0:86:B3:A7:48:7F. */
 	if (!sink || strncmp(sink, "bt_", 3) || strlen(sink) != 3 + 17) return false;
 	snprintf(card, sizeof card, "bluealsa:DEV=%s", sink + 3);
@@ -193,7 +188,9 @@ bool btvol_set(const char *sink, int level)
 		const char *name = m_name(e);
 
 		if (!name || strcmp(name, "A2DP") || !m_has_volume(e)) continue;
-		done = m_set_all(e, level) >= 0;
+		/* `afresh`: one step beside it first, as mixer and bluealsa both skip a
+		 * level equal to the last, and bluealsa 4 also one that never arrived. */
+		done = (!afresh || m_set_all(e, level > 0 ? level - 1 : 1) >= 0) && m_set_all(e, level) >= 0;
 		break;
 	}
 	m_close(mixer);
@@ -202,7 +199,7 @@ bool btvol_set(const char *sink, int level)
 
 #else   /* not __linux__ */
 
-bool btvol_set(const char *sink, int level) { (void)sink; (void)level; return false; }
-bool btvol_usb_mixerless(const char *sink) { (void)sink; return false; }
+bool btvol_set(const char *sink, int level, bool afresh) { (void)sink; (void)level; (void)afresh; return false; }
+int btvol_usb_mixerless(const char *sink) { (void)sink; return 0; }
 
 #endif

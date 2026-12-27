@@ -11,15 +11,15 @@
  *
  * Or a USB DAC's, when `sink` is the plughw:CARD=<id> string aout_usb_card
  * makes: 0..127 onto the range of the card's own volume control - or of the
- * software one, for dacvol:CARD=<id>. True for a plughw DAC that has none,
- * since there is nothing to retry.
+ * software one, for dacvol:CARD=<id>. False too when there is none. `afresh`:
+ * what it has now is not known, so it is written whatever the mixer believes.
  *
  * One mixer open per call, so it is for changes, not for every frame. */
-bool btvol_set(const char *sink, int level);
+bool btvol_set(const char *sink, int level, bool afresh);
 
 /* A USB DAC (its plughw:CARD=<id> name) with no volume control of its own,
  * so the launcher plays to it through dacvol:CARD=<id>, a software volume
- * (bt-alsa.sh, plorpos-j0b5). One mixer open: once per plug. */
-bool btvol_usb_mixerless(const char *sink);
+ * (bt-alsa.sh, plorpos-j0b5). -1: its mixer would not open. One mixer open. */
+int btvol_usb_mixerless(const char *sink);
 
 #endif
