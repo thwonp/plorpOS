@@ -2748,6 +2748,9 @@ static void *route_worker(void *arg)
 	int on = ON_BUILTIN;
 	(void)arg;
 
+	/* The start scripts' sign that PipeWire is still coming up; not for ever. */
+	for (int i = 0; i < 80 && access("/run/plorpos/sound-wait", F_OK) == 0; i++) usleep(100000);
+
 	for (;;) {
 		char *argv[] = { "pactl", "subscribe", NULL };
 		int fd[2];

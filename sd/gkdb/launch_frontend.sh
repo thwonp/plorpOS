@@ -58,6 +58,7 @@ export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$DIR/gkdb/asound.conf
 # after a rollback to a plorpOS/ without outgate.sh, whose launcher can't.
 (
 	GATE=$(sh "$DIR/outgate.sh" 2>> "$LOG") && export XDG_CONFIG_DIRS="$GATE"
+	mkdir -p /run/plorpos && : > /run/plorpos/sound-wait
 	basedos-pipewire start
 ) >> "$LOG" 2>&1 ||
 	echo "PipeWire did not start: no sound (/run/basedos/pipewire.log)" >> "$LOG"
@@ -135,8 +136,25 @@ start_resident() {
 	pidof diatom > /dev/null && return
 	[ -x "$DIR/diatom" ] || return
 	rm -f "$TORTOS_DIATOM_SOCKET"
-	"$DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" --cores "$DIR/cores" \
-		--save "$SD/Saves" --system "$SD/Bios" >> "$LOG" 2>&1 &
+	# Not before WirePlumber has chosen an output: until then it refuses a
+	# stream, and a Diatom that got there first ran silent all boot ("Could not
+	# connect PulseAudio stream", plorpos-lxzb.49). auto_null, there for a
+	# moment, is no output. In the background, bounded at about 5 s, so the shelf
+	# never waits for it; the launcher gives a starting Diatom 8 s at a game's
+	# launch. sound-wait keeps the launcher off PipeWire as long: who connects in
+	# the first 0.1 s of a new pipewire-pulse gets no answer for 30 s.
+	(
+		i=0
+		until timeout 1 wpctl inspect @DEFAULT_AUDIO_SINK@ 2> /dev/null | grep -Eq 'node.name = "(alsa|bluez)_output'; do
+			[ $i -ge 25 ] && { echo "no sound output after 5 s; Diatom starts anyway"; break; }
+			sleep 0.1
+			i=$((i + 1))
+		done
+		until timeout 1 pactl info > /dev/null 2>&1 || [ $i -ge 30 ]; do sleep 0.1; i=$((i + 1)); done
+		rm -f /run/plorpos/sound-wait
+		exec "$DIR/diatom" --socket "$TORTOS_DIATOM_SOCKET" --cores "$DIR/cores" \
+			--save "$SD/Saves" --system "$SD/Bios"
+	) >> "$LOG" 2>&1 &
 }
 
 # poweroff and reboot only ask init and return: wait here, or frontend-session
