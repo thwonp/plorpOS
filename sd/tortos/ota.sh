@@ -60,6 +60,10 @@ stage)
 	ZIP=$3 SUM=$4
 	exec 9> /tmp/plorpos-ota.lock
 	flock -n 9 || { echo "ota: already staging"; exit 1; }
+	# An older download's marker goes first, and is off the card before its files
+	# are: a power cut from here on must not install half an update.
+	rm -f "$W/ready"
+	sync
 	[ -f "$ZIP" ] || fail "no download"
 	UNZIP=$(command -v unzip) || UNZIP=$NEW/unzip
 	[ -x "$UNZIP" ] || fail "no unzip"

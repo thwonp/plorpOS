@@ -87,6 +87,30 @@ rm -rf "$C/plorpOS.prev"
 PATH="$T/ro:$PATH" $OTA apply "$C" > /dev/null 2>&1; rc=$?
 ok "  also with nothing to finish"     '[ $rc -ne 0 ]'
 
+# --- the power goes while a second download unpacks, the first still staged: the
+# first one's marker must not install what was unpacked by then
+mkcard; mkdir -p "$C/.ota/new/plorpOS" "$T/cut"
+echo first-elf > "$C/.ota/new/plorpOS/tortos.elf"; printf 'new\n1.9\n' > "$C/.ota/ready"
+cp "$T/plorpOS-v1.10-brick.zip" "$C/.ota/"
+cat > "$T/cut/sync" <<EOF
+#!/bin/sh
+[ -e "$C/.ota/ready" ] || : > "$T/marker-gone"
+EOF
+cat > "$T/cut/unzip" <<EOF
+#!/bin/sh
+[ "\$1" = -l ] && exec $(command -v unzip) "\$@"
+[ -e "$T/marker-gone" ] && : > "$T/in-order"
+mkdir -p "$C/.ota/new/plorpOS"; echo new-elf > "$C/.ota/new/plorpOS/tortos.elf"
+read -r pg < "$T/pg"; kill -9 -- "-\$pg"
+EOF
+chmod +x "$T/cut/sync" "$T/cut/unzip"
+( setsid -w sh -c 'echo $$ > "$1/pg"; PATH=$1/cut:$PATH; export PATH; exec sh "$2" stage "$3" "$4" "$5"' x "$T" "$R/sd/tortos/ota.sh" \
+	"$C" "$C/.ota/plorpOS-v1.10-brick.zip" "$(sum "$T/plorpOS-v1.10-brick.zip")" > /dev/null 2>&1; : ) 2> /dev/null
+ok "second download cut: was unpacking" 'grep -q new-elf "$C/.ota/new/plorpOS/tortos.elf"'
+ok "  the marker went first, synced"   '[ -e "$T/in-order" ]'
+$OTA apply "$C" > /dev/null 2>&1
+ok "  the old version stays whole"     'grep -q old-elf "$C/plorpOS/tortos.elf" && grep -q old-core "$C/plorpOS/cores/a.so" && [ ! -e "$C/plorpOS.prev" ]'
+
 # --- a cut-off copy of the boot hook from an earlier power cut, on a system with
 # cmp, without it (ROCKNIX), and with no md5sum either
 for d in cmp nocmp none; do
