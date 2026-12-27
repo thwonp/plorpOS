@@ -806,6 +806,13 @@ static int             vol_want = -1;
  * the last output's - a set from it goes nowhere until sink_new was read. */
 static pthread_mutex_t sink_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool            out_new;
+/* The new output's first seconds in use (wpctl_level_safe). Under sink_mu, but
+ * for out_game, which the main thread tells. */
+static char            out_id[16];         /* its object id, "" when that is over */
+static unsigned        out_since;
+static int             out_asked;          /* the level it came at, then the last one set here */
+static int             out_over;           /* the last one seen that nobody asked for */
+static bool            out_game;           /* Diatom has the level */
 static int             vol_resync = -1;   /* a speaker serial: a rung beside first */
 static int             speaker_synced = -1; /* the serial the last re-sync landed on */
 
@@ -831,6 +838,7 @@ static void *vol_worker(void *arg)
 		resync = vol_resync;
 		vol_want = vol_resync = -1;
 		pthread_mutex_unlock(&vol_mu);
+		if (want >= 0) out_asked = want;
 
 		/* A real change first: the same level again is a no-op to PipeWire. */
 		if (want >= 0 && resync >= 0) {
@@ -991,60 +999,144 @@ static int sink_look(const char *name, char id[16])
 	return lv;
 }
 
-/* The level it is at after that; -1: not seen to be at a safe one, so not to be
- * used yet. outgate.sh's rule keeps a new output silent from its creation
- * (plorpos-lxzb.49), until its node is seen at or under the cap here. */
-static int sink_resync(const char *name)
+/* The highest level a new one may be at: OUT_CAP (plorpos-3yv.73), or its Volume
+ * Limiter limit when that is lower (plorpos-bn9.9). */
+static int out_top(bool bt)
 {
-	char line[256], id[16];
-	bool bt = !strncmp(name, "bluez_output.", 13);
+	int top = aout_limit_level(bt ? AOUT_BT : AOUT_USB, VOL_MAX);
+
+	return top < OUT_CAP ? top : OUT_CAP;
+}
+
+/* An object's level as wpctl has it, the route's; -1 if it cannot say. */
+static int wpctl_get(const char *id)
+{
+	char line[64];
+	float v;
 	int lv = -1;
 	FILE *f;
 
-	sink_look(name, id);
-	if (!id[0]) return -1;
 	snprintf(line, sizeof line, "wpctl get-volume %s 2>/dev/null", id);
-	if ((f = popen(line, "r"))) {
-		float v;
-		if (fscanf(f, "Volume: %f", &v) == 1) lv = (int)(v * VOL_MAX + 0.5f);
-		pclose(f);
-	}
-	/* Its stored level can be a loud one - the user's DAC came back at 10 -
-	 * so never above OUT_CAP on arrival (plorpos-3yv.73), nor above its
-	 * Volume Limiter limit (plorpos-bn9.9). The set is itself the real
-	 * change the re-sync needs. */
-	int top = aout_limit_level(bt ? AOUT_BT : AOUT_USB, VOL_MAX);
+	if (!(f = popen(line, "r"))) return -1;
+	if (fscanf(f, "Volume: %f", &v) == 1) lv = clampi((int)(v * VOL_MAX + 0.5f), 0, VOL_MAX);
+	pclose(f);
+	return lv;
+}
 
-	if (top > OUT_CAP) top = OUT_CAP;
-	if (lv > top) {
-		char cap[8];
-		char *set[] = { "wpctl", "set-volume", id, cap, NULL };
-		snprintf(cap, sizeof cap, "%.2f", (float)top / VOL_MAX);
-		pactl_run(set);
-	} else {
+static void wpctl_set(char *id, int level)
+{
+	char v[8];
+	char *set[] = { "wpctl", "set-volume", id, v, NULL };
+
+	snprintf(v, sizeof v, "%.2f", (float)level / VOL_MAX);
+	pactl_run(set);
+}
+
+/* A new output not in use yet. */
+typedef struct {
+	int      serial;
+	unsigned since;             /* first seen */
+	int      over;              /* what it read last time */
+	int      less;              /* so many levels under the cap are asked for */
+	int      was;               /* the loudest it read */
+	bool     nudged;
+} out_held;
+
+/* WirePlumber restores a DAC's level 20-30 ms after the node. A headset says its
+ * own volume once AVRCP is up, which BlueZ starts 2 s after the sound. */
+#define HOLD_USB_MS 1000
+#define HOLD_BT_MS  4000
+
+/* One look at a new output: its level, once it may be used; -1 until then.
+ * outgate.sh's rule keeps it silent from its creation (plorpos-lxzb.49) until
+ * it has been there long enough for a level of its own to come, and both its
+ * route and its node are seen at or under the cap. No waiting in here: the
+ * route thread looks again every 250 ms. */
+static int sink_resync(const char *name, out_held *h)
+{
+	char id[16];
+	bool bt = !strncmp(name, "bluez_output.", 13);
+	int top = out_top(bt), now = sink_look(name, id), lv, over;
+	bool same, lowest;
+
+	if (!id[0]) return -1;
+	lv = wpctl_get(id);
+	over = lv > now ? lv : now;
+	if (over > h->was) h->was = over;
+	/* The same again after a set: it has steps of its own and rounded up, so
+	 * one level less each time. When its lowest step is over a low limit, that
+	 * one: or it is never heard. */
+	same   = over > top && over == h->over;
+	lowest = same && h->less >= top - 1 && over <= OUT_CAP;
+	h->over = over;
+	if (over > top && !lowest && (lv > top || same)) {
+		if (same && h->less < top - 1) h->less++;
+		wpctl_set(id, top - h->less);
+		return -1;
+	}
+	/* A real change and back, once, and when only the node is over. */
+	if (!h->nudged || (over > top && !lowest)) {
 		char *up[] = { "wpctl", "set-volume", id, "0.01+", NULL };
 		char *dn[] = { "wpctl", "set-volume", id, "0.01-", NULL };
+
+		h->nudged = true;
 		pactl_run(up);
 		pactl_run(dn);
+		return -1;
 	}
-	/* WirePlumber's restore, 20-30 ms after the node, and a headset's word on
-	 * its own volume may still come: look once they had their time. */
-	usleep((bt ? 500 : 150) * 1000);
-	int now = sink_look(name, id);
-	char *lift[] = { "sh", "-c", "exec pw-cli s $0 Props '{ params = [ \"channelmix.max-volume\" 10.0 ] }' > /dev/null", id, NULL };
+	if (now < 0 || plat_now_ms() - h->since < (bt ? HOLD_BT_MS : HOLD_USB_MS)) return -1;
 
-	if (!id[0] || now < 0 || now > top) return -1;
+	char *lift[] = { "sh", "-c", "exec pw-cli s $0 Props '{ params = [ \"channelmix.max-volume\" 10.0 ] }' > /dev/null", id, NULL };
 	int rc = pactl_run(lift);
+
 	if (rc && rc != 127) return -1;     /* 127, no pw-cli: outgate.sh has set no rule either */
-	if (lv > top) fprintf(stderr, "audio: new output %s capped at level %d (was %d)\n", name, top, lv);
-	else          fprintf(stderr, "audio: new output %s re-synced\n", name);
+	if (h->was > top) fprintf(stderr, "audio: new output %s capped at level %d (was %d)\n", name, now, h->was);
+	else              fprintf(stderr, "audio: new output %s re-synced\n", name);
+	snprintf(out_id, sizeof out_id, "%s", id);
+	out_since = plat_now_ms();
+	out_asked = now;
+	out_over  = -1;
 	return now;
+}
+
+/* The default sink's level, for sink_level. A headset can say its own volume
+ * later than the hold, and PipeWire then plays at that: for the first 10 s in
+ * use, a level over the cap that neither the player's keys here nor Diatom's
+ * asked for is set back, and not told on. */
+#define OUT_WATCH_MS 10000
+
+static int wpctl_level_safe(void)
+{
+	int cur = __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
+	int game, allow, lv;
+
+	if (out_id[0] && plat_now_ms() - out_since >= OUT_WATCH_MS) out_id[0] = '\0';
+	if (!out_id[0]) return wpctl_level();
+	pthread_mutex_lock(&sink_mu);
+	allow = out_top(!plat_usb_audio());
+	if (out_asked > allow) allow = out_asked;
+	/* As Diatom's line comes in: it does so before its set lands.
+	 * Its keys go in steps; a leap is what it read off the output. */
+	game = __atomic_load_n(&out_game, __ATOMIC_RELAXED) ? plat_resident_volume(NULL) : -1;
+	if (game > allow && game <= cur + 4) allow = game;
+	lv = wpctl_get(out_id);
+	/* Near what was asked, and there again after a set: its own rounding. */
+	if (lv > allow && (lv != out_over || lv > allow + 3)) {
+		if (lv != out_over)
+			fprintf(stderr, "audio: new output went to level %d by itself, back to %d\n", lv, allow);
+		out_over = lv;
+		wpctl_set(out_id, allow);
+		lv = wpctl_get(out_id);
+	}
+	if (lv <= allow || (lv == out_over && lv <= allow + 3)) cur = wpctl_level();
+	pthread_mutex_unlock(&sink_mu);
+	return cur;
 }
 
 #define FRESH 4
 static int sink_seen = -1;          /* the newest sink serial route_eval looked at */
-static int sink_held[FRESH] = { -1, -1, -1, -1 };   /* serials not safe yet: looked at again */
-static bool sink_holding;
+static out_held sink_held[FRESH];   /* not in use yet: looked at again */
+static bool sink_holding;           /* there are some in it */
 
 /* True: the sound went to a new DAC or headset, and sink_level is its level. */
 static bool route_eval(int *on)
@@ -1052,7 +1144,8 @@ static bool route_eval(int *on)
 	static char set_last[128];          /* the default this process set last */
 	char line[256], bt[128] = "", usb[128] = "", builtin[128] = "", def[128] = "";
 	char fresh[FRESH][128] = { "" };
-	int newest = sink_seen, was = *on, at[FRESH], serial[FRESH], nfresh = 0, lv = -1;
+	int newest = sink_seen, was = *on, at[FRESH], nfresh = 0, lv = -1;
+	out_held h[FRESH];
 	const char *want;
 	bool speaker = __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED);
 	FILE *f = popen("pactl list short sinks 2>/dev/null", "r");
@@ -1065,11 +1158,12 @@ static bool route_eval(int *on)
 		if (sscanf(line, "%d %127s", &id, name) != 2) continue;
 		if (id > newest) newest = id;
 		/* pactl's index is the serial: never reused, so newer = new. */
-		bool held = false;
-		for (int i = 0; i < FRESH; i++) held |= id == sink_held[i];
+		out_held *held = NULL;
+		for (int i = 0; i < FRESH; i++)
+			if (sink_holding && id == sink_held[i].serial) held = &sink_held[i];
 		if ((id > sink_seen || held) && nfresh < FRESH &&
 		    (!strncmp(name, "bluez_output.", 13) || !strncmp(name, "alsa_output.usb-", 16))) {
-			serial[nfresh] = id;
+			h[nfresh] = held ? *held : (out_held){ .serial = id, .since = plat_now_ms() };
 			snprintf(fresh[nfresh++], sizeof fresh[0], "%s", name);
 		}
 		if (!strncmp(name, "bluez_output.", 13) && !bt[0])
@@ -1087,11 +1181,11 @@ static bool route_eval(int *on)
 	pclose(f);
 	bool holding = false;
 	for (int i = 0; i < FRESH; i++) {
-		sink_held[i] = -1;
-		if (i >= nfresh || (at[i] = sink_resync(fresh[i])) >= 0) continue;
+		sink_held[i].serial = -1;
+		if (i >= nfresh || (at[i] = sink_resync(fresh[i], &h[i])) >= 0) continue;
 		/* As if it were not there, until a look finds it safe. */
 		if (!sink_holding) fprintf(stderr, "audio: new output %s not used yet\n", fresh[i]);
-		sink_held[i] = serial[i];
+		sink_held[i] = h[i];
 		holding = true;
 		if (!strcmp(bt, fresh[i]))  bt[0] = '\0';
 		if (!strcmp(usb, fresh[i])) usb[0] = '\0';
@@ -1169,6 +1263,8 @@ static void *route_worker(void *arg)
 
 		speaker_muted = -1;                     /* a new session: apply afresh */
 		sink_seen = -1;                         /* and its serials start again */
+		sink_holding = false;
+		out_id[0] = '\0';
 
 		if (pipe(fd) < 0) { sleep(2); continue; }
 		/* Not posix_spawn: pactl ignores SIGPIPE, so a launcher that died
@@ -1214,8 +1310,8 @@ static void *route_worker(void *arg)
 			}
 			/* After route_eval, so a new default is the one read. Every
 			 * volume set - ours, Diatom's, a headset's - is a sink change. */
-			if (!came && (dirty || (p.revents && strstr(buf, "'change' on sink #"))))
-				__atomic_store_n(&sink_level, wpctl_level(), __ATOMIC_RELAXED);
+			if (!came && (dirty || out_id[0] || (p.revents && strstr(buf, "'change' on sink #"))))
+				__atomic_store_n(&sink_level, wpctl_level_safe(), __ATOMIC_RELAXED);
 		}
 		close(fd[0]);
 		if (pid > 0) { kill(pid, SIGTERM); waitpid(pid, NULL, 0); }
@@ -1251,6 +1347,7 @@ void plat_sink_follow(bool game)
 	int want = __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
 	unsigned now = plat_now_ms();
 
+	__atomic_store_n(&out_game, game, __ATOMIC_RELAXED);
 	__atomic_store_n(&route_music, musec_heard(), __ATOMIC_RELAXED);
 	/* In a game too, at the game's level: the level is unchanged, only
 	 * copied down, so it is no fight with Diatom's ownership. */

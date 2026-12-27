@@ -34,6 +34,9 @@ static bool g_in, g_def_dac;     /* the DAC is there; it is the default */
 static int  g_serial = 50;       /* the DAC's */
 static bool g_gate;              /* outgate.sh's rule: silent until opened */
 static int  g_loud;              /* the loudest the DAC was heard at */
+static int  g_steps;             /* a headset with so many volume steps, 0 fine ones */
+static bool g_up, g_split;       /* it rounds up; only its node shows that, not wpctl */
+static int  g_pct;               /* and is at, in percent */
 static int  g_noid;              /* so many long lists without object ids */
 static bool g_deaf;              /* sets by id don't reach the DAC */
 static int  g_late = -1;         /* its own level, restored after the first cap */
@@ -43,9 +46,23 @@ static int  g_calls, g_hook_at;  /* the route thread's commands; act at this one
 static void (*g_hook)(void);
 static __thread bool on_route;
 
+static int dac_pct(void) { return g_steps ? g_pct : g_dac * 5; }
+
 static void heard(void)
 {
-	if (g_in && g_def_dac && !g_gate && g_dac > g_loud) g_loud = g_dac;
+	int lv = (dac_pct() * 20 + 50) / 100;
+
+	if (g_in && g_def_dac && !g_gate && lv > g_loud) g_loud = lv;
+}
+
+/* The headset takes the step next to what it is told, and says that one. */
+static void dac_put(int v)
+{
+	g_dac = v;
+	if (g_steps) {
+		double k = v / 20.0 * g_steps;
+		g_pct = (int)((int)(k + (g_up ? 0.999 : 0.5)) * 100.0 / g_steps + 0.5);
+	}
 }
 
 static void called(void)
@@ -70,12 +87,12 @@ static FILE *fake_popen(const char *cmd, const char *mode)
 	} else if (strstr(cmd, "list sinks"))
 		snprintf(out, sizeof out, "\tName: " SPK_NAME "\n\tVolume: mono: 1 / %d%% / 0 dB\n\t\tobject.id = \"30\"\n"
 		         "\tName: %s\n\tVolume: front-left: 1 /  %d%% / 0 dB\n\t\t%s = \"31\"\n",
-		         g_spk * 5, g_name, g_dac * 5, g_noid > 0 && g_noid-- ? "x" : "object.id");
+		         g_spk * 5, g_name, dac_pct(), g_noid > 0 && g_noid-- ? "x" : "object.id");
 	else if (strstr(cmd, "get-default-sink"))
 		snprintf(out, sizeof out, "%s\n", g_def_dac ? g_name : SPK_NAME);
 	else if (strstr(cmd, "get-volume"))
 		snprintf(out, sizeof out, "Volume: %.2f\n",
-		         (strstr(cmd, " 31 ") || (strstr(cmd, "@DEFAULT") && g_def_dac) ? g_dac : g_spk) / 20.0);
+		         (strstr(cmd, " 31 ") || (strstr(cmd, "@DEFAULT") && g_def_dac) ? (g_split ? g_dac * 5 : dac_pct()) : g_spk * 5) / 100.0);
 	pthread_mutex_unlock(&pw);
 	FILE *f = tmpfile();
 	fputs(out, f);
@@ -99,8 +116,9 @@ static int fake_spawn(pid_t *pid, const char *file, const void *fa, const void *
 		bool def = !strcmp(argv[2], "@DEFAULT_AUDIO_SINK@"), dac = def ? g_def_dac : !strcmp(argv[2], "31");
 		int v = (int)(atof(argv[3]) * (strchr(argv[3], '%') ? 0.2 : 20.0) + 0.5);
 
-		if (!dac || def || !g_deaf) *(dac ? &g_dac : &g_spk) = v;
-		if (dac && !def && g_late >= 0) { g_dac = g_late; g_late = -1; }
+		if (!dac) g_spk = v;
+		else if (def || !g_deaf) dac_put(v);
+		if (dac && !def && g_late >= 0) { dac_put(g_late); g_late = -1; }
 		if (dac && def) g_set = true;
 	}
 	heard();
@@ -199,6 +217,36 @@ static int g_key;
 static void key(void)   { if (g_key) plat_volume_nudge(g_key); settle(); }
 static void hook(void)  { g_hooked = true; tick(); key(); tick(); g_hooked = false; }
 
+/* The route thread's looks, 250 ms apart, until the new output is open: at most
+ * so long. Returns how long. */
+static int hold(int ms)
+{
+	int t = 0;
+
+	for (; t < ms && g_gate; t += 250) { g_clk += 250; route_look(true); }
+	return t;
+}
+
+/* In use: a second of ticks, and of the looks there are for a change. */
+static void second(void)
+{
+	for (int i = 0; i < 10; i++) { tick(); route_look(i % 3 == 0); }
+}
+
+/* A new one, after a while on the speaker. */
+static void plug(int spk, int stored, int limit)
+{
+	aout_limit_set(!strncmp(g_name, "bluez", 5) ? AOUT_BT : AOUT_USB, limit);
+	g_in = g_def_dac = false;
+	route_look(true);
+	second();
+	plat_volume_nudge(spk - plat_volume_get());
+	settle();
+	second();
+	g_in = true; dac_put(stored); g_serial++; g_gate = PWVOL_GATE; g_loud = 0;
+	route_look(true);
+}
+
 typedef struct { int first, end, peak, back, level, loud; bool set; } result;
 
 /* `stored`: the DAC's own level. `at`: the command of the route thread at which
@@ -217,11 +265,12 @@ static result film(int spk, int stored, int limit, int at, int keyed, bool early
 	route_look(true);
 	for (int i = 0; i < 8; i++) tick();
 
-	g_in = true; g_def_dac = early; g_dac = stored; g_serial++; g_set = false;
+	g_in = true; g_def_dac = early; dac_put(stored); g_serial++; g_set = false;
 	g_gate = PWVOL_GATE; g_loud = 0;
 	pthread_mutex_lock(&pw); heard(); pthread_mutex_unlock(&pw);
 	g_calls = 0; g_hook_at = at; g_hook = hook; g_key = keyed;
 	route_look(true);
+	hold(6000);
 	g_hook = NULL;
 	r.first = g_dac;
 	if (!at) key();
@@ -272,7 +321,7 @@ int main(void)
 		for (int l = 0; l < 5; l++) {
 			int top = LIMIT[l] * 20 / 100, cap = top < 6 ? top : 6;
 
-			for (int at = 0; at < 9; at++) {
+			for (int at = 0; at < 90; at += LIMIT[l] == 80 || at < 9 ? 1 : 7) {
 				r = film(17, 20, LIMIT[l], at, 0, early);
 				arrive &= r.end == cap && r.peak == cap && r.level == cap;
 				spk &= r.back == 17;
@@ -316,6 +365,93 @@ int main(void)
 	ck(late, "nor when its stored level comes back after the cap");
 	ck(deaf, "one that takes no level is not used");
 	ck(back, "once it went, the speaker is the default to go back to");
+
+	/* Review 18, M1: the headset says its own volume, full, so long after it came. */
+	{
+		static const int AT[] = { 500, 2000, 3500, 5000, 7000, 11000 };
+		bool held = true, set = true, mine = true, game = true, wait = true;
+
+		g_name = NAME[1];
+		for (int i = 0; i < 6; i++) for (int n = 0; n < 2; n++) {
+			plug(17, 6, 100);
+			int t = hold(AT[i]);
+			if (AT[i] < 4000) {
+				held &= g_gate;
+				dac_put(20);
+				hold(6000);
+				second();
+				held &= !g_gate && g_loud == 6 && g_dac == 6 && plat_volume_get() == 6;
+				continue;
+			}
+			wait &= t >= 3750 && t <= 4250;
+			second();
+			/* The player's own keys first, in one of the two. */
+			for (int k = 0; k < 3 * n; k++) { plat_volume_nudge(1); settle(); route_look(false); }
+			second();
+			mine &= g_dac == 6 + 3 * n && plat_volume_get() == g_dac;
+			for (; t < AT[i]; t += 1000) second();
+			dac_put(20);
+			route_look(false);
+			set &= g_dac == 6 + 3 * n;
+			second();
+			set &= g_dac == 6 + 3 * n && plat_volume_get() == g_dac;
+			for (int k = 0; k < 12; k++) second();
+			dac_put(12);                    /* its own buttons, later on */
+			second();
+			mine &= g_dac == 12 && plat_volume_get() == 12;
+		}
+		/* In a Diatom game: its keys go to PipeWire, and its line comes first. */
+		plug(17, 6, 100);
+		hold(6000);
+		second();
+		for (int k = 7; k < 12; k++) {
+			g_game = k; dac_put(k);
+			plat_sink_follow(true);
+			route_look(false);
+			game &= g_dac == k && plat_sink_level() == k;
+		}
+		dac_put(20);
+		route_look(false);
+		game &= g_dac == 11 && plat_sink_level() == 11;
+		g_game = 20; dac_put(20);               /* a level Diatom read off the output */
+		route_look(false);
+		game &= g_dac <= 11 && plat_sink_level() <= 11;
+		g_game = -1;
+		plat_sink_follow(false);
+
+		ck(held, "a headset that says its own volume late is not heard before");
+		ck(wait, "it is heard some 4 s after it came");
+		ck(set, "one that says it later still is set back, to what was asked for");
+		ck(mine, "the player's own keys stay, and its own buttons work after 10 s");
+		ck(game, "and so in a Diatom game");
+	}
+
+	/* S1: headsets with few volume steps of their own. */
+	{
+		static const int N[] = { 8, 10, 15, 16, 20, 25, 30, 32 };
+		bool used = true, cap = true, key = true;
+
+		for (int v = 0; v < 4; v++) for (int l = 0; l < 5; l++) for (int n = 0; n < 8; n++) {
+			int top = LIMIT[l] * 20 / 100;
+
+			if (top > 6) top = 6;
+			g_steps = N[n]; g_up = v & 1; g_split = v & 2;
+			plug(17, 20, LIMIT[l]);
+			hold(6000);
+			used &= !g_gate;
+			/* Or its lowest step, where that is over the limit. */
+			cap &= (g_pct * 20 + 50) / 100 <= top || g_pct == (100 + N[n] / 2) / N[n];
+			int was = g_pct;
+			for (int k = 0; k < 3; k++) { plat_volume_nudge(1); settle(); route_look(false); }
+			key &= g_pct > 0;
+			second();
+			if (LIMIT[l] == 100 && !g_split) key &= g_pct > was && plat_volume_get() == (g_pct * 20 + 50) / 100;
+		}
+		g_steps = 0; g_split = false;
+		ck(used, "a headset with coarse steps is used");
+		ck(cap, "at or under the cap");
+		ck(key, "and the keys work on it");
+	}
 
 #ifdef PWVOL_rotate
 	/* A speaker sink made anew while a DAC plays: re-synced on the output in use. */
