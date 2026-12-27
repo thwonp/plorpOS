@@ -59,6 +59,15 @@ done
 	touch /run/plorpos-shelf
 ) &
 
+# A new DAC or headset stays silent until the launcher has set its level
+# (outgate.sh). WirePlumber runs before the card is there, so it starts again
+# with the rule, once a boot, 0.1 s. By systemd's environment, not a drop-in:
+# that needs a daemon-reload, 0.8 s. The next boot has none of it.
+if [ ! -e /run/plorpos/xdg ] && GATE=$(sh "$DIR/outgate.sh"); then
+	systemctl set-environment XDG_CONFIG_DIRS="$GATE"
+	systemctl restart wireplumber
+fi >> "$LOG" 2>&1
+
 # The resident emulator, as on the Brick. A child of this script, so it lives
 # through launcher restarts; respawn_resident starts it again if it dies.
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
@@ -137,6 +146,9 @@ echo "launcher failed $FAILS times; falling back to ES" >> "$LOG"
 touch $FALLBACK
 pkill -f "plorpOS/diatom --socket"
 systemctl start input.service
+# ES would never lift outgate.sh's silence.
+systemctl unset-environment XDG_CONFIG_DIRS
+systemctl restart wireplumber
 # essway restarts this script (Restart=always), which sees the flag and runs
 # ES outside the inhibitor.
 exit 0

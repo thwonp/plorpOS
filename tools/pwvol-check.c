@@ -22,6 +22,9 @@
 #define VOL_MAX PLAT_VOL_MAX
 #define PLAT_OUT_CAP 6
 #define SPK_NAME "alsa_output.platform-codec"
+#ifndef PWVOL_GATE
+#define PWVOL_GATE true          /* false: as before outgate.sh, for a look at old code */
+#endif
 
 /* ---- the made-up PipeWire: two sinks, a default, levels of 20 -------------- */
 static const char *g_name = "alsa_output.usb-Some_DAC";
@@ -29,10 +32,21 @@ static pthread_mutex_t pw = PTHREAD_MUTEX_INITIALIZER;
 static int  g_spk = 17, g_dac = 20;
 static bool g_in, g_def_dac;     /* the DAC is there; it is the default */
 static int  g_serial = 50;       /* the DAC's */
+static bool g_gate;              /* outgate.sh's rule: silent until opened */
+static int  g_loud;              /* the loudest the DAC was heard at */
+static int  g_noid;              /* so many long lists without object ids */
+static bool g_deaf;              /* sets by id don't reach the DAC */
+static int  g_late = -1;         /* its own level, restored after the first cap */
+static char g_conf[64];          /* the default last set, which PipeWire goes back to */
 static bool g_set;               /* a level went to the DAC through the default */
 static int  g_calls, g_hook_at;  /* the route thread's commands; act at this one */
 static void (*g_hook)(void);
 static __thread bool on_route;
+
+static void heard(void)
+{
+	if (g_in && g_def_dac && !g_gate && g_dac > g_loud) g_loud = g_dac;
+}
 
 static void called(void)
 {
@@ -54,7 +68,9 @@ static FILE *fake_popen(const char *cmd, const char *mode)
 		int n = snprintf(out, sizeof out, "40\t" SPK_NAME "\tPipeWire\n");
 		if (g_in) snprintf(out + n, sizeof out - n, "%d\t%s\tPipeWire\n", g_serial, g_name);
 	} else if (strstr(cmd, "list sinks"))
-		snprintf(out, sizeof out, "\tName: " SPK_NAME "\n\t\tobject.id = \"30\"\n\tName: %s\n\t\tobject.id = \"31\"\n", g_name);
+		snprintf(out, sizeof out, "\tName: " SPK_NAME "\n\tVolume: mono: 1 / %d%% / 0 dB\n\t\tobject.id = \"30\"\n"
+		         "\tName: %s\n\tVolume: front-left: 1 /  %d%% / 0 dB\n\t\t%s = \"31\"\n",
+		         g_spk * 5, g_name, g_dac * 5, g_noid > 0 && g_noid-- ? "x" : "object.id");
 	else if (strstr(cmd, "get-default-sink"))
 		snprintf(out, sizeof out, "%s\n", g_def_dac ? g_name : SPK_NAME);
 	else if (strstr(cmd, "get-volume"))
@@ -74,19 +90,25 @@ static int fake_spawn(pid_t *pid, const char *file, const void *fa, const void *
 	*pid = 0;
 	called();
 	pthread_mutex_lock(&pw);
-	if (!strcmp(argv[1], "set-default-sink")) g_def_dac = !strcmp(argv[2], g_name);
+	if (!strcmp(argv[0], "sh")) { if (strstr(argv[2], "pw-cli s $0") && !strcmp(argv[3], "31")) g_gate = false; }
+	else if (!strcmp(argv[1], "set-default-sink")) {
+		g_def_dac = !strcmp(argv[2], g_name);
+		snprintf(g_conf, sizeof g_conf, "%s", argv[2]);
+	}
 	else if (!strcmp(argv[1], "set-volume") && !strchr(argv[3], '+') && !strchr(argv[3], '-')) {
 		bool def = !strcmp(argv[2], "@DEFAULT_AUDIO_SINK@"), dac = def ? g_def_dac : !strcmp(argv[2], "31");
 		int v = (int)(atof(argv[3]) * (strchr(argv[3], '%') ? 0.2 : 20.0) + 0.5);
 
-		*(dac ? &g_dac : &g_spk) = v;
+		if (!dac || def || !g_deaf) *(dac ? &g_dac : &g_spk) = v;
+		if (dac && !def && g_late >= 0) { g_dac = g_late; g_late = -1; }
 		if (dac && def) g_set = true;
 	}
+	heard();
 	pthread_mutex_unlock(&pw);
 	return 0;
 }
 
-static void fake_wait(pid_t p, int *st, int fl) { (void)p; (void)st; (void)fl; }
+static void fake_wait(pid_t p, int *st, int fl) { (void)p; (void)fl; *st = 0; }
 
 /* The volume worker has nothing to do while it is in here and no level waits. */
 static bool g_idle;
@@ -96,6 +118,8 @@ static void fake_cond_wait(pthread_cond_t *c, pthread_mutex_t *m)
 	pthread_cond_wait(c, m);
 	g_idle = false;
 }
+
+static inline int no_wait(unsigned us) { (void)us; return 0; }
 
 #define pthread_cond_wait fake_cond_wait
 #define popen fake_popen
@@ -123,7 +147,9 @@ __attribute__((unused)) static bool musec_heard(void) { return false; }
 #define fprintf(f, ...) ((void)0)           /* the port's log lines */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
+#define usleep no_wait
 #include "pwvol-port.inc"
+#undef usleep
 #include "pwvol-keys.inc"
 #pragma GCC diagnostic pop
 #undef fprintf
@@ -173,7 +199,7 @@ static int g_key;
 static void key(void)   { if (g_key) plat_volume_nudge(g_key); settle(); }
 static void hook(void)  { g_hooked = true; tick(); key(); tick(); g_hooked = false; }
 
-typedef struct { int first, end, peak, back, level; bool set; } result;
+typedef struct { int first, end, peak, back, level, loud; bool set; } result;
 
 /* `stored`: the DAC's own level. `at`: the command of the route thread at which
  * the tick runs and the key is pressed, 0 right after the last one. `early`: it
@@ -192,6 +218,8 @@ static result film(int spk, int stored, int limit, int at, int keyed, bool early
 	for (int i = 0; i < 8; i++) tick();
 
 	g_in = true; g_def_dac = early; g_dac = stored; g_serial++; g_set = false;
+	g_gate = PWVOL_GATE; g_loud = 0;
+	pthread_mutex_lock(&pw); heard(); pthread_mutex_unlock(&pw);
 	g_calls = 0; g_hook_at = at; g_hook = hook; g_key = keyed;
 	route_look(true);
 	g_hook = NULL;
@@ -206,6 +234,7 @@ static result film(int spk, int stored, int limit, int at, int keyed, bool early
 	r.end = g_dac;
 	r.level = plat_volume_get();
 	r.set = g_set;
+	r.loud = g_gate ? -1 : g_loud;
 
 	g_in = g_def_dac = false;               /* out again */
 	route_look(true);
@@ -234,6 +263,7 @@ int main(void)
 	static const char *const NAME[] = { "alsa_output.usb-Some_DAC", "bluez_output.00_11" };
 	static const int LIMIT[] = { 100, 80, 50, 30, 10 };
 	bool arrive = true, keys = true, down = true, low = true, spk = true, quiet = true;
+	bool silent = true, noid = true, deaf = true, late = true, back = true;
 	result r;
 
 	start();
@@ -246,6 +276,7 @@ int main(void)
 				r = film(17, 20, LIMIT[l], at, 0, early);
 				arrive &= r.end == cap && r.peak == cap && r.level == cap;
 				spk &= r.back == 17;
+				silent &= r.loud == cap;
 				/* A key while the launcher is still looking may be lost: never louder. */
 				r = film(17, 20, LIMIT[l], at, +1, early);
 				keys &= r.peak <= (cap < top ? cap + 1 : cap) && r.end >= cap && r.level == r.end;
@@ -259,6 +290,20 @@ int main(void)
 		low &= r.end == 3 && r.peak == 3 && r.back == 17;
 		r = film(2, 20, 80, 0, 0, early);
 		quiet &= r.end == 6 && r.back == 2;
+		back &= !strcmp(g_conf, SPK_NAME);
+
+		g_noid = 2;
+		r = film(17, 20, 80, 0, 0, early);
+		noid &= r.end == 6 && r.loud == 6 && r.level == 6 && r.back == 17;
+		g_noid = 0;
+		g_late = 16;
+		r = film(17, 20, 80, 0, 0, early);
+		late &= r.end == 6 && r.loud == 6 && r.level == 6 && r.back == 17;
+		g_late = -1;
+		g_deaf = true;
+		r = film(17, 20, 80, 0, 0, early);
+		deaf &= r.loud == (PWVOL_GATE ? -1 : 0) && r.back == 17;
+		g_deaf = false;
 	}
 	ck(arrive, "a new DAC or headset is at the arrival level, or its limit if lower, and stays there");
 	ck(keys, "Volume Up straight after goes one step up from there, not past a limit");
@@ -266,6 +311,28 @@ int main(void)
 	ck(low, "one that comes quieter is not raised");
 	ck(spk, "the speaker is back at its own level when it goes");
 	ck(quiet, "also when that was a quiet one");
+	ck(silent, "it is not heard before it is at that level");
+	ck(noid, "nor when PipeWire does not list its id at first");
+	ck(late, "nor when its stored level comes back after the cap");
+	ck(deaf, "one that takes no level is not used");
+	ck(back, "once it went, the speaker is the default to go back to");
+
+#ifdef PWVOL_rotate
+	/* A speaker sink made anew while a DAC plays: re-synced on the output in use. */
+	for (int known = 0; known < 2; known++) {
+		g_in = g_def_dac = true;
+		g_dac = 6;
+		route_on_speaker = false;
+		sink_level = known ? 6 : -1;
+		cur_vol = 17;
+		speaker_fresh = true;
+		plat_sink_follow(false);
+		settle();
+		usleep(20000);
+		ck(g_dac == 6, known ? "a new speaker sink does not raise the DAC in use"
+		                     : "nor while the DAC's level is not known");
+	}
+#endif
 
 	/* In a Diatom game the level is the game's: 17 until it answers. */
 	aout_limit_set(AOUT_USB, 80);

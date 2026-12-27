@@ -71,7 +71,7 @@ case $WHAT in diatom)
 	echo "  + diatom"
 esac
 case $WHAT in boot)
-	put "$ROOT/sd/rgds/launch.sh" "$RGDS:$P/"
+	put "$ROOT/sd/rgds/launch.sh" "$ROOT/sd/tortos/outgate.sh" "$RGDS:$P/"
 	$S "mkdir -p /storage/.config/system.d"
 	put "$ROOT/sd/rgds/system.d/"* "$RGDS:/storage/.config/system.d/"
 	$S "systemctl daemon-reload"

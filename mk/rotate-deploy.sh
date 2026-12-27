@@ -46,6 +46,7 @@ stage() {
 	cp "$B/tortos.elf" "$S/"
 	[ -f "$DIATOM" ] && cp "$DIATOM" "$S/diatom"
 	cp "$ROOT/sd/rotate/session.sh" "$ROOT/sd/rotate/launch.sh" "$ROOT/sd/rotate/sway.conf" "$S/rotate/"
+	cp "$ROOT/sd/tortos/outgate.sh" "$S/"
 	# base618's device tree, which session.sh puts on /boot over the one every
 	# card so far shipped (plorpos-5eq.25: the swivel wakes from deep sleep).
 	mkdir -p "$S/rotate/boot"
