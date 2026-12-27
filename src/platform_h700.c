@@ -14,11 +14,13 @@
 #include "db.h"
 #include "platform.h"
 #include "audioout.h"
+#include "jackwatch.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <linux/input.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -728,6 +730,7 @@ struct pl_ctl_elem_value {
 	} value;
 	unsigned char reserved[128];
 };
+#define PL_CTL_ELEM_READ   _IOWR('U', 0x12, struct pl_ctl_elem_value)
 #define PL_CTL_ELEM_WRITE  _IOWR('U', 0x13, struct pl_ctl_elem_value)
 
 static void ctl_set(const char *name, long val)
@@ -743,6 +746,17 @@ static void ctl_set(const char *name, long val)
 		fprintf(stderr, "settings: mixer rejected '%s' = %ld\n", name, val);
 }
 
+static long ctl_get(const char *name)
+{
+	struct pl_ctl_elem_value v;
+
+	if (mixer_fd < 0) return -1;
+	memset(&v, 0, sizeof v);
+	v.id.iface = 2;
+	snprintf((char *)v.id.name, sizeof v.id.name, "%s", name);
+	return ioctl(mixer_fd, PL_CTL_ELEM_READ, &v) < 0 ? -1 : v.value.integer.value[0];
+}
+
 static int jack_present(void)
 {
 	char s[32];
@@ -755,16 +769,19 @@ static int jack_present(void)
 	return s[0] == '0';
 }
 
+/* 0 is the register's mute; position 1 is the floor and 20 the top. */
+static long vol_raw(int v)
+{
+	return v <= 0 ? 0
+	     : VOL_RAW_FLOOR + ((long)(v - 1) * (VOL_RAW_TOP - VOL_RAW_FLOOR) +
+	                        (VOL_MAX - 1) / 2) / (VOL_MAX - 1);
+}
+
 void apply_volume(int v)
 {
-	/* 0 is the register's mute; position 1 is the floor and 20 the top. */
-	long raw = v <= 0 ? 0
-	         : VOL_RAW_FLOOR + ((long)(v - 1) * (VOL_RAW_TOP - VOL_RAW_FLOOR) +
-	                            (VOL_MAX - 1) / 2) / (VOL_MAX - 1);
-
 	jack_was = jack_present();
 	cur_vol = v;
-	ctl_set(LINEOUT_CTL, raw);
+	ctl_set(LINEOUT_CTL, vol_raw(v));
 }
 
 bool plat_headphones_present(void) { return jack_present() != 0; }
@@ -784,6 +801,76 @@ void plat_audio_jack_poll(void)
 }
 
 void jack_forget(void) { jack_was = -1; }
+
+/* A cable gets its Volume Limiter limit from the plug on, before spk_state
+ * says it is in (jackwatch.h, plorpos-lxzb.56). Speaker and headphones are one
+ * output with one level, switched by the jack's own contacts; the pin the
+ * vendor's driver reads is read here as it stands. Without a limit there is
+ * nothing to do: the headphones play at the speaker's position by design. */
+#define JACK_LOOK_MS   10
+#define JACK_EVENT_MS  1500
+#define PIO_REGS       0x0300B000u   /* a bank of 32 pins each 0x24 */
+#define PIO_DATA(pin)  ((pin) / 32 * 0x24 / 4 + 0x10 / 4)
+
+/* The pin's number, by the vendor's own label; -1 if it is not there. */
+static int jack_pin_find(void)
+{
+	char line[256];
+	int pin, found = -1;
+	FILE *f = fopen("/sys/kernel/debug/gpio", "r");
+
+	while (f && found < 0 && fgets(line, sizeof line, f))
+		if (strstr(line, "|Headphone detection") && sscanf(line, " gpio-%d", &pin) == 1 && pin < 288)
+			found = pin;
+	if (f) fclose(f);
+	return found;
+}
+
+static void *jack_watch(void *arg)
+{
+	int pin = jack_pin_find(), mem = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
+	volatile uint32_t *regs = MAP_FAILED;
+	int last = -1, out = -1;         /* out: how the pin reads with no cable in */
+	unsigned moved = plat_now_ms();
+	long was = -1, set = -1;
+	jackwatch w = { 0 };
+	bool waited;
+
+	(void)arg;
+	if (mem >= 0) {
+		if (pin >= 0) regs = mmap(NULL, 4096, PROT_READ, MAP_SHARED, mem, PIO_REGS);
+		close(mem);
+	}
+	if (regs == MAP_FAILED) {
+		fprintf(stderr, "jack: its pin is not readable, a 3.5mm limit waits for spk_state\n");
+		return NULL;
+	}
+	for (;;) {
+		unsigned now = plat_now_ms();
+		int  level = regs[PIO_DATA(pin)] >> (pin % 32) & 1;
+		bool in = jack_present() != 0, edge = level != last && last >= 0 && out >= 0 && level != out;
+
+		if (level != last) { last = level; moved = now; }
+		else if (now - moved > 2 * JACK_EVENT_MS) out = in ? !level : level;
+		waited = w.waiting;
+		switch (jw_step(&w, edge, in, now, JACK_EVENT_MS)) {
+		case JW_QUIET:
+			was = ctl_get(LINEOUT_CTL);
+			set = vol_raw(aout_limit_plug_level(VOL_MAX));
+			if (was > set) ctl_set(LINEOUT_CTL, set);
+			else was = -1;
+			break;
+		case JW_BACK:            /* unless somebody wrote a level meanwhile */
+			if (was >= 0 && ctl_get(LINEOUT_CTL) == set) ctl_set(LINEOUT_CTL, was);
+			break;
+		case JW_NONE:
+			if (waited && in) fprintf(stderr, "jack: seen %u ms ahead of spk_state\n", now - w.since);
+			break;
+		}
+		usleep(JACK_LOOK_MS * 1000);
+	}
+	return NULL;
+}
 
 /* No mute switch on the H700s. */
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
@@ -874,6 +961,11 @@ void plat_settings_init(void)
 	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : BRIGHT_MAX / 2;
 	if (cur_vol >= 0) apply_volume(cur_vol);
 	apply_brightness(cur_bright);
+	{
+		pthread_t t;
+
+		if (jack_fd >= 0 && pthread_create(&t, NULL, jack_watch, NULL) == 0) pthread_detach(t);
+	}
 }
 
 /* ---- sleep -----------------------------------------------------------

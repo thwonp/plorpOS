@@ -4668,13 +4668,14 @@ static void vlim_follow(aout_dest d)
 {
 	/* The ceiling Diatom was last given in a game; RUN gives the current one
 	 * (plorpos-bn9.20). */
-	static int told = PLAT_VOL_MAX;
-	int count = 0, level;
+	static int told = PLAT_VOL_MAX, told_jack = PLAT_VOL_MAX;
+	int count = 0, level, jack;
 
 	aout_limit_in_use(d);
+	jack = aout_limit_plug_level(PLAT_VOL_MAX);   /* a cable's, before it is in (plorpos-lxzb.56) */
 	g_vlim_top = aout_limit_level(d, PLAT_VOL_MAX);
 	plat_volume_ceiling(g_vlim_top);
-	if (g_vlim_top >= PLAT_VOL_MAX && (!g_game_ticking || told == g_vlim_top)) return;
+	if (g_vlim_top >= PLAT_VOL_MAX && (!g_game_ticking || (told == g_vlim_top && told_jack == jack))) return;
 	level = g_game_ticking ? plat_resident_volume(&count) : -1;
 	if (g_game_ticking) {
 		if (level < 0) level = plat_volume_get();
@@ -4683,8 +4684,9 @@ static void vlim_follow(aout_dest d)
 		/* A new limit or output: Diatom's ceiling follows (bn9.20). A level
 		 * still over it - an older Diatom, which ignores max= - comes down
 		 * from here, as before. */
-		if (level > g_vlim_top || told != g_vlim_top) {
+		if (level > g_vlim_top || told != g_vlim_top || told_jack != jack) {
 			told = g_vlim_top;
+			told_jack = jack;
 #if defined(PLAT_PIPEWIRE)
 			/* A new DAC plays below the game's level until plat_sink_follow
 			 * has told Diatom: a limit does not raise it (plorpos-lxzb.44). */

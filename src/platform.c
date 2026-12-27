@@ -1861,8 +1861,9 @@ static char d_turbo_old[600];     /* "turbo.<TAG>/<rom file>": the bits it repla
  * by the in-game Hotkeys screen for this session (plorpos-bn9.4). */
 static char d_hk[320], d_bm[160];
 /* Every volume SETLEVEL carries the Volume Limiter's ceiling (plorpos-bn9.20):
- * Diatom then never sets or shows a level above it. vol_top is set below. */
-#define SETLEVEL_VOLUME "SETLEVEL\tkind=volume\tindex=%d\tcount=%d\tmax=%d"
+ * Diatom then never sets or shows a level above it. vol_top is set below.
+ * maxjack is the one a cable will have, for when it goes in (plorpos-lxzb.56). */
+#define SETLEVEL_VOLUME "SETLEVEL\tkind=volume\tindex=%d\tcount=%d\tmax=%d\tmaxjack=%d"
 static int vol_top;
 
 bool plat_save_overrides(void) { return db_get_int(db_dev(), "saveoverrides", 1) != 0; }
@@ -2170,7 +2171,8 @@ bool plat_resident_send(const plat_game *g)
 		 * Both are written off the shared maxima now. */
 		vol = plat_volume_get();
 		bri = plat_brightness_get();
-		if (vol >= 0) dsend(SETLEVEL_VOLUME, vol, PLAT_VOL_MAX + 1, vol_top);
+		if (vol >= 0) dsend(SETLEVEL_VOLUME, vol, PLAT_VOL_MAX + 1, vol_top,
+		                    aout_limit_plug_level(PLAT_VOL_MAX));
 		if (bri >= 0) dsend("SETLEVEL\tkind=brightness\tindex=%d\tcount=%d",
 		                    bri, PLAT_BRIGHT_MAX + 1);
 #ifdef PLATFORM_RGDS
@@ -2294,7 +2296,8 @@ bool plat_resident_line(const char *fmt, ...)
 
 bool plat_resident_volume_set(int index)
 {
-	return plat_resident_line(SETLEVEL_VOLUME, index, PLAT_VOL_MAX + 1, vol_top);
+	return plat_resident_line(SETLEVEL_VOLUME, index, PLAT_VOL_MAX + 1, vol_top,
+	                          aout_limit_plug_level(PLAT_VOL_MAX));
 }
 
 const char *plat_resident_last_preview(void) { return d_preview; }
