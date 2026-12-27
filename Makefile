@@ -691,10 +691,12 @@ check-childvol: build-native/childvol-check build-native/pwvol-check-gkd build-n
 	@./build-native/pwvol-check-gkd
 	@./build-native/pwvol-check-rotate
 
-build-native/childvol-check: tools/childvol-check.c src/main.c src/audioout.c src/audioout.h FORCE
+build-native/childvol-check: tools/childvol-check.c src/main.c src/platform_brick.c src/audioout.c src/audioout.h FORCE
 	@mkdir -p build-native
 	sed -n "/^static bool g_game_ticking/,/^\/\* Where the system's sound goes, for both players/p" src/main.c \
 	      | sed '$$d' > build-native/childvol.inc
+	sed -n '/^#define \(GAIN\|HP\|SPK\)_RAW_/p; /^#define \(GAIN\|SPEAKER\|HP\)_CTL/p; /^static int jack_was/p; /^void apply_volume(int v)$$/,/^}/p; /^void plat_audio_jack_poll(void)$$/,/^}/p' \
+	    src/platform_brick.c > build-native/jackvol.inc
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -o $@ tools/childvol-check.c src/audioout.c
 
 # The same for the PipeWire ports, each on its own output code.

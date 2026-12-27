@@ -4750,6 +4750,7 @@ static const char *child_volume(const aout_state *s)
 	const char *out = aout_device(s);
 
 	vlim_follow(aout_resolve(s));
+	plat_audio_jack_poll();          /* a cable in or out: its own range (plorpos-lxzb.44) */
 #if defined(PLAT_PIPEWIRE)
 	plat_sink_follow(false);         /* or the next key steps on from the last output's level */
 #else

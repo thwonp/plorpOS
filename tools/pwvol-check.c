@@ -127,6 +127,7 @@ __attribute__((unused)) static bool musec_heard(void) { return false; }
 #include "pwvol-keys.inc"
 #pragma GCC diagnostic pop
 #undef fprintf
+static void plat_audio_jack_poll(void) { }  /* as on these ports */
 #include "childvol.inc"
 
 static int g_on;

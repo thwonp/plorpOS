@@ -22,6 +22,22 @@ static int g_dac = 127;                     /* the output's own, of 127 */
 static bool g_refuses;                      /* its mixer does not open */
 static const char *g_link = "";
 
+/* The Bricks' and Zeros' codec, with platform_brick.c's own lines: the speaker
+ * and the headphones each have their range of the one register. */
+#define VOL_MAX PLAT_VOL_MAX
+#define cur_vol g_level
+static bool g_jack;
+static long g_gain = -1;                    /* the register: 0 loudest */
+static int  g_writes;
+static int  muted;
+static int jack_present(void) { return g_jack; }
+static int ctl_io(const char *name, long *val, int write)
+{
+	if (write && !strcmp(name, "digital volume")) { g_gain = *val; g_writes++; }
+	return 0;
+}
+#include "jackvol.inc"
+
 static unsigned plat_now_ms(void) { return g_clk; }
 static int plat_volume_get(void) { return g_level; }
 static void plat_volume_ceiling(int top) { g_top = top; }
@@ -30,6 +46,7 @@ static void plat_volume_nudge(int d)
 	g_level += d;
 	if (g_level < 0) g_level = 0;
 	if (g_level > (d > 0 ? g_top : PLAT_VOL_MAX)) g_level = d > 0 ? g_top : PLAT_VOL_MAX;
+	apply_volume(g_level);
 }
 static int plat_resident_volume(int *count) { *count = g_game < 0 ? 0 : PLAT_VOL_MAX + 1; return g_game; }
 static bool plat_resident_volume_set(int v) { g_asked = v; return true; }
@@ -117,5 +134,43 @@ int main(void)
 	vlim_follow(AOUT_USB);
 	bt_volume_follow(DAC, g_link);
 	ck(g_asked == 4 && g_dac == 25, "in a Diatom game the cap goes to the game");
+
+	/* Wired headphones in a video, on the Bricks and Zeros. */
+	aout_state wired = on("", "");
+
+	wired.wired = true;
+	g_game_ticking = false;
+	g_game = -1;
+	g_link = "";
+	child_volume(&spk);
+	plat_volume_nudge(10 - g_level);
+	g_writes = 0;
+	child_volume(&spk);
+	ck(g_gain == 20 && !g_writes, "the speaker's range, and nothing written while nothing changes");
+	g_jack = true;
+	child_volume(&wired);
+	ck(g_level == 10 && g_gain == 35, "a cable plugged in gets the headphones' range at once");
+	g_jack = false;
+	child_volume(&spk);
+	ck(g_level == 10 && g_gain == 20, "and the speaker its own when it is out");
+	aout_limit_set(AOUT_WIRED, 30);
+	g_jack = true;
+	child_volume(&wired);
+	ck(g_level == 6 && g_gain == 45, "with a 3.5mm limit, no louder than that");
+	g_jack = false;
+	child_volume(&spk);
+	plat_volume_nudge(4 - g_level);
+	g_jack = true;
+	child_volume(&wired);
+	ck(g_level == 4 && g_gain == 50, "and a level under it is not raised");
+	g_jack = false;
+	child_volume(&spk);
+	g_link = "001/006#5";
+	aout_state both = dac;
+	both.wired = g_jack = true;
+	g_dac = 127;
+	g_clk += 3000;               /* past the refusal above */
+	child_volume(&both);
+	ck(g_level == 4 && g_dac == 25, "a cable and a DAC together: the DAC's level as ever");
 	return fails != 0;
 }
