@@ -2,8 +2,8 @@
 /* Host check of the volume a USB DAC or headset gets under a child of the
  * launcher - the video player, native PICO-8 (plorpos-lxzb.44): main.c's own
  * vlim_follow, bt_volume_follow and child_volume, cut out of it by the
- * Makefile, on a made-up DAC that wakes at full volume. Built twice, the second
- * time as under PipeWire. */
+ * Makefile, on a made-up DAC that wakes at full volume. The PipeWire ports are
+ * pwvol-check.c's. */
 #include "../src/audioout.h"
 
 #include <stdio.h>
@@ -20,7 +20,6 @@ static int g_level, g_top = PLAT_VOL_MAX;   /* the launcher's, and its keys' cei
 static int g_game = -1, g_asked = -1;       /* a game's, and what it was asked for */
 static int g_dac = 127;                     /* the output's own, of 127 */
 static bool g_refuses;                      /* its mixer does not open */
-static int g_followed;
 static const char *g_link = "";
 
 static unsigned plat_now_ms(void) { return g_clk; }
@@ -34,9 +33,6 @@ static void plat_volume_nudge(int d)
 }
 static int plat_resident_volume(int *count) { *count = g_game < 0 ? 0 : PLAT_VOL_MAX + 1; return g_game; }
 static bool plat_resident_volume_set(int v) { g_asked = v; return true; }
-#if defined(PLAT_PIPEWIRE)
-static void plat_sink_follow(bool game) { (void)game; g_followed++; }
-#else
 static const char *aout_link(const aout_state *s) { return aout_named(s) ? g_link : ""; }
 static bool btvol_set(const char *out, int v)
 {
@@ -45,7 +41,6 @@ static bool btvol_set(const char *out, int v)
 	g_dac = v;
 	return true;
 }
-#endif
 
 #include "childvol.inc"
 
@@ -67,14 +62,6 @@ int main(void)
 	const char *out;
 
 	g_level = 17;                /* the owner's, 2026-12-26 */
-#if defined(PLAT_PIPEWIRE)
-	out = child_volume(&spk);
-	ck(out && g_level == 17 && g_top == 20, "PipeWire: the speaker is left alone");
-	aout_limit_set(AOUT_USB, 50);
-	child_volume(&dac);
-	ck(g_level == 10 && g_top == 10, "PipeWire: a DAC's limit holds, for the keys too");
-	ck(g_followed == 2, "PipeWire: and the level follows the output's own");
-#else
 	aout_state bt = on("", BT);
 
 	(void)muse_arrived;             /* Muse's way in, not a child's */
@@ -130,12 +117,5 @@ int main(void)
 	vlim_follow(AOUT_USB);
 	bt_volume_follow(DAC, g_link);
 	ck(g_asked == 4 && g_dac == 25, "in a Diatom game the cap goes to the game");
-#endif
-	(void)g_followed;
-	(void)plat_now_ms;
-	(void)g_link;
-	(void)g_refuses;
-	(void)g_asked;
-	(void)g_dac;
 	return fails != 0;
 }

@@ -1,0 +1,286 @@
+/* SPDX-License-Identifier: MIT */
+/* Host check of the level a new DAC or headset gets on the PipeWire ports
+ * (plorpos-lxzb.44): main.c's vlim_follow and child_volume, platform.c's
+ * volume keys and the port's own output code, cut out of them by the Makefile,
+ * on a made-up PipeWire. A DAC is plugged in during a video, and a key pressed
+ * or the tick run at every single command of the route thread. Built for
+ * platform_gkd.c (GKD, RG DS) and platform_rotate.c. */
+#include "../src/audioout.h"
+
+#include <poll.h>
+#include <pthread.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define PLAT_PIPEWIRE 1
+#define PLAT_VOL_MAX 20
+#define VOL_MAX PLAT_VOL_MAX
+#define PLAT_OUT_CAP 6
+#define SPK_NAME "alsa_output.platform-codec"
+
+/* ---- the made-up PipeWire: two sinks, a default, levels of 20 -------------- */
+static const char *g_name = "alsa_output.usb-Some_DAC";
+static pthread_mutex_t pw = PTHREAD_MUTEX_INITIALIZER;
+static int  g_spk = 17, g_dac = 20;
+static bool g_in, g_def_dac;     /* the DAC is there; it is the default */
+static int  g_serial = 50;       /* the DAC's */
+static bool g_set;               /* a level went to the DAC through the default */
+static int  g_calls, g_hook_at;  /* the route thread's commands; act at this one */
+static void (*g_hook)(void);
+static __thread bool on_route;
+
+static void called(void)
+{
+	if (on_route && ++g_calls == g_hook_at && g_hook) {
+		on_route = false;
+		g_hook();
+		on_route = true;
+	}
+}
+
+static FILE *fake_popen(const char *cmd, const char *mode)
+{
+	char out[512] = "";
+	(void)mode;
+
+	called();
+	pthread_mutex_lock(&pw);
+	if (strstr(cmd, "list short sinks")) {
+		int n = snprintf(out, sizeof out, "40\t" SPK_NAME "\tPipeWire\n");
+		if (g_in) snprintf(out + n, sizeof out - n, "%d\t%s\tPipeWire\n", g_serial, g_name);
+	} else if (strstr(cmd, "list sinks"))
+		snprintf(out, sizeof out, "\tName: " SPK_NAME "\n\t\tobject.id = \"30\"\n\tName: %s\n\t\tobject.id = \"31\"\n", g_name);
+	else if (strstr(cmd, "get-default-sink"))
+		snprintf(out, sizeof out, "%s\n", g_def_dac ? g_name : SPK_NAME);
+	else if (strstr(cmd, "get-volume"))
+		snprintf(out, sizeof out, "Volume: %.2f\n",
+		         (strstr(cmd, " 31 ") || (strstr(cmd, "@DEFAULT") && g_def_dac) ? g_dac : g_spk) / 20.0);
+	pthread_mutex_unlock(&pw);
+	FILE *f = tmpfile();
+	fputs(out, f);
+	rewind(f);
+	return f;
+}
+
+static int fake_spawn(pid_t *pid, const char *file, const void *fa, const void *at,
+                      char *const argv[], char *const envp[])
+{
+	(void)file; (void)fa; (void)at; (void)envp;
+	*pid = 0;
+	called();
+	pthread_mutex_lock(&pw);
+	if (!strcmp(argv[1], "set-default-sink")) g_def_dac = !strcmp(argv[2], g_name);
+	else if (!strcmp(argv[1], "set-volume") && !strchr(argv[3], '+') && !strchr(argv[3], '-')) {
+		bool def = !strcmp(argv[2], "@DEFAULT_AUDIO_SINK@"), dac = def ? g_def_dac : !strcmp(argv[2], "31");
+		int v = (int)(atof(argv[3]) * (strchr(argv[3], '%') ? 0.2 : 20.0) + 0.5);
+
+		*(dac ? &g_dac : &g_spk) = v;
+		if (dac && def) g_set = true;
+	}
+	pthread_mutex_unlock(&pw);
+	return 0;
+}
+
+static void fake_wait(pid_t p, int *st, int fl) { (void)p; (void)st; (void)fl; }
+
+/* The volume worker has nothing to do while it is in here and no level waits. */
+static bool g_idle;
+static void fake_cond_wait(pthread_cond_t *c, pthread_mutex_t *m)
+{
+	g_idle = true;
+	pthread_cond_wait(c, m);
+	g_idle = false;
+}
+
+#define pthread_cond_wait fake_cond_wait
+#define popen fake_popen
+#define pclose fclose
+#define posix_spawnp fake_spawn
+#define fopen(p, m) ((FILE *)NULL)          /* no notes for a Muse */
+#define waitpid fake_wait
+
+/* ---- the launcher around it ------------------------------------------------ */
+static unsigned g_clk = 100000;
+static int g_game = -1, g_asked = -1;       /* a game's level, and what it was asked for */
+static int mixer_fd = 0, cur_vol = 17;
+
+static unsigned plat_now_ms(void) { return g_clk; }
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void levels_save(void) { }
+static void plat_osd_show(int k, int v, int m) { (void)k; (void)v; (void)m; }
+static int plat_resident_volume(int *count) { if (count) *count = g_game < 0 ? 0 : PLAT_VOL_MAX + 1; return g_game; }
+static bool plat_resident_volume_set(int v) { g_asked = v; return true; }
+int plat_volume_get(void);
+void plat_volume_nudge(int delta);
+void plat_volume_ceiling(int top);
+__attribute__((unused)) static bool plat_headphones_present(void) { return false; }
+__attribute__((unused)) static bool musec_heard(void) { return false; }
+#define fprintf(f, ...) ((void)0)           /* the port's log lines */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#include "pwvol-port.inc"
+#include "pwvol-keys.inc"
+#pragma GCC diagnostic pop
+#undef fprintf
+#include "childvol.inc"
+
+static int g_on;
+static void route_look(bool dirty)
+{
+	struct pollfd p = { -1, POLLIN, 0 };
+	char buf[] = "";
+	int on = g_on;
+
+	on_route = true;
+#include "pwvol-look.inc"
+	on_route = false;
+	g_on = on;
+}
+
+/* ---- a video, and what happens in it --------------------------------------- */
+static bool g_hooked;
+
+/* Until the volume worker is done, or held up by the route thread. */
+static void settle(void)
+{
+	bool done = false;
+
+	for (int i = 0; !done && (!g_hooked || i < 20); i++) {
+		pthread_mutex_lock(&vol_mu);
+		done = g_idle && vol_want < 0;
+		pthread_mutex_unlock(&vol_mu);
+		if (!done) usleep(50);
+	}
+}
+
+static void tick(void)
+{
+	aout_state s = { .policy = AOUT_AUTO, .codec = "",
+	                 .usb_sink = plat_usb_audio() ? "usb" : "", .bt_sink = plat_bt_audio() ? "bluetooth" : "" };
+
+	g_clk += 100;
+	child_volume(&s);
+	settle();
+}
+
+static int g_key;
+static void key(void)   { if (g_key) plat_volume_nudge(g_key); settle(); }
+static void hook(void)  { g_hooked = true; tick(); key(); tick(); g_hooked = false; }
+
+typedef struct { int first, end, peak, back, level; bool set; } result;
+
+/* `stored`: the DAC's own level. `at`: the command of the route thread at which
+ * the tick runs and the key is pressed, 0 right after the last one. `early`: it
+ * is the default as soon as it is there (GKD, RG DS), not once set. */
+static result film(int spk, int stored, int limit, int at, int keyed, bool early)
+{
+	result r = { 0 };
+
+	aout_limit_set(!strncmp(g_name, "bluez", 5) ? AOUT_BT : AOUT_USB, limit);
+	g_in = g_def_dac = false;
+	route_look(true);
+	for (int i = 0; i < 8; i++) tick();
+	plat_volume_nudge(spk - plat_volume_get());
+	settle();
+	route_look(true);
+	for (int i = 0; i < 8; i++) tick();
+
+	g_in = true; g_def_dac = early; g_dac = stored; g_serial++; g_set = false;
+	g_calls = 0; g_hook_at = at; g_hook = hook; g_key = keyed;
+	route_look(true);
+	g_hook = NULL;
+	r.first = g_dac;
+	if (!at) key();
+	for (int i = 0; i < 12; i++) {
+		tick();
+		if (g_dac > r.peak) r.peak = g_dac;
+		route_look(false);                  /* the sets are sink changes */
+		if (i % 3 == 0) route_look(true);
+	}
+	r.end = g_dac;
+	r.level = plat_volume_get();
+	r.set = g_set;
+
+	g_in = g_def_dac = false;               /* out again */
+	route_look(true);
+	for (int i = 0; i < 8; i++) tick();
+	r.back = g_spk;
+	return r;
+}
+
+static void start(void)
+{
+	pthread_t t;
+
+	pthread_create(&t, NULL, vol_worker, NULL);
+}
+
+#if !defined(PWVOL_NO_MAIN)
+static int fails;
+static void ck(bool ok, const char *what)
+{
+	printf("  %s %s\n", ok ? "ok  " : "FAIL", what);
+	if (!ok) fails++;
+}
+
+int main(void)
+{
+	static const char *const NAME[] = { "alsa_output.usb-Some_DAC", "bluez_output.00_11" };
+	static const int LIMIT[] = { 100, 80, 50, 30, 10 };
+	bool arrive = true, keys = true, down = true, low = true, spk = true, quiet = true;
+	result r;
+
+	start();
+	for (int n = 0; n < 2; n++) for (int early = 0; early < 2; early++) {
+		g_name = NAME[n];
+		for (int l = 0; l < 5; l++) {
+			int top = LIMIT[l] * 20 / 100, cap = top < 6 ? top : 6;
+
+			for (int at = 0; at < 9; at++) {
+				r = film(17, 20, LIMIT[l], at, 0, early);
+				arrive &= r.end == cap && r.peak == cap && r.level == cap;
+				spk &= r.back == 17;
+				/* A key while the launcher is still looking may be lost: never louder. */
+				r = film(17, 20, LIMIT[l], at, +1, early);
+				keys &= r.peak <= (cap < top ? cap + 1 : cap) && r.end >= cap && r.level == r.end;
+				if (!at) keys &= r.end == (cap < top ? cap + 1 : cap);
+				r = film(17, 20, LIMIT[l], at, -1, early);
+				down &= r.peak <= cap && r.end >= cap - 1 && r.level == r.end;
+				if (!at) down &= r.end == cap - 1;
+			}
+		}
+		r = film(17, 3, 80, 0, 0, early);
+		low &= r.end == 3 && r.peak == 3 && r.back == 17;
+		r = film(2, 20, 80, 0, 0, early);
+		quiet &= r.end == 6 && r.back == 2;
+	}
+	ck(arrive, "a new DAC or headset is at the arrival level, or its limit if lower, and stays there");
+	ck(keys, "Volume Up straight after goes one step up from there, not past a limit");
+	ck(down, "and Volume Down one step down");
+	ck(low, "one that comes quieter is not raised");
+	ck(spk, "the speaker is back at its own level when it goes");
+	ck(quiet, "also when that was a quiet one");
+
+	/* In a Diatom game the level is the game's: 17 until it answers. */
+	aout_limit_set(AOUT_USB, 80);
+	aout_limit_set(AOUT_BT, 80);
+	g_game_ticking = true;
+	g_game = 17;
+	vlim_follow(AOUT_SPK);
+	__atomic_store_n(&sink_level, 6, __ATOMIC_RELAXED);
+	vlim_follow(AOUT_USB);
+	ck(g_asked == 6, "a limit does not raise a new DAC in a Diatom game");
+	vlim_follow(AOUT_USB);
+	ck(g_asked == 6, "nor while the game has not answered");
+	g_game = 9;
+	g_asked = -1;
+	vlim_follow(AOUT_USB);
+	ck(g_asked == -1, "and leaves the game's level alone after");
+	return fails != 0;
+}
+#endif

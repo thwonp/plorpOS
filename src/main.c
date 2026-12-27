@@ -4610,6 +4610,11 @@ static void vlim_follow(aout_dest d)
 		 * from here, as before. */
 		if (level > g_vlim_top || told != g_vlim_top) {
 			told = g_vlim_top;
+#if defined(PLAT_PIPEWIRE)
+			/* A new DAC plays below the game's level until plat_sink_follow
+			 * has told Diatom: a limit does not raise it (plorpos-lxzb.44). */
+			if (plat_sink_level() >= 0 && plat_sink_level() < level) level = plat_sink_level();
+#endif
 			if (level >= 0) plat_resident_volume_set(level > g_vlim_top ? g_vlim_top : level);
 		}
 		return;
