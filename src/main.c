@@ -4696,12 +4696,14 @@ static void vlim_follow(aout_dest d)
 }
 
 #if !defined(PLAT_PIPEWIRE)   /* PipeWire: no hand-over, no headset volume */
+static int arrival_cap(void) { return g_vlim_top < PLAT_OUT_CAP ? g_vlim_top : PLAT_OUT_CAP; }
+
 /* The level lowered to PLAT_OUT_CAP when it is above, where it goes: Diatom in
  * a game. Returns the level now. The Volume Limiter's limit is a second
  * ceiling under it (plorpos-bn9.9). */
 static int cap_level(const char *out, int level)
 {
-	int cap = g_vlim_top < PLAT_OUT_CAP ? g_vlim_top : PLAT_OUT_CAP;
+	int cap = arrival_cap();
 
 	if (level <= cap) return level;
 	if (g_game_ticking)
@@ -4766,6 +4768,7 @@ static bool bt_volume_follow(const char *out, const char *link)
 	static char     capped[48];      /* the connection the arrival cap was for */
 	static bool     ready;           /* that connection took a level: opened to all */
 	static bool     said;            /* that it did not, in the log */
+	static bool     arrives;         /* it is new, or was given up: capped when it does */
 	static unsigned wakes;
 	bool fresh;
 	static unsigned retry_at, looked, sent_at;
@@ -4846,8 +4849,11 @@ static bool bt_volume_follow(const char *out, const char *link)
 	 * it - the speaker comes back at it too. Where it goes: Diatom in a game. */
 	if (fresh) {
 		if (link[0]) level = cap_level(out, level);
+		arrives = link[0] != '\0';
 		snprintf(capped, sizeof capped, "%s", link);
 	}
+	/* Turned up since, on the speaker it was left for: not for the DAC. */
+	if (!ready && arrives && level > arrival_cap()) level = arrival_cap();
 	v = (level * 127 + (count - 1) / 2) / (count - 1);
 	if (v == sent) return ready;
 	if ((int)(now - retry_at) < 0) return ready;
@@ -4855,7 +4861,14 @@ static bool bt_volume_follow(const char *out, const char *link)
 		retry_at = now + 2000;
 		if (!said) fprintf(stderr, "audio: %s took no volume%s\n", out, ready ? "" : "; not used until it does");
 		said = true;
+		if (!ready) arrives = true;
 		return ready;
+	}
+	if (!ready && arrives) {
+		int n, now_at = plat_resident_volume(&n);
+
+		cap_level(out, now_at < 0 ? plat_volume_get() : now_at);
+		arrives = false;
 	}
 	ready = true;
 	said = false;

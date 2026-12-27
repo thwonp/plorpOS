@@ -160,7 +160,18 @@ int main(void)
 	ck(!strcmp(tick(), "Playback") && opened(DAC) == -1, "or is given up for the codec");
 	g_refuses = false;
 	g_clk += 2000;
-	ck(!strcmp(tick(), DAC) && opened(DAC) == 57, "until it takes it");
+	ck(!strcmp(tick(), DAC) && opened(DAC) == 38, "until it takes one, as a new one");
+
+	unplug();
+	tick();
+	g_refuses = true;
+	plug();
+	g_clk += 500;
+	tick();
+	plat_volume_nudge(20 - g_level);   /* the speaker, meanwhile */
+	g_refuses = false;
+	g_clk += 2000;
+	ck(!strcmp(tick(), DAC) && opened(DAC) == 38 && g_level == 6, "turned up on the speaker while it refused: still arrives at 6");
 
 	/* A game and Muse+. */
 	unplug();
@@ -249,7 +260,7 @@ int main(void)
 		case 2: g_wakes++; if (random() % 2) g_out = 127; out = tick(); break;
 		case 3: g_refuses = !g_refuses; break;
 		case 4: g_clk += 700; break;
-		case 5: if (g_level < 9) plat_volume_nudge(+1); break;
+		case 5: if (g_level < (strcmp(out, "Playback") ? 9 : 20)) plat_volume_nudge(+1); break;
 		default: out = tick(); break;
 		}
 		snprintf(held, sizeof held, "%s", strcmp(out, "Playback") ? out : DAC);
