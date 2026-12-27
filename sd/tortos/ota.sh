@@ -141,7 +141,7 @@ apply)
 	done
 	rm -rf "$W"
 	# The launch scripts start again after a 0: with the marker still there, for ever.
-	[ ! -f "$W/ready" ] || { echo "ota: the card cannot be written; starting as it is"; exit 1; }
+	[ ! -f "$W/ready" ] || { echo "ota: the card cannot be written; the update stays unfinished"; exit 1; }
 	MSG="ota: installed v$VER ($n files kept from the old plorpOS/)"
 	echo "$(date '+%Y-%m-%d %H:%M') $MSG" >> "$NEW/update.log"
 	sync

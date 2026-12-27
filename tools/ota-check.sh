@@ -82,7 +82,7 @@ ok "  and then cannot roll back"       '[ $rc -ne 0 ] && grep -q new-elf "$C/plo
 mkcard; mkdir -p "$C/plorpOS.prev" "$C/.ota/new" "$T/ro"; printf 'new\n1.10\n' > "$C/.ota/ready"
 for c in rm mv cp mkdir; do printf '#!/bin/sh\nexit 1\n' > "$T/ro/$c"; chmod +x "$T/ro/$c"; done
 PATH="$T/ro:$PATH" $OTA apply "$C" > /dev/null 2>&1; rc=$?
-ok "a read-only card still starts"     '[ $rc -ne 0 ]'
+ok "a read-only card: no restart loop" '[ $rc -ne 0 ]'
 rm -rf "$C/plorpOS.prev"
 PATH="$T/ro:$PATH" $OTA apply "$C" > /dev/null 2>&1; rc=$?
 ok "  also with nothing to finish"     '[ $rc -ne 0 ]'
