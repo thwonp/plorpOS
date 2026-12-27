@@ -27,7 +27,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
 .PHONY: check-paused all clean native toolchain vendor boot payload release install-card \
         adb adb-elf adb-res adb-vendor adb-restart adb-run adb-log \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
-        check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
+        check-raset check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
         check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-chdread check-vscroll hooks storeprobe deploy restart logs
 
@@ -66,7 +66,7 @@ endif
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
 CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-httpd check-idle check-rahash \
-         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
+         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
@@ -683,6 +683,19 @@ build-native/audioout-check: tools/audioout-check.c src/audioout.c \
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/audioout-check.c src/audioout.c
+
+# The volume of a DAC or headset under a video or PICO-8: main.c's own lines
+# (plorpos-lxzb.44).
+check-childvol: build-native/childvol-check
+	@./build-native/childvol-check
+	@./build-native/childvol-check-pw
+
+build-native/childvol-check: tools/childvol-check.c src/main.c src/audioout.c src/audioout.h FORCE
+	@mkdir -p build-native
+	sed -n "/^static bool g_game_ticking/,/^\/\* Where the system's sound goes, for both players/p" src/main.c \
+	      | sed '$$d' > build-native/childvol.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -o $@ tools/childvol-check.c src/audioout.c
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -DPLAT_PIPEWIRE -O1 -g -Ibuild-native -o $@-pw tools/childvol-check.c src/audioout.c
 
 # What MENU > Controls says: every button on exactly one page, and rows short
 # enough to sit still. The page is the device's own copy of the controls list,
