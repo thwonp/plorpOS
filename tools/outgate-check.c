@@ -216,6 +216,31 @@ static const char *tick(void)
 	g_clk += 8;
 	return child_volume(&s);
 }
+/* btplayer's look() at a new transport, 2 s old and without a volume: mend()
+ * reads no signals for a second, and this headset makes its stream anew then. */
+static bool g_remakes;
+static void bt_look(void)
+{
+	struct btl_transport *t = btl_at(g_fd);
+
+	if (!t || !t->due || now_ms() < t->due) return;
+	t->due = 0;
+	if (H.volume >= 0 || t->stage) return;
+	for (int ms = 0; ms < 1000; ms += 40, g_clk += 32) {
+		if (g_remakes && ms == 480) {
+			H.soft = false;
+			H.scale = H.sent = 127;
+		}
+		tick();
+		if (opened(BT) >= 0) g_open = true;
+		listen();
+	}
+	t->stage = 1;
+	if (!g_remakes) return;
+	g_remakes = false;
+	btl_added(g_fd)->due = now_ms() + 2000;
+	g_open = false;
+}
 /* `ms` of the launcher and btplayer, with a holder that opens the headset as
  * soon as it may and keeps it. */
 static const char *run(int ms)
@@ -225,6 +250,7 @@ static const char *run(int ms)
 	for (unsigned until = g_clk + ms; (int)(until - g_clk) > 0; g_clk += 42) {
 		out = tick();
 		btl_follow();
+		bt_look();
 		if (opened(BT) >= 0) g_open = true;
 		listen();
 	}
@@ -414,6 +440,14 @@ int main(void)
 	ck(!strcmp(run(700), BT) && !H.soft && near(g_loudest), "BlueZ 5.54");
 	arrive(0, 0);
 	ck(!strcmp(run(700), BT) && near(g_loudest) && near(H.own), "one at nothing comes up to level 6");
+
+	/* And while btplayer asks for the volume again, reading nothing. */
+	arrive(127, -1);
+	btl_at(g_fd)->due = now_ms() + 2000;
+	g_remakes = true;
+	run(3500);
+	ck(!g_remakes && g_loudest <= 40, "a new stream while btplayer is busy with it: not heard at its own level");
+	ck(!strcmp(run(4000), BT) && H.soft && near(opened(BT)), "used after, turned down");
 
 	/* Its stream made anew on the link it had: the launcher sees no change. */
 	arrive(127, -1);

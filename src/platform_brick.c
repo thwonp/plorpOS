@@ -1788,12 +1788,30 @@ static int jack_irq_count(int fd)
 	return sscanf(s, "count %d", &count) == 1 ? count : -1;
 }
 
+/* One look. `edge`: the interrupt's count moved. */
+static void jack_step(jackwatch *w, bool edge, unsigned now)
+{
+	static bool ours;
+	bool waited = w->waiting, was = w->plugged;
+
+	switch (jw_step(w, edge, jack_present() != 0, now, JACK_EVENT_MS)) {
+	case JW_QUIET: ours = jack_quiet(); break;
+	case JW_BACK:  if (ours) jack_loud(); break;
+	case JW_NONE:
+		if (waited && w->plugged) fprintf(stderr, "jack: turned down %u ms ahead of the event\n", now - w->since);
+		break;
+	}
+	/* A level written before the event, here or in Diatom, is the speaker's. */
+	if (w->waiting && jack_quiet()) ours = true;
+	/* Out again before anybody wrote one. */
+	if (was && !w->plugged) jack_loud();
+}
+
 static void *jack_watch(void *arg)
 {
 	int irq = jack_irq_open(), mem, count, last;
 	volatile uint32_t *regs = MAP_FAILED;
 	jackwatch w = { 0 };
-	bool ours = false, waited;
 
 	(void)arg;
 	if (irq < 0 || (last = jack_irq_count(irq)) < 0) {
@@ -1816,14 +1834,7 @@ static void *jack_watch(void *arg)
 				regs[HMIC_CTRL] = v & ~HMIC_N;
 		}
 		count = jack_irq_count(irq);
-		waited = w.waiting;
-		switch (jw_step(&w, count != last, jack_present() != 0, now, JACK_EVENT_MS)) {
-		case JW_QUIET: ours = jack_quiet(); break;
-		case JW_BACK:  if (ours) jack_loud(); break;
-		case JW_NONE:
-			if (waited && w.plugged) fprintf(stderr, "jack: turned down %u ms ahead of the event\n", now - w.since);
-			break;
-		}
+		jack_step(&w, count != last, now);
 		last = count;
 		usleep(JACK_LOOK_MS * 1000);
 	}

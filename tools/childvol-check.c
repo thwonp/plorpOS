@@ -248,6 +248,43 @@ int main(void)
 	jack_loud();
 	ck(g_hp == HP_CTL_QUIET, "nor put back");
 
+	/* The thread's own look: a level written while it waits, by a key here or
+	 * by a game, is the speaker's (plorpos-lxzb.56). */
+	w = (jackwatch){ 0 };
+	apply_volume(10);
+	jack_step(&w, true, 6000);
+	apply_volume(11);
+	jack_step(&w, false, 6010);
+	ck(g_hp == HP_CTL_QUIET, "a key between the interrupt and the event: down again at the next look");
+	g_jack = true;
+	jack_step(&w, false, 6120);
+	apply_volume(11);
+	jack_step(&w, false, 6130);
+	ck(g_hp == 0, "after the event a level stays");
+	g_jack = false;
+	jack_step(&w, false, 7000);
+	apply_volume(0);
+	jack_step(&w, true, 8000);
+	apply_volume(10);
+	jack_step(&w, false, 8010);
+	ck(g_hp == HP_CTL_QUIET, "the same for a mute that comes off");
+	jack_step(&w, false, 8400);
+	ck(g_hp == 0 && g_gain == 20, "and put back when no cable came");
+	/* In and out while launcher and game are busy: neither wrote a level. */
+	jack_step(&w, true, 9000);
+	g_jack = true;
+	jack_step(&w, false, 9120);
+	ck(g_hp == HP_CTL_QUIET, "a cable nobody has seen yet: still down");
+	g_jack = false;
+	jack_step(&w, true, 9400);
+	ck(g_hp == 0 && g_gain == 20, "and out again: the speaker is as it was");
+	apply_volume(0);
+	g_jack = true;
+	jack_step(&w, false, 9500);
+	g_jack = false;
+	jack_step(&w, false, 9900);
+	ck(g_hp == HP_CTL_QUIET, "a cable pulled does not undo a mute");
+
 	/* A game hears of the cable's limit before there is a cable. */
 	g_game_ticking = true;
 	g_game = 10;

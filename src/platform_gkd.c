@@ -2615,15 +2615,16 @@ static void jack_cap(void)
 	char name[128], id[16], pct[16];
 	char *set[] = { "pactl", "set-sink-volume", name, pct, NULL };
 
-	if (top >= VOL_MAX || __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED) ||
-	    __atomic_load_n(&route_usb, __ATOMIC_RELAXED)) return;
+	if (top >= VOL_MAX || __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED)) return;
 	pthread_mutex_lock(&vol_mu);
 	snprintf(name, sizeof name, "%s", builtin_sink);
 	pthread_mutex_unlock(&vol_mu);
 	if (!name[0]) return;
-	/* The level known is the default output's; a headset's says nothing here. */
-	lv = __atomic_load_n(&route_bt, __ATOMIC_RELAXED) ? sink_look(name, id)
-	                                                  : __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
+	/* The level known is the default output's; a headset's or DAC's says nothing
+	 * here. Set under a DAC too: pulled, the sound is here at once. */
+	lv = __atomic_load_n(&route_bt, __ATOMIC_RELAXED) ||
+	     __atomic_load_n(&route_usb, __ATOMIC_RELAXED) ? sink_look(name, id)
+	                                                   : __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
 	if (lv >= 0 && lv <= top) return;
 	snprintf(pct, sizeof pct, "%d%%", top * 100 / VOL_MAX);
 	pactl_run(set);

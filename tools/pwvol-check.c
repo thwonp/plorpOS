@@ -533,9 +533,11 @@ int main(void)
 	ck(g_spk == 17, "headphones without a limit play at the speaker's level");
 	aout_limit_set(AOUT_WIRED, 30);
 	route_usb = true;
+	sink_level = 3;
 	jack_cap();
-	ck(g_spk == 17, "a DAC in use: the cable is not heard, nothing is set");
+	ck(g_spk == 6, "a DAC in use: set too, the sound is there the moment the DAC is pulled");
 	route_usb = false;
+	g_spk = sink_level = 17;
 	jack_cap();
 	ck(g_spk == 6, "a 3.5mm limit is set at the plug");
 	g_spk = sink_level = 4;

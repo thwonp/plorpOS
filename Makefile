@@ -697,7 +697,7 @@ build-native/childvol-check: tools/childvol-check.c src/main.c src/platform_bric
 	@mkdir -p build-native
 	sed -n "/^static bool g_game_ticking/,/^\/\* Where the system's sound goes, for both players/p" src/main.c \
 	      | sed '$$d' > build-native/childvol.inc
-	sed -n '/^#define \(GAIN\|HP\|SPK\)_RAW_/p; /^#define \(GAIN\|SPEAKER\|HP\)_CTL/p; /^static int jack_was/p; /^void apply_volume(int v)$$/,/^}/p; /^void plat_audio_jack_poll(void)$$/,/^}/p; /^static bool jack_quiet/,/^}/p; /^static void jack_loud/,/^}/p' \
+	sed -n '/^#define \(GAIN\|HP\|SPK\)_RAW_/p; /^#define \(GAIN\|SPEAKER\|HP\)_CTL/p; /^static int jack_was/p; /^void apply_volume(int v)$$/,/^}/p; /^void plat_audio_jack_poll(void)$$/,/^}/p; /^static bool jack_quiet/,/^}/p; /^static void jack_loud/,/^}/p; /^#define JACK_EVENT_MS/p; /^static void jack_step/,/^}/p' \
 	    src/platform_brick.c > build-native/jackvol.inc
 	mkdir -p build-native/og
 	sed -n '/^\/\* What the kernel made for a connection/,/^static char g_bt_link/p' src/main.c \

@@ -177,7 +177,10 @@ static void btl_follow(void)
 			if (btl_soft_set(t->path, false)) t->mode = BTL_HARD;
 			else { t->late = true; next = now_ms() + 500; }
 		} else if (t->mode == BTL_NEW) {
-			if (btl_volume(t->path) < 0 && now_ms() - t->seen < BTL_LATE_MS) return;
+			/* Nor before btplayer has asked for it again: it reads no signals
+			 * then, and a stream made anew would start unscaled. */
+			if (btl_volume(t->path) < 0 &&
+			    (now_ms() - t->seen < BTL_LATE_MS || (t->due && !t->stage))) return;
 			if (btl_soft_set(t->path, true)) t->mode = BTL_SOFT;
 			else next = now_ms() + 500;
 		}
