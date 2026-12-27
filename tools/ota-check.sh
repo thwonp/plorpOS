@@ -87,8 +87,9 @@ rm -rf "$C/plorpOS.prev"
 PATH="$T/ro:$PATH" $OTA apply "$C" > /dev/null 2>&1; rc=$?
 ok "  also with nothing to finish"     '[ $rc -ne 0 ]'
 
-# --- a cut-off copy of the boot hook from an earlier power cut
-for d in cmp; do
+# --- a cut-off copy of the boot hook from an earlier power cut, on a system with
+# cmp, without it (ROCKNIX), and with no md5sum either
+for d in cmp nocmp none; do
 	mkdir "$T/$d"
 	for c in sh mv rm cp mkdir cat sed find dirname wc date cmp md5sum; do
 		case $d$c in nocmpcmp|nonecmp|nonemd5sum) continue ;; esac

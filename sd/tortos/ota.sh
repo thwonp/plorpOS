@@ -49,6 +49,12 @@ carry() {
 	done | wc -l
 }
 
+# ROCKNIX has no cmp. With no md5sum either every file counts as changed: all are
+# copied again, which is slow but safe.
+command -v cmp > /dev/null || cmp() {   # cmp -s A B
+	sum=$(md5sum < "$2") && [ "$sum" = "$(md5sum < "$3")" ]
+} 2> /dev/null
+
 case $CMD in
 stage)
 	ZIP=$3 SUM=$4
