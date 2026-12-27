@@ -777,27 +777,32 @@ static long vol_raw(int v)
 	                        (VOL_MAX - 1) / 2) / (VOL_MAX - 1);
 }
 
+static bool jack_coming;             /* jack_watch: a cable is in, spk_state does not say so yet */
+
 void apply_volume(int v)
 {
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX);
+
 	jack_was = jack_present();
 	cur_vol = v;
-	ctl_set(LINEOUT_CTL, vol_raw(v));
+	/* As on the Bricks: a cable never over its limit, also beside a DAC
+	 * (plorpos-lxzb.64). */
+	ctl_set(LINEOUT_CTL, vol_raw((jack_was || jack_coming) && v > top ? top : v));
 }
 
 bool plat_headphones_present(void) { return jack_present() != 0; }
 
 void plat_audio_jack_poll(void)
 {
-	bool in = jack_present() != 0;
-	/* The DAC's limit if a DAC is what plays: the cable is not heard then
-	 * (plorpos-bn9.22). */
-	int top = aout_limit_plug_level(VOL_MAX);
+	static int top_was;
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX);
 
-	if (!aout_should_reapply(jack_was, in, cur_vol >= 0))
+	/* The limit too, which apply_volume holds a cable to: it can be lowered
+	 * under a DAC. */
+	if (cur_vol < 0 || (top == top_was && !aout_should_reapply(jack_was, jack_present() != 0, true)))
 		return;
-	/* A cable goes in no louder than its Volume Limiter limit, from the
-	 * first write (plorpos-bn9.9); the launcher keeps it there after. */
-	apply_volume(in && cur_vol > top ? top : cur_vol);
+	top_was = top;
+	apply_volume(cur_vol);
 }
 
 void jack_forget(void) { jack_was = -1; }
@@ -850,15 +855,13 @@ static void *jack_watch(void *arg)
 		int  level = regs[PIO_DATA(pin)] >> (pin % 32) & 1;
 		bool in = jack_present() != 0, edge = level != last && last >= 0 && out >= 0 && level != out;
 
+		if (last < 0) out = in ? !level : level;     /* put right below, if a cable was on its way */
 		if (level != last) { last = level; moved = now; }
 		else if (now - moved > 2 * JACK_EVENT_MS) out = in ? !level : level;
 		waited = w.waiting;
 		switch (jw_step(&w, edge, in, now, JACK_EVENT_MS)) {
 		case JW_QUIET:
-			was = ctl_get(LINEOUT_CTL);
-			set = vol_raw(aout_limit_plug_level(VOL_MAX));
-			if (was > set) ctl_set(LINEOUT_CTL, set);
-			else was = -1;
+			was = -1;
 			break;
 		case JW_BACK:            /* unless somebody wrote a level meanwhile */
 			if (was >= 0 && ctl_get(LINEOUT_CTL) == set) ctl_set(LINEOUT_CTL, was);
@@ -866,6 +869,13 @@ static void *jack_watch(void *arg)
 		case JW_NONE:
 			if (waited && in) fprintf(stderr, "jack: seen %u ms ahead of spk_state\n", now - w.since);
 			break;
+		}
+		/* Also a level written before spk_state, by a key here or in Diatom. */
+		jack_coming = w.waiting;
+		if (w.waiting) set = vol_raw(aout_limit_level(AOUT_WIRED, VOL_MAX));
+		if (w.waiting && ctl_get(LINEOUT_CTL) > set) {
+			was = ctl_get(LINEOUT_CTL);
+			ctl_set(LINEOUT_CTL, set);
 		}
 		usleep(JACK_LOOK_MS * 1000);
 	}

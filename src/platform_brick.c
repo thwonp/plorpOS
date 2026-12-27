@@ -1591,15 +1591,20 @@ static bool mute_switch_down(void)
 	return c == '1';
 }
 
+static bool jack_coming;             /* jack_step: a cable is in, its event is not here yet */
+
 void apply_volume(int v)
 {
-	int hp = jack_present();
+	int hp = jack_present(), top = aout_limit_level(AOUT_WIRED, VOL_MAX);
 	bool cut = v == 0 || muted == 1;
+	/* A cable is never over its Volume Limiter limit, whatever `v` is of: a
+	 * DAC beside it has the level for itself, but it may refuse it or be
+	 * pulled, and the sound is here at once (plorpos-lxzb.64). */
 	long raw = cut ? GAIN_RAW_MAX
-	         : aout_level_to_raw(v, VOL_MAX,
+	         : aout_level_to_raw(hp && v > top ? top : v, VOL_MAX,
 	                             hp ? HP_RAW_TOP : SPK_RAW_TOP,
 	                             hp ? HP_RAW_BOTTOM : SPK_RAW_BOTTOM);
-	long quiet = cut ? HP_CTL_QUIET : 0;
+	long quiet = cut || (jack_coming && !hp) ? HP_CTL_QUIET : 0;
 	long on = !cut;
 
 	jack_was = hp;
@@ -1710,16 +1715,15 @@ bool plat_hold_switch(void) { return switch_locks && mute_switch_down(); }
 
 void plat_audio_jack_poll(void)
 {
-	bool in = jack_present() != 0;
-	/* The DAC's limit if a DAC is what plays: the cable is not heard then
-	 * (plorpos-bn9.22). */
-	int top = aout_limit_plug_level(VOL_MAX);
+	static int top_was;
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX);
 
-	if (!aout_should_reapply(jack_was, in, cur_vol >= 0))
+	/* The limit too, which apply_volume holds a cable to: it can be lowered
+	 * under a DAC. */
+	if (cur_vol < 0 || (top == top_was && !aout_should_reapply(jack_was, jack_present() != 0, true)))
 		return;
-	/* A cable goes in no louder than its Volume Limiter limit, from the
-	 * first write (plorpos-bn9.9); the launcher keeps it there after. */
-	apply_volume(in && cur_vol > top ? top : cur_vol);
+	top_was = top;
+	apply_volume(cur_vol);
 }
 
 /* Forget which way the jack was, so the next poll re-applies whatever the
@@ -1791,18 +1795,18 @@ static int jack_irq_count(int fd)
 /* One look. `edge`: the interrupt's count moved. */
 static void jack_step(jackwatch *w, bool edge, unsigned now)
 {
-	static bool ours;
 	bool waited = w->waiting, was = w->plugged;
 
 	switch (jw_step(w, edge, jack_present() != 0, now, JACK_EVENT_MS)) {
-	case JW_QUIET: ours = jack_quiet(); break;
-	case JW_BACK:  if (ours) jack_loud(); break;
+	case JW_QUIET: break;
+	case JW_BACK:  jack_loud(); break;
 	case JW_NONE:
 		if (waited && w->plugged) fprintf(stderr, "jack: turned down %u ms ahead of the event\n", now - w->since);
 		break;
 	}
 	/* A level written before the event, here or in Diatom, is the speaker's. */
-	if (w->waiting && jack_quiet()) ours = true;
+	jack_coming = w->waiting;
+	if (w->waiting) jack_quiet();
 	/* Out again before anybody wrote one. */
 	if (was && !w->plugged) jack_loud();
 }

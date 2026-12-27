@@ -4672,7 +4672,6 @@ static void vlim_follow(aout_dest d)
 	static int told = PLAT_VOL_MAX, told_jack = PLAT_VOL_MAX;
 	int count = 0, level, jack;
 
-	aout_limit_in_use(d);
 	jack = aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX);   /* a cable's, before it has the sound (plorpos-lxzb.56) */
 	g_vlim_top = aout_limit_level(d, PLAT_VOL_MAX);
 	plat_volume_ceiling(g_vlim_top);
@@ -25517,6 +25516,7 @@ static bool sleep_cycle(app *a)
 #endif
 	t0 = plat_now_ms();
 	awake = plat_light_sleep(waited);
+	aout_apply(false);                    /* a cable or DAC since: its limit before a game gets the level */
 	plat_beside_freeze(false);
 #if defined(PLATFORM_MIYOO)
 	if (paused_music && awake) musec_toggle();

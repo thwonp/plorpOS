@@ -2036,6 +2036,11 @@ static int             out_asked;          /* the level it came at, then the las
 static int             out_over;           /* the last one seen that nobody asked for */
 static bool            out_game;           /* Diatom has the level */
 
+/* One at a time: the volume worker's set, and the jack's way down before the
+ * driver switches (plorpos-lxzb.63). Held for a command or two. */
+static pthread_mutex_t jack_mu = PTHREAD_MUTEX_INITIALIZER;
+static int jack_hold(int want, char **sink);
+
 static void *vol_worker(void *arg)
 {
 	extern char **environ;
@@ -2057,9 +2062,12 @@ static void *vol_worker(void *arg)
 		pthread_mutex_unlock(&vol_mu);
 		if (want >= 0) out_asked = want;
 
+		pthread_mutex_lock(&jack_mu);
+		want = jack_hold(want, &argv[2]);
 		snprintf(pct, sizeof pct, "%d%%", want * 100 / VOL_MAX);
 		if (want >= 0 && posix_spawnp(&pid, argv[0], NULL, NULL, argv, environ) == 0)
 			waitpid(pid, &st, 0);
+		pthread_mutex_unlock(&jack_mu);
 		pthread_mutex_unlock(&sink_mu);
 	}
 	return NULL;
@@ -2270,7 +2278,8 @@ void mute_forget(void) { }
  *
  * Audio Output = Speaker overrides the jack here too (user, 2026-09-29): the
  * amps are set for the speaker with headphones in. The kernel still switches
- * to them on a plug, so that is a blip of at most half a second. */
+ * to them on a plug, 100 ms after it: that is put right at the next look, and
+ * the level is down for that moment (plorpos-lxzb.63). */
 #define JACK_BANK     0x2ae40000u   /* gpio4 */
 #define JACK_DR_L     (0x00 / 4)    /* data out, pins 0-15, write-masked */
 #define JACK_EXT      (0x70 / 4)    /* pin levels */
@@ -2287,6 +2296,10 @@ static bool               route_speaker_only;   /* Audio Output = Speaker */
  * look is up to 0.35 s away. Its level is the speaker's too, as when the
  * launcher caps it. */
 static void jack_cap(bool look);
+static int  jack_lower(int top, bool look);
+static void jack_set(int level);
+static int  jack_back = -1;         /* Speaker: the level to go back to once the amps are right; under jack_mu */
+#define JACK_DIP_MS  300            /* the driver has switched by then */
 #define JACK_LOOK_MS 10
 #define JACK_FIX_MS  250
 
@@ -2316,7 +2329,9 @@ static void *jack_worker(void *arg)
 {
 	const uint32_t mask = 1u << (16 + JACK_HP_CON) | 1u << (16 + JACK_SPK_CON);
 	int  last  = -1, seen = -1, looks = 0;
-	bool fixed = false;
+	bool fixed = false, dip = false;    /* dip: a plug the driver has not followed yet */
+	bool put = false;
+	unsigned plugged = 0;
 	(void)arg;
 
 	for (;; usleep(JACK_LOOK_MS * 1000)) {
@@ -2324,9 +2339,38 @@ static void *jack_worker(void *arg)
 
 		if (det && seen == 0) {
 			__atomic_store_n(&jack_in, true, __ATOMIC_RELAXED);
+			plugged = plat_now_ms();
+			dip = true;
 			jack_cap(false);
 		}
 		seen = det;
+		if (__atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED)) {
+			/* The driver goes to the headphones all the same. */
+			bool on = jack_regs[JACK_DR_L] >> JACK_HP_CON & 1;
+
+			if (on) {
+				jack_regs[JACK_DR_L] = mask | 1u << JACK_SPK_CON;
+				if (!put) fprintf(stderr, "jack: amps set for the speaker\n");
+			}
+			put = on;
+			if (dip) {
+				int top = aout_limit_level(AOUT_WIRED, VOL_MAX), was;
+
+				pthread_mutex_lock(&jack_mu);
+				dip = !on && plat_now_ms() - plugged < JACK_DIP_MS;
+				/* Again until then: Diatom may set a level too. */
+				was = dip ? jack_lower(top < PLAT_OUT_CAP ? top : PLAT_OUT_CAP, jack_back >= 0) : -1;
+				if (was >= 0) jack_back = was;
+				if (!dip && jack_back >= 0) jack_set(jack_back);
+				if (!dip) jack_back = -1;
+				pthread_mutex_unlock(&jack_mu);
+			}
+		} else if (dip) {
+			pthread_mutex_lock(&jack_mu);
+			jack_back = -1;
+			pthread_mutex_unlock(&jack_mu);
+			dip = plat_now_ms() - plugged < JACK_DIP_MS;
+		}
 		if (looks++ % (JACK_FIX_MS / JACK_LOOK_MS)) continue;
 		uint32_t out = jack_regs[JACK_DR_L];
 		int      hp  = out >> JACK_HP_CON & 1, spk = out >> JACK_SPK_CON & 1;
@@ -2338,7 +2382,11 @@ static void *jack_worker(void *arg)
 			/* From Speaker to Auto with a cable in: the limit first, and the
 			 * sound already on its way to the amps played out, as long as the
 			 * driver waits (plorpos-lxzb.62). */
-			if (phones) { jack_cap(true); usleep(100000); }
+			if (phones) {
+				jack_cap(true);
+				usleep(100000);
+				if (__atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED)) continue;
+			}
 			jack_regs[JACK_DR_L] = mask | (uint32_t)phones << JACK_HP_CON
 			                            | (uint32_t)!phones << JACK_SPK_CON;
 			/* Once per run of fixes, so a driver that fights back cannot
@@ -2368,6 +2416,7 @@ static void jack_init(void)
 	close(fd);
 	if (p == MAP_FAILED) return;
 	jack_regs = p;
+	jack_in = jack_regs[JACK_EXT] >> JACK_DET & 1;      /* before the first level is set */
 	if (pthread_create(&t, NULL, jack_worker, NULL) == 0) pthread_detach(t);
 }
 
@@ -2617,32 +2666,70 @@ static int wpctl_level_safe(void)
 
 static char builtin_sink[128];      /* its name, for jack_cap; under vol_mu */
 
-/* `look`: ask PipeWire, whatever sink_level says. */
-static void jack_cap(bool look)
+/* The built-in output's level, whatever the default is. */
+static void jack_set(int level)
 {
-	int top = aout_limit_level(AOUT_WIRED, VOL_MAX), lv;
-	char name[128], id[16], pct[16];
+	char name[128], pct[16];
 	char *set[] = { "pactl", "set-sink-volume", name, pct, NULL };
 
-	if (top >= VOL_MAX || __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED)) return;
 	pthread_mutex_lock(&vol_mu);
 	snprintf(name, sizeof name, "%s", builtin_sink);
 	pthread_mutex_unlock(&vol_mu);
-	if (!name[0]) return;
+	snprintf(pct, sizeof pct, "%d%%", level * 100 / VOL_MAX);
+	if (name[0]) pactl_run(set);
+}
+
+/* Down to `top`: what it was, -1 if it was no louder. `look`: ask PipeWire,
+ * whatever sink_level says. */
+static int jack_lower(int top, bool look)
+{
+	char name[128], id[16];
+	int lv;
+
+	pthread_mutex_lock(&vol_mu);
+	snprintf(name, sizeof name, "%s", builtin_sink);
+	pthread_mutex_unlock(&vol_mu);
+	if (!name[0]) return -1;
 	/* The level known is the default output's; a headset's or DAC's says nothing
 	 * here. Set under a DAC too: pulled, the sound is here at once. */
 	lv = look || __atomic_load_n(&route_bt, __ATOMIC_RELAXED) ||
 	     __atomic_load_n(&route_usb, __ATOMIC_RELAXED) ? -1 : __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
 	if (lv < 0) lv = sink_look(name, id);
-	if (lv >= 0 && lv <= top) return;
-	snprintf(pct, sizeof pct, "%d%%", top * 100 / VOL_MAX);
-	pactl_run(set);
+	if (lv >= 0 && lv <= top) return -1;
+	jack_set(top);
 	fprintf(stderr, "jack: headphones in, level %d down to %d\n", lv, top);
+	return lv;
+}
+
+/* Headphones that are to be heard: their 3.5mm limit. */
+static void jack_cap(bool look)
+{
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX);
+
+	if (top >= VOL_MAX || __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED)) return;
+	pthread_mutex_lock(&jack_mu);
+	jack_lower(top, look);
+	pthread_mutex_unlock(&jack_mu);
 }
 
 #define FRESH 4
 static out_dev outs[FRESH];         /* the DACs and headsets there are */
 static int nouts;
+
+/* A level about to be set on the output in use, `sink`: not over the 3.5mm limit
+ * when that is the headphones, for the launcher may not have seen the cable yet.
+ * Over it, it is a DAC's or headset's: to that one by its id, not to the default,
+ * which is the headphones the moment it is pulled. -1: not now, jack_worker sets
+ * it once the amps are right. Under sink_mu and jack_mu. */
+static int jack_hold(int want, char **sink)
+{
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX);
+
+	if (want >= 0 && jack_back >= 0) { jack_back = want; return -1; }
+	if (want <= top || !plat_headphones_present() || __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED)) return want;
+	for (int i = 0; i < nouts; i++) if (outs[i].open) { *sink = outs[i].id; return want; }
+	return top;
+}
 static bool sink_holding;           /* one is not safe yet: looked at again */
 
 /* True: the sound went to a new DAC or headset, and sink_level is its level. */

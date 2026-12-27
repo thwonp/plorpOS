@@ -3650,7 +3650,8 @@ int plat_volume_get(void)
 		int lv = plat_sink_level(), was = cur_vol;
 
 		if (lv < 0) lv = was < PLAT_OUT_CAP ? was : PLAT_OUT_CAP;
-		plat_volume_ceiling(aout_limit_level(plat_usb_audio() ? AOUT_USB : AOUT_BT, VOL_MAX));
+		/* It may be long ago, and a cable in since: a game got the headset's limit. */
+		plat_volume_ceiling(aout_limit_level(plat_usb_audio() ? AOUT_USB : plat_headphones_present() ? AOUT_WIRED : AOUT_BT, VOL_MAX));
 		if (lv != was) {
 			fprintf(stderr, "audio: new output is at level %d, was %d\n", lv, was);
 			cur_vol = lv;
