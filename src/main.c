@@ -4610,6 +4610,11 @@ static void vlim_follow(aout_dest d)
 		 * from here, as before. */
 		if (level > g_vlim_top || told != g_vlim_top) {
 			told = g_vlim_top;
+#if defined(PLAT_PIPEWIRE)
+			/* A new DAC plays below the game's level until plat_sink_follow
+			 * has told Diatom: a limit does not raise it (plorpos-lxzb.44). */
+			if (plat_sink_level() >= 0 && plat_sink_level() < level) level = plat_sink_level();
+#endif
 			if (level >= 0) plat_resident_volume_set(level > g_vlim_top ? g_vlim_top : level);
 		}
 		return;
@@ -4647,10 +4652,14 @@ static void muse_arrived(const char *sink)
 	if (level >= 0) cap_level(sink, level);
 }
 
-static void bt_volume_follow(const char *out, bool fresh)
+/* True once `out` has the level: until then a new DAC is at its own, often its
+ * full 0 dB. `link` is the connection (aout_link): a new one is capped, once,
+ * whoever sees it first - the shelf, a game, or a child's tick. */
+static bool bt_volume_follow(const char *out, const char *link)
 {
 	static int      sent = -1;
 	static char     sent_to[64];     /* the headset it went to */
+	static char     capped[32];      /* the connection the arrival cap was for */
 	static unsigned retry_at, looked, sent_at;
 	static long     seen;            /* the stamp of the last report read */
 	static bool     primed;
@@ -4658,7 +4667,7 @@ static void bt_volume_follow(const char *out, bool fresh)
 	unsigned now = plat_now_ms();
 	struct stat st;
 
-	if (!out[0]) { sent = -1; sent_to[0] = '\0'; return; }
+	if (!out[0]) { sent = -1; sent_to[0] = capped[0] = '\0'; return true; }
 
 	/* The other way first: the headset's OWN buttons, which btplayer passes on
 	 * as `<PCM name> <0..127> <stamp>` (tools/btplayer.c). Adopted as the Brick's
@@ -4707,26 +4716,49 @@ static void bt_volume_follow(const char *out, bool fresh)
 		if (!primed) primed = true;               /* no file yet is a start too */
 	}
 	if (level < 0) { level = plat_volume_get(); count = PLAT_VOL_MAX + 1; }
-	if (level < 0 || count < 2) return;
+	if (level < 0 || count < 2) return false;
 	/* A new DAC or headset arrives no louder than PLAT_OUT_CAP, before its first
 	 * volume is sent. The level is one for every output here, so the cap lowers
 	 * it - the speaker comes back at it too. Where it goes: Diatom in a game. */
-	if (fresh) level = cap_level(out, level);
+	if (strcmp(link, capped)) {
+		if (link[0]) { level = cap_level(out, level); sent = -1; }
+		snprintf(capped, sizeof capped, "%s", link);
+	}
 	v = (level * 127 + (count - 1) / 2) / (count - 1);
 	/* And again for a different headset at the same level: with two connected
 	 * the sound can move between them, and a link handle is no help there - it
 	 * is reused (#44). */
-	if (!fresh && v == sent && !strcmp(out, sent_to)) return;
-	if ((int)(now - retry_at) < 0) return;
-	if (!btvol_set(out, v)) { retry_at = now + 2000; return; }
+	if (v == sent && !strcmp(out, sent_to)) return true;
+	if ((int)(now - retry_at) < 0) return false;
+	if (!btvol_set(out, v)) { retry_at = now + 2000; return false; }
 	sent = v;
 	sent_at = now;
 	snprintf(sent_to, sizeof sent_to, "%s", out);
 	/* With its cost, because it is a mixer open on the loop that draws. */
 	fprintf(stderr, "audio: %s volume %d/127 (level %d of %d) in %u ms\n",
 	        out, v, level, count - 1, plat_now_ms() - now);
+	return true;
 }
 #endif
+
+/* The volume where a child's sound goes - the video player's, native PICO-8's -
+ * which aout_apply keeps everywhere else: the limit, the arrival cap, the level.
+ * Before the child is told of it: returns the device, or NULL while a DAC has
+ * not taken its level yet, and the child stays where it is (plorpos-lxzb.44). */
+static const char *child_volume(const aout_state *s)
+{
+	const char *out = aout_device(s);
+
+	vlim_follow(aout_resolve(s));
+	plat_audio_jack_poll();          /* a cable in or out: its own range (plorpos-lxzb.44) */
+#if defined(PLAT_PIPEWIRE)
+	plat_sink_follow(false);         /* or the next key steps on from the last output's level */
+#else
+	if (!bt_volume_follow(aout_named(s) ? out : "", aout_link(s)) && aout_resolve(s) == AOUT_USB)
+		return NULL;
+#endif
+	return out;
+}
 
 /* Where the system's sound goes, for both players.
  *
@@ -4921,10 +4953,10 @@ static void aout_apply(bool force)
 	/* A DAC's level first: it wakes at whatever it was left at, often its
 	 * full 0 dB, and the first frames would be heard there. A headset's
 	 * control only exists once it is connected, so it keeps its order. */
-	if (on_usb) bt_volume_follow(out, fresh);
+	if (on_usb) bt_volume_follow(out, link);
 	aout_tell_diatom(&s, muse || g_pico8_runs ? codec : out, force || (fresh && !muse), muse);
 	if (muse) musec_sink(out);
-	if (!on_usb) bt_volume_follow(named ? out : "", fresh);
+	if (!on_usb) bt_volume_follow(named ? out : "", link);
 #endif
 }
 
@@ -26314,21 +26346,23 @@ static run_sound native_tick(void *ctx)
 #endif
 	music_keys();
 	recent_flush();                  /* as on_game_tick */
-#if !defined(PLAT_PIPEWIRE)
-	/* Where PICO-8's sound should be now, which pico8sdl.so follows: nowhere
-	 * while Muse plays, else where Diatom would be sent. plorpos-7ny.35,
-	 * plorpos-cdd. */
 	{
 		aout_state s = aout_now();
-		const char *out = aout_device(&s);
-
-		plat_child_audio(musec_playing() ? NULL : out, aout_link(&s));
-		/* And the headset's volume, which the volume keys move only through
+		/* The headset's volume too, which the volume keys move only through
 		 * this: without it a press reached the headset when the menu next
 		 * opened (plorpos-ahc). Sent on a change only. */
-		bt_volume_follow(aout_named(&s) ? out : "", false);
-	}
+		const char *out = child_volume(&s);
+
+#if !defined(PLAT_PIPEWIRE)
+		/* Where PICO-8's sound should be now, which pico8sdl.so follows:
+		 * nowhere while Muse plays, else where Diatom would be sent.
+		 * plorpos-7ny.35, plorpos-cdd. */
+		if (musec_playing()) plat_child_audio(NULL, NULL);
+		else if (out) plat_child_audio(out, aout_link(&s));
+#else
+		(void)out;
 #endif
+	}
 	return musec_playing() ? RUN_MUSIC : vid2_heard() ? RUN_QUIET : RUN_HEARD;
 }
 
@@ -27009,7 +27043,9 @@ static int run_pico8(app *a, const char *bin, const char *folder,
 #if !defined(PLAT_PIPEWIRE)
 	char audiodev[160];
 	aout_state as = aout_now();
-	const char *dev = aout_device(&as);
+	const char *dev = child_volume(&as);
+
+	if (!dev) dev = AOUT_CODEC_PCM;      /* native_tick moves it once the DAC is ready */
 #endif
 	int n = 0, ow = 0, oh = 0, flags;
 
