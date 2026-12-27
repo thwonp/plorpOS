@@ -1254,9 +1254,11 @@ build-native/museart-check: tools/museart-check.c src/museart.c src/museart.h \
 check-backlog:
 	@python3 tools/backlog-check.py
 
-# sd/tortos/ota.sh on a fake card (plorpos-koo)
+# sd/tortos/ota.sh on a fake card (plorpos-koo), and power cut at every step of
+# the install, through each port's own boot scripts (plorpos-0spp.71)
 check-ota:
 	@sh tools/ota-check.sh
+	@sh tools/ota-cut-check.sh
 
 # Each port's update check finds its own release zip, and only it (plorpos-fbay)
 check-ota-names:
