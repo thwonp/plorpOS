@@ -703,19 +703,19 @@ build-native/childvol-check: tools/childvol-check.c src/main.c src/platform_bric
 	      | sed '$$d; $(OG_PATHS)' > build-native/outnodes.inc
 	sed -i '$(OG_PATHS)' build-native/childvol.inc
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok-child"' \
-	      -o $@ tools/childvol-check.c src/audioout.c
+	      -o $@ tools/childvol-check.c src/audioout.c -lm
 
 # Who may open a DAC or headset, and when (plorpos-lxzb.48, .50): the launcher's
 # look at them and aout_apply too, on a made-up /proc, /dev and /sys.
 OG_PATHS = s,/proc/asound/,build-native/og/proc/,g; s,/dev/snd/,build-native/og/dev/,g; \
            s,/sys/class/bluetooth,build-native/og/bt,g; s,/tmp/tortos_bt,build-native/og/bt_,g
-build-native/outgate-check: tools/outgate-check.c src/outgate.h build-native/childvol-check FORCE
+build-native/outgate-check: tools/outgate-check.c src/outgate.h src/btlevel.h build-native/childvol-check FORCE
 	sed -n '/^\/\* What the kernel made for a connection/,/^static aout_state aout_now/p' src/main.c \
 	      | sed '1i #if 1  /* the PLAT_PIPEWIRE one it stands in */' \
 	      | sed '/^static aout_state aout_now/d; $(OG_PATHS)' > build-native/outlook.inc
 	sed -n '/^static void aout_apply(bool force)$$/,/^}/p' src/main.c > build-native/outapply.inc
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok"' \
-	      -o $@ tools/outgate-check.c src/audioout.c
+	      -o $@ tools/outgate-check.c src/audioout.c -lm
 
 # The same for the PipeWire ports, each on its own output code.
 PWVOL_gkd    = /^static pthread_mutex_t vol_mu/,/^static void backlight_write/p; \

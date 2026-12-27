@@ -4434,7 +4434,10 @@ static const char *aout_bt_sink(void)
 	if (g_bt_nodes.n) {
 		unsigned long long id = 0;
 
-		for (int i = 0; i < g_bt_nodes.n; i++) id += g_bt_nodes.at[i].ino;
+		/* With its time, as in the permit: sysfs gives a number out again, and
+		 * a node it looks at anew has another time (plorpos-lxzb.50). */
+		for (int i = 0; i < g_bt_nodes.n; i++)
+			id += g_bt_nodes.at[i].ino * 1000003ULL + (unsigned long long)g_bt_nodes.at[i].s;
 		snprintf(g_bt_link, sizeof g_bt_link, "%s@%llu", link, id);
 	} else sink[0] = '\0';
 	return sink;
@@ -4756,6 +4759,53 @@ static bool out_permit(const char *out)
 	return fclose(f) == 0 && rename(OUTGATE_FILE ".tmp", OUTGATE_FILE) == 0;
 }
 
+/* btplayer's word on a headset: 'h' it takes its volume, 's' it does not and
+ * bluealsa turns it down, 0 not known (yet) - src/btlevel.h has the two files.
+ * `anew`: a new question, for a connection it may know nothing of. `open`: it
+ * plays already, and a look every tenth of a second will do. */
+static int bt_mode(const char *out, int v, bool anew, bool open)
+{
+	static long     ask;
+	static int      asked_v = -1, mode;
+	static unsigned looked, asked_at;
+	unsigned now = plat_now_ms();
+	char who[32], how[8];
+	long to;
+	FILE *f;
+
+	/* Again after 3 s: an answer taken back before it was read does not return. */
+	if (anew || (!mode && now - asked_at > 3000)) {
+		struct timespec t;       /* never one from before a restart of ours */
+
+		clock_gettime(CLOCK_MONOTONIC, &t);
+		to = t.tv_sec * 1000 + t.tv_nsec / 1000000;
+		ask = to > ask ? to : ask + 1;
+		asked_v = -1;
+		mode = 0;
+		asked_at = now;
+	}
+	if (v != asked_v && (f = fopen("/tmp/tortos_btwant.tmp", "w"))) {
+		fprintf(f, "%s %d %ld\n", out, v, ask);
+		if (fclose(f) == 0 && rename("/tmp/tortos_btwant.tmp", "/tmp/tortos_btwant") == 0) asked_v = v;
+	}
+	if (mode && open && now - looked < 100) return mode;
+	looked = now;
+	mode = 0;
+	if ((f = fopen("/tmp/tortos_btmode", "r"))) {
+		if (fscanf(f, "%31s %7s %ld", who, how, &to) == 3 && to == ask && !strcmp(who, out)) mode = how[0];
+		fclose(f);
+	}
+	return mode;
+}
+
+/* A level for bluealsa's software volume: the decibels of the DAC's software
+ * one (dacvol, 51 dB over the range), where bluealsa halves the loudness, 10
+ * dB, for half the number. Its own way level 6 would be only 17 dB down. */
+static int bt_soft_level(int v)
+{
+	return v <= 0 ? 0 : (int)(127 * exp2((v - 127) * 51.0 / 1270) + 0.5);
+}
+
 /* True once `out` has the level: until then a new DAC or headset is at its own,
  * often full, and is given to nobody (plorpos-lxzb.50). A later level it does
  * not take leaves it at the one before. `link` is the connection (aout_link): a
@@ -4770,6 +4820,10 @@ static bool bt_volume_follow(const char *out, const char *link)
 	static bool     said;            /* that it did not, in the log */
 	static bool     arrives;         /* it is new, or was given up: capped when it does */
 	static unsigned wakes;
+	static bool     anew;            /* btplayer is to be asked about the headset again */
+	static int      mode;            /* and what it said last, 0 nothing */
+	static unsigned asked_at;
+	const bool headset = !strncmp(out, "bt_", 3);
 	bool fresh;
 	static unsigned retry_at, looked, sent_at;
 	static long     seen;            /* the stamp of the last report read */
@@ -4778,6 +4832,7 @@ static bool bt_volume_follow(const char *out, const char *link)
 	unsigned now = plat_now_ms();
 	struct stat st;
 
+	if (!headset && !strncmp(sent_to, "bt_", 3)) unlink("/tmp/tortos_btwant");
 	if (!out[0]) {
 		sent = -1;
 		sent_to[0] = capped[0] = '\0';
@@ -4793,7 +4848,9 @@ static bool bt_volume_follow(const char *out, const char *link)
 		snprintf(sent_to, sizeof sent_to, "%s", out);
 		sent = -1;
 		ready = said = false;
-		retry_at = now;
+		anew = true;
+		mode = 0;
+		retry_at = asked_at = now;
 		out_permit(NULL);
 	}
 
@@ -4813,17 +4870,21 @@ static bool bt_volume_follow(const char *out, const char *link)
 	 * back and forth. A real press that close to a key press costs one step. */
 	if (now - looked >= 100) {
 		FILE *f = stat("/tmp/tortos_btvol", &st) == 0 ? fopen("/tmp/tortos_btvol", "r") : NULL;
-		char who[64];
+		char who[64], quiet[4] = "";
 		int  hv, want;
 		long stamp;
 
 		looked = now;
-		if (f && fscanf(f, "%63s %d %ld", who, &hv, &stamp) == 3 && stamp != seen) {
+		if (f && fscanf(f, "%63s %d %ld %3s", who, &hv, &stamp, quiet) >= 3 && stamp != seen) {
 			bool fresh_report = primed;
 
 			seen = stamp;
 			primed = true;
-			if (fresh_report && ready && !strcmp(who, out) && hv >= 0 && hv <= 127) {
+			/* No press, just after it connected ("q"), but louder than it was
+			 * sent, by over a step of its own: sent again. */
+			if (fresh_report && ready && quiet[0] && !strcmp(who, out)) {
+				if (hv >= sent + 10) sent = -1;
+			} else if (fresh_report && ready && !strcmp(who, out) && hv >= 0 && hv <= 127) {
 				bool echo = !strcmp(who, sent_to) && now - sent_at < 1000;
 				int  have = g_game_ticking && level >= 0 ? level : plat_volume_get();
 
@@ -4855,14 +4916,44 @@ static bool bt_volume_follow(const char *out, const char *link)
 	/* Turned up since, on the speaker it was left for: not for the DAC. */
 	if (!ready && arrives && level > arrival_cap()) level = arrival_cap();
 	v = (level * 127 + (count - 1) / 2) / (count - 1);
+	/* A headset that has not shown that it takes a level, and that bluealsa does
+	 * not turn down either, is given to nobody (plorpos-lxzb.50). */
+	if (headset) {
+		int m = bt_mode(out, v, anew, ready);
+
+		anew = false;
+		if (!m) {
+			if (mode) {                      /* taken back: its stream was made anew, on the same link */
+				out_permit(NULL);
+				mode = 0;
+				ready = said = false;
+				anew = arrives = true;
+				sent = -1;
+				asked_at = now;
+			}
+			if (!said && now - asked_at > 10000) {
+				said = true;
+				fprintf(stderr, "audio: %s: btplayer knows no way to turn it down; not used until it does\n", out);
+			}
+			return false;
+		}
+		if (m != mode) sent = -1;            /* reported late: its own volume from now on */
+		mode = m;
+	}
 	if (v == sent) return ready;
 	if ((int)(now - retry_at) < 0) return ready;
-	if (!btvol_set(out, v, !ready) || (!ready && !out_permit(out))) {
+	if (!btvol_set(out, headset && mode == 's' ? bt_soft_level(v) : v, !ready || sent < 0) || (!ready && !out_permit(out))) {
 		retry_at = now + 2000;
 		if (!said) fprintf(stderr, "audio: %s took no volume%s\n", out, ready ? "" : "; not used until it does");
 		said = true;
 		if (!ready) arrives = true;
 		return ready;
+	}
+	/* Its stream made anew while it was being set: btplayer takes the answer back
+	 * first and the permit after, so one of us sees it. */
+	if (!ready && headset && !bt_mode(out, v, false, false)) {
+		out_permit(NULL);
+		return false;
 	}
 	if (!ready && arrives) {
 		int n, now_at = plat_resident_volume(&n);
@@ -4875,8 +4966,8 @@ static bool bt_volume_follow(const char *out, const char *link)
 	sent = v;
 	sent_at = now;
 	/* With its cost, because it is a mixer open on the loop that draws. */
-	fprintf(stderr, "audio: %s volume %d/127 (level %d of %d) in %u ms\n",
-	        out, v, level, count - 1, plat_now_ms() - now);
+	fprintf(stderr, "audio: %s volume %d/127 (level %d of %d) in %u ms%s\n",
+	        out, v, level, count - 1, plat_now_ms() - now, headset && mode == 's' ? ", in software" : "");
 	return true;
 }
 #endif

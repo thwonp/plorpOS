@@ -8,9 +8,11 @@
 #include "../src/outgate.h"
 
 #include <dirent.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define PLAT_VOL_MAX 20
@@ -79,6 +81,22 @@ static aout_state on(const char *usb, const char *bt)
 	return (aout_state){ .policy = AOUT_AUTO, .usb_sink = usb, .bt_sink = bt, .codec = "Playback" };
 }
 
+/* btplayer: the headset takes its volume (outgate-check.c has the ones that don't). */
+static void answer(void)
+{
+	char who[32];
+	int v;
+	long ask;
+	FILE *f = fopen("build-native/og/bt_want", "r");
+
+	if (!f) return;
+	if (fscanf(f, "%31s %d %ld", who, &v, &ask) != 3) ask = 0;
+	fclose(f);
+	if (!(f = fopen("build-native/og/bt_mode", "w"))) return;
+	fprintf(f, "%s hard %ld\n", who, ask);
+	fclose(f);
+}
+
 int main(void)
 {
 	aout_state spk = on("", ""), dac = on(DAC, "");
@@ -136,6 +154,8 @@ int main(void)
 	g_refuses = true;
 	out = child_volume(&bt);
 	ck(!strcmp(out, "Playback") && g_level == 6, "a headset is capped, and waited for like a DAC");
+	answer();
+	child_volume(&bt);
 	g_refuses = false;
 	g_clk += 2000;
 	ck(!strcmp(child_volume(&bt), BT) && g_dac == 38, "then given to the child, at its level");

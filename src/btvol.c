@@ -188,7 +188,9 @@ bool btvol_set(const char *sink, int level, bool afresh)
 		const char *name = m_name(e);
 
 		if (!name || strcmp(name, "A2DP") || !m_has_volume(e)) continue;
-		done = m_set_all(e, level) >= 0;
+		/* `afresh`: one step beside it first, as mixer and bluealsa both skip a
+		 * level equal to the last, and bluealsa 4 also one that never arrived. */
+		done = (!afresh || m_set_all(e, level > 0 ? level - 1 : 1) >= 0) && m_set_all(e, level) >= 0;
 		break;
 	}
 	m_close(mixer);
