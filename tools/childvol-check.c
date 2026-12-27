@@ -295,5 +295,12 @@ int main(void)
 	aout_limit_set(AOUT_WIRED, 30);
 	vlim_follow(AOUT_SPK);
 	ck(g_asked == 10, "a new 3.5mm limit is told on the speaker too, the level kept");
+	/* Nor while a DAC plays: pulled, Diatom is on the cable before we look. */
+	aout_limit_set(AOUT_USB, 100);
+	vlim_follow(AOUT_USB);
+	g_asked = -1;
+	aout_limit_set(AOUT_WIRED, 50);
+	vlim_follow(AOUT_USB);
+	ck(g_asked == 10, "and while a DAC plays");
 	return fails != 0;
 }

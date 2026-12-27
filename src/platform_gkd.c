@@ -2335,6 +2335,10 @@ static void *jack_worker(void *arg)
 
 		__atomic_store_n(&jack_in, det == 1, __ATOMIC_RELAXED);
 		if (fix) {
+			/* From Speaker to Auto with a cable in: the limit first, and the
+			 * sound already on its way to the amps played out, as long as the
+			 * driver waits (plorpos-lxzb.62). */
+			if (phones) { jack_cap(true); usleep(100000); }
 			jack_regs[JACK_DR_L] = mask | (uint32_t)phones << JACK_HP_CON
 			                            | (uint32_t)!phones << JACK_SPK_CON;
 			/* Once per run of fixes, so a driver that fights back cannot

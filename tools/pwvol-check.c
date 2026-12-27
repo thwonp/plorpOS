@@ -10,6 +10,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <spawn.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -145,6 +146,19 @@ static void fake_cond_wait(pthread_cond_t *c, pthread_mutex_t *m)
 
 static inline int no_wait(unsigned us) { (void)us; return 0; }
 
+/* The GKD's jack watch: a look at every wait, until it has had enough. */
+static __thread int g_looks;
+static __thread unsigned g_waited;
+static __thread void (*g_look)(void);
+__attribute__((unused)) static int look_wait(unsigned us)
+{
+	g_waited += us;
+	if (!g_look) return 0;
+	g_look();
+	if (!--g_looks) pthread_exit(NULL);
+	return 0;
+}
+
 #define pthread_cond_wait fake_cond_wait
 #define popen fake_popen
 #define pclose fclose
@@ -172,7 +186,7 @@ __attribute__((unused)) static bool musec_heard(void) { return false; }
 #define fprintf(f, ...) ((void)0)           /* the port's log lines */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
-#define usleep no_wait
+#define usleep look_wait
 #include "pwvol-port.inc"
 #undef usleep
 #include "pwvol-keys.inc"
@@ -180,6 +194,25 @@ __attribute__((unused)) static bool musec_heard(void) { return false; }
 #undef fprintf
 static void plat_audio_jack_poll(void) { }  /* as on these ports */
 #include "childvol.inc"
+
+#ifdef PWVOL_gkd
+/* Speaker to Auto with a cable in: what the headphones were heard at. */
+static uint32_t g_pins[JACK_EXT + 1];
+static int      g_phones = -1;     /* the loudest */
+static unsigned g_quiet;           /* waited since the level came down */
+static void jack_look(void)
+{
+	if (g_pins[JACK_DR_L] >> JACK_HP_CON & 1 && g_spk > g_phones) g_phones = g_spk;
+	if (g_spk > 6) g_waited = 0;
+	if (!(g_pins[JACK_DR_L] >> JACK_HP_CON & 1)) g_quiet = g_waited;
+}
+static void *jack_run(void *arg)
+{
+	g_looks = 200;
+	g_look = jack_look;
+	return jack_worker(arg);
+}
+#endif
 
 static int g_on;
 static void route_look(bool dirty)
@@ -622,6 +655,20 @@ int main(void)
 	ck(g_spk == 2, "raised again: left alone");
 	g_cable = g_in = g_def_dac = false;
 	route_look(true);
+	{
+		pthread_t t;
+
+		jack_regs = g_pins;
+		g_pins[JACK_EXT] = 1u << JACK_DET;
+		g_pins[JACK_DR_L] = 1u << JACK_SPK_CON;
+		aout_limit_set(AOUT_WIRED, 30);
+		sink_level = g_spk = 17;
+		route_speaker_only = false;
+		if (pthread_create(&t, NULL, jack_run, NULL) == 0) pthread_join(t, NULL);
+		ck(g_phones == 6, "from Speaker to Auto with a cable in: the 3.5mm limit before the headphones");
+		ck(g_quiet >= 100000, "and time for the sound on its way to play out");
+		jack_in = false;
+	}
 #endif
 
 	/* In a Diatom game the level is the game's: 17 until it answers. */

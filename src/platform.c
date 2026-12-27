@@ -1863,7 +1863,8 @@ static char d_turbo_old[600];     /* "turbo.<TAG>/<rom file>": the bits it repla
 static char d_hk[320], d_bm[160];
 /* Every volume SETLEVEL carries the Volume Limiter's ceiling (plorpos-bn9.20):
  * Diatom then never sets or shows a level above it. vol_top is set below.
- * maxjack is the one a cable will have, for when it goes in (plorpos-lxzb.56). */
+ * maxjack is the one a cable has, for when it goes in (plorpos-lxzb.56) or a DAC
+ * beside it is pulled (.61): the cable's own also while a DAC plays. */
 #define SETLEVEL_VOLUME "SETLEVEL\tkind=volume\tindex=%d\tcount=%d\tmax=%d\tmaxjack=%d"
 static int vol_top;
 
@@ -2173,7 +2174,7 @@ bool plat_resident_send(const plat_game *g)
 		vol = plat_volume_get();
 		bri = plat_brightness_get();
 		if (vol >= 0) dsend(SETLEVEL_VOLUME, vol, PLAT_VOL_MAX + 1, vol_top,
-		                    aout_limit_plug_level(PLAT_VOL_MAX));
+		                    aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX));
 		if (bri >= 0) dsend("SETLEVEL\tkind=brightness\tindex=%d\tcount=%d",
 		                    bri, PLAT_BRIGHT_MAX + 1);
 #ifdef PLATFORM_RGDS
@@ -2298,7 +2299,7 @@ bool plat_resident_line(const char *fmt, ...)
 bool plat_resident_volume_set(int index)
 {
 	return plat_resident_line(SETLEVEL_VOLUME, index, PLAT_VOL_MAX + 1, vol_top,
-	                          aout_limit_plug_level(PLAT_VOL_MAX));
+	                          aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX));
 }
 
 const char *plat_resident_last_preview(void) { return d_preview; }

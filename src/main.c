@@ -4673,7 +4673,7 @@ static void vlim_follow(aout_dest d)
 	int count = 0, level, jack;
 
 	aout_limit_in_use(d);
-	jack = aout_limit_plug_level(PLAT_VOL_MAX);   /* a cable's, before it is in (plorpos-lxzb.56) */
+	jack = aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX);   /* a cable's, before it has the sound (plorpos-lxzb.56) */
 	g_vlim_top = aout_limit_level(d, PLAT_VOL_MAX);
 	plat_volume_ceiling(g_vlim_top);
 	if (g_vlim_top >= PLAT_VOL_MAX && (!g_game_ticking || (told == g_vlim_top && told_jack == jack))) return;

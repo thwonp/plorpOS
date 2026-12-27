@@ -729,7 +729,9 @@ build-native/portsnd-check: tools/portsnd-check.c src/portsnd.c src/portsnd.h bu
 
 # The same for the PipeWire ports, each on its own output code.
 PWVOL_gkd    = /^static pthread_mutex_t vol_mu/,/^static void backlight_write/p; \
-               /^static bool  *route_speaker_only/p; /^static bool route_bt;/,/^static void \*route_worker/p; \
+               /^\#define JACK_/p; /^static volatile uint32_t \*jack_regs/p; /^static bool  *jack_in/p; \
+               /^static bool  *route_speaker_only/p; /^static void jack_cap(bool look);/p; \
+               /^static void \*jack_worker/,/^}/p; /^static bool route_bt;/,/^static void \*route_worker/p; \
                /^static int wpctl_level(void)$$/,/^void plat_settings_init/p
 PWVOL_rotate = /^static pthread_mutex_t vol_mu/,/^static void \*route_worker/p; \
                /^int plat_sink_level/,/^void plat_audio_settle/p
