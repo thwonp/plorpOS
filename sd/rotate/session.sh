@@ -136,6 +136,7 @@ mesa_fix
 # the first swaymsg finds.
 rm -f "$XDG_RUNTIME_DIR"/sway-ipc.*.sock
 pipewire &
-wireplumber &
+# A new DAC or headset stays silent until the launcher has set its level.
+if GATE=$(sh "$DIR/outgate.sh"); then XDG_CONFIG_DIRS=$GATE wireplumber & else wireplumber & fi
 pipewire-pulse &
 exec sway -c "$DIR/rotate/sway.conf"

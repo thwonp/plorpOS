@@ -54,7 +54,12 @@ WIFI=0 BLUETOOTH=0 SSH=0 TZRULE=
 # (BasedOS leaves the default on the bare card). Before anything opens sound.
 export XDG_RUNTIME_DIR=/run/user/0
 export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$DIR/gkdb/asound.conf
-basedos-pipewire start >> "$LOG" 2>&1 ||
+# A new DAC or headset stays silent until the launcher has set its level; not
+# after a rollback to a plorpOS/ without outgate.sh, whose launcher can't.
+(
+	GATE=$(sh "$DIR/outgate.sh" 2>> "$LOG") && export XDG_CONFIG_DIRS="$GATE"
+	basedos-pipewire start
+) >> "$LOG" 2>&1 ||
 	echo "PipeWire did not start: no sound (/run/basedos/pipewire.log)" >> "$LOG"
 
 # Wi-Fi as the player left it: BasedOS loads the driver and leaves the rest to
