@@ -1,7 +1,8 @@
 #!/bin/sh
 # plorpOS on the GKD 350H Ultra under the BasedOS fork (plorpos-gkd.94). Copied
 # to the card as System/launch_frontend.sh, which BasedOS's frontend-session
-# runs through /bin/sh, with every /etc/baseos-release key in the environment.
+# runs through /bin/sh, with every /etc/basedos-release key in the environment
+# (/etc/baseos-release, BASEOS_*, on a BasedOS before 0.0.4).
 # The GKD's counterpart of sd/h700/launch_frontend.sh.
 #
 # A launcher that cannot start ends on BasedOS's own screen: frontend-session
@@ -35,7 +36,7 @@ while [ $i -gt 1 ]; do
 done
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
 : > "$LOG"
-echo "plorpOS on $BASEOS_MODEL, BasedOS $BASEOS_VERSION, uptime $(cut -d' ' -f1 /proc/uptime)" >> "$LOG"
+echo "plorpOS on ${BASEDOS_MODEL:-$BASEOS_MODEL}, BasedOS ${BASEDOS_BUILD:-$BASEOS_BUILD}, uptime $(cut -d' ' -f1 /proc/uptime)" >> "$LOG"
 
 # The launcher's jack watch finds the amp and detect lines in debugfs's gpio
 # list, as on ROCKNIX; BasedOS doesn't mount debugfs.
@@ -56,8 +57,11 @@ export XDG_RUNTIME_DIR=/run/user/0
 export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$DIR/gkdb/asound.conf
 # A new DAC or headset stays silent until the launcher has set its level; not
 # after a rollback to a plorpOS/ without outgate.sh, whose launcher can't.
+# WirePlumber keeps its state (volumes, the chosen output) in our HOME: from
+# 0.0.4 on basedos-pipewire puts it in RAM unless told where.
 (
 	GATE=$(sh "$DIR/outgate.sh" 2>> "$LOG") && export XDG_CONFIG_DIRS="$GATE"
+	export XDG_STATE_HOME=$HOME/.local/state
 	mkdir -p /run/plorpos && : > /run/plorpos/sound-wait
 	basedos-pipewire start
 ) >> "$LOG" 2>&1 ||
@@ -110,12 +114,15 @@ grep -qs plorpos-nzi "$SD/TortOS/launch.sh" && rm -f "$SD/TortOS/launch.sh" && r
 # SSH is the frontend's too, off unless switched on in Network Settings. It
 # signs in as root / plorpos, as on the Rotate (plorpos-gkd.94.22). BasedOS
 # (basedos-config, run before every frontend and by its sshd) sets root's
-# password from ssh_password in the card's baseos.conf, "root" without one, so
+# password from ssh_password in the card's basedos.conf, "root" without one, so
 # plorpOS puts "plorpos" there unless the card already names a password: a
 # card that set one keeps it, and SSH stays root / plorpos for everyone else
 # (plorpos-gkd.94.33). The next basedos-config applies it - the sshd below
 # runs it - and it holds in /data, so BasedOS's maintenance mode asks for it too.
-BCONF=$SD/baseos.conf
+# Before 0.0.4 the file was baseos.conf, which a card from there brings along.
+BCONF=$SD/basedos.conf
+if [ ! -f /etc/basedos-release ]; then BCONF=$SD/baseos.conf
+elif [ ! -f "$BCONF" ] && [ -f "$SD/baseos.conf" ]; then cp "$SD/baseos.conf" "$BCONF"; fi
 grep -qs '^[[:space:]]*ssh_password=' "$BCONF" || echo 'ssh_password=plorpos' >> "$BCONF"
 # A BasedOS from before basedos-config leaves root's password empty (and lets it
 # log in so): set it while it still is. Never true on a current one.
