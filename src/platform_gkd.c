@@ -935,9 +935,21 @@ static bool launcher_place(bool on_screen)
 	return helper(argv);
 }
 
+#if defined(PLATFORM_BASEDOS)
+static void kms_note(void);
+static void kms_restore(void);
+#endif
+
 void screen_yield(bool to_game)
 {
 	if (!win) return;
+#if defined(PLATFORM_BASEDOS)
+	/* A Diatom that is killed takes its scanout with it, as those children do.
+	 * No frame of ours since the last one (resumed after a sleep): what is on
+	 * the panel is Diatom's, so the older note stays. */
+	if (!to_game) kms_restore();
+	else if (!resident_away_pending) kms_note();
+#endif
 	if (to_game) {
 		resident_away_pending = false;
 		resident_place(true);
@@ -957,9 +969,12 @@ void screen_yield(bool to_game)
  * puts back the scanout it found when it quits (KMSDRM_VideoQuit); one that
  * does not - gmloader's GameMaker ports - leaves the primary plane with no
  * framebuffer once its own go with its fd, and every page flip of ours then
- * fails with EBUSY: the launcher black for good. So the launcher's scanout is
- * noted before a native child - its front buffer stays SDL's until our next
- * flip - and set again on the way back if the CRTC has none. Raw ioctls: the
+ * fails with EBUSY: the launcher black for good, and from BasedOS 0.0.4 on
+ * hung for good. There the flip is made by a helper thread of BasedOS's
+ * rotation library after SDL was told it went well, and SDL waits without end
+ * for an event that never comes. So the launcher's scanout is noted before a
+ * child or a game - its front buffer stays SDL's until our next flip - and set
+ * again on the way back if the CRTC has none. Raw ioctls: the
  * sysroot has no libdrm, and these four are all it takes. The sysroot's SDL
  * headers come from a build without KMSDRM; the device's SDL has it, and the
  * kmsdrm member of SDL_SysWMinfo is unchanged since 2.0.16. */
@@ -1050,7 +1065,7 @@ void plat_window_show(bool on)
 #endif
 	} else {
 #if defined(PLATFORM_BASEDOS)
-		kms_note();
+		if (!resident_away_pending) kms_note();   /* as in screen_yield */
 #endif
 		resident_away_pending = false;
 		launcher_place(false);
