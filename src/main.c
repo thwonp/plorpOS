@@ -4545,8 +4545,9 @@ static aout_state aout_now(void)
 
 	s.policy  = g_aout_policy;
 	s.wired   = plat_headphones_present();
-#if defined(PLAT_PIPEWIRE)
-	/* Speaker overrides a cable on the GKD, whose amps it can set. */
+#if defined(PLAT_PIPEWIRE) && !defined(PLATFORM_RGDS)
+	/* Speaker overrides a cable on the GKD, whose amps it can set. The RG DS's
+	 * socket is on the speaker's own output: there a cable wins. */
 	if (g_aout_policy == AOUT_SPEAKER) s.wired = false;
 #endif
 	s.bt_sink = aout_bt_sink();
@@ -4674,6 +4675,10 @@ static void vlim_follow(aout_dest d)
 
 	jack = aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX);   /* a cable's, before it has the sound (plorpos-lxzb.56) */
 	g_vlim_top = aout_limit_level(d, PLAT_VOL_MAX);
+#ifdef PLATFORM_RGDS
+	/* Until it has left the headphones for a DAC (plorpos-lxzb.57). */
+	if (rgds_on_wired() && jack < g_vlim_top) g_vlim_top = jack;
+#endif
 	plat_volume_ceiling(g_vlim_top);
 	if (g_vlim_top >= PLAT_VOL_MAX && (!g_game_ticking || (told == g_vlim_top && told_jack == jack))) return;
 	level = g_game_ticking ? plat_resident_volume(&count) : -1;
@@ -4685,6 +4690,14 @@ static void vlim_follow(aout_dest d)
 		 * still over it - an older Diatom, which ignores max= - comes down
 		 * from here, as before. */
 		if (level > g_vlim_top || told != g_vlim_top || told_jack != jack) {
+#if defined(PLATFORM_RGDS)
+			/* The cable is out: the speaker keeps its own level, not the
+			 * headphones', and is waited for (plorpos-lxzb.57). */
+			if (level <= g_vlim_top) {
+				if (plat_sink_level() < 0) return;
+				if (g_vlim_top > told) level = plat_sink_level();
+			}
+#endif
 			told = g_vlim_top;
 			told_jack = jack;
 #if defined(PLAT_PIPEWIRE)

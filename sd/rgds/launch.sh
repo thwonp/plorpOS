@@ -59,11 +59,11 @@ done
 	touch /run/plorpos-shelf
 ) &
 
-# A new DAC or headset stays silent until the launcher has set its level
+# A new DAC, headset or cable stays silent until the launcher has set its level
 # (outgate.sh). WirePlumber runs before the card is there, so it starts again
 # with the rule, once a boot, 0.1 s. By systemd's environment, not a drop-in:
 # that needs a daemon-reload, 0.8 s. The next boot has none of it.
-if [ ! -e /run/plorpos/xdg ] && GATE=$(sh "$DIR/outgate.sh"); then
+if [ ! -e /run/plorpos/xdg ] && GATE=$(sh "$DIR/outgate.sh" wired); then
 	systemctl set-environment XDG_CONFIG_DIRS="$GATE"
 	: > /run/plorpos/sound-wait
 	systemctl restart wireplumber

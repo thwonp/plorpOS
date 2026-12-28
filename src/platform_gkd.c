@@ -2031,6 +2031,7 @@ static bool            out_new;
 /* The new output's first seconds in use (wpctl_level_safe). Under sink_mu, but
  * for out_game, which the main thread tells. */
 static char            out_id[16];         /* its object id, "" when that is over */
+static aout_dest       out_is;             /* what it is */
 static unsigned        out_since;
 static int             out_asked;          /* the level it came at, then the last one set here */
 static int             out_over;           /* the last one seen that nobody asked for */
@@ -2280,17 +2281,20 @@ void mute_forget(void) { }
  * amps are set for the speaker with headphones in. The kernel still switches
  * to them on a plug, 100 ms after it: that is put right at the next look, and
  * the level is down for that moment (plorpos-lxzb.63). */
+#ifndef PLATFORM_RGDS
 #define JACK_BANK     0x2ae40000u   /* gpio4 */
 #define JACK_DR_L     (0x00 / 4)    /* data out, pins 0-15, write-masked */
 #define JACK_EXT      (0x70 / 4)    /* pin levels */
 #define JACK_HP_CON   2             /* gpio-130 */
 #define JACK_SPK_CON  4             /* gpio-132 */
 #define JACK_DET      6             /* gpio-134 */
+#endif
 
 static volatile uint32_t *jack_regs;
 static bool               jack_in;
 static bool               route_speaker_only;   /* Audio Output = Speaker */
 
+#ifndef PLATFORM_RGDS            /* its jack: rgds_jack_worker */
 /* The 3.5mm limit on the built-in output, between the plug and the driver's
  * switch to the headphones 100 ms later (plorpos-lxzb.56): the launcher's own
  * look is up to 0.35 s away. Its level is the speaker's too, as when the
@@ -2419,6 +2423,7 @@ static void jack_init(void)
 	jack_in = jack_regs[JACK_EXT] >> JACK_DET & 1;      /* before the first level is set */
 	if (pthread_create(&t, NULL, jack_worker, NULL) == 0) pthread_detach(t);
 }
+#endif
 
 /* Where the sound goes (plorpos-gkd.9.3). Every player opens ALSA's "default",
  * which is PipeWire's default sink, and PipeWire moves running streams when
@@ -2436,6 +2441,22 @@ static bool route_bt;               /* PipeWire has a Bluetooth sink */
 static bool route_usb;              /* PipeWire has a USB DAC's sink */
 static int  sink_level = -1;        /* the default sink's volume, in rungs */
 static int  wpctl_level(void);
+#ifdef PLATFORM_RGDS
+/* The headphones have an output of their own there, which comes and goes with the
+ * cable; the speaker's goes when it comes. Taken as a DAC's: silent from its
+ * creation, capped, then opened. The launcher is told of the cable only then. */
+static bool route_wired;
+#define cable_in() __atomic_load_n(&jack_in, __ATOMIC_RELAXED)
+static bool out_wired(const char *name) { return strstr(name, "HiFi__Headphones__") != NULL; }
+#else
+#define cable_in() plat_headphones_present()
+static bool out_wired(const char *name) { (void)name; return false; }
+#endif
+
+static aout_dest out_dest(const char *name)
+{
+	return out_wired(name) ? AOUT_WIRED : !strncmp(name, "bluez_output.", 13) ? AOUT_BT : AOUT_USB;
+}
 
 void plat_audio_speaker_only(bool on) { __atomic_store_n(&route_speaker_only, on, __ATOMIC_RELAXED); }
 bool plat_bt_audio(void) { return __atomic_load_n(&route_bt, __ATOMIC_RELAXED); }
@@ -2499,11 +2520,18 @@ static int sink_look(const char *name, char id[16])
 	return lv;
 }
 
+#ifdef PLATFORM_RGDS
+/* The Volume Limiter's, of the DAC, headset or headphones that came last. */
+int rgds_out_limit(void) { return aout_limit_level(out_is, VOL_MAX); }
+static bool on_wired;               /* the sound is on the headphones, whatever was chosen since */
+bool rgds_on_wired(void) { return __atomic_load_n(&on_wired, __ATOMIC_ACQUIRE); }
+#endif
+
 /* The highest level a new one may be at: OUT_CAP (plorpos-3yv.73), or its Volume
  * Limiter limit when that is lower (plorpos-bn9.9). */
-static int out_top(bool bt)
+static int out_top(aout_dest d)
 {
-	int top = aout_limit_level(bt ? AOUT_BT : AOUT_USB, VOL_MAX);
+	int top = aout_limit_level(d, VOL_MAX);
 
 	return top < OUT_CAP ? top : OUT_CAP;
 }
@@ -2542,6 +2570,8 @@ typedef struct {
 	int      less;              /* so many levels under the cap are asked for */
 	int      was;               /* the loudest it read */
 	bool     nudged;
+	bool     wired;             /* the RG DS's headphones */
+	bool     shut;              /* and in use, but not heard yet: wired_open */
 } out_dev;
 
 /* WirePlumber restores a DAC's level 20-30 ms after the node. A headset says its
@@ -2560,7 +2590,7 @@ static int sink_resync(const char *name, out_dev *h)
 {
 	char *id = h->id;
 	bool bt = !strncmp(name, "bluez_output.", 13);
-	int top = out_top(bt), now = sink_look(name, id), lv, over;
+	int top = out_top(out_dest(name)), now = sink_look(name, id), lv, over;
 	bool same, lowest;
 
 	if (!id[0]) return -1;
@@ -2607,14 +2637,16 @@ static bool out_gate(char *id, bool open)
 /* Into use, just seen at `level`. */
 static bool out_open(const char *name, out_dev *h, int level)
 {
-	int top = out_top(!strncmp(name, "bluez_output.", 13));
+	int top = out_top(out_dest(name));
 
-	if (!out_gate(h->id, true)) return false;
+	h->shut = h->wired;
+	if (!h->shut && !out_gate(h->id, true)) return false;
 	if (h->was > top) fprintf(stderr, "audio: new output %s capped at level %d (was %d)\n", name, level, h->was);
 	else              fprintf(stderr, "audio: new output %s re-synced\n", name);
 	h->open = true;
 	h->over = h->less = h->was = 0;
 	snprintf(out_id, sizeof out_id, "%s", h->id);
+	out_is = out_dest(name);
 	out_since = plat_now_ms();
 	out_asked = level;
 	out_over  = -1;
@@ -2644,7 +2676,7 @@ static int wpctl_level_safe(void)
 	if (out_id[0] && plat_now_ms() - out_since >= OUT_WATCH_MS) out_id[0] = '\0';
 	if (!out_id[0]) return wpctl_level();
 	pthread_mutex_lock(&sink_mu);
-	allow = out_top(!plat_usb_audio());
+	allow = out_top(out_is);
 	if (out_asked > allow) allow = out_asked;
 	/* As Diatom's line comes in: it does so before its set lands.
 	 * Its keys go in steps; a leap is what it read off the output. */
@@ -2666,6 +2698,7 @@ static int wpctl_level_safe(void)
 
 static char builtin_sink[128];      /* its name, for jack_cap; under vol_mu */
 
+#ifndef PLATFORM_RGDS
 /* The built-in output's level, whatever the default is. */
 static void jack_set(int level)
 {
@@ -2711,11 +2744,13 @@ static void jack_cap(bool look)
 	jack_lower(top, look);
 	pthread_mutex_unlock(&jack_mu);
 }
+#endif
 
 #define FRESH 4
 static out_dev outs[FRESH];         /* the DACs and headsets there are */
 static int nouts;
 
+#ifndef PLATFORM_RGDS
 /* A level about to be set on the output in use, `sink`: not over the 3.5mm limit
  * when that is the headphones, for the launcher may not have seen the cable yet.
  * Over it, it is a DAC's or headset's: to that one by its id, not to the default,
@@ -2730,15 +2765,181 @@ static int jack_hold(int want, char **sink)
 	for (int i = 0; i < nouts; i++) if (outs[i].open) { *sink = outs[i].id; return want; }
 	return top;
 }
+#else
+/* ---- the RG DS's jack (plorpos-lxzb.57) ----
+ *
+ * The socket hangs on the same codec output as the speaker's amps, so a plug is
+ * heard at the contact, at the speaker's level. The kernel tells of it 150 ms
+ * later, and only then does WirePlumber change the card from the Speaker output
+ * to the Headphones one. So the pin is looked at every 10 ms, and the speaker's
+ * output is silenced at once - its ceiling, not its level, which WirePlumber
+ * keeps for when the cable goes. The headphones' output is silent from its
+ * creation (outgate.sh) and gets its level as a new DAC does (sink_resync).
+ * Audio Output = Speaker cannot keep the sound out of the socket here: a cable
+ * wins over it. */
+#define RJACK_EXT     (0x70 / 4)    /* gpio4's pin levels */
+#define RJACK_DET     18            /* GPIO4_C2, high with a cable in */
+#define RJACK_LOOK_MS 10
+#define SPK_NEW_MS    500           /* WirePlumber has put its level back by then */
+
+static int      fd_jack = -1;       /* the kernel's word, SW_HEADPHONE_INSERT */
+/* The speaker's output, under jack_mu; only the route thread changes which. */
+static char     spk_id[16];
+static int      spk_serial = -1;
+static int      spk_shut = -1;      /* silenced; -1 not known, from before this launcher */
+static unsigned spk_since;
+static bool     spk_fresh;          /* new, its level not made sure of yet */
+static int      spk_own = -1;       /* its level when last in use, -1 not known */
+
+static void jack_cap(bool look) { (void)look; }     /* never on the speaker's output */
+
+static bool jack_look(void)
+{
+	unsigned long sw[SW_MAX / (8 * sizeof(unsigned long)) + 1] = { 0 };
+
+	/* Either one: when they disagree, quiet. */
+	if (jack_regs && jack_regs[RJACK_EXT] >> RJACK_DET & 1) return true;
+	return fd_jack >= 0 && ioctl(fd_jack, EVIOCGSW(sizeof sw), sw) >= 0 &&
+	       (sw[SW_HEADPHONE_INSERT / (8 * sizeof sw[0])] >> (SW_HEADPHONE_INSERT % (8 * sizeof sw[0])) & 1);
+}
+
+/* Silent with a cable in, heard without. Under jack_mu. Opened only by the route
+ * thread: an id is used again, and only that one has just seen whose it is. */
+static void spk_gate(bool may_open)
+{
+	int in = cable_in();
+
+	if (!spk_id[0] || spk_shut == in || (!in && !may_open)) return;
+	if (out_gate(spk_id, !in)) spk_shut = in;
+}
+
+/* Which one it is now, "" none. False: PipeWire does not say its id yet. */
+static bool spk_note(const char *name, int serial)
+{
+	char id[16] = "";
+	bool known;
+
+	if (!name[0]) serial = -1;
+	if (serial != spk_serial && name[0]) sink_look(name, id);
+	pthread_mutex_lock(&jack_mu);
+	if (serial != spk_serial) {
+		snprintf(spk_id, sizeof spk_id, "%s", id);
+		spk_serial = id[0] ? serial : -1;
+		spk_shut   = -1;
+		spk_since  = plat_now_ms();
+		spk_fresh  = id[0] != '\0';
+	}
+	spk_gate(true);
+	known = !name[0] || spk_id[0];
+	pthread_mutex_unlock(&jack_mu);
+	return known;
+}
+
+/* The route thread's every look. True: the output's level is to be read again. */
+static bool spk_tend(void)
+{
+	char *up[] = { "wpctl", "set-volume", spk_id, "0.01+", NULL };
+	char *dn[] = { "wpctl", "set-volume", spk_id, "0.01-", NULL };
+	bool done;
+
+	pthread_mutex_lock(&jack_mu);
+	spk_gate(true);
+	/* A real change and back at its own level, as for a DAC: the node can miss
+	 * WirePlumber's restore and play at full (plorpos-3yv.63). A game that went
+	 * on meanwhile may have set it to the headphones' level. */
+	done = spk_fresh && !cable_in() && plat_now_ms() - spk_since >= SPK_NEW_MS;
+	if (done) {
+		pactl_run(up);
+		if (spk_own >= 0) wpctl_set(spk_id, spk_own);
+		else              pactl_run(dn);
+		spk_fresh = false;
+	}
+	pthread_mutex_unlock(&jack_mu);
+	return done;
+}
+
+/* The headphones are heard some looks after they got the sound: by then the
+ * launcher and a game know their limit, and a key held goes no further. */
+#define WIRED_TELL_MS 250
+
+static void wired_open(void)
+{
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX), lv;
+
+	for (int i = 0; i < nouts; i++) {
+		if (!outs[i].open || !outs[i].shut || plat_now_ms() - out_since < WIRED_TELL_MS) continue;
+		pthread_mutex_lock(&sink_mu);
+		lv = wpctl_get(outs[i].id);
+		if (lv > top) wpctl_set(outs[i].id, top);
+		else if (lv >= 0 && out_gate(outs[i].id, true)) {
+			outs[i].shut = false;
+			fprintf(stderr, "jack: headphones heard, level %d\n", lv);
+		}
+		pthread_mutex_unlock(&sink_mu);
+	}
+}
+
+/* The sound is on the speaker, or on nothing yet. */
+static bool spk_alone(void)
+{
+	for (int i = 0; i < nouts; i++) if (outs[i].open) return false;
+	return true;
+}
+
+/* Between two outputs: the default's level is not one to go by. */
+static bool out_between(void) { return spk_alone() && (cable_in() || spk_fresh); }
+
+static void *rgds_jack_worker(void *arg)
+{
+	bool was = false, told = false;
+	unsigned since = 0;
+	(void)arg;
+
+	for (;; usleep(RJACK_LOOK_MS * 1000)) {
+		bool in = jack_look();
+
+		__atomic_store_n(&jack_in, in, __ATOMIC_RELAXED);
+		if (in && !was) {
+			pthread_mutex_lock(&jack_mu);
+			spk_gate(false);
+			pthread_mutex_unlock(&jack_mu);
+			since = plat_now_ms();
+			told = false;
+		}
+		if (in != was) fprintf(stderr, "jack: cable %s\n", in ? "in, speaker silenced" : "out");
+		was = in;
+		if (in && !told && plat_now_ms() - since > 5000) {
+			told = true;
+			if (!__atomic_load_n(&route_wired, __ATOMIC_RELAXED))
+				fprintf(stderr, "jack: cable in, but no headphones output came: silent\n");
+		}
+	}
+	return NULL;
+}
+
+/* As above. To the output in use by its id, never to one still silent: that would
+ * be the speaker's level on the headphones, or theirs on the speaker. */
+static int jack_hold(int want, char **sink)
+{
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX);
+
+	for (int i = 0; i < nouts; i++) {
+		if (!outs[i].open) continue;
+		*sink = outs[i].id;
+		return outs[i].wired && want > top ? top : want;
+	}
+	return cable_in() ? -1 : want;
+}
+#endif
 static bool sink_holding;           /* one is not safe yet: looked at again */
 
 /* True: the sound went to a new DAC or headset, and sink_level is its level. */
 static bool route_eval(int *on)
 {
 	static char set_last[128];          /* the default this process set last */
-	char line[256], bt[128] = "", usb[128] = "", builtin[128] = "", def[128] = "";
+	char line[256], bt[128] = "", usb[128] = "", wired[128] = "", builtin[128] = "", def[128] = "";
 	char name[FRESH][128];
-	int at[FRESH], n = 0, use;
+	int at[FRESH], n = 0, use, spk = -1;
 	out_dev h[FRESH];
 	const char *want;
 	bool speaker = __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED);
@@ -2753,17 +2954,25 @@ static bool route_eval(int *on)
 		char sink[128];
 		int id;
 		if (sscanf(line, "%d %127s", &id, sink) != 2) continue;
-		if (!strncmp(sink, "bluez_output.", 13) || !strncmp(sink, "alsa_output.usb-", 16)) {
+		if (!strncmp(sink, "bluez_output.", 13) || !strncmp(sink, "alsa_output.usb-", 16) || out_wired(sink)) {
 			if (n == FRESH) continue;
 			/* pactl's index is the serial: never reused. */
-			h[n] = (out_dev){ .serial = id, .since = plat_now_ms() };
+			h[n] = (out_dev){ .serial = id, .since = plat_now_ms(), .wired = out_wired(sink) };
 			for (int i = 0; i < nouts; i++) if (outs[i].serial == id) h[n] = outs[i];
 			snprintf(name[n++], sizeof name[0], "%s", sink);
 		}
-		else if (!strncmp(sink, "alsa_output.", 12) && !builtin[0])
+		else if (!strncmp(sink, "alsa_output.", 12) && !builtin[0]) {
 			snprintf(builtin, sizeof builtin, "%s", sink);
+			spk = id;
+		}
 	}
 	pclose(f);
+#ifdef PLATFORM_RGDS
+	bool holding = !spk_note(builtin, spk), came;
+#else
+	bool holding = false, came;
+	(void)spk;
+#endif
 	if (builtin[0]) {
 		pthread_mutex_lock(&vol_mu);
 		snprintf(builtin_sink, sizeof builtin_sink, "%s", builtin);
@@ -2772,7 +2981,6 @@ static bool route_eval(int *on)
 		 * known, under a DAC: pulled, the sound is here at once. */
 		if (plat_headphones_present()) jack_cap(true);
 	}
-	bool holding = false, came;
 	for (int i = 0; i < n; i++) {
 		at[i] = h[i].open ? 0 : sink_resync(name[i], &h[i]);
 		if (at[i] < 0) {
@@ -2781,6 +2989,7 @@ static bool route_eval(int *on)
 			holding = true;
 			continue;
 		}
+		if (h[i].wired) { snprintf(wired, sizeof wired, "%.127s", name[i]); continue; }
 		/* Two headsets, or two DACs: keep the one in use. */
 		bool isbt = !strncmp(name[i], "bluez_output.", 13);
 		if (isbt && (!bt[0] || h[i].open))   snprintf(bt, sizeof bt, "%.127s", name[i]);
@@ -2792,19 +3001,27 @@ static bool route_eval(int *on)
 	}
 	/* The one chosen is opened only now. */
 	for (;;) {
-		if (speaker)                         want = builtin;
+		if (wired[0] && (speaker || !usb[0])) want = wired;
+		else if (speaker)                    want = builtin;
 		else if (usb[0])                     want = usb;
-		else if (plat_headphones_present() || !bt[0]) want = builtin;
+		else if (cable_in() || !bt[0])       want = builtin;
 		else                                 want = bt;
 		for (use = n - 1; use >= 0 && strcmp(name[use], want); use--) ;
 		came = use >= 0 && !h[use].open;
 		if (!came || out_open(name[use], &h[use], at[use])) break;
 		holding = true;
-		if (want == usb) usb[0] = '\0'; else bt[0] = '\0';
+		if (want == usb) usb[0] = '\0'; else if (want == wired) wired[0] = '\0'; else bt[0] = '\0';
 	}
 	/* One that went is said now, one that came below, once it has the sound. */
 	if (!bt[0])  __atomic_store_n(&route_bt, false, __ATOMIC_RELAXED);
 	if (!usb[0]) __atomic_store_n(&route_usb, false, __ATOMIC_RELAXED);
+#ifdef PLATFORM_RGDS
+	/* The level known was theirs, not the speaker's. */
+	if (!wired[0] && plat_headphones_present()) {
+		__atomic_store_n(&sink_level, -1, __ATOMIC_RELEASE);
+		__atomic_store_n(&route_wired, false, __ATOMIC_RELEASE);
+	}
+#endif
 
 	if ((*on == ON_BT && !bt[0]) || (*on == ON_USB && !usb[0])) {
 		fprintf(stderr, "audio: %s gone, pausing Muse\n", *on == ON_USB ? "USB DAC" : "headset");
@@ -2819,7 +3036,7 @@ static bool route_eval(int *on)
 
 		snprintf(set_last, sizeof set_last, "%s", want);
 		fprintf(stderr, "audio: output %s\n",
-		        want == usb ? "USB DAC" : want == bt ? "bluetooth" : "built-in");
+		        want == usb ? "USB DAC" : want == bt ? "bluetooth" : want == wired ? "3.5mm headphones" : "built-in");
 		pactl_run(argv);
 	}
 	for (int i = 0; i < n; i++) if (h[i].open && i != use) out_close(&h[i]);
@@ -2833,6 +3050,10 @@ static bool route_eval(int *on)
 	if (came) __atomic_store_n(&sink_level, at[use], __ATOMIC_RELEASE);
 	__atomic_store_n(&route_bt, bt[0] != '\0', __ATOMIC_RELEASE);
 	__atomic_store_n(&route_usb, usb[0] != '\0', __ATOMIC_RELEASE);
+#ifdef PLATFORM_RGDS
+	__atomic_store_n(&route_wired, wired[0] != '\0', __ATOMIC_RELEASE);
+	__atomic_store_n(&on_wired, wired[0] && want == wired, __ATOMIC_RELEASE);
+#endif
 	if (came) {
 		pthread_mutex_lock(&vol_mu);
 		vol_want = -1;
@@ -2854,7 +3075,7 @@ static void *route_worker(void *arg)
 		char *argv[] = { "pactl", "subscribe", NULL };
 		int fd[2];
 		pid_t pid;
-		bool speaker = !route_speaker_only, jack = !plat_headphones_present();
+		bool speaker = !route_speaker_only, jack = !cable_in();
 
 		nouts = 0;                              /* a new session: serials start again */
 		out_id[0] = '\0';
@@ -2889,9 +3110,9 @@ static void *route_worker(void *arg)
 				dirty = strstr(buf, "'new' on sink #") || strstr(buf, "'remove' on sink #")
 				     || strstr(buf, "on server");
 			}
-			if (speaker != route_speaker_only || jack != plat_headphones_present()) {
+			if (speaker != route_speaker_only || jack != cable_in()) {
 				speaker = route_speaker_only;
-				jack    = plat_headphones_present();
+				jack    = cable_in();
 				dirty   = true;
 			}
 			if (sink_holding) dirty = true;
@@ -2906,10 +3127,21 @@ static void *route_worker(void *arg)
 				came = route_eval(&on);
 				pthread_mutex_unlock(&sink_mu);
 			}
+#ifdef PLATFORM_RGDS
+			if (spk_tend()) dirty = true;
+			wired_open();
+			if (out_between()) {
+				if (!came) __atomic_store_n(&sink_level, -1, __ATOMIC_RELAXED);
+				came = true;
+			}
+#endif
 			/* After route_eval, so a new default is the one read. Every
 			 * volume set - ours, Diatom's, a headset's - is a sink change. */
 			if (!came && (dirty || out_id[0] || (p.revents && strstr(buf, "'change' on sink #"))))
 				__atomic_store_n(&sink_level, wpctl_level_safe(), __ATOMIC_RELAXED);
+#ifdef PLATFORM_RGDS
+			if (!came && spk_alone()) spk_own = __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
+#endif
 		}
 		close(fd[0]);
 		if (pid > 0) { kill(pid, SIGTERM); waitpid(pid, NULL, 0); }
@@ -2994,6 +3226,42 @@ static void *avrcp_worker(void *arg)
 	}
 	return NULL;
 }
+
+#ifdef PLATFORM_RGDS
+/* The pin only where the device tree says so: the RG DS Plus has another. */
+static bool rgds_jack_pin(void)
+{
+	unsigned char b[64] = { 0 };
+	FILE *f = fopen("/proc/device-tree/compatible", "r");
+	bool ok;
+
+	if (!f) return false;
+	ok = fread(b, 1, sizeof b - 1, f) > 0 && !strcmp((char *)b, "anbernic,rg-ds");
+	fclose(f);
+	if (!ok || !(f = fopen("/proc/device-tree/sound/simple-audio-card,hp-det-gpios", "r"))) return false;
+	/* Bank, pin, flags (0: active high), big-endian. */
+	ok = fread(b, 1, 12, f) == 12 && !memcmp(b + 4, "\0\0\0\x12\0\0\0\0", 8);
+	fclose(f);
+	return ok;
+}
+
+static void jack_init(void)
+{
+	pthread_t t;
+	int fd = rgds_jack_pin() ? open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC) : -1;
+
+	if (fd >= 0) {
+		void *p = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, 0xfe770000);   /* gpio4 */
+
+		close(fd);
+		if (p != MAP_FAILED) jack_regs = p;
+	}
+	fd_jack = evdev_open("rk817_ext Headphones");
+	fprintf(stderr, "jack: watching the %s%s\n", jack_regs ? "pin" : "", fd_jack >= 0 ? " and the switch" : "");
+	jack_in = jack_look();                              /* before the first level is set */
+	if (pthread_create(&t, NULL, rgds_jack_worker, NULL) == 0) pthread_detach(t);
+}
+#endif
 
 /* What PipeWire is at now, in rungs - once, at start, where the one wpctl run
  * is not in a frame. -1 if it cannot say. */
@@ -3110,7 +3378,11 @@ void plat_settings_init(void)
 }
 
 void plat_audio_jack_poll(void) { }
+#ifdef PLATFORM_RGDS
+bool plat_headphones_present(void) { return __atomic_load_n(&route_wired, __ATOMIC_ACQUIRE); }
+#else
 bool plat_headphones_present(void) { return __atomic_load_n(&jack_in, __ATOMIC_RELAXED); }
+#endif
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 /* The Rotate's speaker check (plorpos-3yv.63); whether the GKD needs it is
  * plorpos-3yv.67. */

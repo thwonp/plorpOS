@@ -7,6 +7,7 @@
  * platform_gkd.c (GKD, RG DS) and platform_rotate.c. */
 #include "../src/audioout.h"
 
+#include <linux/input.h>
 #include <poll.h>
 #include <pthread.h>
 #include <spawn.h>
@@ -14,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -337,6 +339,9 @@ static void start(void)
 	pthread_t t;
 
 	pthread_create(&t, NULL, vol_worker, NULL);
+#ifdef PWVOL_rgds
+	(void)rgds_jack_worker;                 /* wiredwalk-check's */
+#endif
 }
 
 #if !defined(PWVOL_NO_MAIN)
@@ -477,8 +482,8 @@ int main(void)
 
 		for (int n = 0; n < 2; n++) for (int cable = 0; cable < 2; cable++) for (int used = 0; used < 2; used++)
 		for (int lv = 3; lv <= 20; lv += 17) {
-#ifdef PWVOL_rotate
-			if (cable) continue;            /* it has no socket */
+#if defined(PWVOL_rotate) || defined(PWVOL_rgds)
+			if (cable) continue;            /* no socket; its own output: wiredwalk-check */
 #else
 			if (cable && !n) continue;      /* a DAC goes before a cable */
 #endif

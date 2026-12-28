@@ -3651,7 +3651,11 @@ int plat_volume_get(void)
 
 		if (lv < 0) lv = was < PLAT_OUT_CAP ? was : PLAT_OUT_CAP;
 		/* It may be long ago, and a cable in since: a game got the headset's limit. */
+#ifdef PLATFORM_RGDS
+		plat_volume_ceiling(rgds_out_limit());   /* a cable has it also on Speaker, beside a DAC */
+#else
 		plat_volume_ceiling(aout_limit_level(plat_usb_audio() ? AOUT_USB : plat_headphones_present() ? AOUT_WIRED : AOUT_BT, VOL_MAX));
+#endif
 		if (lv != was) {
 			fprintf(stderr, "audio: new output is at level %d, was %d\n", lv, was);
 			cur_vol = lv;

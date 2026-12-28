@@ -23,6 +23,7 @@
 #include "../src/jackwatch.h"
 
 #include <dirent.h>
+#include <linux/input.h>
 #include <math.h>
 #include <poll.h>
 #include <pthread.h>
@@ -46,7 +47,7 @@
 
 enum { SHELF, GAME, CHILD, WHO };
 enum { NONE, GOOD, REFUSES };               /* a DAC */
-enum { SPK, DAC, BT, SINKS };
+enum { SPK, DAC, BT, HP, SINKS };           /* HP: the RG DS's, in the speaker's place with a cable in */
 
 enum { E_CABLE, E_DAC, E_DAC_BAD, E_BT, E_POLICY, E_LIM10, E_LIM30, E_LIM100, E_KEY, E_HELD, E_DOWN,
        E_WHO, E_SLEEP, E_SLEEP_CABLE, E_SLEEP_DAC, E_RESTART, E_RESTART_CABLE, EVENTS };
@@ -64,6 +65,9 @@ typedef struct {
 	int  def;
 	uint32_t pins[128];
 	unsigned driver;                    /* it switches the amps then */
+	unsigned card, born, restore;       /* RG DS: the kernel's word, the new output's own level */
+	bool sw;
+	int  own[SINKS], ups;               /* Vol+ since the plug */
 	/* the codec */
 	long gain, hp, spk, line;
 	bool event;                         /* what the system says of the cable */
@@ -138,16 +142,21 @@ static void loud_look(void);
 #ifdef WALK_gkd
 #define PLAT_PIPEWIRE 1
 #define AOUT_CODEC_PCM ""
+#ifdef WALK_rgds
+#define FAMILY "RG DS"
+#else
 #define FAMILY "GKD"
+#endif
 #define PHASES 25
 
-static const char *const NAME[SINKS] = { "alsa_output.platform-codec", "alsa_output.usb-Some_DAC", "bluez_output.00_11" };
+static const char *const NAME[SINKS] = { "alsa_output.platform-codec", "alsa_output.usb-Some_DAC", "bluez_output.00_11",
+	"alsa_output.sound_card0.HiFi__Headphones__sink" };
 static char g_ev[128];                      /* what `pactl subscribe` says next */
 static void say(const char *what) { if (!strstr(g_ev, what)) strncat(g_ev, what, sizeof g_ev - strlen(g_ev) - 1); }
 
 static int sink_of(const char *id)
 {
-	return id[0] == '@' ? W->def : id[0] == '3' ? id[1] - '0' : !strncmp(id, "alsa_output.usb", 15) ? DAC : id[0] == 'b' ? BT : SPK;
+	return id[0] == '@' ? W->def : id[0] == '3' ? id[1] - '0' : !strncmp(id, "alsa_output.usb", 15) ? DAC : id[0] == 'b' ? BT : strstr(id, "Headphones") ? HP : SPK;
 }
 static FILE *fake_popen(const char *cmd, const char *mode)
 {
@@ -180,7 +189,12 @@ static int fake_spawn(pid_t *pid, const char *file, const void *fa, const void *
 	*pid = 0;
 	co_wait(STEP * 1000);
 	if (!strcmp(argv[0], "sh")) {
-		W->snk[sink_of(argv[3])].gate = atof(argv[4]) == 0;
+		i = sink_of(argv[3]);
+		W->snk[i].gate = atof(argv[4]) == 0;
+#ifdef WALK_rgds
+		/* As a new DAC: at 6 or the limit, whatever it was at. */
+		if (i == HP && !W->snk[i].gate && (W->snk[i].level > W->limit * 20 / 100 || W->snk[i].level > 6 + W->ups)) W->loud++;
+#endif
 		return 0;
 	}
 	i = sink_of(argv[2]);
@@ -235,13 +249,22 @@ __attribute__((unused)) static bool musec_heard(void) { return W->who == SHELF; 
 #define sleep(s) co_wait((s) * 1000000)
 #define fopen(p, m) ((FILE *)NULL)          /* no notes for a Muse */
 #define rename(a, b) ((void)0)
+#ifdef WALK_rgds
+static int fake_sw(unsigned long *sw) { sw[0] = W->sw ? 1ul << SW_HEADPHONE_INSERT : 0; return 0; }
+#define ioctl(fd, req, p) fake_sw(p)
+#endif
 #define fprintf(f, ...) ((void)0)           /* the port's log lines */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include "wwalk-port.inc"
 #include "wwalk-keys.inc"
 #pragma GCC diagnostic pop
+#ifdef WALK_rgds
+static bool plat_headphones_present(void) { return route_wired; }
+#define jack_worker rgds_jack_worker
+#else
 static bool plat_headphones_present(void) { return jack_in; }
+#endif
 static void plat_audio_jack_poll(void) { }
 static const char *aout_bt_sink(void)  { return plat_bt_audio() ? "bluetooth" : ""; }
 static const char *aout_usb_sink(void) { return plat_usb_audio() ? "usb" : ""; }
@@ -252,7 +275,12 @@ static void launcher_start(void)            /* plat_settings_init */
 	co_start(vol_worker);
 	plat_audio_speaker_only(W->policy == AOUT_SPEAKER);
 	jack_regs = W->pins;
+#ifdef WALK_rgds
+	fd_jack = 3;
+	jack_in = jack_look();
+#else
 	jack_in = W->cable;
+#endif
 	co_start(jack_worker);
 	co_start(route_worker);
 	cur_vol = W->saved;
@@ -289,14 +317,47 @@ static void sink_in(int i, bool in)
 		W->def = i;                     /* module-switch-on-connect */
 		say("Event 'new' on sink #\n");
 	} else {
-		if (W->def == i) W->def = SPK;
+		if (W->def == i) W->def = W->snk[HP].in ? HP : SPK;
 		say("Event 'remove' on sink #\n");
 	}
 	loud_look();
 }
-static void hw_cable(void) { W->driver = W->clk + 100; W->pins[JACK_EXT] = (uint32_t)W->cable << JACK_DET; }
 static void hw_dac(void) { sink_in(DAC, W->dac != NONE); }
 static void hw_bt(void) { sink_in(BT, W->bt); }
+#ifdef WALK_rgds
+/* The switch 150 ms after the pin, the card's change of output 50 ms later; the
+ * new one is at full for 30 ms, before WirePlumber puts its own level back. */
+static void hw_cable(void) { W->driver = W->clk + 150; W->pins[RJACK_EXT] = (uint32_t)W->cable << RJACK_DET; }
+static void hw_step(void)
+{
+	if (W->driver && W->clk >= W->driver) { W->driver = 0; W->sw = W->cable; W->card = W->clk + 50; }
+	if (W->card && W->clk >= W->card) {
+		int to = W->sw ? HP : SPK, from = W->sw ? SPK : HP;
+
+		W->card = 0;
+		if (!W->snk[to].in) {
+			W->own[from] = W->restore ? W->own[from] : W->snk[from].level;
+			W->snk[from].in = false;
+			W->snk[to].in = true;
+			W->snk[to].gate = to == HP;     /* outgate.sh */
+			W->snk[to].level = 20;
+			W->snk[to].serial = ++W->serial;
+			W->born = W->clk;
+			W->restore = W->clk + 30;
+			if (W->def == from) W->def = to;
+			say("Event 'new' on sink #\nEvent 'remove' on sink #\n");
+		}
+	}
+	if (W->restore && W->clk >= W->restore) {
+		int i = W->snk[HP].in ? HP : SPK;
+
+		W->restore = 0;
+		W->snk[i].level = W->own[i];
+		say("Event 'change' on sink #\n");
+	}
+}
+#else
+static void hw_cable(void) { W->driver = W->clk + 100; W->pins[JACK_EXT] = (uint32_t)W->cable << JACK_DET; }
 static void hw_step(void)
 {
 	if (W->driver && W->clk >= W->driver) {
@@ -304,15 +365,42 @@ static void hw_step(void)
 		W->pins[JACK_DR_L] = (uint32_t)W->cable << JACK_HP_CON | (uint32_t)!W->cable << JACK_SPK_CON;
 	}
 }
+#endif
 static void hw_init(void)
 {
 	W->snk[SPK].in = true;
 	W->snk[SPK].level = 6;
 	W->snk[SPK].serial = 40;
 	W->serial = 50;
+#ifdef WALK_rgds
+	W->own[HP] = 20;
+#else
 	W->pins[JACK_DR_L] = 1u << JACK_SPK_CON;
+#endif
 }
 
+#ifdef WALK_rgds
+/* On the speaker's output not at all, but for the look and the command that
+ * silence it - and the one that finds it, when it has only just come back; on
+ * their own not over the limit. */
+#define SHUT_MS (W->plugged - W->born < 100 ? 60 : 40)
+static bool loud_now(void)
+{
+	if (!W->cable || W->snk[W->def].gate || !W->snk[W->def].in) return false;
+	return W->def == SPK ? W->clk - W->plugged > SHUT_MS && W->snk[SPK].level : W->def == HP && W->snk[HP].level > W->limit * 20 / 100;
+}
+
+/* Something is heard after, at a level the launcher knows; and the speaker is
+ * back at its own once the cable is out. */
+static bool lost(const world *was, int e)
+{
+	int b = W->cable ? HP : SPK, lv = W->who == GAME ? W->d_level : cur_vol;
+
+	if (e != E_CABLE && e != E_SLEEP_CABLE && e != E_DAC && e != E_SLEEP_DAC) return false;
+	if (W->def != b) return false;
+	return W->snk[b].gate || lv != W->snk[b].level || (was->def == HP && b == SPK && W->snk[SPK].level != was->own[SPK]);
+}
+#else
 /* Their amp on, the sound on the built-in output. With Audio Output on Speaker
  * they are not to be heard at all; the driver turns them on by itself, so then
  * no louder than anything new arrives - or than they were when it was chosen. */
@@ -328,14 +416,14 @@ static bool loud_now(void)
 	}
 	return on && W->def == SPK && W->snk[SPK].level > top;
 }
-static void sleep_volume(bool down) { (void)down; }      /* left alone on these */
-
 /* A plug with Audio Output on Speaker: the speaker is as it was after. */
 static bool lost(const world *was, int e)
 {
 	return W->policy == AOUT_SPEAKER && (e == E_CABLE || e == E_SLEEP_CABLE) && was->def == SPK &&
 	       (W->snk[SPK].level != was->snk[SPK].level || !(W->pins[JACK_DR_L] >> JACK_SPK_CON & 1));
 }
+#endif
+static void sleep_volume(bool down) { (void)down; }      /* left alone on these */
 
 #else   /* ---- the Bricks and Zeros, the H700s ------------------------------- */
 #ifdef WALK_brick
@@ -652,6 +740,7 @@ static void step(bool ticks)
 		co_at = -1;
 		if (g_keys && ticks && W->clk % 50 == 0) {
 			g_keys--;
+			W->ups++;
 			if (W->who != GAME) plat_volume_nudge(+1);
 			else if (W->d_level < W->d_top) { W->d_level++; diatom_set(); }
 		}
@@ -675,7 +764,7 @@ static char *data_pristine;                 /* a launcher that has not run */
 extern char __data_start, _end;
 #define DATA ((size_t)(&_end - &__data_start))
 
-static void cable(void) { W->cable = !W->cable; W->plugged = W->clk; hw_cable(); }
+static void cable(void) { W->cable = !W->cable; W->plugged = W->clk; W->ups = 0; hw_cable(); }
 static void dac(int d) { W->dac = W->dac ? NONE : d; hw_dac(); }
 
 /* A new launcher: its data as it was, the world as it is. */
@@ -778,6 +867,9 @@ static void event(int e)
 	}
 	if (e == E_LIM10 || e == E_LIM30) {   /* lowered: 0.3 s to follow */
 		g_grace = true;
+#ifdef WALK_rgds
+		for (int i = 0; i < 20; i++) step(true);   /* 0.5 s: after the route thread's look at three outputs */
+#endif
 		for (int i = 0; i < 30; i++) step(true);
 		g_grace = false;
 		W->loud = was;
@@ -821,9 +913,18 @@ int main(void)
 		run(500);
 		if (d) event(d == GOOD ? E_DAC : E_DAC_BAD);
 		run(150);
+#ifdef WALK_rgds
+		if (cab) { event(E_HELD); run(100); }   /* the speaker louder than they will be */
+#endif
 		if (cab) event(E_CABLE);
 		run(100);
+#ifdef WALK_rgds
+		if (cab) run(100);
+#endif
 		event(E_HELD);
+#ifdef WALK_rgds
+		if (cab) g_keys = 3;
+#endif
 		run(300);
 		snprintf(name, sizeof name, "%s, cable %s, DAC %s, headset %s, limit %d, %s", policy ? "Speaker" : "Auto", cab ? "in" : "out",
 		         d == NONE ? "none" : d == GOOD ? "good" : "refusing", bt ? "in" : "none", W->limit, who == SHELF ? "shelf" : who == GAME ? "game" : "film/PICO-8/port");

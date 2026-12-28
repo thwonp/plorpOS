@@ -10,12 +10,17 @@
 # only where this file is: a launcher from before it would leave the outputs
 # silent, and after a rollback both are gone. Fails, with no rule, where there
 # is no pw-cli for the launcher to open the output with.
+#
+# "wired", the RG DS: its headphones' own output too, which comes with the cable
+# (plorpos-lxzb.57). Not on the others: their launcher would not open it.
 command -v pw-cli > /dev/null || exit 1
 D=/run/plorpos/xdg
 C=$D/wireplumber/wireplumber.conf.d
-mkdir -p $C && cat > $C/60-plorpos-outgate.conf << 'EOF' || exit 1
+WIRED=
+[ "$1" = wired ] && WIRED='{ node.name = "~alsa_output.*HiFi__Headphones__.*" }'
+mkdir -p $C && cat > $C/60-plorpos-outgate.conf << EOF || exit 1
 monitor.alsa.rules = [ {
-  matches = [ { node.name = "~alsa_output.usb-.*" } ]
+  matches = [ { node.name = "~alsa_output.usb-.*" } $WIRED ]
   actions = { update-props = { channelmix.max-volume = 0.0 } }
 } ]
 monitor.bluez.rules = [ {
