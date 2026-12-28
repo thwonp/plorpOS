@@ -3135,6 +3135,17 @@ static void *route_worker(void *arg)
 				came = true;
 			}
 #endif
+			/* A DAC or headset gone: the built-in output is a new one too. A
+			 * volume key counted from the level of what went would set the
+			 * speaker to it. */
+			static int on_was;
+			if (!came && on == ON_BUILTIN && on_was != ON_BUILTIN) {
+				pthread_mutex_lock(&vol_mu);
+				vol_want = -1;
+				out_new = true;
+				pthread_mutex_unlock(&vol_mu);
+			}
+			on_was = on;
 			/* After route_eval, so a new default is the one read. Every
 			 * volume set - ours, Diatom's, a headset's - is a sink change. */
 			if (!came && (dirty || out_id[0] || (p.revents && strstr(buf, "'change' on sink #"))))
