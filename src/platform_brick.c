@@ -10,6 +10,7 @@ void vidstub_poll(in_state *st);
 void vidstub_present(SDL_Renderer *r);
 #endif
 #include "audioout.h"
+#include "jackwatch.h"
 
 #include <dlfcn.h>
 #include <glob.h>
@@ -27,6 +28,7 @@ void vidstub_present(SDL_Renderer *r);
 #include <stdlib.h>
 #include <string.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -1589,15 +1591,20 @@ static bool mute_switch_down(void)
 	return c == '1';
 }
 
+static bool jack_coming;             /* jack_step: a cable is in, its event is not here yet */
+
 void apply_volume(int v)
 {
-	int hp = jack_present();
+	int hp = jack_present(), top = aout_limit_level(AOUT_WIRED, VOL_MAX);
 	bool cut = v == 0 || muted == 1;
+	/* A cable is never over its Volume Limiter limit, whatever `v` is of: a
+	 * DAC beside it has the level for itself, but it may refuse it or be
+	 * pulled, and the sound is here at once (plorpos-lxzb.64). */
 	long raw = cut ? GAIN_RAW_MAX
-	         : aout_level_to_raw(v, VOL_MAX,
+	         : aout_level_to_raw(hp && v > top ? top : v, VOL_MAX,
 	                             hp ? HP_RAW_TOP : SPK_RAW_TOP,
 	                             hp ? HP_RAW_BOTTOM : SPK_RAW_BOTTOM);
-	long quiet = cut ? HP_CTL_QUIET : 0;
+	long quiet = cut || (jack_coming && !hp) ? HP_CTL_QUIET : 0;
 	long on = !cut;
 
 	jack_was = hp;
@@ -1708,21 +1715,135 @@ bool plat_hold_switch(void) { return switch_locks && mute_switch_down(); }
 
 void plat_audio_jack_poll(void)
 {
-	bool in = jack_present() != 0;
-	/* The DAC's limit if a DAC is what plays: the cable is not heard then
-	 * (plorpos-bn9.22). */
-	int top = aout_limit_plug_level(VOL_MAX);
+	static int top_was;
+	int top = aout_limit_level(AOUT_WIRED, VOL_MAX);
 
-	if (!aout_should_reapply(jack_was, in, cur_vol >= 0))
+	/* The limit too, which apply_volume holds a cable to: it can be lowered
+	 * under a DAC. */
+	if (cur_vol < 0 || (top == top_was && !aout_should_reapply(jack_was, jack_present() != 0, true)))
 		return;
-	/* A cable goes in no louder than its Volume Limiter limit, from the
-	 * first write (plorpos-bn9.9); the launcher keeps it there after. */
-	apply_volume(in && cur_vol > top ? top : cur_vol);
+	top_was = top;
+	apply_volume(cur_vol);
 }
 
 /* Forget which way the jack was, so the next poll re-applies whatever the
  * hardware says now instead of trusting a memory formed before a handover. */
 void jack_forget(void) { jack_was = -1; }
+
+/* Down from the plug on, before the jack's event (jackwatch.h, plorpos-lxzb.56).
+ *
+ * Speaker and headphones share the codec's one output stage, and the jack
+ * switches by its own contacts, so there is no level to set ahead for the
+ * headphones alone. Measured on the Zero 28: the codec raises its interrupt
+ * 250 ms after the plug, its own debounce, and the driver takes another 120 ms
+ * to send the event. So the debounce goes to its shortest, 125 ms, and the
+ * interrupt's count is what is watched. HP_CTL does the quiet: every level
+ * written, here or in Diatom, puts it back, after GAIN_CTL. */
+#define JACK_LOOK_MS   10
+#define JACK_EVENT_MS  400           /* the event is 120 ms behind the interrupt */
+#define CODEC_REGS     0x05096000u
+#define HMIC_CTRL      (0x328 / 4)
+#define HMIC_JACK_IRQS (3u << 1)     /* cable in, cable out */
+#define HMIC_N         (0xfu << 6)   /* the debounce: 125 ms, and 125 more a step */
+
+/* True: turned down here, so it is jack_loud's to put back. */
+static bool jack_quiet(void)
+{
+	long v;
+
+	if (ctl_io(HP_CTL, &v, 0) < 0 || v == HP_CTL_QUIET) return false;
+	v = HP_CTL_QUIET;
+	return ctl_io(HP_CTL, &v, 1) >= 0;
+}
+
+/* Unless somebody wrote a level meanwhile, or cut the sound. */
+static void jack_loud(void)
+{
+	long v, raw;
+
+	if (ctl_io(HP_CTL, &v, 0) < 0 || v != HP_CTL_QUIET) return;
+	if (ctl_io(GAIN_CTL, &raw, 0) < 0 || raw == GAIN_RAW_MAX) return;
+	v = 0;
+	ctl_io(HP_CTL, &v, 1);
+}
+
+/* The file with the jack interrupt's count, -1 if this kernel has none. */
+static int jack_irq_open(void)
+{
+	char path[64];
+
+	for (int i = 1; i < 1024; i++) {
+		snprintf(path, sizeof path, "/proc/irq/%d/audio jack irq", i);
+		if (access(path, F_OK) != 0) continue;
+		snprintf(path, sizeof path, "/proc/irq/%d/spurious", i);
+		return open(path, O_RDONLY | O_CLOEXEC);
+	}
+	return -1;
+}
+
+static int jack_irq_count(int fd)
+{
+	char s[32];
+	ssize_t n = pread(fd, s, sizeof s - 1, 0);
+	int count = -1;
+
+	if (n <= 0) return -1;
+	s[n] = '\0';
+	return sscanf(s, "count %d", &count) == 1 ? count : -1;
+}
+
+/* One look. `edge`: the interrupt's count moved. */
+static void jack_step(jackwatch *w, bool edge, unsigned now)
+{
+	bool waited = w->waiting, was = w->plugged;
+
+	switch (jw_step(w, edge, jack_present() != 0, now, JACK_EVENT_MS)) {
+	case JW_QUIET: break;
+	case JW_BACK:  jack_loud(); break;
+	case JW_NONE:
+		if (waited && w->plugged) fprintf(stderr, "jack: turned down %u ms ahead of the event\n", now - w->since);
+		break;
+	}
+	/* A level written before the event, here or in Diatom, is the speaker's. */
+	jack_coming = w->waiting;
+	if (w->waiting) jack_quiet();
+	/* Out again before anybody wrote one. */
+	if (was && !w->plugged) jack_loud();
+}
+
+static void *jack_watch(void *arg)
+{
+	int irq = jack_irq_open(), mem, count, last;
+	volatile uint32_t *regs = MAP_FAILED;
+	jackwatch w = { 0 };
+
+	(void)arg;
+	if (irq < 0 || (last = jack_irq_count(irq)) < 0) {
+		fprintf(stderr, "jack: no interrupt count, headphones are turned down on the event only\n");
+		return NULL;
+	}
+	if ((mem = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC)) >= 0) {
+		regs = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, mem, CODEC_REGS);
+		close(mem);
+	}
+	if (regs == MAP_FAILED) fprintf(stderr, "jack: no codec registers, its debounce stays\n");
+	for (;;) {
+		unsigned now = plat_now_ms();
+
+		/* The driver sets its own again after a sleep. */
+		if (regs != MAP_FAILED) {
+			uint32_t v = regs[HMIC_CTRL];
+
+			if ((v & HMIC_JACK_IRQS) == HMIC_JACK_IRQS && (v & HMIC_N))
+				regs[HMIC_CTRL] = v & ~HMIC_N;
+		}
+		count = jack_irq_count(irq);
+		jack_step(&w, count != last, now);
+		last = count;
+		usleep(JACK_LOOK_MS * 1000);
+	}
+	return NULL;
+}
 
 void apply_brightness(int b)
 {
@@ -1788,6 +1909,11 @@ void plat_settings_init(void)
 	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : BRIGHT_MAX / 2;
 	if (cur_vol >= 0) apply_volume(cur_vol);
 	apply_brightness(cur_bright);
+	{
+		pthread_t t;
+
+		if (jack_fd >= 0 && pthread_create(&t, NULL, jack_watch, NULL) == 0) pthread_detach(t);
+	}
 }
 
 #else   /* not __linux__ */

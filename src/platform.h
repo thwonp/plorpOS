@@ -266,6 +266,7 @@ typedef struct {
 	const char *shader; /* SETDISPLAY fields for the chain, "" for None, NULL with no shader list */
 	const char *mode;   /* Diatom display mode for the first frame, e.g. "aspect"; NULL = its own */
 	const char *fill;   /* the DS's "aspect"|"stretch" for the first frame (plorpos-6ei.13); NULL: not sent */
+	bool        dualshock; /* a DualShock in port 1, not the plain pad (plorpos-gkd.48) */
 } plat_game;
 bool plat_resident_send(const plat_game *g);
 int  plat_resident_wait(void);
@@ -469,6 +470,7 @@ bool plat_sleep(void);
  * time the screen has already been dark (main.c's music_dark, after the
  * music stopped), counted toward PLAT_SUSPEND_AFTER_S; 0 otherwise. */
 bool plat_light_sleep(unsigned waited_ms);
+unsigned plat_wakes(void);   /* how many of them have ended */
 #if defined(PLATFORM_RGDS) || defined(PLATFORM_OAKMOSS)
 /* adb over USB (USB Debugging, plorpos-rgds.11): whether it is turned on, and
  * turning it on or off - now, and from every boot (sd/rgds/adb/adb.sh). On
@@ -865,6 +867,9 @@ bool plat_bt_audio(void);
 bool plat_usb_audio(void);          /* a USB DAC's sink exists */
 void plat_sink_follow(bool game);   /* a headset's own volume -> the level */
 int  plat_sink_level(void);         /* what the output is at, -1 unknown */
+#ifdef PLATFORM_RGDS
+bool rgds_on_wired(void);           /* the sound is on the 3.5mm headphones */
+#endif
 void plat_audio_settle(unsigned ms); /* before a game: the speaker at the level */
 #endif
 /* kind: 1 = brightness, 2 = volume */

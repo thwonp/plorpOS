@@ -126,7 +126,7 @@ if [ "$PLATFORM" = gkd ]; then
 	cp "$B/portfullscreen.so" "$P/gkd/portmaster/"
 elif [ "$PLATFORM" = rgds ]; then
 	cp "$B/musectl" "$P/"
-	cp "$ROOT/sd/rgds/launch.sh" "$P/"
+	cp "$ROOT/sd/rgds/launch.sh" "$ROOT/sd/tortos/outgate.sh" "$P/"
 	# PortMaster: the GKD's runner (the same ROCKNIX) with the RG DS's pad.
 	[ -f "$ROOT/vendor/portmaster/PortMaster.zip" ] ||
 		{ echo "no vendor/portmaster/PortMaster.zip; run mk/fetch-vendor.sh" >&2; exit 1; }
@@ -219,6 +219,7 @@ elif [ "$PLATFORM" = gkdb ]; then
 	# Its libgl_ROCKNIX.txt is PortMaster's own (sd/gkdb/portmaster): gl4es on
 	# GBM (LIBGL_FB=4), as the GKD's libmali needs; the H700's drops it for fbdev.
 	cp "$ROOT/sd/h700/portmaster/launch_hooks.txt" "$ROOT/sd/h700/portmaster/retroarch" "$P/gkdb/portmaster/"
+	cp "$ROOT/sd/tortos/outgate.sh" "$P/"       # a new DAC or headset silent until its level is set
 	cp "$ROOT/sd/gkdb/asound.conf" "$P/gkdb/"   # ALSA's default on PipeWire (the launch script's ALSA_CONFIG_PATH)
 	# The boot logos, put on the eMMC by the launch script (plorpos-gkd.94.26):
 	# U-Boot's, and BasedOS's with the boot keys labelled

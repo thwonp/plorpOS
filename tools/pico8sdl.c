@@ -17,6 +17,8 @@
  * preloaded on the H700, whose SDL has sensors.
  */
 #define _GNU_SOURCE
+#include "../src/outgate.h"
+
 #include <dlfcn.h>
 #include <stdint.h>
 #include <string.h>
@@ -131,7 +133,7 @@ static void reopen(const char *t)
 	if (is_open) { real_close(); is_open = 0; }
 	if (dev[0]) setenv("AUDIODEV", dev, 1);
 	else unsetenv("AUDIODEV");
-	if (real_open(&spec, NULL) == 0) {
+	if (outgate_ok(dev) && real_open(&spec, NULL) == 0) {
 		is_open = 1;
 		real_pause(want_paused);
 		snprintf(cur, sizeof cur, "%s", t);
@@ -233,13 +235,20 @@ int SDL_OpenAudio(audio_spec *desired, audio_spec *obtained)
 	game_cb = desired->callback;
 	silence = desired->format == AUDIO_U8 ? 0x80 : 0;
 	desired->callback = quiet_cb;
-	r = real(desired, obtained);
-	if (r != 0 && getenv("AUDIODEV")) {
+	{
 		/* The headset would not open (another holds it, or it has just gone):
-		 * the default instead, never no sound at all - `watch` moves it to
-		 * the headset once that opens. plorpos-cdd. */
-		unsetenv("AUDIODEV");
-		r = real(desired, obtained);
+		 * the codec instead, never no sound at all - `watch` moves it to
+		 * the headset once that opens. plorpos-cdd. By its name on the Bricks
+		 * (platform.h AOUT_CODEC_PCM, exported as Muse's), where the default
+		 * can be a DAC (plorpos-lxzb.50). */
+		const char *codec = getenv("MUSE_CODEC"), *dev = getenv("AUDIODEV");
+
+		r = dev && outgate_ok(dev) ? real(desired, obtained) : -1;
+		if (r != 0) {
+			if (codec && codec[0]) setenv("AUDIODEV", codec, 1);
+			else unsetenv("AUDIODEV");
+			r = real(desired, obtained);
+		}
 	}
 	desired->callback = game_cb;
 	if (r == 0 && obtained)

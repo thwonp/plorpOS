@@ -806,6 +806,13 @@ static int             vol_want = -1;
  * the last output's - a set from it goes nowhere until sink_new was read. */
 static pthread_mutex_t sink_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool            out_new;
+/* The new output's first seconds in use (wpctl_level_safe). Under sink_mu, but
+ * for out_game, which the main thread tells. */
+static char            out_id[16];         /* its object id, "" when that is over */
+static unsigned        out_since;
+static int             out_asked;          /* the level it came at, then the last one set here */
+static int             out_over;           /* the last one seen that nobody asked for */
+static bool            out_game;           /* Diatom has the level */
 static int             vol_resync = -1;   /* a speaker serial: a rung beside first */
 static int             speaker_synced = -1; /* the serial the last re-sync landed on */
 
@@ -831,6 +838,7 @@ static void *vol_worker(void *arg)
 		resync = vol_resync;
 		vol_want = vol_resync = -1;
 		pthread_mutex_unlock(&vol_mu);
+		if (want >= 0) out_asked = want;
 
 		/* A real change first: the same level again is a no-op to PipeWire. */
 		if (want >= 0 && resync >= 0) {
@@ -928,14 +936,16 @@ static void btkey_write(const char *act)
 
 enum { ON_BUILTIN, ON_BT, ON_USB };   /* which sink route_eval chose last */
 
-static void pactl_run(char *const argv[])
+/* Its exit status, -1 if it could not be started. */
+static int pactl_run(char *const argv[])
 {
 	extern char **environ;
 	pid_t pid;
-	int st;
+	int st = 0;
 
-	if (posix_spawnp(&pid, argv[0], NULL, NULL, argv, environ) == 0)
-		waitpid(pid, &st, 0);
+	if (posix_spawnp(&pid, argv[0], NULL, NULL, argv, environ) != 0) return -1;
+	waitpid(pid, &st, 0);
+	return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
 }
 
 /* The speaker stays muted while a DAC or headset is the output (plorpos-3yv.37).
@@ -966,64 +976,207 @@ static void speaker_mute(const char *builtin, bool mute)
  * takes the object id, which only pactl's long list gives by name. */
 #define OUT_CAP PLAT_OUT_CAP   /* the highest level a headset or DAC arrives at */
 
-/* The level it is at after that, -1 unknown. */
-static int sink_resync(const char *name)
+/* The node's own level, -1 unknown, and its object id, "" if not listed. */
+static int sink_look(const char *name, char id[16])
 {
-	char line[256], id[16] = "";
+	char line[256];
 	bool mine = false;
 	int lv = -1;
 	FILE *f = popen("pactl list sinks 2>/dev/null", "r");
 
+	id[0] = '\0';
 	if (!f) return -1;
 	while (fgets(line, sizeof line, f)) {
-		char *v = line + strspn(line, " \t");
+		char *v = line + strspn(line, " \t"), *pct;
 		if (!strncmp(v, "Name: ", 6)) { v += 6; v[strcspn(v, "\n")] = '\0'; mine = !strcmp(v, name); }
+		else if (mine && !strncmp(v, "Volume: ", 8) && (pct = strchr(v, '/')))
+			lv = (atoi(pct + 1) * VOL_MAX + 50) / 100;
 		/* Whole key: a bluez sink lists spa.object.id first. */
 		else if (mine && !strncmp(v, "object.id = \"", 13) && !id[0])
-			snprintf(id, sizeof id, "%.*s", (int)strcspn(v + 13, "\""), v + 13);
+			snprintf(id, 16, "%.*s", (int)strcspn(v + 13, "\""), v + 13);
 	}
 	pclose(f);
-	if (!id[0]) { fprintf(stderr, "audio: no id for %s, not re-synced\n", name); return -1; }
-	snprintf(line, sizeof line, "wpctl get-volume %s 2>/dev/null", id);
-	if ((f = popen(line, "r"))) {
-		float v;
-		if (fscanf(f, "Volume: %f", &v) == 1) lv = (int)(v * VOL_MAX + 0.5f);
-		pclose(f);
-	}
-	/* Its stored level can be a loud one - the user's DAC came back at 10 -
-	 * so never above OUT_CAP on arrival (plorpos-3yv.73), nor above its
-	 * Volume Limiter limit (plorpos-bn9.9). The set is itself the real
-	 * change the re-sync needs. */
-	int top = aout_limit_level(strncmp(name, "bluez_output.", 13) ? AOUT_USB : AOUT_BT, VOL_MAX);
-
-	if (top > OUT_CAP) top = OUT_CAP;
-	if (lv > top) {
-		char cap[8];
-		char *set[] = { "wpctl", "set-volume", id, cap, NULL };
-		snprintf(cap, sizeof cap, "%.2f", (float)top / VOL_MAX);
-		pactl_run(set);
-		fprintf(stderr, "audio: new output %s capped at level %d (was %d)\n", name, top, lv);
-		return top;
-	}
-	{
-		char *up[] = { "wpctl", "set-volume", id, "0.01+", NULL };
-		char *dn[] = { "wpctl", "set-volume", id, "0.01-", NULL };
-		pactl_run(up);
-		pactl_run(dn);
-	}
-	fprintf(stderr, "audio: new output %s re-synced\n", name);
 	return lv;
 }
 
-static int sink_seen = -1;          /* the newest sink serial route_eval looked at */
+/* The highest level a new one may be at: OUT_CAP (plorpos-3yv.73), or its Volume
+ * Limiter limit when that is lower (plorpos-bn9.9). */
+static int out_top(bool bt)
+{
+	int top = aout_limit_level(bt ? AOUT_BT : AOUT_USB, VOL_MAX);
+
+	return top < OUT_CAP ? top : OUT_CAP;
+}
+
+/* An object's level as wpctl has it, the route's; -1 if it cannot say. */
+static int wpctl_get(const char *id)
+{
+	char line[64];
+	float v;
+	int lv = -1;
+	FILE *f;
+
+	snprintf(line, sizeof line, "wpctl get-volume %s 2>/dev/null", id);
+	if (!(f = popen(line, "r"))) return -1;
+	if (fscanf(f, "Volume: %f", &v) == 1) lv = clampi((int)(v * VOL_MAX + 0.5f), 0, VOL_MAX);
+	pclose(f);
+	return lv;
+}
+
+static void wpctl_set(char *id, int level)
+{
+	char v[8];
+	char *set[] = { "wpctl", "set-volume", id, v, NULL };
+
+	snprintf(v, sizeof v, "%.2f", (float)level / VOL_MAX);
+	pactl_run(set);
+}
+
+/* A DAC or headset. */
+typedef struct {
+	int      serial;
+	char     id[16];            /* wpctl's */
+	bool     open;              /* in use: outgate.sh's rule lifted from it */
+	unsigned since;             /* first seen */
+	int      over;              /* what it read last time */
+	int      less;              /* so many levels under the cap are asked for */
+	int      was;               /* the loudest it read */
+	bool     nudged;
+} out_dev;
+
+/* WirePlumber restores a DAC's level 20-30 ms after the node. A headset says its
+ * own volume once AVRCP is up, which BlueZ starts 2 s after the sound. */
+#define HOLD_USB_MS 1000
+#define HOLD_BT_MS  4000
+
+static bool out_gate(char *id, bool open);
+
+/* One look at an output not in use: its level, once it may be used; -1 until
+ * then. outgate.sh's rule keeps it silent from its creation (plorpos-lxzb.49) until
+ * it has been there long enough for a level of its own to come, and both its
+ * route and its node are seen at or under the cap. No waiting in here: the
+ * route thread looks again every 250 ms. */
+static int sink_resync(const char *name, out_dev *h)
+{
+	char *id = h->id;
+	bool bt = !strncmp(name, "bluez_output.", 13);
+	int top = out_top(bt), now = sink_look(name, id), lv, over;
+	bool same, lowest;
+
+	if (!id[0]) return -1;
+	/* Open from before a new `pactl subscribe`: not heard during what follows. */
+	if (!h->nudged) out_gate(id, false);
+	lv = wpctl_get(id);
+	over = lv > now ? lv : now;
+	if (over > h->was) h->was = over;
+	/* The same again after a set: it has steps of its own and rounded up, so
+	 * one level less each time. When its lowest step is over a low limit, that
+	 * one: or it is never heard. */
+	same   = over > top && over == h->over;
+	lowest = same && h->less >= top - 1 && over <= OUT_CAP;
+	h->over = over;
+	if (over > top && !lowest && (lv > top || same)) {
+		if (same && h->less < top - 1) h->less++;
+		wpctl_set(id, top - h->less);
+		return -1;
+	}
+	/* A real change and back, once, and when only the node is over. */
+	if (!h->nudged || (over > top && !lowest)) {
+		char *up[] = { "wpctl", "set-volume", id, "0.01+", NULL };
+		char *dn[] = { "wpctl", "set-volume", id, "0.01-", NULL };
+
+		h->nudged = true;
+		pactl_run(up);
+		pactl_run(dn);
+		return -1;
+	}
+	if (now < 0 || plat_now_ms() - h->since < (bt ? HOLD_BT_MS : HOLD_USB_MS)) return -1;
+	return now;
+}
+
+/* Heard, or silent whatever its level: the ceiling outgate.sh's rule sets. */
+static bool out_gate(char *id, bool open)
+{
+	char *argv[] = { "sh", "-c", "exec pw-cli s $0 Props \"{ params = [ \\\"channelmix.max-volume\\\" $1 ] }\" > /dev/null",
+	                 id, open ? "10.0" : "0.0", NULL };
+	int rc = pactl_run(argv);
+
+	return !rc || rc == 127;            /* 127, no pw-cli: outgate.sh has set no rule either */
+}
+
+/* Into use, just seen at `level`. */
+static bool out_open(const char *name, out_dev *h, int level)
+{
+	int top = out_top(!strncmp(name, "bluez_output.", 13));
+
+	if (!out_gate(h->id, true)) return false;
+	if (h->was > top) fprintf(stderr, "audio: new output %s capped at level %d (was %d)\n", name, level, h->was);
+	else              fprintf(stderr, "audio: new output %s re-synced\n", name);
+	h->open = true;
+	h->over = h->less = h->was = 0;
+	snprintf(out_id, sizeof out_id, "%s", h->id);
+	out_since = plat_now_ms();
+	out_asked = level;
+	out_over  = -1;
+	return true;
+}
+
+/* Out of use: its level is not watched then, so silent until it is looked at
+ * again. PipeWire may also go to it by itself when another one is pulled. */
+static void out_close(out_dev *h)
+{
+	h->open = false;
+	out_gate(h->id, false);
+	if (!strcmp(out_id, h->id)) out_id[0] = '\0';
+}
+
+/* The default sink's level, for sink_level. A headset can say its own volume
+ * later than the hold, and PipeWire then plays at that: for the first 10 s in
+ * use, a level over the cap that neither the player's keys here nor Diatom's
+ * asked for is set back, and not told on. */
+#define OUT_WATCH_MS 10000
+
+static int wpctl_level_safe(void)
+{
+	int cur = __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
+	int game, allow, lv;
+
+	if (out_id[0] && plat_now_ms() - out_since >= OUT_WATCH_MS) out_id[0] = '\0';
+	if (!out_id[0]) return wpctl_level();
+	pthread_mutex_lock(&sink_mu);
+	allow = out_top(!plat_usb_audio());
+	if (out_asked > allow) allow = out_asked;
+	/* As Diatom's line comes in: it does so before its set lands.
+	 * Its keys go in steps; a leap is what it read off the output. */
+	game = __atomic_load_n(&out_game, __ATOMIC_RELAXED) ? plat_resident_volume(NULL) : -1;
+	if (game > allow && game <= cur + 4) allow = game;
+	lv = wpctl_get(out_id);
+	/* Near what was asked, and there again after a set: its own rounding. */
+	if (lv > allow && (lv != out_over || lv > allow + 3)) {
+		if (lv != out_over)
+			fprintf(stderr, "audio: new output went to level %d by itself, back to %d\n", lv, allow);
+		out_over = lv;
+		wpctl_set(out_id, allow);
+		lv = wpctl_get(out_id);
+	}
+	if (lv <= allow || (lv == out_over && lv <= allow + 3)) cur = wpctl_level();
+	pthread_mutex_unlock(&sink_mu);
+	return cur;
+}
+
+#define FRESH 4
+static out_dev outs[FRESH];         /* the DACs and headsets there are */
+static int nouts;
+static bool sink_holding;           /* one is not safe yet: looked at again */
 
 /* True: the sound went to a new DAC or headset, and sink_level is its level. */
 static bool route_eval(int *on)
 {
 	static char set_last[128];          /* the default this process set last */
 	char line[256], bt[128] = "", usb[128] = "", builtin[128] = "", def[128] = "";
-	char fresh[2][128] = { "", "" };
-	int newest = sink_seen, was = *on, at[2] = { -1, -1 }, lv = -1;
+	char name[FRESH][128];
+	int at[FRESH], n = 0, use;
+	out_dev h[FRESH];
 	const char *want;
 	bool speaker = __atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED);
 	FILE *f = popen("pactl list short sinks 2>/dev/null", "r");
@@ -1031,21 +1184,18 @@ static bool route_eval(int *on)
 	if (!f) return false;
 	/* By name: a USB DAC is an alsa_output too (alsa_output.usb-...). */
 	while (fgets(line, sizeof line, f)) {
-		char name[128];
+		char sink[128];
 		int id;
-		if (sscanf(line, "%d %127s", &id, name) != 2) continue;
-		if (id > newest) newest = id;
-		/* pactl's index is the serial: never reused, so newer = new. */
-		if (id > sink_seen && (!strncmp(name, "bluez_output.", 13) ||
-		                       !strncmp(name, "alsa_output.usb-", 16)))
-			for (int i = 0; i < 2; i++)
-				if (!fresh[i][0]) { snprintf(fresh[i], sizeof fresh[i], "%s", name); break; }
-		if (!strncmp(name, "bluez_output.", 13) && !bt[0])
-			snprintf(bt, sizeof bt, "%s", name);
-		else if (!strncmp(name, "alsa_output.usb-", 16) && !usb[0])
-			snprintf(usb, sizeof usb, "%s", name);
-		else if (!strncmp(name, "alsa_output.", 12) && !builtin[0]) {
-			snprintf(builtin, sizeof builtin, "%s", name);
+		if (sscanf(line, "%d %127s", &id, sink) != 2) continue;
+		if (!strncmp(sink, "bluez_output.", 13) || !strncmp(sink, "alsa_output.usb-", 16)) {
+			if (n == FRESH) continue;
+			/* pactl's index is the serial: never reused. */
+			h[n] = (out_dev){ .serial = id, .since = plat_now_ms() };
+			for (int i = 0; i < nouts; i++) if (outs[i].serial == id) h[n] = outs[i];
+			snprintf(name[n++], sizeof name[0], "%s", sink);
+		}
+		else if (!strncmp(sink, "alsa_output.", 12) && !builtin[0]) {
+			snprintf(builtin, sizeof builtin, "%s", sink);
 			if (id != speaker_id) {
 				__atomic_store_n(&speaker_id, id, __ATOMIC_RELEASE);
 				__atomic_store_n(&speaker_fresh, true, __ATOMIC_RELEASE);
@@ -1053,15 +1203,35 @@ static bool route_eval(int *on)
 		}
 	}
 	pclose(f);
-	for (int i = 0; i < 2 && fresh[i][0]; i++) at[i] = sink_resync(fresh[i]);
-	sink_seen = newest;
+	bool holding = false, came;
+	for (int i = 0; i < n; i++) {
+		at[i] = h[i].open ? 0 : sink_resync(name[i], &h[i]);
+		if (at[i] < 0) {
+			/* As if it were not there, until a look finds it safe. */
+			if (!sink_holding) fprintf(stderr, "audio: new output %s not used yet\n", name[i]);
+			holding = true;
+			continue;
+		}
+		/* Two headsets, or two DACs: keep the one in use. */
+		bool isbt = !strncmp(name[i], "bluez_output.", 13);
+		if (isbt && (!bt[0] || h[i].open))   snprintf(bt, sizeof bt, "%.127s", name[i]);
+		if (!isbt && (!usb[0] || h[i].open)) snprintf(usb, sizeof usb, "%.127s", name[i]);
+	}
 	if ((f = popen("pactl get-default-sink 2>/dev/null", "r"))) {
 		if (fgets(def, sizeof def, f)) def[strcspn(def, "\n")] = '\0';
 		pclose(f);
 	}
-	/* Two headsets, or two DACs: keep the one already chosen. */
-	if (bt[0] && !strncmp(def, "bluez_output.", 13)) snprintf(bt, sizeof bt, "%s", def);
-	if (usb[0] && !strncmp(def, "alsa_output.usb-", 16)) snprintf(usb, sizeof usb, "%s", def);
+	/* The one chosen is opened only now. */
+	for (;;) {
+		if (speaker || (!usb[0] && !bt[0])) want = builtin;
+		else if (usb[0])                     want = usb;
+		else                                 want = bt;
+		for (use = n - 1; use >= 0 && strcmp(name[use], want); use--) ;
+		came = use >= 0 && !h[use].open;
+		if (!came || out_open(name[use], &h[use], at[use])) break;
+		holding = true;
+		if (want == usb) usb[0] = '\0'; else bt[0] = '\0';
+	}
 	/* One that went is said now, one that came below, once it has the sound. */
 	if (!bt[0])  __atomic_store_n(&route_bt, false, __ATOMIC_RELAXED);
 	if (!usb[0]) __atomic_store_n(&route_usb, false, __ATOMIC_RELAXED);
@@ -1071,9 +1241,6 @@ static bool route_eval(int *on)
 		btkey_write("pause");
 		if (__atomic_load_n(&route_music, __ATOMIC_RELAXED)) route_hold = true;
 	}
-	if (speaker || (!usb[0] && !bt[0])) want = builtin;
-	else if (usb[0])                     want = usb;
-	else                                 want = bt;
 	*on = want == usb ? ON_USB : want == bt ? ON_BT : ON_BUILTIN;
 	__atomic_store_n(&route_on_speaker, *on == ON_BUILTIN, __ATOMIC_RELAXED);
 	/* Not from an empty list: pactl answers nothing before pipewire-pulse is up. */
@@ -1092,14 +1259,15 @@ static bool route_eval(int *on)
 		        want == usb ? "USB DAC" : want == bt ? "bluetooth" : "built-in");
 		pactl_run(argv);
 	}
+	for (int i = 0; i < n; i++) if (h[i].open && i != use) out_close(&h[i]);
+	if (n || builtin[0]) {              /* or pactl had no answer */
+		memcpy(outs, h, n * sizeof h[0]);
+		nouts = n;
+	}
+	sink_holding = holding;
 	/* The level first, then the output it is of: main.c reads them the other
 	 * way round. A level still on its way is the last output's: dropped. */
-	bool came = *on != ON_BUILTIN && (*on != was || fresh[0][0]);
-	if (came) {
-		for (int i = 0; i < 2; i++) if (!strcmp(want, fresh[i])) lv = at[i];
-		if (lv < 0) lv = wpctl_level();
-		__atomic_store_n(&sink_level, lv, __ATOMIC_RELEASE);
-	}
+	if (came) __atomic_store_n(&sink_level, at[use], __ATOMIC_RELEASE);
 	__atomic_store_n(&route_bt, bt[0] != '\0', __ATOMIC_RELEASE);
 	__atomic_store_n(&route_usb, usb[0] != '\0', __ATOMIC_RELEASE);
 	if (came) {
@@ -1124,7 +1292,8 @@ static void *route_worker(void *arg)
 		bool speaker = !route_speaker_only;
 
 		speaker_muted = -1;                     /* a new session: apply afresh */
-		sink_seen = -1;                         /* and its serials start again */
+		nouts = 0;                              /* and its serials start again */
+		out_id[0] = '\0';
 
 		if (pipe(fd) < 0) { sleep(2); continue; }
 		/* Not posix_spawn: pactl ignores SIGPIPE, so a launcher that died
@@ -1161,6 +1330,7 @@ static void *route_worker(void *arg)
 				route_hold = false;
 				dirty      = true;
 			}
+			if (sink_holding) dirty = true;
 			bool came = false;
 			if (dirty) {
 				pthread_mutex_lock(&sink_mu);
@@ -1169,8 +1339,8 @@ static void *route_worker(void *arg)
 			}
 			/* After route_eval, so a new default is the one read. Every
 			 * volume set - ours, Diatom's, a headset's - is a sink change. */
-			if (!came && (dirty || (p.revents && strstr(buf, "'change' on sink #"))))
-				__atomic_store_n(&sink_level, wpctl_level(), __ATOMIC_RELAXED);
+			if (!came && (dirty || out_id[0] || (p.revents && strstr(buf, "'change' on sink #"))))
+				__atomic_store_n(&sink_level, wpctl_level_safe(), __ATOMIC_RELAXED);
 		}
 		close(fd[0]);
 		if (pid > 0) { kill(pid, SIGTERM); waitpid(pid, NULL, 0); }
@@ -1200,27 +1370,34 @@ bool sink_new(void)
 void plat_sink_follow(bool game)
 {
 	static unsigned since;
-	static int seen = -1;
+	static int seen = -1, had = -1;
 	int count, resident = plat_resident_volume(&count);
 	int have = game && resident >= 0 ? resident : plat_volume_get();
 	int want = __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
 	unsigned now = plat_now_ms();
 
+	__atomic_store_n(&out_game, game, __ATOMIC_RELAXED);
 	__atomic_store_n(&route_music, musec_heard(), __ATOMIC_RELAXED);
 	/* In a game too, at the game's level: the level is unchanged, only
 	 * copied down, so it is no fight with Diatom's ownership. */
 	if (have >= 0 && __atomic_exchange_n(&speaker_fresh, false, __ATOMIC_ACQUIRE)) {
 		seen = -1;
 		/* It is set on the output in use: a DAC is not raised by it. */
-		if (!__atomic_load_n(&route_on_speaker, __ATOMIC_RELAXED) && want >= 0 && want < have)
+		if (!__atomic_load_n(&route_on_speaker, __ATOMIC_RELAXED) && want < have) {
+			if (want < 0) {                 /* its level is not known: later */
+				__atomic_store_n(&speaker_fresh, true, __ATOMIC_RELEASE);
+				return;
+			}
 			have = want;
+		}
 		fprintf(stderr, "audio: new speaker sink %d, level %d\n",
 		        __atomic_load_n(&speaker_id, __ATOMIC_RELAXED), have);
 		speaker_resync(have);
 		return;
 	}
 	if (want < 0 || have < 0 || want == have) { seen = -1; return; }
-	if (want != seen) { seen = want; since = now; return; }
+	/* From the last key on: while keys go up in a game the output is behind. */
+	if (want != seen || have != had) { seen = want; had = have; since = now; return; }
 	if (now - since < 500) return;
 	seen = -1;
 	fprintf(stderr, "audio: output is at level %d, was %d\n", want, have);

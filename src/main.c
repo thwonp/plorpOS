@@ -47,6 +47,8 @@
 #include "logpack.h"
 #include "wifi.h"
 #include "audioout.h"
+#include "outgate.h"
+#include "portsnd.h"
 #include "menu.h"
 #include "musec.h"
 #include "plex.h"
@@ -792,6 +794,20 @@ static const char *game_res_value(app *a, int sys, const game_entry *g, const co
 	if (!cs) return NULL;
 	ovr_key(key, sizeof key, coreset_kind(cs), a, sys, g);
 	return db_get_str(db_dev(), key, v, sizeof v, NULL) && core_setting_index(cs, v) >= 0 ? v : NULL;
+}
+
+static bool muse_hk_stick(void);
+/* Controller (plorpos-gkd.48): PlayStation games, on a unit with a stick. A game's own only, pad.<TAG>.<rom> = "dualshock"
+ * in the device db; no row is Standard. Diatom is told at RUN, so a change is the game's next start's. */
+static bool pad_shown(const system_cfg *s) { return !strcmp(s->tag, "PS") && muse_hk_stick(); }
+
+static bool game_dualshock(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 48], v[16];
+
+	if (!pad_shown(&a->sys.systems[sys])) return false;
+	ovr_key(key, sizeof key, "pad", a, sys, g);
+	return db_get_str(db_dev(), key, v, sizeof v, NULL) && !strcmp(v, "dualshock");
 }
 
 static int game_shader(app *a, int sys, const game_entry *g)
@@ -4337,9 +4353,59 @@ static void vlim_load(void)
  * bluetoothctl out of a 119 MB process, which is what menu_wifi exists to
  * prevent. The shell loop already knows, so it writes and this reads. */
 #if !defined(PLAT_PIPEWIRE)
-static char g_bt_link[32];    /* the published link's ACL handle, see bt_reconnect */
-/* Native PICO-8 is running and may hold the headset: Diatom stays off it, as
- * for Muse (aout_apply). Set on the Brick only, see run_pico8. plorpos-cdd. */
+/* What the kernel made for a connection, and only for that one: another inode
+ * at the same path is another connection (outgate.h). */
+typedef struct { int n; struct { char path[64]; unsigned long long ino; long long s; } at[4]; } out_nodes;
+static out_nodes g_bt_nodes, g_usb_nodes;
+
+static bool nodes_add(out_nodes *o, const char *path)
+{
+	struct stat st;
+
+	if (o->n >= (int)(sizeof o->at / sizeof o->at[0]) || stat(path, &st) != 0) return false;
+	snprintf(o->at[o->n].path, sizeof o->at[0].path, "%s", path);
+	o->at[o->n].ino = (unsigned long long)st.st_ino;
+	o->at[o->n++].s = (long long)st.st_mtime;
+	return true;
+}
+
+/* Still there, all of them. */
+static bool nodes_same(const out_nodes *o)
+{
+	for (int i = 0; i < o->n; i++) {
+		struct stat st;
+
+		if (stat(o->at[i].path, &st) != 0 || (unsigned long long)st.st_ino != o->at[i].ino ||
+		    (long long)st.st_mtime != o->at[i].s)
+			return false;
+	}
+	return o->n > 0;
+}
+
+/* The link's node. Its handle is what radio.sh publishes, but for the H700,
+ * which has a stream id: there every link, of which the headset's is one. */
+static void nodes_bt(out_nodes *o, const char *link)
+{
+	bool handle = link[0] && !link[strspn(link, "0123456789")];
+	DIR *d = opendir("/sys/class/bluetooth");
+	struct dirent *e;
+
+	o->n = 0;
+	if (!d) return;
+	while ((e = readdir(d))) {
+		const char *c = strchr(e->d_name, ':');
+		char path[64];
+
+		if (!c || (handle && strcmp(c + 1, link))) continue;
+		if (snprintf(path, sizeof path, "/sys/class/bluetooth/%s", e->d_name) < (int)sizeof path)
+			nodes_add(o, path);
+	}
+	closedir(d);
+}
+
+static char g_bt_link[48];    /* the published link (see bt_reconnect) @ its node */
+/* Native PICO-8 or a port is running and may hold the headset or the DAC:
+ * Diatom stays off it, as for Muse (aout_apply). Set on the Brick only, see run_pico8. plorpos-cdd. */
 static bool g_pico8_runs;
 #endif
 
@@ -4354,21 +4420,41 @@ static const char *aout_bt_sink(void)
 	static unsigned last;
 	static bool   primed;
 	unsigned now = plat_now_ms();
+	char link[32] = "";
 	FILE *f;
 
 	/* Half a second. Plugging a cable in should feel immediate; a stat that
-	 * often is nothing, but there is no reason to do it 120 times a second. */
-	if (primed && now - last < 500) return sink;
+	 * often is nothing, but there is no reason to do it 120 times a second.
+	 * At once when the link is no longer the one it was (plorpos-lxzb.48):
+	 * the clock stands still in a suspend. */
+	if (primed && now - last < 500 && (!g_bt_nodes.n || nodes_same(&g_bt_nodes))) return sink;
 	primed = true;
 	last = now;
 	sink[0] = g_bt_link[0] = '\0';
 	f = fopen("/tmp/tortos_btsink", "r");
 	if (f) {
 		if (fgets(sink, sizeof sink, f)) sink[strcspn(sink, "\r\n")] = '\0';
-		if (fgets(g_bt_link, sizeof g_bt_link, f))
-			g_bt_link[strcspn(g_bt_link, "\r\n")] = '\0';
+		if (fgets(link, sizeof link, f)) link[strcspn(link, "\r\n")] = '\0';
 		fclose(f);
 	}
+	/* Kept while it is the same link: on the H700 a pad that connects as well
+	 * is no new headset. Published but its link gone: not connected. */
+	{
+		static char was[32];
+
+		if (!sink[0]) g_bt_nodes.n = 0;
+		else if (strcmp(link, was) || !nodes_same(&g_bt_nodes)) nodes_bt(&g_bt_nodes, link);
+		snprintf(was, sizeof was, "%s", link);
+	}
+	if (g_bt_nodes.n) {
+		unsigned long long id = 0;
+
+		/* With its time, as in the permit: sysfs gives a number out again, and
+		 * a node it looks at anew has another time (plorpos-lxzb.50). */
+		for (int i = 0; i < g_bt_nodes.n; i++)
+			id += g_bt_nodes.at[i].ino * 1000003ULL + (unsigned long long)g_bt_nodes.at[i].s;
+		snprintf(g_bt_link, sizeof g_bt_link, "%s@%llu", link, id);
+	} else sink[0] = '\0';
 	return sink;
 #endif
 }
@@ -4381,7 +4467,7 @@ static const char *aout_bt_sink(void)
  * immediate as plugging a cable in. On the GKD PipeWire sees the card first
  * and platform_gkd.c routes it; this is only the label for the menu. */
 #if !defined(PLAT_PIPEWIRE)
-static char g_usb_link[32];   /* bus/device of the DAC; a replug is a new one */
+static char g_usb_link[48];   /* bus/device of the DAC @ its node; a replug is a new one */
 #endif
 
 static const char *aout_usb_sink(void)
@@ -4391,33 +4477,34 @@ static const char *aout_usb_sink(void)
 	snprintf(sink, sizeof sink, "%s", plat_usb_audio() ? "usb" : "");
 	return sink;
 #else
-	static unsigned last, plugs;
-	static bool     primed, had;
+	static unsigned last;
+	static bool     primed;
 	unsigned now = plat_now_ms();
 	char  cards[2048], path[48];
 	size_t n = 0;
 	int   card = -1;
 	FILE *f;
 
-	if (primed && now - last < 500) return sink;
+	/* At once when the card is another one, as above (plorpos-lxzb.48). */
+	if (primed && now - last < 500 && (!g_usb_nodes.n || nodes_same(&g_usb_nodes))) return sink;
 	primed = true;
 	last = now;
 	sink[0] = g_usb_link[0] = '\0';
+	g_usb_nodes.n = 0;
 	if ((f = fopen("/proc/asound/cards", "r"))) {
 		n = fread(cards, 1, sizeof cards - 1, f);
 		fclose(f);
 	}
 	cards[n] = '\0';
-	if (!aout_usb_card(cards, sink, (int)sizeof sink, &card)) { had = false; return sink; }
-	/* "003/002": the device number goes up on every plug, so a DAC pulled and
-	 * put back between two looks still reads as a new connection - which is
-	 * what g_bt_link is for a headset. Not on oakMOSS, whose OTG manager
-	 * rebuilds the whole host controller on every unplug: the next plug is
-	 * "003/002" again, so nothing capped the DAC's volume and it woke at 0 dB
-	 * (plorpos-czp). Each time the card comes back from gone is counted
-	 * on the end of it too. */
-	if (!had) plugs++;
-	had = true;
+	if (!aout_usb_card(cards, sink, (int)sizeof sink, &card)) return sink;
+	/* "003/002@<inode>": a DAC pulled and put back between two looks reads as a
+	 * new connection, which is what g_bt_link is for a headset. The bus address
+	 * alone does not tell: oakMOSS's OTG manager rebuilds the whole host
+	 * controller on every unplug, the next plug is "003/002" again, and the DAC
+	 * woke at 0 dB (plorpos-czp). The kernel makes the card's node anew each
+	 * time (plorpos-lxzb.48). No node, no way to tell: no DAC yet. */
+	snprintf(path, sizeof path, "/dev/snd/controlC%d", card);
+	if (!nodes_add(&g_usb_nodes, path)) { sink[0] = '\0'; return sink; }
 	snprintf(path, sizeof path, "/proc/asound/card%d/usbbus", card);
 	if ((f = fopen(path, "r"))) {
 		if (fgets(g_usb_link, sizeof g_usb_link, f))
@@ -4425,16 +4512,19 @@ static const char *aout_usb_sink(void)
 		fclose(f);
 	}
 	n = strlen(g_usb_link);
-	snprintf(g_usb_link + n, sizeof g_usb_link - n, "#%u", plugs);
+	snprintf(g_usb_link + n, sizeof g_usb_link - n, "@%llu", g_usb_nodes.at[0].ino);
 	/* A DAC with no volume control of its own plays through a software one
-	 * (plorpos-j0b5): decided once per plug, a mixer open. */
+	 * (plorpos-j0b5): decided once per plug, a mixer open. One that would not
+	 * open is asked again; until then bt_volume_follow gives it to nobody. */
 	{
-		static char looked[32];
+		static char looked[48];
 		static bool soft;
 
 		if (strcmp(looked, g_usb_link)) {
-			snprintf(looked, sizeof looked, "%s", g_usb_link);
-			soft = btvol_usb_mixerless(sink);
+			int none = btvol_usb_mixerless(sink);
+
+			if (none >= 0) snprintf(looked, sizeof looked, "%s", g_usb_link);
+			soft = none > 0;
 			if (soft) fprintf(stderr, "audio: %s has no volume control; a software one\n", sink);
 		}
 		if (soft) {
@@ -4469,8 +4559,9 @@ static aout_state aout_now(void)
 
 	s.policy  = g_aout_policy;
 	s.wired   = plat_headphones_present();
-#if defined(PLAT_PIPEWIRE)
-	/* Speaker overrides a cable on the GKD, whose amps it can set. */
+#if defined(PLAT_PIPEWIRE) && !defined(PLATFORM_RGDS)
+	/* Speaker overrides a cable on the GKD, whose amps it can set. The RG DS's
+	 * socket is on the speaker's own output: there a cable wins. */
 	if (g_aout_policy == AOUT_SPEAKER) s.wired = false;
 #endif
 	s.bt_sink = aout_bt_sink();
@@ -4593,13 +4684,17 @@ static void vlim_follow(aout_dest d)
 {
 	/* The ceiling Diatom was last given in a game; RUN gives the current one
 	 * (plorpos-bn9.20). */
-	static int told = PLAT_VOL_MAX;
-	int count = 0, level;
+	static int told = PLAT_VOL_MAX, told_jack = PLAT_VOL_MAX;
+	int count = 0, level, jack;
 
-	aout_limit_in_use(d);
+	jack = aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX);   /* a cable's, before it has the sound (plorpos-lxzb.56) */
 	g_vlim_top = aout_limit_level(d, PLAT_VOL_MAX);
+#ifdef PLATFORM_RGDS
+	/* Until it has left the headphones for a DAC (plorpos-lxzb.57). */
+	if (rgds_on_wired() && jack < g_vlim_top) g_vlim_top = jack;
+#endif
 	plat_volume_ceiling(g_vlim_top);
-	if (g_vlim_top >= PLAT_VOL_MAX && (!g_game_ticking || told == g_vlim_top)) return;
+	if (g_vlim_top >= PLAT_VOL_MAX && (!g_game_ticking || (told == g_vlim_top && told_jack == jack))) return;
 	level = g_game_ticking ? plat_resident_volume(&count) : -1;
 	if (g_game_ticking) {
 		if (level < 0) level = plat_volume_get();
@@ -4608,8 +4703,17 @@ static void vlim_follow(aout_dest d)
 		/* A new limit or output: Diatom's ceiling follows (bn9.20). A level
 		 * still over it - an older Diatom, which ignores max= - comes down
 		 * from here, as before. */
-		if (level > g_vlim_top || told != g_vlim_top) {
+		if (level > g_vlim_top || told != g_vlim_top || told_jack != jack) {
+#if defined(PLATFORM_RGDS)
+			/* The cable is out: the speaker keeps its own level, not the
+			 * headphones', and is waited for (plorpos-lxzb.57). */
+			if (level <= g_vlim_top) {
+				if (plat_sink_level() < 0) return;
+				if (g_vlim_top > told) level = plat_sink_level();
+			}
+#endif
 			told = g_vlim_top;
+			told_jack = jack;
 #if defined(PLAT_PIPEWIRE)
 			/* A new DAC plays below the game's level until plat_sink_follow
 			 * has told Diatom: a limit does not raise it (plorpos-lxzb.44). */
@@ -4624,12 +4728,14 @@ static void vlim_follow(aout_dest d)
 }
 
 #if !defined(PLAT_PIPEWIRE)   /* PipeWire: no hand-over, no headset volume */
+static int arrival_cap(void) { return g_vlim_top < PLAT_OUT_CAP ? g_vlim_top : PLAT_OUT_CAP; }
+
 /* The level lowered to PLAT_OUT_CAP when it is above, where it goes: Diatom in
  * a game. Returns the level now. The Volume Limiter's limit is a second
  * ceiling under it (plorpos-bn9.9). */
 static int cap_level(const char *out, int level)
 {
-	int cap = g_vlim_top < PLAT_OUT_CAP ? g_vlim_top : PLAT_OUT_CAP;
+	int cap = arrival_cap();
 
 	if (level <= cap) return level;
 	if (g_game_ticking)
@@ -4652,14 +4758,102 @@ static void muse_arrived(const char *sink)
 	if (level >= 0) cap_level(sink, level);
 }
 
-/* True once `out` has the level: until then a new DAC is at its own, often its
- * full 0 dB. `link` is the connection (aout_link): a new one is capped, once,
- * whoever sees it first - the shelf, a game, or a child's tick. */
+/* The connection of `out` has its level: it may be opened (outgate.h). NULL:
+ * nothing may. False when the links changed while it was being set - then which
+ * of them took it is not known, and they are looked at anew. */
+static bool out_permit(const char *out)
+{
+	static bool none;
+	const out_nodes *o = out && !strncmp(out, "bt_", 3) ? &g_bt_nodes : &g_usb_nodes;
+	FILE *f;
+
+	if (!out) {
+		if (!none) unlink(OUTGATE_FILE);
+		none = true;
+		return true;
+	}
+	if (o == &g_bt_nodes) {
+		char link[32];
+		out_nodes now;
+
+		snprintf(link, sizeof link, "%.*s", (int)strcspn(g_bt_link, "@"), g_bt_link);
+		nodes_bt(&now, link);
+		if (now.n != o->n || !nodes_same(o)) { g_bt_nodes = now; return false; }
+	}
+	none = false;
+	if (!(f = fopen(OUTGATE_FILE ".tmp", "w"))) return false;
+	fprintf(f, "%s\n", out);
+	for (int i = 0; i < o->n; i++)
+		fprintf(f, "%s %llu %lld\n", o->at[i].path, o->at[i].ino, o->at[i].s);
+	return fclose(f) == 0 && rename(OUTGATE_FILE ".tmp", OUTGATE_FILE) == 0;
+}
+
+/* btplayer's word on a headset: 'h' it takes its volume, 's' it does not and
+ * bluealsa turns it down, 0 not known (yet) - src/btlevel.h has the two files.
+ * `anew`: a new question, for a connection it may know nothing of. `open`: it
+ * plays already, and a look every tenth of a second will do. */
+static int bt_mode(const char *out, int v, bool anew, bool open)
+{
+	static long     ask;
+	static int      asked_v = -1, mode;
+	static unsigned looked, asked_at;
+	unsigned now = plat_now_ms();
+	char who[32], how[8];
+	long to;
+	FILE *f;
+
+	/* Again after 3 s: an answer taken back before it was read does not return. */
+	if (anew || (!mode && now - asked_at > 3000)) {
+		struct timespec t;       /* never one from before a restart of ours */
+
+		clock_gettime(CLOCK_MONOTONIC, &t);
+		to = t.tv_sec * 1000 + t.tv_nsec / 1000000;
+		ask = to > ask ? to : ask + 1;
+		asked_v = -1;
+		mode = 0;
+		asked_at = now;
+	}
+	if (v != asked_v && (f = fopen("/tmp/tortos_btwant.tmp", "w"))) {
+		fprintf(f, "%s %d %ld\n", out, v, ask);
+		if (fclose(f) == 0 && rename("/tmp/tortos_btwant.tmp", "/tmp/tortos_btwant") == 0) asked_v = v;
+	}
+	if (mode && open && now - looked < 100) return mode;
+	looked = now;
+	mode = 0;
+	if ((f = fopen("/tmp/tortos_btmode", "r"))) {
+		if (fscanf(f, "%31s %7s %ld", who, how, &to) == 3 && to == ask && !strcmp(who, out)) mode = how[0];
+		fclose(f);
+	}
+	return mode;
+}
+
+/* A level for bluealsa's software volume: the decibels of the DAC's software
+ * one (dacvol, 51 dB over the range), where bluealsa halves the loudness, 10
+ * dB, for half the number. Its own way level 6 would be only 17 dB down. */
+static int bt_soft_level(int v)
+{
+	return v <= 0 ? 0 : (int)(127 * exp2((v - 127) * 51.0 / 1270) + 0.5);
+}
+
+/* True once `out` has the level: until then a new DAC or headset is at its own,
+ * often full, and is given to nobody (plorpos-lxzb.50). A later level it does
+ * not take leaves it at the one before. `link` is the connection (aout_link): a
+ * new one is capped, once, whoever sees it first - the shelf, a game, or a
+ * child's tick. */
 static bool bt_volume_follow(const char *out, const char *link)
 {
 	static int      sent = -1;
 	static char     sent_to[64];     /* the headset it went to */
-	static char     capped[32];      /* the connection the arrival cap was for */
+	static char     capped[48];      /* the connection the arrival cap was for */
+	static bool     ready;           /* that connection took a level: opened to all */
+	static bool     said;            /* that it did not, in the log */
+	static bool     arrives;         /* it is new, or was given up: capped when it does */
+	static unsigned wakes;
+	static bool     anew;            /* btplayer is to be asked about the headset again */
+	static int      mode;            /* and what it said last, 0 nothing */
+	static unsigned asked_at;
+	const bool headset = !strncmp(out, "bt_", 3);
+	bool fresh;
 	static unsigned retry_at, looked, sent_at;
 	static long     seen;            /* the stamp of the last report read */
 	static bool     primed;
@@ -4667,7 +4861,27 @@ static bool bt_volume_follow(const char *out, const char *link)
 	unsigned now = plat_now_ms();
 	struct stat st;
 
-	if (!out[0]) { sent = -1; sent_to[0] = capped[0] = '\0'; return true; }
+	if (!headset && !strncmp(sent_to, "bt_", 3)) unlink("/tmp/tortos_btwant");
+	if (!out[0]) {
+		sent = -1;
+		sent_to[0] = capped[0] = '\0';
+		ready = false;
+		out_permit(NULL);
+		return true;
+	}
+	/* Another output or connection, or a sleep, over which the kernel may keep
+	 * a card that was pulled and put back: its level is not known. */
+	fresh = strcmp(link, capped) != 0;
+	if (fresh || strcmp(out, sent_to) || wakes != plat_wakes()) {
+		wakes = plat_wakes();
+		snprintf(sent_to, sizeof sent_to, "%s", out);
+		sent = -1;
+		ready = said = false;
+		anew = true;
+		mode = 0;
+		retry_at = asked_at = now;
+		out_permit(NULL);
+	}
 
 	/* The other way first: the headset's OWN buttons, which btplayer passes on
 	 * as `<PCM name> <0..127> <stamp>` (tools/btplayer.c). Adopted as the Brick's
@@ -4685,17 +4899,21 @@ static bool bt_volume_follow(const char *out, const char *link)
 	 * back and forth. A real press that close to a key press costs one step. */
 	if (now - looked >= 100) {
 		FILE *f = stat("/tmp/tortos_btvol", &st) == 0 ? fopen("/tmp/tortos_btvol", "r") : NULL;
-		char who[64];
+		char who[64], quiet[4] = "";
 		int  hv, want;
 		long stamp;
 
 		looked = now;
-		if (f && fscanf(f, "%63s %d %ld", who, &hv, &stamp) == 3 && stamp != seen) {
+		if (f && fscanf(f, "%63s %d %ld %3s", who, &hv, &stamp, quiet) >= 3 && stamp != seen) {
 			bool fresh_report = primed;
 
 			seen = stamp;
 			primed = true;
-			if (fresh_report && !strcmp(who, out) && hv >= 0 && hv <= 127) {
+			/* No press, just after it connected ("q"), but louder than it was
+			 * sent, by over a step of its own: sent again. */
+			if (fresh_report && ready && quiet[0] && !strcmp(who, out)) {
+				if (hv >= sent + 10) sent = -1;
+			} else if (fresh_report && ready && !strcmp(who, out) && hv >= 0 && hv <= 127) {
 				bool echo = !strcmp(who, sent_to) && now - sent_at < 1000;
 				int  have = g_game_ticking && level >= 0 ? level : plat_volume_get();
 
@@ -4706,7 +4924,6 @@ static bool bt_volume_follow(const char *out, const char *link)
 					else
 						plat_volume_nudge(want - have);
 					sent = (want * 127 + PLAT_VOL_MAX / 2) / PLAT_VOL_MAX;
-					snprintf(sent_to, sizeof sent_to, "%s", out);
 					fprintf(stderr, "audio: %s's own buttons: %d/127, level %d of %d\n",
 					        out, hv, want, PLAT_VOL_MAX);
 				}
@@ -4716,35 +4933,78 @@ static bool bt_volume_follow(const char *out, const char *link)
 		if (!primed) primed = true;               /* no file yet is a start too */
 	}
 	if (level < 0) { level = plat_volume_get(); count = PLAT_VOL_MAX + 1; }
-	if (level < 0 || count < 2) return false;
+	if (level < 0 || count < 2) return ready;
 	/* A new DAC or headset arrives no louder than PLAT_OUT_CAP, before its first
 	 * volume is sent. The level is one for every output here, so the cap lowers
 	 * it - the speaker comes back at it too. Where it goes: Diatom in a game. */
-	if (strcmp(link, capped)) {
-		if (link[0]) { level = cap_level(out, level); sent = -1; }
+	if (fresh) {
+		if (link[0]) level = cap_level(out, level);
+		arrives = link[0] != '\0';
 		snprintf(capped, sizeof capped, "%s", link);
 	}
+	/* Turned up since, on the speaker it was left for: not for the DAC. */
+	if (!ready && arrives && level > arrival_cap()) level = arrival_cap();
 	v = (level * 127 + (count - 1) / 2) / (count - 1);
-	/* And again for a different headset at the same level: with two connected
-	 * the sound can move between them, and a link handle is no help there - it
-	 * is reused (#44). */
-	if (v == sent && !strcmp(out, sent_to)) return true;
-	if ((int)(now - retry_at) < 0) return false;
-	if (!btvol_set(out, v)) { retry_at = now + 2000; return false; }
+	/* A headset that has not shown that it takes a level, and that bluealsa does
+	 * not turn down either, is given to nobody (plorpos-lxzb.50). */
+	if (headset) {
+		int m = bt_mode(out, v, anew, ready);
+
+		anew = false;
+		if (!m) {
+			if (mode) {                      /* taken back: its stream was made anew, on the same link */
+				out_permit(NULL);
+				mode = 0;
+				ready = said = false;
+				anew = arrives = true;
+				sent = -1;
+				asked_at = now;
+			}
+			if (!said && now - asked_at > 10000) {
+				said = true;
+				fprintf(stderr, "audio: %s: btplayer knows no way to turn it down; not used until it does\n", out);
+			}
+			return false;
+		}
+		if (m != mode) sent = -1;            /* reported late: its own volume from now on */
+		mode = m;
+	}
+	if (v == sent) return ready;
+	if ((int)(now - retry_at) < 0) return ready;
+	if (!btvol_set(out, headset && mode == 's' ? bt_soft_level(v) : v, !ready || sent < 0) || (!ready && !out_permit(out))) {
+		retry_at = now + 2000;
+		if (!said) fprintf(stderr, "audio: %s took no volume%s\n", out, ready ? "" : "; not used until it does");
+		said = true;
+		if (!ready) arrives = true;
+		return ready;
+	}
+	/* Its stream made anew while it was being set: btplayer takes the answer back
+	 * first and the permit after, so one of us sees it. */
+	if (!ready && headset && !bt_mode(out, v, false, false)) {
+		out_permit(NULL);
+		return false;
+	}
+	if (!ready && arrives) {
+		int n, now_at = plat_resident_volume(&n);
+
+		cap_level(out, now_at < 0 ? plat_volume_get() : now_at);
+		arrives = false;
+	}
+	ready = true;
+	said = false;
 	sent = v;
 	sent_at = now;
-	snprintf(sent_to, sizeof sent_to, "%s", out);
 	/* With its cost, because it is a mixer open on the loop that draws. */
-	fprintf(stderr, "audio: %s volume %d/127 (level %d of %d) in %u ms\n",
-	        out, v, level, count - 1, plat_now_ms() - now);
+	fprintf(stderr, "audio: %s volume %d/127 (level %d of %d) in %u ms%s\n",
+	        out, v, level, count - 1, plat_now_ms() - now, headset && mode == 's' ? ", in software" : "");
 	return true;
 }
 #endif
 
 /* The volume where a child's sound goes - the video player's, native PICO-8's -
  * which aout_apply keeps everywhere else: the limit, the arrival cap, the level.
- * Before the child is told of it: returns the device, or NULL while a DAC has
- * not taken its level yet, and the child stays where it is (plorpos-lxzb.44). */
+ * Before the child is told of it: returns the device, or the codec while a DAC
+ * or headset has not taken its level yet (plorpos-lxzb.44, .50). */
 static const char *child_volume(const aout_state *s)
 {
 	const char *out = aout_device(s);
@@ -4754,8 +5014,7 @@ static const char *child_volume(const aout_state *s)
 #if defined(PLAT_PIPEWIRE)
 	plat_sink_follow(false);         /* or the next key steps on from the last output's level */
 #else
-	if (!bt_volume_follow(aout_named(s) ? out : "", aout_link(s)) && aout_resolve(s) == AOUT_USB)
-		return NULL;
+	if (!bt_volume_follow(aout_named(s) ? out : "", aout_link(s))) return s->codec ? s->codec : "";
 #endif
 	return out;
 }
@@ -4904,8 +5163,8 @@ static void aout_apply(bool force)
 	vlim_follow(aout_resolve(&s));
 	eq_follow(aout_resolve(&s));
 #else
-	static char  link_seen[32];
-	static bool  on_usb, muse_was_heard;
+	static char  link_seen[48];
+	static bool  muse_was_heard;
 	static aout_dest muse_was = AOUT_SPK;
 	aout_state  s    = aout_now();
 	const char *out  = aout_device(&s);
@@ -4925,8 +5184,16 @@ static void aout_apply(bool force)
 		        muse_was == AOUT_BT ? "Bluetooth headset" : "USB DAC");
 		musec_pause();
 	}
-	on_usb = aout_resolve(&s) == AOUT_USB;
+	/* The level first, and before it the limit (plorpos-bn9.9): a DAC or a
+	 * headset wakes at whatever it was left at, often full. Until it has taken
+	 * one it is not there, for Diatom and Muse alike (plorpos-lxzb.50). */
+	vlim_follow(aout_resolve(&s));
 	named = aout_named(&s);
+	if (!bt_volume_follow(named ? out : "", link)) {
+		named = false;
+		out = codec;
+		link = "";
+	}
 	muse = named && musec_heard();
 	muse_was = aout_resolve(&s);
 	muse_was_heard = muse;
@@ -4938,8 +5205,6 @@ static void aout_apply(bool force)
 	 * are already on. */
 	bool        fresh = named && link[0] && strcmp(link, link_seen);
 
-	/* Before any volume goes to a new headset or DAC (plorpos-bn9.9). */
-	vlim_follow(aout_resolve(&s));
 	eq_follow(aout_resolve(&s));
 	if (!muse) {
 		musec_sink(codec);
@@ -4950,13 +5215,8 @@ static void aout_apply(bool force)
 		if (muse) musec_sink_again();
 	}
 	snprintf(link_seen, sizeof link_seen, "%s", named ? link : "");
-	/* A DAC's level first: it wakes at whatever it was left at, often its
-	 * full 0 dB, and the first frames would be heard there. A headset's
-	 * control only exists once it is connected, so it keeps its order. */
-	if (on_usb) bt_volume_follow(out, link);
 	aout_tell_diatom(&s, muse || g_pico8_runs ? codec : out, force || (fresh && !muse), muse);
 	if (muse) musec_sink(out);
-	if (!on_usb) bt_volume_follow(named ? out : "", link);
 #endif
 }
 
@@ -9586,6 +9846,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 			u.edge = edge ? coreset_value(edge) : NULL;
 			u.skip = skip ? coreset_value(skip) : NULL;
 		}
+		u.pad        = pad_shown(sc);
 		u.overrides  = !is_ports(sc);
 		u.ports      = is_ports(sc);
 		u.core_game  = alt_core(sc) >= 0;
@@ -9821,6 +10082,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_RES]     = { { "res", "edge" }, '.', false },
 	[SR_COLOR]   = { { "colorcorr" }, '.', true },
 	[SR_SKIP]    = { { "frameskip" }, '.', false },
+	[SR_PAD]     = { { "pad" }, '.', false },
 };
 
 /* The file names a kind's rows are for, collected by db_each_prefix. */
@@ -11918,7 +12180,7 @@ typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
 	int core, dmode, res, edge, skip, fill, shader, gov, pal, color;
-	bool hotkeys, turbo, pal_shown, color_shown;
+	bool hotkeys, turbo, pal_shown, color_shown, dualshock;
 	go_row ids[GO_ROWS];
 } go_ctx;
 
@@ -11951,6 +12213,7 @@ static void go_refresh(go_ctx *c)
 		cs = core_setting_skip(s->tag);
 		c->skip = core_setting_index(cs, game_res_value(a, c->owner, g, cs));
 	}
+	c->dualshock = game_dualshock(a, c->owner, g);
 	ovr_key(key, sizeof key, "dsswap", a, c->owner, g);
 	if (c->dmode < 0 && is_nds_tag(s->tag) && db_has(db_dev(), key)) c->dmode = game_dmode(a, c->owner, g);
 	ovr_key(key, sizeof key, "dsfill", a, c->owner, g);
@@ -11998,6 +12261,8 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 		u.skip_shown = cs != NULL;
 		u.skip = cs && c->skip >= 0 ? cs->name[c->skip] : NULL;
 	}
+	u.pad_shown = pad_shown(s);
+	u.dualshock = c->dualshock;
 	u.fill_shown = ds_fill_shown(s->tag);
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
 	u.shaders = a->shaders.count > 1;
@@ -12074,6 +12339,11 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		else db_del(db_dev(), key_);
 		break;
 	}
+	case GO_PAD:
+		ovr_key(key_, sizeof key_, "pad", a, c->owner, g);
+		if (c->dualshock) db_del(db_dev(), key_);
+		else db_set_str(db_dev(), key_, "dualshock");
+		break;
 	case GO_FILL: {
 		int o[3];
 
@@ -25283,6 +25553,7 @@ static bool sleep_cycle(app *a)
 #endif
 	t0 = plat_now_ms();
 	awake = plat_light_sleep(waited);
+	aout_apply(false);                    /* a cable or DAC since: its limit before a game gets the level */
 	plat_beside_freeze(false);
 #if defined(PLATFORM_MIYOO)
 	if (paused_music && awake) musec_toggle();
@@ -26195,6 +26466,20 @@ static menu_result nm_key(app *a, void *ctx, in_button key, int sel)
 	return MENU_DONE;
 }
 
+/* The DAC is the port's while it has its level and Muse does not play on it:
+ * one opener at a time (plorpos-lxzb.55). `out` is child_volume's answer. */
+static void port_sound(const aout_state *s, const char *out)
+{
+	const char *dac = s->usb_sink;
+
+#if !defined(PLATFORM_OAKMOSS)
+	/* The Bricks' alsa-lib finds a DAC for "default" by itself, it may be past
+	 * the software volume of one that has no other: the speaker. */
+	if (dac && !strncmp(dac, "dacvol:", 7)) dac = NULL;
+#endif
+	portsnd_follow(dac && dac[0] && !strcmp(out, dac) && !musec_playing() ? dac : NULL);
+}
+
 static run_choice native_menu(void *ctx)
 {
 	app *a = ctx;
@@ -26312,6 +26597,13 @@ static run_choice native_menu(void *ctx)
 		}
 	}
 
+	/* A sleep in the menu: before the port goes on. */
+	if (a->in_port && AOUT_CODEC_PCM[0]) {
+		aout_state s = aout_now();
+
+		port_sound(&s, child_volume(&s));
+	}
+
 #if defined(PLATFORM_ROTATE) || defined(PLATFORM_GKD)
 	plat_input_quit();
 #else
@@ -26358,7 +26650,8 @@ static run_sound native_tick(void *ctx)
 		 * nowhere while Muse plays, else where Diatom would be sent.
 		 * plorpos-7ny.35, plorpos-cdd. */
 		if (musec_playing()) plat_child_audio(NULL, NULL);
-		else if (out) plat_child_audio(out, aout_link(&s));
+		else plat_child_audio(out, aout_link(&s));
+		port_sound(&s, out);
 #else
 		(void)out;
 #endif
@@ -26972,7 +27265,7 @@ static void whats_new(app *a)
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
-	char *argv[] = { (char *)"/bin/sh", run, script, NULL };
+	char *argv[] = { (char *)"/bin/sh", run, script, NULL, NULL, NULL };
 	int r;
 
 	pm_here(run, sizeof run, "pm-run.sh");
@@ -26985,7 +27278,39 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 	}
 	a->in_port = true;
 	a->pico8_splore = false;
+#if !defined(PLAT_PIPEWIRE)
+	/* The Bricks and Zeros: a DAC in reach of the port only while it has its
+	 * level (portsnd.h), and Diatom off it first, as for PICO-8. */
+	if (AOUT_CODEC_PCM[0]) {
+		static char conf[512];
+		const char *was = getenv("ALSA_CONFIG_PATH");
+		aout_state as = aout_now();
+
+		snprintf(conf, sizeof conf, "ALSA_CONFIG_PATH=%s:" PORTSND_CONF,
+		         was && was[0] ? was : "/usr/share/alsa/alsa.conf");
+		argv[0] = (char *)"/usr/bin/env";
+		argv[1] = conf;
+		argv[2] = (char *)"/bin/sh";
+		argv[3] = run;
+		argv[4] = script;
+		g_pico8_runs = true;
+		plat_resident_audio_drain();
+		aout_apply(false);
+		if (aout_named(&as) && !plat_resident_audio_wait(AOUT_CODEC_PCM, 500))
+			fprintf(stderr, "port: Diatom NOT off %s\n", aout_device(&as));
+		if (!portsnd_begin()) {
+			fprintf(stderr, "port: no /dev/snd of its own, not started\n");
+			g_pico8_runs = a->in_port = false;
+			return -1;
+		}
+		port_sound(&as, child_volume(&as));
+	}
+#endif
 	r = run_alone(a, argv, native_menu, native_tick);
+#if !defined(PLAT_PIPEWIRE)
+	portsnd_end();
+	g_pico8_runs = false;
+#endif
 	a->in_port = false;
 	/* PortMaster may have installed or removed ports: the shelf again, on
 	 * PortMaster's own entry, where it came back to. */
@@ -27045,7 +27370,6 @@ static int run_pico8(app *a, const char *bin, const char *folder,
 	aout_state as = aout_now();
 	const char *dev = child_volume(&as);
 
-	if (!dev) dev = AOUT_CODEC_PCM;      /* native_tick moves it once the DAC is ready */
 #endif
 	int n = 0, ow = 0, oh = 0, flags;
 
@@ -27524,6 +27848,7 @@ static void launch_one(app *a)
 			.mode   = DMODES[game_dmode(a, o, &v->list.items[v->cursor])].name,
 			.fill   = is_nds_tag(a->sys.systems[o].tag)
 			          ? FILL_NAME[game_fill(a, o, &v->list.items[v->cursor])] : NULL,
+			.dualshock = game_dualshock(a, o, &v->list.items[v->cursor]),
 		};
 		/* The last frame drawn here stays up until the game's first. On every
 		 * page of the display: Diatom's GPU start shows another one of them. */
@@ -27838,6 +28163,9 @@ static void launch_one(app *a)
 		 * because a pause writes the preview too; this one does not. */
 		preview_path(a, o, &v->list.items[v->cursor], apv, sizeof apv);
 		argv[n++] = (char *)"--preview-on-exit"; argv[n++] = apv;
+		if (game_dualshock(a, o, &v->list.items[v->cursor])) {
+			argv[n++] = (char *)"--pad";         argv[n++] = (char *)"dualshock";
+		}
 		/* Same opinions as the resident path gets over SETOPT, so a game plays
 		 * the same whether the resident was up or the fallback ran it. */
 		{

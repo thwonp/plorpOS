@@ -5,6 +5,7 @@
 #include "clock.h"   /* CLOCK_ZONES[].posix: plat_clock_zone without a zone file */
 #include "db.h"
 #include "platform.h"
+#include "portsnd.h"
 #include "procwait.h"
 #ifdef __linux__
 #include "chldwait.h"
@@ -425,7 +426,7 @@ static pid_t run_fork(char *const argv[], char **env, const char *workdir)
 #if defined(PLAT_STILL)
 		if (g_end.fd >= 0) fcntl(g_end.fd, F_SETFD, 0);   /* off_screen_env's */
 #endif
-		execve(argv[0], argv, env);
+		if (portsnd_enter()) execve(argv[0], argv, env);
 		/* write, not fprintf - see child_environ. */
 		w = write(2, "execve ", 7);
 		w = write(2, argv[0], alen);
@@ -1021,6 +1022,27 @@ void plat_beside_freeze(bool on)
 static pwr_action run_idle;
 void plat_run_idle(pwr_action what) { run_idle = what; }
 
+/* After a sleep, before the child is thawed: it is told where its sound goes
+ * now, at the level sent again, and not left with what was true before
+ * (plorpos-lxzb.48). A DAC the wake makes anew gets a second to come back, or a
+ * film would pause as if it had been pulled. */
+static void child_wake(run_tick_fn on_tick, void *ctx)
+{
+#if !defined(PLAT_PIPEWIRE)
+	bool dac = strstr(pa_said, "CARD=") != NULL;
+	unsigned t0 = plat_now_ms();
+
+	if (!on_tick) return;
+	for (;;) {
+		on_tick(ctx);
+		if (!dac || strstr(pa_said, "CARD=") || plat_now_ms() - t0 > 1000) return;
+		usleep(20000);
+	}
+#else
+	(void)on_tick; (void)ctx;
+#endif
+}
+
 int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
              run_menu_fn on_menu, run_tick_fn on_tick, void *ctx)
 {
@@ -1238,6 +1260,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 					else if (music_grace_ms && now - dark_stopped >= music_grace_ms) {
 						bool awake = plat_light_sleep(now - dark_stopped);
 
+						if (awake) child_wake(on_tick, ctx);
 						group_kill(pid, SIGCONT);
 						plat_beside_freeze(false);
 						dark = false;
@@ -1271,6 +1294,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 				group_kill(pid, SIGSTOP);
 				plat_beside_freeze(true);
 				awake = plat_light_sleep(0);
+				if (awake) child_wake(on_tick, ctx);
 				group_kill(pid, SIGCONT);
 				plat_beside_freeze(false);
 				run_asleep_ms += plat_now_ms() - t0;
@@ -1838,8 +1862,10 @@ static char d_turbo_old[600];     /* "turbo.<TAG>/<rom file>": the bits it repla
  * by the in-game Hotkeys screen for this session (plorpos-bn9.4). */
 static char d_hk[320], d_bm[160];
 /* Every volume SETLEVEL carries the Volume Limiter's ceiling (plorpos-bn9.20):
- * Diatom then never sets or shows a level above it. vol_top is set below. */
-#define SETLEVEL_VOLUME "SETLEVEL\tkind=volume\tindex=%d\tcount=%d\tmax=%d"
+ * Diatom then never sets or shows a level above it. vol_top is set below.
+ * maxjack is the one a cable has, for when it goes in (plorpos-lxzb.56) or a DAC
+ * beside it is pulled (.61): the cable's own also while a DAC plays. */
+#define SETLEVEL_VOLUME "SETLEVEL\tkind=volume\tindex=%d\tcount=%d\tmax=%d\tmaxjack=%d"
 static int vol_top;
 
 bool plat_save_overrides(void) { return db_get_int(db_dev(), "saveoverrides", 1) != 0; }
@@ -2055,12 +2081,14 @@ bool plat_resident_send(const plat_game *g)
 		 * flash above over again). */
 		if (!dsend("RUN\tcore=%s\trom=%s\ttag=%s\tmode=%s"
 		           "\tresume=%s\tolder=%s\texit_state=%s\tpreview=%s\tsave=%s"
-		           "\tconsole=%d\tcheevos=%s%s%s\tshots=%s/Screenshots\texit_preview=%s",
+		           "\tconsole=%d\tcheevos=%s%s%s%s\tshots=%s/Screenshots\texit_preview=%s",
 		           g->core, g->rom, tag, mode,
 		           g->resume ? g->resume : "", g->older ? g->older : "",
 		           g->exit_state ? g->exit_state : "",
 		           g->preview ? g->preview : "", g->save ? g->save : "",
-		           g->console, g->cheevos ? g->cheevos : "", disc, fill, P_CARD,
+		           g->console, g->cheevos ? g->cheevos : "", disc, fill,
+		           /* only when on: absent is the plain pad, which is also what an older Diatom gives */
+		           g->dualshock ? "\tpad=dualshock" : "", P_CARD,
 		           g->exit_preview ? g->exit_preview : ""))
 			return false;
 
@@ -2147,7 +2175,8 @@ bool plat_resident_send(const plat_game *g)
 		 * Both are written off the shared maxima now. */
 		vol = plat_volume_get();
 		bri = plat_brightness_get();
-		if (vol >= 0) dsend(SETLEVEL_VOLUME, vol, PLAT_VOL_MAX + 1, vol_top);
+		if (vol >= 0) dsend(SETLEVEL_VOLUME, vol, PLAT_VOL_MAX + 1, vol_top,
+		                    aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX));
 		if (bri >= 0) dsend("SETLEVEL\tkind=brightness\tindex=%d\tcount=%d",
 		                    bri, PLAT_BRIGHT_MAX + 1);
 #ifdef PLATFORM_RGDS
@@ -2271,7 +2300,8 @@ bool plat_resident_line(const char *fmt, ...)
 
 bool plat_resident_volume_set(int index)
 {
-	return plat_resident_line(SETLEVEL_VOLUME, index, PLAT_VOL_MAX + 1, vol_top);
+	return plat_resident_line(SETLEVEL_VOLUME, index, PLAT_VOL_MAX + 1, vol_top,
+	                          aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX));
 }
 
 const char *plat_resident_last_preview(void) { return d_preview; }
@@ -3400,6 +3430,9 @@ void plat_screen_off(void)
 #endif
 }
 
+static unsigned light_wakes;
+unsigned plat_wakes(void) { return light_wakes; }
+
 bool plat_light_sleep(unsigned waited_ms)
 {
 	bool awake = true;
@@ -3490,6 +3523,7 @@ bool plat_light_sleep(unsigned waited_ms)
 #if defined(PLATFORM_ROTATE)
 	(void)plat_swivel_dark();             /* closed while asleep: not a turn */
 #endif
+	light_wakes++;
 	pwr_since = 0;
 	resume_at = plat_now_ms();
 	if (!resume_at) resume_at = 1;
@@ -3618,7 +3652,12 @@ int plat_volume_get(void)
 		int lv = plat_sink_level(), was = cur_vol;
 
 		if (lv < 0) lv = was < PLAT_OUT_CAP ? was : PLAT_OUT_CAP;
-		plat_volume_ceiling(aout_limit_level(plat_usb_audio() ? AOUT_USB : AOUT_BT, VOL_MAX));
+		/* It may be long ago, and a cable in since: a game got the headset's limit. */
+#ifdef PLATFORM_RGDS
+		plat_volume_ceiling(rgds_out_limit());   /* a cable has it also on Speaker, beside a DAC */
+#else
+		plat_volume_ceiling(aout_limit_level(plat_usb_audio() ? AOUT_USB : plat_headphones_present() ? AOUT_WIRED : AOUT_BT, VOL_MAX));
+#endif
 		if (lv != was) {
 			fprintf(stderr, "audio: new output is at level %d, was %d\n", lv, was);
 			cur_vol = lv;

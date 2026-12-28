@@ -825,6 +825,11 @@ static void system_menu(void)
 		ck(n == 6 && ids[5] == SR_SKIP && !strcmp(rows[5].label, "Frame Skip") && !strcmp(val(&rows[5]), "1") &&
 		   rows[5].live && rows[0].live, "PSP: Frame Skip counted; Reset All covers it");
 		u.skip = NULL; memset(cnt, 0, sizeof cnt);
+		u.pad = true; cnt[SR_PAD] = 1;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(n == 6 && ids[5] == SR_PAD && !strcmp(rows[5].label, "Controller") && !strcmp(val(&rows[5]), "1") &&
+		   rows[5].live && rows[0].live, "PlayStation: Controller counted; Reset All covers it");
+		u.pad = false; memset(cnt, 0, sizeof cnt);
 	}
 
 	/* Favorites, which is not a system: no core and no folder, so four of the
@@ -1339,6 +1344,16 @@ static void game_overrides(void)
 	go_rows(&u, rows, ids);
 	ck(!strcmp(rows[3].value, "1"), "then its own");
 	u.skip_shown = false;
+	u.pad_shown = true;
+	n = go_rows(&u, rows, ids);
+	ck(n == 5 && ids[3] == GO_PAD && !strcmp(rows[3].label, "Controller") && !strcmp(rows[3].value, "Standard") &&
+	   rows[3].live, "a PlayStation game on a unit with a stick: Controller, Standard until set (plorpos-gkd.48)");
+	u.dualshock = true;
+	go_rows(&u, rows, ids);
+	ck(!strcmp(rows[3].value, "DualShock"), "then DualShock");
+	u.pad_shown = false;
+	n = go_rows(&u, rows, ids);
+	ck(n == 4 && ids[3] == GO_HOTKEYS, "no Controller on a unit without one");
 	u.res_shown = false;
 	n = go_rows(&u, rows, ids);
 	ck(n == 3, "no Resolution on a shelf without one");

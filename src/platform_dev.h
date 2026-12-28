@@ -46,6 +46,9 @@ void apply_volume(int v);
 /* PipeWire: true once after the sound went to a new DAC or headset. The level
  * is the output's from then on, plat_sink_level (plorpos-lxzb.44). */
 bool sink_new(void);
+#ifdef PLATFORM_RGDS
+int rgds_out_limit(void);
+#endif
 void apply_brightness(int b);
 void backlight_off(void);
 /* Forget what was remembered about the jack and the mute switch - called when
