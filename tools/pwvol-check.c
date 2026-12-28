@@ -45,6 +45,7 @@ static int  g_noid;              /* so many long lists without object ids */
 static bool g_deaf;              /* sets by id don't reach the DAC */
 static int  g_late = -1;         /* its own level, restored after the first cap */
 static char g_conf[64];          /* the default last set, which PipeWire goes back to */
+static int  g_lost;              /* so many level sets still that come to nothing */
 static bool g_set;               /* a level went to the DAC through the default */
 static int  g_calls, g_hook_at;  /* the route thread's commands; act at this one */
 static void (*g_hook)(void);
@@ -119,6 +120,7 @@ static int fake_spawn(pid_t *pid, const char *file, const void *fa, const void *
 		g_def_dac = !strcmp(argv[2], g_name);
 		snprintf(g_conf, sizeof g_conf, "%s", argv[2]);
 	}
+	else if (!strcmp(argv[1], "set-volume") && g_lost > 0) g_lost--;
 	else if (!strcmp(argv[1], "set-volume") && !strchr(argv[3], '+') && !strchr(argv[3], '-')) {
 		bool def = !strcmp(argv[2], "@DEFAULT_AUDIO_SINK@"), dac = def ? g_def_dac : !strcmp(argv[2], "31");
 		int v = (int)(atof(argv[3]) * (strchr(argv[3], '%') ? 0.2 : 20.0) + 0.5);
@@ -175,7 +177,8 @@ static int mixer_fd = 0, cur_vol = 17;
 
 static unsigned plat_now_ms(void) { return g_clk; }
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
-static void levels_save(void) { }
+static int g_saved = -1;                    /* in the settings */
+static void levels_save(void) { g_saved = cur_vol; }
 static void plat_osd_show(int k, int v, int m) { (void)k; (void)v; (void)m; }
 static int plat_resident_volume(int *count) { if (count) *count = g_game < 0 ? 0 : PLAT_VOL_MAX + 1; return g_game; }
 static bool plat_resident_volume_set(int v) { g_asked = v; return true; }
@@ -232,6 +235,9 @@ static void route_look(bool dirty)
 /* ---- a video, and what happens in it --------------------------------------- */
 static bool g_hooked;
 
+#ifdef PWVOL_rotate
+#define vol_ready true
+#endif
 /* Until the volume worker is done, or held up by the route thread. */
 static void settle(void)
 {
@@ -239,7 +245,7 @@ static void settle(void)
 
 	for (int i = 0; !done && (!g_hooked || i < 20); i++) {
 		pthread_mutex_lock(&vol_mu);
-		done = g_idle && vol_want < 0;
+		done = g_idle && (vol_want < 0 || !vol_ready);
 		pthread_mutex_unlock(&vol_mu);
 		if (!done) usleep(50);
 	}
@@ -339,10 +345,61 @@ static void start(void)
 	pthread_t t;
 
 	pthread_create(&t, NULL, vol_worker, NULL);
+#ifndef PWVOL_rotate
+	starting = false;                       /* boot() has that */
+	vol_ready = true;
+#endif
 #ifdef PWVOL_rgds
 	(void)rgds_jack_worker;                 /* wiredwalk-check's */
 #endif
 }
+
+#ifndef PWVOL_rotate
+/* A start (plorpos-lxzb.68): the speaker at `sys`, `saved` in the settings. The
+ * first `lost` sets fail; at look `late` the system sets its level again; `keys`
+ * steps in the first look; `dac` there already, with a level of its own, pulled
+ * again after 5 s when `pull`. False: a level but the player's was saved. */
+static bool boot(int sys, int saved, int lost, int late, int keys, int dac, bool pull)
+{
+	int want = saved + keys;
+	bool kept = true;
+
+	pthread_mutex_lock(&vol_mu);
+	starting = true;
+	vol_ready = start_again = out_new = false;
+	start_first = start_right = 0;
+	vol_want = vol_last = sink_level = -1;
+	pthread_mutex_unlock(&vol_mu);
+	nouts = 0;
+	out_id[0] = builtin_sink[0] = '\0';
+	sink_holding = route_usb = false;
+	g_on = 0;
+#ifdef PWVOL_rgds
+	spk_serial = spk_own = -1;
+#endif
+	g_name = "alsa_output.usb-Some_DAC";
+	aout_limit_set(AOUT_USB, 80);
+	g_spk = sys;
+	g_in = g_def_dac = dac >= 0;
+	g_serial++;
+	g_gate = true;
+	g_loud = 0;
+	if (dac >= 0) dac_put(dac);
+	g_lost = lost;
+	g_saved = saved;
+	apply_volume(saved);                    /* plat_settings_init */
+	for (int i = 0; i < 80; i++) {
+		if (i == 1 && keys) { plat_volume_nudge(keys); settle(); }
+		if (i == late) g_spk = sys;
+		if (i == 20 && pull) g_in = g_def_dac = false;
+		g_clk += 150;
+		route_look(!i || i == late || (i == 1 && keys) || (i == 20 && pull) || sink_holding);
+		tick();                             /* 100 ms */
+		if (dac < 0) kept &= g_saved == saved || g_saved == want;
+	}
+	return kept;
+}
+#endif
 
 #if !defined(PWVOL_NO_MAIN)
 static int fails;
@@ -673,6 +730,35 @@ int main(void)
 		ck(g_phones == 6, "from Speaker to Auto with a cable in: the 3.5mm limit before the headphones");
 		ck(g_quiet >= 100000, "and time for the sound on its way to play out");
 		jack_in = false;
+	}
+#endif
+
+#ifndef PWVOL_rotate
+	{
+		bool own = true, fail = true, late = true, keys = true, dac = true, after = true, later;
+
+		for (int sys = 0; sys <= 20; sys += 4) for (int lv = 0; lv <= 16; lv++) {
+			own  &= boot(sys, lv, 0, -1, 0, -1, false) && g_spk == lv && g_saved == lv && cur_vol == lv;
+			fail &= boot(sys, lv, 7, -1, 0, -1, false) && g_spk == lv && g_saved == lv;
+			for (int at = 1; at < 30; at += 4) late &= boot(sys, lv, 0, at, 0, -1, false) && g_spk == lv && g_saved == lv;
+			keys &= boot(sys, lv, 0, -1, 3, -1, false) && g_spk == lv + 3 && g_saved == lv + 3;
+			boot(sys, lv, 0, -1, 0, 20, false);
+			dac  &= !g_gate && g_dac == 6 && g_loud == 6 && plat_volume_get() == 6 && g_spk == (sys < lv ? sys : lv);
+			boot(sys, lv, 0, -1, 0, 20, true);
+			after &= g_spk == (sys < lv ? sys : lv) && plat_volume_get() == g_spk;
+		}
+		ck(own, "a start: the speaker at the player's level, whatever the system had stored");
+		ck(fail, "also when the first sets come to nothing");
+		ck(late, "and when the system sets its own again after");
+		ck(keys, "volume keys in the first moment count");
+		ck(dac, "a DAC in at the start arrives at 6, not at the speaker's level");
+		ck(after, "pulled then: the speaker no louder than the level saved");
+		boot(12, 3, 0, -1, 0, -1, false);
+		g_spk = 9;
+		route_look(true);
+		second();
+		later = g_spk == 9 && g_saved == 9;
+		ck(later, "10 s on, a change from outside is taken over as before");
 	}
 #endif
 

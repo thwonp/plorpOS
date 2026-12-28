@@ -2037,6 +2037,20 @@ static int             out_asked;          /* the level it came at, then the las
 static int             out_over;           /* the last one seen that nobody asked for */
 static bool            out_game;           /* Diatom has the level */
 
+/* The start (plorpos-lxzb.68). The speaker comes up at the level WirePlumber has
+ * stored, on the RG DS now and then ROCKNIX's 60 %, and a set before there is an
+ * output is lost. So vol_worker waits for one (vol_ready), and another level on
+ * the speaker is no change from outside yet, for plat_sink_follow to save: the
+ * player's is set again. Until START_MS after it was first seen there, or the
+ * sound goes to a DAC, headset or the headphones, which come at their own. */
+#define START_MS      10000
+#define START_HOLD_MS 6000          /* so long for one of those that is there but not safe yet */
+static bool            vol_ready;          /* under vol_mu, as the next */
+static int             vol_last = -1;      /* the last level set here */
+static bool            starting = true;    /* the route thread's, as the rest */
+static bool            start_again;        /* not at the player's level: look again */
+static unsigned        start_first, start_right;   /* the first look; first seen at that level */
+
 /* One at a time: the volume worker's set, and the jack's way down before the
  * driver switches (plorpos-lxzb.63). Held for a command or two. */
 static pthread_mutex_t jack_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -2053,7 +2067,7 @@ static void *vol_worker(void *arg)
 		int st, want;
 
 		pthread_mutex_lock(&vol_mu);
-		while (vol_want < 0) pthread_cond_wait(&vol_cv, &vol_mu);
+		while (vol_want < 0 || !vol_ready) pthread_cond_wait(&vol_cv, &vol_mu);
 		pthread_mutex_unlock(&vol_mu);
 
 		pthread_mutex_lock(&sink_mu);
@@ -2080,6 +2094,7 @@ void apply_volume(int v)
 	if (mixer_fd < 0) return;
 	pthread_mutex_lock(&vol_mu);
 	if (!out_new) vol_want = v;
+	vol_last = v;
 	pthread_cond_signal(&vol_cv);
 	pthread_mutex_unlock(&vol_mu);
 }
@@ -2749,6 +2764,14 @@ static void jack_cap(bool look)
 #define FRESH 4
 static out_dev outs[FRESH];         /* the DACs and headsets there are */
 static int nouts;
+static bool sink_holding;           /* one is not safe yet: looked at again */
+
+/* The sound is on the speaker, or on nothing yet. */
+static bool spk_alone(void)
+{
+	for (int i = 0; i < nouts; i++) if (outs[i].open) return false;
+	return true;
+}
 
 #ifndef PLATFORM_RGDS
 /* A level about to be set on the output in use, `sink`: not over the 3.5mm limit
@@ -2879,13 +2902,6 @@ static void wired_open(void)
 	}
 }
 
-/* The sound is on the speaker, or on nothing yet. */
-static bool spk_alone(void)
-{
-	for (int i = 0; i < nouts; i++) if (outs[i].open) return false;
-	return true;
-}
-
 /* Between two outputs: the default's level is not one to go by. */
 static bool out_between(void) { return spk_alone() && (cable_in() || spk_fresh); }
 
@@ -2931,7 +2947,6 @@ static int jack_hold(int want, char **sink)
 	return cable_in() ? -1 : want;
 }
 #endif
-static bool sink_holding;           /* one is not safe yet: looked at again */
 
 /* True: the sound went to a new DAC or headset, and sink_level is its level. */
 static bool route_eval(int *on)
@@ -3063,6 +3078,71 @@ static bool route_eval(int *on)
 	return came;
 }
 
+/* The route thread's every look while it is the start. True: the output's level
+ * is to be read again. */
+static bool start_tend(void)
+{
+	unsigned now = plat_now_ms();
+	bool alone = spk_alone(), other = sink_holding && !__atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED), ready;
+	char name[128], id[16];
+	int want;
+
+	if (!starting) return false;
+#ifdef PLATFORM_RGDS
+	other |= cable_in();
+#endif
+	if (!start_first) start_first = now;
+	pthread_mutex_lock(&vol_mu);
+	snprintf(name, sizeof name, "%s", builtin_sink);
+	want = vol_last;
+	if (!alone || (name[0] && (!other || now - start_first >= START_HOLD_MS))) vol_ready = true;
+	ready = vol_ready;
+	pthread_cond_signal(&vol_cv);
+	pthread_mutex_unlock(&vol_mu);
+
+	/* Under a DAC or headset the level saved may be that one's, and the speaker's
+	 * own lower: only brought down to it, for when that one goes. */
+	if (name[0] && want >= 0 && !start_right && (!alone || !ready)) {
+		pthread_mutex_lock(&jack_mu);
+		if (sink_look(name, id) > want && id[0]) wpctl_set(id, want);
+		pthread_mutex_unlock(&jack_mu);
+	}
+	if (!alone ||
+	    (start_right && (__atomic_load_n(&out_game, __ATOMIC_RELAXED) || now - start_right >= START_MS)))
+		starting = false;
+	return starting && start_again;
+}
+
+/* The level just read, for sink_level; -1 while it is not the player's. */
+static int start_level(int lv)
+{
+	int want;
+
+	if (!starting) return lv;
+	pthread_mutex_lock(&vol_mu);
+	want = vol_last;                    /* -1: plat_settings_init has not got to it */
+#ifndef PLATFORM_RGDS
+	/* As jack_hold sets it. */
+	if (plat_headphones_present() && !__atomic_load_n(&route_speaker_only, __ATOMIC_RELAXED) &&
+	    want > aout_limit_level(AOUT_WIRED, VOL_MAX)) want = aout_limit_level(AOUT_WIRED, VOL_MAX);
+#endif
+	start_again = !vol_ready || lv != want;
+	if (start_again && vol_ready) {
+		if (!out_new) vol_want = vol_last;
+		pthread_cond_signal(&vol_cv);
+	}
+	pthread_mutex_unlock(&vol_mu);
+	if (start_again) {
+		static int said = -1;
+
+		if (lv >= 0 && lv != said) fprintf(stderr, "audio: start: output at level %d, the player's is %d\n", lv, want);
+		said = lv;
+		return -1;
+	}
+	if (!start_right) start_right = plat_now_ms();
+	return lv;
+}
+
 static void *route_worker(void *arg)
 {
 	int on = ON_BUILTIN;
@@ -3146,10 +3226,11 @@ static void *route_worker(void *arg)
 				pthread_mutex_unlock(&vol_mu);
 			}
 			on_was = on;
+			if (start_tend()) dirty = true;
 			/* After route_eval, so a new default is the one read. Every
 			 * volume set - ours, Diatom's, a headset's - is a sink change. */
 			if (!came && (dirty || out_id[0] || (p.revents && strstr(buf, "'change' on sink #"))))
-				__atomic_store_n(&sink_level, wpctl_level_safe(), __ATOMIC_RELAXED);
+				__atomic_store_n(&sink_level, start_level(wpctl_level_safe()), __ATOMIC_RELAXED);
 #ifdef PLATFORM_RGDS
 			if (!came && spk_alone()) spk_own = __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
 #endif
@@ -3354,6 +3435,7 @@ void plat_settings_init(void)
 	}
 	jack_init();
 	if (pthread_create(&t, NULL, route_worker, NULL) == 0) pthread_detach(t);
+	else vol_ready = true;
 	if (pthread_create(&t, NULL, avrcp_worker, NULL) == 0) pthread_detach(t);
 
 	/* The player's last choice wins; failing that, whatever the device is at
