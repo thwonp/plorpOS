@@ -3183,7 +3183,8 @@ static void *route_worker(void *arg)
 			char buf[1024];
 			bool dirty = false;
 
-			if (poll(&p, 1, 250) > 0) {
+			/* The first look at once: a cable may be in, over its limit. */
+			if (poll(&p, 1, start_first ? 250 : 0) > 0) {
 				ssize_t n = read(fd[0], buf, sizeof buf - 1);
 				if (n <= 0) break;          /* pipewire-pulse went away */
 				buf[n] = '\0';
@@ -3195,7 +3196,8 @@ static void *route_worker(void *arg)
 				jack    = cable_in();
 				dirty   = true;
 			}
-			if (sink_holding) dirty = true;
+			/* No speaker seen yet: its 'new' may have come before us. */
+			if (sink_holding || (starting && !vol_ready)) dirty = true;
 			bool came = false;
 			/* The 3.5mm limit lowered in the menu, maybe under a DAC. */
 			static int wired = VOL_MAX;
