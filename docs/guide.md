@@ -322,14 +322,21 @@ X on a game:
 
 **Game Overrides** lists Core, Display Mode (Layout and Display on the DS),
 Resolution, Edge Coverage and Frame Skip (below Display Mode, where the system
-has them - [below](#render-settings)), Shader, Governor, Hotkeys, Palette
-and Color Correction.
+has them - [below](#render-settings)), Controller (PlayStation), Shader,
+Governor, Hotkeys, Palette and Color Correction.
 
 - Each reads **Shelf Default** until the game has its own. Left/Right/A cycle;
   picking Shelf Default drops the game's own.
 - Hotkeys opens its screen (with Button Mapping and Turbo Assignments) and
   **Use Shelf Default**; it reads `custom` once the game has its own hotkeys
   or turbo.
+- **Controller**: PlayStation, on devices with a stick. `Standard` (default) is
+  the pad without sticks; the left stick doubles as the D-pad. `DualShock` is
+  for games that need the sticks, such as Ape Escape: the sticks are analog and
+  only the D-pad is the D-pad. Leave it on `Standard` otherwise - some older
+  games misbehave with a DualShock. It applies the next time the game starts.
+  If a game does not use the sticks by itself, press L1+R1+Select in it (the
+  pad's Analog button).
 - From Favorites or Recents it works on the game's own console.
 
 Changes made in a game (Display Mode, Layout, Shader, Palette, Color
