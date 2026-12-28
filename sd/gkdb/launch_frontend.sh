@@ -67,13 +67,30 @@ export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$DIR/gkdb/asound.conf
 # the frontend. In the background, so the shelf never waits for the radio; the
 # lease only once the link is up, then the clock (no time daemon here: one
 # ntpd -q, and the RTC keeps it). The launcher does the same from then on
-# (src/wifi.c).
+# (src/wifi.c). wlan0 is there about 0.1 s before its driver can be opened, and
+# wpa_supplicant fails in between: tried again for some seconds (plorpos-lxzb.66),
+# not once the launcher has started one or Wi-Fi was turned off there.
+wifi_start() {
+	i=1
+	while :; do
+		pidof wpa_supplicant > /dev/null && return 1
+		grep -q "^WIFI='1'" "$TORTOS_USERDATA/boot.env" || return 1
+		wpa_supplicant -B -D nl80211,wext -i wlan0 -C /run/wpa_supplicant -c "$WPA_CONF" && break
+		[ $i -ge 15 ] && { echo "Wi-Fi: wpa_supplicant did not start in $i tries" >> "$LOG"; return 1; }
+		sleep 1; i=$((i + 1))
+	done
+	# Turned off just as it started: the launcher stops it first, then notes it.
+	[ $i -gt 1 ] && echo "Wi-Fi: wpa_supplicant started at try $i" >> "$LOG" && sleep 1
+	grep -q "^WIFI='1'" "$TORTOS_USERDATA/boot.env" && return 0
+	wpa_cli -p /run/wpa_supplicant -i wlan0 terminate
+	return 1
+}
 WPA_CONF=$TORTOS_USERDATA/wpa_supplicant.conf
 if [ "$WIFI" = 1 ] && [ -f "$WPA_CONF" ]; then
 	(
 		i=0
 		while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 25 ]; do sleep 1; i=$((i + 1)); done
-		wpa_supplicant -B -D nl80211,wext -i wlan0 -C /run/wpa_supplicant -c "$WPA_CONF" || exit
+		wifi_start || exit
 		i=0
 		until wpa_cli -p /run/wpa_supplicant -i wlan0 status 2> /dev/null | grep -q '^wpa_state=COMPLETED'; do
 			[ $i -ge 20 ] && exit
