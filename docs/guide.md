@@ -53,7 +53,8 @@ Gamelist Layout.
 - Left stick = d-pad, where there is one.
 - Right stick: free for hotkeys. Only games that read it see it, such as a
   PlayStation game with **Controller** on `DualShock` ([X menu](#x-menu)).
-- Stick clicks: never seen by games, free for hotkeys.
+- Stick clicks: free for hotkeys. A PlayStation game on `DualShock` gets them as
+  L3 and R3, unless a hotkey uses them.
 - Device keys (Fn1/Fn2, Mute Switch, Home, side key, lid, swivel): see your
   install guide.
 
