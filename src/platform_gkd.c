@@ -944,9 +944,11 @@ void screen_yield(bool to_game)
 {
 	if (!win) return;
 #if defined(PLATFORM_BASEDOS)
-	/* A Diatom that is killed takes its scanout with it, as those children do. */
-	if (to_game) kms_note();
-	else kms_restore();
+	/* A Diatom that is killed takes its scanout with it, as those children do.
+	 * No frame of ours since the last one (resumed after a sleep): what is on
+	 * the panel is Diatom's, so the older note stays. */
+	if (!to_game) kms_restore();
+	else if (!resident_away_pending) kms_note();
 #endif
 	if (to_game) {
 		resident_away_pending = false;
@@ -1063,7 +1065,7 @@ void plat_window_show(bool on)
 #endif
 	} else {
 #if defined(PLATFORM_BASEDOS)
-		kms_note();
+		if (!resident_away_pending) kms_note();   /* as in screen_yield */
 #endif
 		resident_away_pending = false;
 		launcher_place(false);
