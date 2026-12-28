@@ -796,6 +796,20 @@ static const char *game_res_value(app *a, int sys, const game_entry *g, const co
 	return db_get_str(db_dev(), key, v, sizeof v, NULL) && core_setting_index(cs, v) >= 0 ? v : NULL;
 }
 
+static bool muse_hk_stick(void);
+/* Controller (plorpos-gkd.48): PlayStation games, on a unit with a stick. A game's own only, pad.<TAG>.<rom> = "dualshock"
+ * in the device db; no row is Standard. Diatom is told at RUN, so a change is the game's next start's. */
+static bool pad_shown(const system_cfg *s) { return !strcmp(s->tag, "PS") && muse_hk_stick(); }
+
+static bool game_dualshock(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 48], v[16];
+
+	if (!pad_shown(&a->sys.systems[sys])) return false;
+	ovr_key(key, sizeof key, "pad", a, sys, g);
+	return db_get_str(db_dev(), key, v, sizeof v, NULL) && !strcmp(v, "dualshock");
+}
+
 static int game_shader(app *a, int sys, const game_entry *g)
 {
 	char key[LIB_PATH + 48], name[SL_NAME];
@@ -9832,6 +9846,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 			u.edge = edge ? coreset_value(edge) : NULL;
 			u.skip = skip ? coreset_value(skip) : NULL;
 		}
+		u.pad        = pad_shown(sc);
 		u.overrides  = !is_ports(sc);
 		u.ports      = is_ports(sc);
 		u.core_game  = alt_core(sc) >= 0;
@@ -10067,6 +10082,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_RES]     = { { "res", "edge" }, '.', false },
 	[SR_COLOR]   = { { "colorcorr" }, '.', true },
 	[SR_SKIP]    = { { "frameskip" }, '.', false },
+	[SR_PAD]     = { { "pad" }, '.', false },
 };
 
 /* The file names a kind's rows are for, collected by db_each_prefix. */
@@ -12164,7 +12180,7 @@ typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
 	int core, dmode, res, edge, skip, fill, shader, gov, pal, color;
-	bool hotkeys, turbo, pal_shown, color_shown;
+	bool hotkeys, turbo, pal_shown, color_shown, dualshock;
 	go_row ids[GO_ROWS];
 } go_ctx;
 
@@ -12197,6 +12213,7 @@ static void go_refresh(go_ctx *c)
 		cs = core_setting_skip(s->tag);
 		c->skip = core_setting_index(cs, game_res_value(a, c->owner, g, cs));
 	}
+	c->dualshock = game_dualshock(a, c->owner, g);
 	ovr_key(key, sizeof key, "dsswap", a, c->owner, g);
 	if (c->dmode < 0 && is_nds_tag(s->tag) && db_has(db_dev(), key)) c->dmode = game_dmode(a, c->owner, g);
 	ovr_key(key, sizeof key, "dsfill", a, c->owner, g);
@@ -12244,6 +12261,8 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 		u.skip_shown = cs != NULL;
 		u.skip = cs && c->skip >= 0 ? cs->name[c->skip] : NULL;
 	}
+	u.pad_shown = pad_shown(s);
+	u.dualshock = c->dualshock;
 	u.fill_shown = ds_fill_shown(s->tag);
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
 	u.shaders = a->shaders.count > 1;
@@ -12320,6 +12339,11 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		else db_del(db_dev(), key_);
 		break;
 	}
+	case GO_PAD:
+		ovr_key(key_, sizeof key_, "pad", a, c->owner, g);
+		if (c->dualshock) db_del(db_dev(), key_);
+		else db_set_str(db_dev(), key_, "dualshock");
+		break;
 	case GO_FILL: {
 		int o[3];
 
@@ -27824,6 +27848,7 @@ static void launch_one(app *a)
 			.mode   = DMODES[game_dmode(a, o, &v->list.items[v->cursor])].name,
 			.fill   = is_nds_tag(a->sys.systems[o].tag)
 			          ? FILL_NAME[game_fill(a, o, &v->list.items[v->cursor])] : NULL,
+			.dualshock = game_dualshock(a, o, &v->list.items[v->cursor]),
 		};
 		/* The last frame drawn here stays up until the game's first. On every
 		 * page of the display: Diatom's GPU start shows another one of them. */
@@ -28138,6 +28163,9 @@ static void launch_one(app *a)
 		 * because a pause writes the preview too; this one does not. */
 		preview_path(a, o, &v->list.items[v->cursor], apv, sizeof apv);
 		argv[n++] = (char *)"--preview-on-exit"; argv[n++] = apv;
+		if (game_dualshock(a, o, &v->list.items[v->cursor])) {
+			argv[n++] = (char *)"--pad";         argv[n++] = (char *)"dualshock";
+		}
 		/* Same opinions as the resident path gets over SETOPT, so a game plays
 		 * the same whether the resident was up or the fallback ran it. */
 		{
