@@ -1,40 +1,25 @@
 From: plorpOS
-Subject: [PATCH] glr: a fill of two halves on the GPU, and fillRows gives back only its rows
+Subject: [PATCH] glr: a 16-bit fill of two halves is drawn on the GPU
 
-A 16-bit fill whose halves differ was always done in RDRAM: fillRows wrote the fill's rows back, drew
-them with the RDP's code and loaded them again. F-Zero X rules a 68x1 line under its energy bar that way
-(fill color d801e001) in every field of a race, with the whole picture drawn by then, so every field
-waited for the GPU and read the picture back. On a Mali-G31 (Allwinner H700, 648 MHz) a grid race ran at
-50 ms a field.
+A 16-bit fill whose halves differ is always done in RDRAM: fillRows writes the rows back, draws them with the
+RDP's code and loads them again, and its write is taken for another's, so all the target had drawn goes back.
+F-Zero X rules a 68x1 line under its energy bar that way (fill color d801e001) in every field of a race, with
+the whole picture drawn by then, so every field waited for the GPU and read the picture back. On a Mali-G31
+(Allwinner H700, 648 MHz) a grid race ran at 50 ms a field. v1.11 (4ca3198) still does: 225 rows a field.
 
-fillRows also gave back far more than its rows: writePixels reports its write (n64RdramWrite), and without
-g->own set, glrTouched took it for another's and wrote back all the target had drawn, dropped the loaded
-rows, and the rows then went back a second time and the whole picture loaded again.
+Such a fill over rows the GPU drew is cleared on the GPU: the whole rectangle in the top half's color (even
+columns), then each odd column in the other's. It still goes to RDRAM where the GPU drew none of the rows
+(nothing to wait for), where another target holds any of them, where the fill passes the image's right edge (it
+wraps into the next row), for 8-bit images, and, without the coverage model, where a half has no alpha bit (the
+GPU's pixels go back with it set).
 
-- fillRows sets g->own around writePixels, as the other callers that write their own rows do.
-- A two-halves fill over rows the GPU drew is cleared on the GPU: the whole rectangle in the top half's
-  color (even columns), then each odd column in the other's. It still goes to RDRAM where the GPU drew
-  none of the rows (nothing to wait for), where another target holds any of them, where the fill passes
-  the image's right edge (it wraps into the next row), for 8-bit images, and, without the coverage model,
-  where a half has no alpha bit (the GPU's pixels go back with it set).
-
-Without "rows the GPU drew go back before RDRAM is loaded over them", this shows that bug more often: the
-write-backs it saves used to hide it.
+Up to v1.9.3 this patch also set g->own around fillRows' writePixels. That gained nothing in a race and could
+lose the fill after a CPU write above the drawn rows (20 of 2003 random runs of tools/glrfills.c with coverage
+off, none without it).
 ---
 --- a/src/glr.c
 +++ b/src/glr.c
-@@ -2139,7 +2139,10 @@
- 	}
- 	flushBatch(n, g);
- 	if (t && t->dirtyTo > from && t->dirtyFrom < to) {
-+		// Its own write: taken for another's, it would give back everything the target drew first.
-+		g->own = t;
- 		writePixels(n, t, from > t->dirtyFrom ? from : t->dirtyFrom, to < t->dirtyTo ? to : t->dirtyTo);
-+		g->own = NULL;
- 	}
- 	rdpDrawSoftware(n, r, w, op);
- 	if (t && from < t->loadedRows) {
-@@ -2148,6 +2151,33 @@
+@@ -2215,6 +2215,33 @@
  	return true;
  }
  
@@ -68,7 +53,7 @@ write-backs it saves used to hide it.
  // A depth image read or written for the first time: what was drawn there as color goes back, and
  // the GPU's depth takes all of it.
  static void depthUsed(struct N64* n, struct Glr* g, struct RDP* r) {
-@@ -2379,11 +2409,13 @@
+@@ -2449,7 +2476,8 @@
  			return;
  		}
  		// A fill taller than a target (several images at once), or one whose pixels aren't all the same
@@ -78,13 +63,17 @@ write-backs it saves used to hide it.
  		bool uniform = r->colorSize == 3 || (r->colorSize == 2 && (r->fillColor >> 16) == (r->fillColor & 0xFFFF));
  		// The rows it reaches, the scissor's taken off.
  		int end = (y1 >> 2) + 1 < (r->scissorY1 + 3) >> 2 ? (y1 >> 2) + 1 : (r->scissorY1 + 3) >> 2;
+@@ -2457,7 +2485,8 @@
+ 			// Wholly below the scissor: nothing to draw.
+ 			return;
+ 		}
 -		if (r->cycleType == 3 && (end > TARGET_ROWS || !uniform)) {
 +		bool const halves = r->cycleType == 3 && !uniform && end <= TARGET_ROWS && fillsHalves(g, r, y0 >> 2, end, (x1 < r->scissorX1 ? x1 : r->scissorX1) >> 2);
 +		if (r->cycleType == 3 && (end > TARGET_ROWS || (!uniform && !halves))) {
  			if (end > TARGET_ROWS || !fillRows(n, g, r, w, op, y0 >> 2, end)) {
  				glrSync(n);
  				rdpDrawSoftware(n, r, w, op);
-@@ -2407,15 +2439,24 @@
+@@ -2481,15 +2510,24 @@
  				return;
  			}
  			int const k = g->state.target->scale;
