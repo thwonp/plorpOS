@@ -750,7 +750,7 @@ build-native/pwvol-check-%: tools/pwvol-check.c src/platform.c src/platform_gkd.
 	sed -n '$(PWVOL_$*)' src/platform_$(subst rgds,gkd,$*).c \
 	      | sed '/^static void backlight_write/d; /^static void \*route_worker/d; /^void plat_settings_init/d; /^void plat_audio_settle/d' \
 	      > build-native/pwvol-$*/pwvol-port.inc
-	sed -n '/^			bool came = false;/,/&sink_level, wpctl_level/p' src/platform_$(subst rgds,gkd,$*).c > build-native/pwvol-$*/pwvol-look.inc
+	sed -n '/^			bool came = false;/,/&sink_level, .*wpctl_level/p' src/platform_$(subst rgds,gkd,$*).c > build-native/pwvol-$*/pwvol-look.inc
 	sed -n '/^int plat_volume_get(void)/,/^}/p; /^static int vol_top = /,/^}/p' src/platform.c > build-native/pwvol-$*/pwvol-keys.inc
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -pthread -DPWVOL_$* $(if $(filter rgds,$*),-DPLATFORM_RGDS) -Ibuild-native/pwvol-$* -Ibuild-native \
 	      -o $@ tools/pwvol-check.c src/audioout.c
