@@ -1,24 +1,13 @@
 #!/bin/sh
 # Build arqN64, the Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1), for the A133P devices (Brick, Brick Pro,
-# Zero 40, Zero 28): Arqulation/arqN64 v1.9.3 (88239f4) with its Arqulators at 759487a, plus our two PowerVR fixes,
-# as patches from our fork's commits, and a cache-path patch:
+# Zero 40, Zero 28): Arqulation/arqN64 v1.11 (4ca3198) with its Arqulators at b617d81, plus six changes of ours:
 #   mk/patches/arqn64-powervr-draw-frag.patch      arqN64 4f712f2: draw.frag compiles on PowerVR Rogue (libusc
 #                                                  crashed on the program for any key)
-#   mk/patches/arqulators-gl-compile-thread.patch  Arqulators 737a374 + fad8a1c: GL programs compile on a thread of
-#                                                  their own where the driver has no parallel compile (PowerVR's
-#                                                  ~2 s a program froze the game at every new combiner key)
-#   mk/patches/arqn64-cache-userdata.patch        ours: the compiled-program cache goes to the device's own
+#   mk/patches/arqulators-gl-powervr-first-link.patch  ours (Arqulators): no links on the game's thread as programs are
+#                                                  created on PowerVR (~2 s each: a first start loaded for 11 s)
+#   mk/patches/arqn64-cache-userdata.patch         ours: the compiled-program cache goes to the device's own
 #                                                  $USERDATA_PATH/arqn64 (every plorpOS launch script exports it), not
 #                                                  Bios/arqN64/cache: programs are GPU-specific, Bios/ is synced
-#   mk/patches/arqn64-cache-write-early.patch      ours (Arqulators): freeing the programs at exit no longer compiles
-#                                                  (and caches) the whole queued backlog, ~2 s a program on the
-#                                                  sync-mounted card (a cold first exit took 18-26 s): the compile
-#                                                  thread is paused at the first gglDestroyProgram and resumed by the
-#                                                  next gglCreateProgram (plorpos-0spp.33)
-#   mk/patches/arqn64-fill-below-scissor.patch     ours: a two-colour fill wholly below the scissor's bottom draws
-#                                                  nothing (it ran past a buffer: an upstream crash; plorpos-6co8)
-#   mk/patches/arqn64-drawn-rows-kept.patch        ours: what the GPU drew goes back before the image's rows load
-#                                                  from RDRAM again (an upstream bug: that drawing was lost)
 #   mk/patches/arqn64-fill-halves.patch            ours: a 16-bit fill with two different halves is drawn on the GPU
 #                                                  instead of in RDRAM, which read the whole picture back in every
 #                                                  field of an F-Zero X race (50 ms a field on the H700; plorpos-6co8)
@@ -28,7 +17,9 @@
 #                                                  picture when two draws in a row had the same program, textures and
 #                                                  samplers; each sampler has an equal twin there to alternate with
 #                                                  (plorpos-0spp.52)
-# The first two are meant to go upstream once they are stable (not offered yet); drop them if a release has them. Release build as upstream's package/cores/build.sh
+# Upstream has the rest of what v1.9.3 needed from us (plorpos-b94k.59): programs link on a thread where the driver has
+# no parallel compile (Arqulators 1a1579e), closing drops the ones not begun (ee2c939), and a fill below the scissor and
+# rows drawn below a CPU write (574636e). Release build as upstream's package/cores/build.sh
 # (GPU renderer on GLES, aarch64 JIT), zlib built in, stripped, in the tortos-toolchain image plus a host compiler
 # (mk/toolchain-arqn64.Dockerfile). GPL-2.0-or-later (THIRD-PARTY-LICENSES.md). Installed to vendor/cores-brick.
 #
@@ -37,8 +28,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
-PIN=88239f407d94553fd067ec7e863e2712631d5125 # v1.9.3 (2026-12-20); its arqulators submodule is 759487a
-SHA=${ARQN64_SHA:-7ade6792b95fc5a61f0784969df409feb9ab92d4a52ed61ded67c43dd13afca5} # ARQN64_SHA=- builds unpinned
+PIN=4ca3198e4b00b84b5d15a6025c842a2675d545f0 # v1.11 (2026-12-28); its arqulators submodule is b617d81
+SHA=${ARQN64_SHA:-08f1c794906a9fed876556e719c9b866ba358a560467bbd952b6ed57d43f47bd} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -51,11 +42,8 @@ git -C "$SRC" submodule -q update --init --force
 git -C "$SRC" clean -qfdx
 git -C "$SRC/arqulators" clean -qfdx
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-powervr-draw-frag.patch"
-git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-compile-thread.patch"
+git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-powervr-first-link.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-cache-userdata.patch"
-git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqn64-cache-write-early.patch"
-git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-below-scissor.patch"
-git -C "$SRC" apply "$ROOT/mk/patches/arqn64-drawn-rows-kept.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-halves.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-boot-blank.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-mali-g52-samplers.patch"
@@ -87,5 +75,5 @@ if [ "$SHA" != "-" ] && [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
-echo "  built  arqN64 1.9.3 + PowerVR patches for the A133P"
+echo "  built  arqN64 1.11 + our patches"
 echo "  sha256 $GOT"
