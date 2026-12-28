@@ -51,7 +51,9 @@ Gamelist Layout.
 | **POWER** held | save and power off |
 
 - Left stick = d-pad, where there is one.
-- Right stick and stick clicks: never seen by games, free for hotkeys.
+- Right stick: free for hotkeys. Only games that read it see it, such as a
+  PlayStation game with **Controller** on `DualShock` ([X menu](#x-menu)).
+- Stick clicks: never seen by games, free for hotkeys.
 - Device keys (Fn1/Fn2, Mute Switch, Home, side key, lid, swivel): see your
   install guide.
 
