@@ -44,6 +44,10 @@ typedef struct { const char *k, *v; } net_field;
  * those is logged, not returned, because every caller does the same thing
  * with it - carry on without. */
 long net_post_buf(const net_field *f, int n, char *out, size_t outn, int timeout_s);
+/* The same, with the HTTP status in `*http`, 0 when no server answered - for
+ * sign-in, which has to tell a wrong password from no network. */
+long net_post_buf_http(const net_field *f, int n, char *out, size_t outn,
+                       int timeout_s, int *http);
 
 /* The same, as a GET to any URL, with the fields urlencoded onto the query
  * string. For a service that authenticates every call with parameters rather

@@ -22,7 +22,12 @@
 #include "tailscale.h"
 #include "replace.h"
 
+#ifdef RASIGNIN_CHECK           /* tools/rasignin-check.c's server is this machine */
+const char *ra_check_url(void);
+#define RA_URL ra_check_url()
+#else
 #define RA_URL "https://retroachievements.org/dorequest.php"
+#endif
 
 #ifdef VIDSRV_CHECK
 bool vsrv_check_online(void);
@@ -156,9 +161,13 @@ static bool write_get_config(const char *path, const char *url,
  * a caller: curl's --data-urlencode with --get puts those parameters in THIS
  * file, mode 0600, and never in argv where anything that can list processes
  * would read them. One place knows about the trust store, the agent and the
- * quoting, and it stays one place. */
+ * quoting, and it stays one place.
+ *
+ * `body_path`, when given, takes the body and puts the status on stdout, as
+ * write_get_config does, for a caller that needs to know which refusal. */
 static bool write_config(const char *path, const char *url, bool get,
-                         const net_field *fl, int n, int timeout_s)
+                         const net_field *fl, int n, int timeout_s,
+                         const char *body_path)
 {
 	FILE *f;
 	int fd, i;
@@ -171,6 +180,10 @@ static bool write_config(const char *path, const char *url, bool get,
 	if (!f) { close(fd); return false; }
 
 	fprintf(f, "silent\nshow-error\nfail\n");
+	if (body_path) {
+		fprintf(f, "write-out = "); cfg_quote(f, "%{http_code}"); fputc('\n', f);
+		fprintf(f, "output = "); cfg_quote(f, body_path); fputc('\n', f);
+	}
 	fprintf(f, "max-time = %d\n", timeout_s);
 	/* Verification stays ON. The device has no trust store of its own, which
 	 * is the whole reason this file ships; -k would be the other way to make
@@ -247,24 +260,39 @@ static void tmp_config(char *out, size_t n)
 /* The two blocking calls differ only in where they go and how the fields
  * travel, so they are one body with the config written two ways. */
 static long request_buf(const char *url, bool get, const net_field *f, int n,
-                        char *out, size_t outn, int timeout_s)
+                        char *out, size_t outn, int timeout_s, int *http)
 {
-	char cfg[128], tmp[160];
-	int fd, rc;
+	char cfg[128], tmp[160], st[168];
+	int fd, sfd = -1, rc;
 	long got = -1;
 
+	if (http) *http = 0;
 	if (!out || outn == 0) return -1;
 	out[0] = '\0';
 	tmp_config(cfg, sizeof cfg);
 	snprintf(tmp, sizeof tmp, "%s.body", cfg);
-	if (!write_config(cfg, url, get, f, n, timeout_s)) return -1;
+	if (!write_config(cfg, url, get, f, n, timeout_s, http ? tmp : NULL)) return -1;
 
 	fd = open(tmp, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	if (fd < 0) { unlink(cfg); return -1; }
+	if (http) {
+		snprintf(st, sizeof st, "%s.http", tmp);
+		sfd = open(st, O_RDWR | O_CREAT | O_TRUNC, 0600);
+		if (sfd < 0) { close(fd); unlink(tmp); unlink(cfg); return -1; }
+	}
 
-	rc = run_curl(cfg, fd);
+	rc = run_curl(cfg, http ? sfd : fd);
 	unlink(cfg);
-	if (rc == 0) {
+	if (http) {
+		char code[8] = "";
+
+		lseek(sfd, 0, SEEK_SET);
+		if (read(sfd, code, sizeof code - 1) > 0) *http = atoi(code);
+		close(sfd);
+		unlink(st);
+	}
+	/* `fail` is documented to let a 401 through now and then. */
+	if (rc == 0 && !(http && *http >= 400)) {
 		ssize_t r;
 		lseek(fd, 0, SEEK_SET);
 		r = read(fd, out, outn - 1);
@@ -280,12 +308,18 @@ static long request_buf(const char *url, bool get, const net_field *f, int n,
 long net_get_buf(const char *url, const net_field *f, int n, char *out,
                  size_t outn, int timeout_s)
 {
-	return request_buf(url, true, f, n, out, outn, timeout_s);
+	return request_buf(url, true, f, n, out, outn, timeout_s, NULL);
 }
 
 long net_post_buf(const net_field *f, int n, char *out, size_t outn, int timeout_s)
 {
-	return request_buf(RA_URL, false, f, n, out, outn, timeout_s);
+	return request_buf(RA_URL, false, f, n, out, outn, timeout_s, NULL);
+}
+
+long net_post_buf_http(const net_field *f, int n, char *out, size_t outn,
+                       int timeout_s, int *http)
+{
+	return request_buf(RA_URL, false, f, n, out, outn, timeout_s, http);
 }
 
 /* See net.h. Its own config, like every blocking call (tmp_config), so the
@@ -433,7 +467,7 @@ bool net_post_async(const net_field *f, int n, const char *path, int timeout_s)
 
 	snprintf(g_async_cfg, sizeof g_async_cfg, "/tmp/tortos-ra-async-%ld.curl",
 	         (long)getpid());
-	if (!write_config(g_async_cfg, RA_URL, false, f, n, timeout_s)) return false;
+	if (!write_config(g_async_cfg, RA_URL, false, f, n, timeout_s, NULL)) return false;
 
 	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd < 0) { unlink(g_async_cfg); return false; }
@@ -617,6 +651,9 @@ bool net_online(void)
 {
 #ifdef VIDSRV_CHECK                           /* tools/vidsrv-check.c's server is this machine */
 	return curl_bin() && vsrv_check_online();
+#endif
+#ifdef RASIGNIN_CHECK
+	return curl_bin() != NULL;
 #endif
 	struct ifaddrs *ifa, *p;
 	bool up = false;
