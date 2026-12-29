@@ -112,7 +112,9 @@ int main(void)
 	put("user/muse-bookmarks.tsv", "Audiobooks/Ann.Lee/Big_Book\t100\t3\t5.0\n");
 	put("user/muse-plays.tsv",
 	    "k:los.lobos/kiko/dream.in.blue\t5\nk:los.lobos/kiko 2/other.one\t6\n"
-	    "Music/Los.Lobos/Kiko/01.Dream.In.Blue.mp3\t7\nk:else/a\t8\n");
+	    "Music/Los.Lobos/Kiko/01.Dream.In.Blue.mp3\t7\nk:else/a\t8\n"
+	    "k:x/night.drive.mp3/slow.tide\t9\n");
+	put("Music/X/Night.Drive.MP3/02.Slow.Tide.mp3", "x");
 	put("user/muse-queue.txt", "v1\t0\t1\nMusic/Los.Lobos/Kiko/01.Dream.In.Blue.mp3\nMusic/Else/a.mp3\n");
 	snprintf(dev, sizeof dev, "%s", at("dev.db"));
 	snprintf(lib, sizeof lib, "%s", at("lib.db"));
@@ -167,6 +169,11 @@ int main(void)
 	}, 1);
 	holds("Music/Los.Lobos/Kiko/01 Dream In Blue.lrc", "words");
 	moved((mm_move[]){ { "Music/Los.Lobos", "Music/Los Lobos" } }, 1);
+	/* A folder named as a file is. */
+	moved((mm_move[]){
+		{ "Music/X/Night.Drive.MP3/02.Slow.Tide.mp3", "Music/X/Night.Drive.MP3/02 Slow Tide.mp3" },
+		{ "Music/X/Night.Drive.MP3", "Music/X/Night Drive" },
+	}, 2);
 	holds("Music/.media/Los Lobos.png", "cover");
 	holds("Music/Playlists/Mix.m3u",
 	    "#EXTM3U\n#EXTINF:3,A song\n../Los Lobos/Kiko/01 Dream In Blue.mp3\n"
@@ -174,7 +181,8 @@ int main(void)
 	holds("Music/Playlists/Other.m3u", "../Else/a.mp3\r\n");
 	holds("user/muse-plays.tsv",
 	    "k:los lobos/kiko/dream in blue\t5\nk:los lobos/kiko 2/other.one\t6\n"
-	    "Music/Los Lobos/Kiko/01 Dream In Blue.mp3\t7\nk:else/a\t8\n");
+	    "Music/Los Lobos/Kiko/01 Dream In Blue.mp3\t7\nk:else/a\t8\n"
+	    "k:x/night drive/slow tide\t9\n");
 	holds("user/muse-queue.txt", "v1\t0\t1\nMusic/Los Lobos/Kiko/01 Dream In Blue.mp3\nMusic/Else/a.mp3\n");
 	row(db_lib(), "mfav.Music/Los Lobos/Kiko", "1");
 	row(db_lib(), "mfav.Music/Los Lobos/Kiko 2", "2");

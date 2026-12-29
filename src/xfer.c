@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* See xfer.h for why every path the browser sends comes through here. */
+#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include "xfer.h"
@@ -250,11 +252,30 @@ static bool same_file(const char *a, const char *b)
 	       x.st_dev == y.st_dev && x.st_ino == y.st_ino;
 }
 
-bool xfer_name_taken(const char *from, const char *to)
+static bool there(const char *from, const char *to)
 {
 	struct stat st;
 
 	return lstat(to, &st) == 0 && !same_file(from, to);
+}
+
+bool xfer_name_taken(const char *from, const char *to)
+{
+	const char *base = strrchr(to, '/'), *was = strrchr(from, '/');
+	char dir[XFER_PATH_MAX];
+	struct dirent *e;
+	bool taken = there(from, to);
+	DIR *d;
+
+	if (taken || !base || !was) return taken;
+	/* vfat as the Bricks mount it tells cases apart; a PC does not. */
+	if (snprintf(dir, sizeof dir, "%.*s", (int)(base - to), to) >= (int)sizeof dir ||
+	    !(d = opendir(dir)))
+		return false;
+	while (!taken && (e = readdir(d)))
+		taken = !strcasecmp(e->d_name, base + 1) && strcmp(e->d_name, was + 1);
+	closedir(d);
+	return taken;
 }
 
 int xfer_rename(const char *from, const char *to)
@@ -265,7 +286,7 @@ int xfer_rename(const char *from, const char *to)
 	int e;
 
 	if (!strcmp(from, to)) return 0;
-	if (xfer_name_taken(from, to)) { errno = EEXIST; return -1; }
+	if (there(from, to)) { errno = EEXIST; return -1; }
 	if (!same_file(from, to)) return rename(from, to);
 	base = base ? base + 1 : to;
 	if (snprintf(via, sizeof via, "%.*s~%s", (int)(base - to), to, base) >= (int)sizeof via) {
