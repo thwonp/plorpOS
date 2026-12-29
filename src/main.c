@@ -30,6 +30,7 @@
 #include "details.h"
 #include "sort.h"
 #include "statemig.h"
+#include "movefiles.h"
 #include "titles.h"
 #include "setmap.h"
 #include "coverflow.h"
@@ -491,6 +492,7 @@ static bool g_droid_files;      /* files access and the plorp folder, as last se
 static const char *plorp_folder(void);
 static bool folder_there(void);
 static void folder_screen(app *a, bool first);
+static void quit_screen(app *a);
 static unsigned g_home_at;      /* the Home button: android_home_tick */
 #endif
 static void refresh_favorites_shelf(app *a);
@@ -1276,6 +1278,7 @@ static void states_move(const app *a)
 		struct dirent *e;
 		DIR *d;
 
+		if (!sc->folder[0]) continue;      /* Favorites and the like */
 		snprintf(from, sizeof from, "%s/%s", old, sc->folder);
 		if (!(d = opendir(from))) continue;
 		while ((e = readdir(d))) {
@@ -10298,11 +10301,11 @@ static bool g_pick_first;   /* the next panel opens on its first answer: nothing
 static int pick_panel_ex(app *a, const char *heading, const char *msg,
                          const char *const *opts, int n, const char *no_label)
 {
-	menu_row rows[6];
+	menu_row rows[8];
 	char lines[3][160];
 	int sel, i, m = 0;
 
-	if (n > 2) n = 2;
+	if (n > 4) n = 4;
 	/* The question: one row per line of msg, up to three (a "\n" breaks it). */
 	for (const char *p = msg; p && m < 3; m++) {
 		const char *e = m < 2 ? strchr(p, '\n') : NULL;
@@ -16698,6 +16701,10 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		if (sel == ST_HOMEAPP) pd_open_settings(PD_SET_HOME);
 		if (sel == ST_FOLDER)  folder_screen(a, false);
 		if (sel == ST_HIDDEN)  hidden_apps_screen(a);
+		return MENU_STAY;
+	}
+	if (sel == ST_QUIT) {
+		if (key == IN_ACCEPT) quit_screen(a);
 		return MENU_STAY;
 	}
 #else
@@ -32656,7 +32663,168 @@ static bool folder_writable(const char *dir)
 	return true;
 }
 
-/* Only another folder than now restarts plorp; `first`: nothing to lose yet. */
+static void *folder_move_main(void *j)
+{
+	mf_run(j);
+	return NULL;
+}
+
+/* What goes along to the new folder. Only the folders in P_STATES: on a plorpOS card its databases are beside
+ * them. The Dreamcast's memory cards are saves in Bios/. */
+#define FOLDER_VMU "Bios/dc/flycastrophe"
+#define FOLDER_STATES ".userdata/shared/.tortos"
+
+static void folder_roots(mf_job *j, const char *to, bool games, bool saves)
+{
+	char p[LIB_PATH];
+	struct dirent *e;
+	DIR *d;
+
+	memset(j, 0, sizeof *j);
+	snprintf(j->from, sizeof j->from, "%s", P_CARD);
+	snprintf(j->to, sizeof j->to, "%s", to);
+	if (games) {
+		snprintf(j->root[j->nroot++], sizeof j->root[0], "Roms");
+		snprintf(j->root[j->nroot++], sizeof j->root[0], "Bios");
+		if (!saves) snprintf(j->skip, sizeof j->skip, FOLDER_VMU);
+	}
+	if (!saves) return;
+	snprintf(j->root[j->nroot++], sizeof j->root[0], "Saves");
+	if (!games) snprintf(j->root[j->nroot++], sizeof j->root[0], FOLDER_VMU);
+	if (!(d = opendir(P_STATES))) return;
+	while (j->nroot < MF_ROOTS && (e = readdir(d))) {
+		if (e->d_name[0] == '.' || strlen(e->d_name) > 100) continue;
+		snprintf(p, sizeof p, "%s/%s", P_STATES, e->d_name);
+		if (is_dir(p)) snprintf(j->root[j->nroot++], sizeof j->root[0], FOLDER_STATES "/%.100s", e->d_name);
+	}
+	closedir(d);
+}
+
+static bool folder_has(bool games)
+{
+	static mf_job j;
+
+	folder_roots(&j, "", games, !games);
+	for (int i = 0; i < j.nroot; i++) if (mf_any(j.from, j.root[i])) return true;
+	return false;
+}
+
+/* False: stopped, or no room; plorp stays with the folder it has. */
+static bool folder_move(app *a, mf_job *j)
+{
+	static const char *const stop[] = { "Stop" };
+	const char *head = "plorp Folder";
+	char l1[96], l2[96], l3[96], l4[96];
+	menu_row rows[8];
+	ui_pace pace = {0};
+	pthread_t t;
+	int n, ph;
+
+	if (pthread_create(&t, NULL, folder_move_main, j)) return false;
+	pd_keep_screen_on(true);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	while ((ph = j->phase) < MF_DONE) {
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) a->running = false;
+		if (!a->running || want_quit) j->cancel = true;
+		else if (!j->cancel && menu_leaving(a)) {
+			g_menu_closing = false;
+			if (j->phase == MF_COUNT || pick_panel_ex(a, head, "Stop moving? Nothing is lost,\nand you can go on later.", stop, 1, "Keep Moving") == 0)
+				j->cancel = true;
+			g_menu_closing = false;
+			continue;
+		}
+		n = 0;
+		if (j->cancel) rows[n++] = MENU_NOTE("Stopping...");
+		else if (ph == MF_COUNT) rows[n++] = MENU_NOTE("Counting files...");
+		else {
+			long long mb = j->done / 1000000, all = (j->total + 999999) / 1000000;
+
+			snprintf(l1, sizeof l1, "Moving... %d%%", j->total > 0 ? (int)(j->done * 100 / j->total) : 100);
+			snprintf(l2, sizeof l2, "%d of %d files", (int)j->moved, (int)j->files);
+			if (all < 10000) snprintf(l3, sizeof l3, "%lld of %lld MB", mb, all);
+			else snprintf(l3, sizeof l3, "%.1f of %.1f GB", (double)mb / 1000, (double)all / 1000);
+			rows[n++] = MENU_NOTE(l1);
+			rows[n++] = MENU_NOTE(l2);
+			rows[n++] = MENU_NOTE(l3);
+		}
+		rows[n++] = MENU_RULE;
+		rows[n++] = MENU_NOTE(j->cancel ? "Please wait" : ab_text("B: cancel"));
+		if (!screen_draw_due(a, &pace, menu_fingerprint(head, rows, n, -1))) { SDL_Delay(IDLE_POLL_MS); continue; }
+		tick_tint(a);
+		shelf_dim_cached(a, 120);
+		menu_draw(a, head, rows, n, -1, menu_std_width(a), MENU_ACCENT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+	pthread_join(t, NULL);
+	pd_keep_screen_on(false);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	fprintf(stderr, "folder: phase %d, %d of %d files moved, %lld bytes; stayed: %d taken, %d too big, %d failed\n", ph,
+	        (int)j->moved, (int)j->files, (long long)j->done, (int)j->kept, (int)j->big, (int)j->failed);
+	if (!a->running || want_quit) return false;
+
+	n = 0;
+	if (ph == MF_NOROOM) {
+		rows[n++] = MENU_NOTE("Not enough room there");
+		snprintf(l1, sizeof l1, "%.1f GB needed, %.1f GB free", (double)j->need / 1e9, (double)j->room / 1e9);
+		rows[n++] = MENU_NOTE(l1);
+	} else if (ph == MF_CANCELLED) {
+		snprintf(l1, sizeof l1, "Files moved: %d", (int)j->moved);
+		rows[n++] = MENU_NOTE(l1);
+		rows[n++] = MENU_NOTE("Choose that folder again");
+		rows[n++] = MENU_NOTE("to move the rest");
+	} else if (j->kept || j->big || j->failed) {
+		snprintf(l1, sizeof l1, "Files moved: %d. Not moved:", (int)j->moved);
+		rows[n++] = MENU_NOTE(l1);
+		snprintf(l2, sizeof l2, "%d already there", (int)j->kept);
+		if (j->kept) rows[n++] = MENU_NOTE(l2);
+		snprintf(l3, sizeof l3, "%d over 4 GB, too big for it", (int)j->big);
+		if (j->big) rows[n++] = MENU_NOTE(l3);
+		snprintf(l4, sizeof l4, "%d that failed", (int)j->failed);
+		if (j->failed) rows[n++] = MENU_NOTE(l4);
+	}
+	if (n) {
+		note_panel(a, head, rows, n);
+		g_menu_closing = false;
+	}
+	return ph == MF_DONE;
+}
+
+/* Asks what goes along, and moves it. False: not this folder after all. */
+static bool folder_bring(app *a, const char *to, bool first)
+{
+	static mf_job j;
+	const char *opt[4];
+	int what[4], n = 0, k;
+	bool games = false, saves = false;
+
+	folder_roots(&j, to, true, true);
+	if (folder_there() && !mf_overlaps(&j)) {
+		games = folder_has(true);
+		saves = folder_has(false);
+	}
+	if (!games && !saves) return first || confirm_panel(a, "plorp Folder", "plorp restarts after", "Use It");
+	if (games && saves) { opt[n] = "Move Games and Saves"; what[n++] = 3; }
+	if (games) { opt[n] = "Move Games"; what[n++] = 1; }
+	if (saves) { opt[n] = "Move Saves"; what[n++] = 2; }
+	opt[n] = "Move Nothing"; what[n++] = 0;
+	if ((k = pick_panel(a, "plorp Folder", "Migrate data?\nplorp restarts after", opt, n)) < 0) return false;
+	if (!what[k]) return true;
+	folder_roots(&j, to, what[k] & 1, what[k] & 2);
+	if (folder_move(a, &j)) return true;
+	if (!first && j.moved && a->running) {
+		/* Out of the menus: the shelf under them may be gone. */
+		wait_panel(a, "plorp Folder", "Scanning...");
+		rescan_all(a);
+		g_menu_closing = true;
+	}
+	return false;
+}
+
+/* Only another folder than now restarts plorp; `first`: at the first launch. */
 static void folder_screen(app *a, bool first)
 {
 	static folder_ctx c;
@@ -32677,13 +32845,12 @@ static void folder_screen(app *a, bool first)
 		}
 		if (!c.picked[0]) continue;
 		if (!strcmp(c.picked, P_CARD)) return;
-		if (!first && !confirm_panel(a, "plorp Folder", "Games and saves stay where\nthey are. plorp restarts.", "Use It")) {
-			c.picked[0] = '\0';
-			continue;
+		if (!folder_writable(c.picked)) {
+			wait_panel(a, "plorp Folder", "plorp can't write there");
+			SDL_Delay(1500);
+		} else if (folder_bring(a, c.picked, first)) {
+			break;
 		}
-		if (folder_writable(c.picked)) break;
-		wait_panel(a, "plorp Folder", "plorp can't write there");
-		SDL_Delay(1500);
 		c.picked[0] = '\0';
 	}
 	if (!a->running || want_quit) return;
@@ -32691,6 +32858,22 @@ static void folder_screen(app *a, bool first)
 	wait_panel(a, "plorp Folder", "Restarting...");
 	if (!pd_folder_set(c.picked)) return;
 	for (int i = 0; i < 100 && a->running; i++) { plat_input_poll(&a->in); SDL_Delay(50); }
+}
+
+/* What main() ends with: pd_leave. */
+static enum { LEAVE_NOT, LEAVE_QUIT, LEAVE_RESTART } g_leave;
+
+static void quit_screen(app *a)
+{
+	static const char *const opt[] = { "Quit plorp", "Restart plorp" };
+	int k = pick_panel(a, "Quit", "Music stops too.", opt, 2);
+
+	if (k < 0) return;
+	g_leave = k == 0 ? LEAVE_QUIT : LEAVE_RESTART;
+	fprintf(stderr, "quit: %s\n", k == 0 ? "quit" : "restart");
+	remember_place(a);
+	wait_panel(a, "Quit", k == 0 && !pd_is_home() ? "Quitting..." : "Restarting...");
+	a->running = false;
 }
 
 /* Once, on an install that had to ask for files access. */
@@ -33903,6 +34086,7 @@ done:
 	 * A battery pull still leaves a WAL, which is what WAL recovery is for. */
 	db_shutdown();
 #if defined(PLATFORM_ANDROID)
+	if (g_leave != LEAVE_NOT && pd_leave(g_leave == LEAVE_RESTART)) sleep(5);   /* it ends us */
 	_exit(0);   /* this process keeps the statics: a second main() would find them used */
 #endif
 	return 0;

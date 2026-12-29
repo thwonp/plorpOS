@@ -338,6 +338,9 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	                               u->adb ? "on" : u->adb_restart ? "off · restart needed" : "off",
 	                               true };
 #endif
+#if defined(PLATFORM_ANDROID)
+	out[ST_QUIT]     = (menu_row){ "Quit", NULL, true };
+#endif
 	return ST_ROWS;
 }
 

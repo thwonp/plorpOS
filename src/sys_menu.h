@@ -155,6 +155,9 @@ typedef enum {
 #if defined(PLATFORM_RGDS) || defined(PLATFORM_OAKMOSS)
 	ST_ADB,                     /* adb over USB (plorpos-rgds.11, auv.12) */
 #endif
+#if defined(PLATFORM_ANDROID)
+	ST_QUIT,                    /* asks: quit, restart or cancel */
+#endif
 	ST_ROWS
 } st_row;
 
