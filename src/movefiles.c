@@ -227,10 +227,10 @@ static void tree(walk *w, const char *rel)
 		if (n == cap) {
 			char **p = realloc(names, (cap = cap ? cap * 2 : 64) * sizeof *names);
 
-			if (!p) break;
+			if (!p) { w->j->failed++; break; }
 			names = p;
 		}
-		if (!(names[n] = strdup(e->d_name))) break;
+		if (!(names[n] = strdup(e->d_name))) { w->j->failed++; break; }
 		n++;
 	}
 	closedir(d);
