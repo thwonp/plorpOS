@@ -1757,6 +1757,69 @@ static bool g_pod_stale;
 static int  g_pod_added;
 static int *g_pod_stamp;
 
+/* The order album `al` plays in (ml_play_order), its tags read the first time
+ * it is asked for and kept while the library is this one. The scan's own order
+ * for a server's library, and for a copy of an Audiobookshelf book, whose
+ * places are counted in the server's file order. NULL out of memory, which is
+ * the scan's order too. */
+static const int *muse_order(int al)
+{
+	static int **ord;
+	static int n;
+	static unsigned gen;
+	const ml_album *b;
+	char id[64];
+	int i;
+
+	if (!ord || gen != g_muse_gen || n != g_muse.nalbums) {
+		for (i = 0; ord && i < n; i++) free(ord[i]);
+		free(ord);
+		n = g_muse.nalbums;
+		gen = g_muse_gen;
+		ord = calloc((size_t)n + 1, sizeof *ord);
+	}
+	if (!ord || al < 0 || al >= n) return NULL;
+	b = &g_muse.albums[al];
+	if (ord[al] || b->n <= 0 || g_srv || g_muse_abs || g_muse_pod ||
+	    abs_item(g_muse.tracks[b->first].path, id, sizeof id))
+		return ord[al];
+	if ((ord[al] = malloc(sizeof **ord * (size_t)b->n))) {
+		unsigned t0 = plat_now_ms();
+
+		ml_play_order(g_muse_root, &g_muse, al, ord[al]);
+		fprintf(stderr, "muse: %s: order of %d tracks in %u ms\n", b->name, b->n,
+		        plat_now_ms() - t0);
+	}
+	return ord[al];
+}
+
+/* The k-th track heard of album `al`, as an index into the library. */
+static int muse_track_at(int al, int k)
+{
+	const int *o = muse_order(al);
+
+	return g_muse.albums[al].first + (o ? o[k] : k);
+}
+
+/* A book's file is kept (Timeline, bookmarks) by its place in name order, so
+ * one written before tags ordered the book still means the same file. These
+ * turn a place in the queue into that, and back. */
+static int muse_file_no(int al, int k)
+{
+	const int *o = muse_order(al);
+
+	return o && k >= 0 && k < g_muse.albums[al].n ? o[k] : k;
+}
+
+static int muse_play_no(int al, int file)
+{
+	const int *o = muse_order(al);
+
+	for (int k = 0; o && k < g_muse.albums[al].n; k++)
+		if (o[k] == file) return k;
+	return file;
+}
+
 /* Offline Mode (plorpos-5tm.16), one per server Source: only what is on the
  * card shown, and nothing asked of the network. */
 static const char *const MSRC_OFFLINE_KEY[MSRC_COUNT] = {
@@ -2190,7 +2253,7 @@ static int book_place(int al, double *at)
 	db_get_str(db_dev(), key, val, sizeof val, "");
 	if (!(tab = strchr(val, '\t'))) return 0;
 	for (i = 0; i < b->n; i++) {
-		const char *p = g_muse.tracks[b->first + i].path;
+		const char *p = g_muse.tracks[muse_track_at(al, i)].path;
 		const char *f = strrchr(p, '/');
 
 		if (!strcmp(f ? f + 1 : p, tab + 1)) { *at = atof(val); return i; }
@@ -2836,7 +2899,7 @@ static void muse_adopt_orphan(void)
 		return;
 	}
 	for (i = 0; i < g_muse.albums[al].n; i++) {
-		paths[i] = g_muse.tracks[g_muse.albums[al].first + i].path;
+		paths[i] = g_muse.tracks[muse_track_at(al, i)].path;
 		if (!strcmp(paths[i], t)) start = i;
 	}
 	fprintf(stderr, "muse: %s adopted at file %d\n", g_muse.albums[al].name, start + 1);
@@ -19683,7 +19746,7 @@ static bool muse_search_screen(app *a)
 		int al = ml_album_of(&g_muse, g_muse.tracks[idx[k]].path);
 
 		if (al < 0) goto out;
-		g_tset_sel0 = idx[k] - g_muse.albums[al].first;   /* on the track */
+		g_tset_sel0 = muse_play_no(al, idx[k] - g_muse.albums[al].first);   /* on the track */
 		muse_tracks(a, al, false);
 	}
 	opened = true;
@@ -20024,7 +20087,7 @@ static void tl_note(int al, int index, double at, char kind)
 	}
 	tl_path(path, sizeof path);
 	if (!(f = fopen(path, "a"))) return;
-	fprintf(f, "%s\t%lld\t%d\t%.1f\t%c\n", id, (long long)time(NULL), index, at, kind);
+	fprintf(f, "%s\t%lld\t%d\t%.1f\t%c\n", id, (long long)time(NULL), muse_file_no(al, index), at, kind);
 	sz = ftell(f);
 	fclose(f);
 	if (sz > TL_FILE_MAX) tl_compact(path);
@@ -20077,6 +20140,7 @@ static int tl_load(int al, tl_ev *out, int max)
 		if (strncmp(buf, id, idl) || buf[idl] != '\t') continue;
 		if (sscanf(buf + idl + 1, "%lld\t%d\t%lf\t%c", &e.when, &e.index, &e.at, &k) != 4) continue;
 		e.kind = k;
+		e.index = muse_play_no(al, e.index);
 		if (n == max) { memmove(out, out + 1, sizeof *out * (size_t)(max - 1)); n--; }
 		out[n++] = e;
 	}
@@ -20180,7 +20244,9 @@ static int bm_load(int al, bm_ent *out, int max)
 	if (!(f = fopen(path, "r"))) return 0;
 	while (n < max && fgets(line, sizeof line, f)) {
 		if (strncmp(line, id, idl) || line[idl] != '\t') continue;
-		if (sscanf(line + idl + 1, "%lld\t%d\t%lf", &out[n].when, &out[n].index, &out[n].at) == 3) n++;
+		if (sscanf(line + idl + 1, "%lld\t%d\t%lf", &out[n].when, &out[n].index, &out[n].at) != 3) continue;
+		out[n].index = muse_play_no(al, out[n].index);
+		n++;
 	}
 	fclose(f);
 	qsort(out, (size_t)n, sizeof *out, bm_cmp);
@@ -20195,7 +20261,7 @@ static void bm_add(int al, int index, double at)
 	bm_book_id(al, id, sizeof id);
 	bm_path(path, sizeof path);
 	if (!(f = fopen(path, "a"))) return;
-	fprintf(f, "%s\t%lld\t%d\t%.1f\n", id, (long long)time(NULL), index, at);
+	fprintf(f, "%s\t%lld\t%d\t%.1f\n", id, (long long)time(NULL), muse_file_no(al, index), at);
 	fclose(f);
 }
 
@@ -20658,7 +20724,7 @@ static int muse_playing_album(int *row)
 	if (al < 0) return -1;
 	if (row)
 		for (i = 0; i < g_muse.albums[al].n; i++)
-			if (!strcmp(g_muse.tracks[g_muse.albums[al].first + i].path, t))
+			if (!strcmp(g_muse.tracks[muse_track_at(al, i)].path, t))
 				*row = i;
 	return al;
 }
@@ -21706,7 +21772,8 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 	if (!(trk = calloc((size_t)al->n + 1, sizeof *trk))) return MUSE_BACK;
 	/* Offline Mode: a Plex album's tracks on the card only (owner). */
 	for (i = n = 0; i < al->n; i++)
-		if (!g_srv || !msrv_get_offline(g_srv) || msrv_track_local(g_srv, al->first + i)) trk[n++] = al->first + i;
+		if (!g_srv || !msrv_get_offline(g_srv) || msrv_track_local(g_srv, al->first + i))
+			trk[n++] = muse_track_at(album, i);
 	ts = (muse_tset){ trk, n, album, al->name,
 	                  g_muse.artists[muse_artist_of(album)].name, NULL, NULL };
 	how = muse_tset_run(a, &ts, now);
@@ -22185,7 +22252,7 @@ static bool book_start(int al)
 	/* The episode playing is the Queue's first: what plays next is under it
 	 * (owner, plorpos-7ni.12). */
 	if (pod_is_path(g_muse.tracks[b->first].path)) pod_queue_top(al);
-	for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
+	for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[muse_track_at(al, i)].path;
 	/* Auto Rewind for a book opened again: by how long since it was last
 	 * played or paused (booklast, the Timeline's note). */
 	if (at > 0 && db_get_int(db_dev(), "muse.autorewind", 0)) {

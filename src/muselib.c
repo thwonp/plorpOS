@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* See muselib.h. */
+#define _FILE_OFFSET_BITS 64    /* a long M4B is past 2 GB, with its tags at the end */
 #include "muselib.h"
 
 #include <ctype.h>
 #include <dirent.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -415,6 +417,395 @@ void ml_free(ml_lib *lib)
 	free(lib->albums);
 	free(lib->tracks);
 	memset(lib, 0, sizeof *lib);
+}
+
+/* ---- track numbers --------------------------------------------------------
+ *
+ * Disc and track out of a file's tags, by hand: the launcher does not link
+ * FFmpeg, and FFmpeg would load the cover picture along with them. Only
+ * headers and the few bytes wanted are read; everything else is seeked past.
+ * Every length comes from the file, so each one is held to what contains it
+ * and every walk moves forward or stops. */
+
+#define TN_STEPS 4096           /* frames, blocks, atoms, pages: no more */
+#define TN_UNSYNC_MAX 65536     /* an unsynchronised tag is read, not seeked */
+
+typedef struct { int disc, track; } trackno;
+
+/* A run of bytes: the file as it is, an unsynchronised ID3 tag, or one Ogg
+ * packet, which pages cut into pieces. */
+typedef struct {
+	FILE *f;
+	enum { TN_PLAIN, TN_UNSYNC, TN_OGG } mode;
+	bool ff;                        /* unsync: the last byte was 0xFF */
+	long budget;                    /* unsync: bytes still to be read */
+	uint32_t serial;                /* ogg: the stream */
+	unsigned char lace[255];
+	int nlace, at, pages;           /* ogg: the page's segments, the next one */
+	uint32_t left;                  /* ogg: left of the segment */
+	bool end;                       /* ogg: no more of this packet */
+} tn_src;
+
+static bool tn_read(FILE *f, void *buf, size_t n)
+{
+	return fread(buf, 1, n, f) == n;
+}
+
+static uint32_t tn_be32(const unsigned char *p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static uint32_t tn_le32(const unsigned char *p)
+{
+	return (uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+}
+
+/* An ID3 "syncsafe" number: seven bits a byte. */
+static uint32_t tn_safe32(const unsigned char *p)
+{
+	return (uint32_t)(p[0] & 127) << 21 | (uint32_t)(p[1] & 127) << 14 |
+	       (uint32_t)(p[2] & 127) << 7 | (p[3] & 127);
+}
+
+static bool ogg_page(tn_src *s)
+{
+	unsigned char h[27];
+	long skip;
+	int i;
+
+	while (s->pages++ < TN_STEPS) {
+		if (!tn_read(s->f, h, sizeof h) || memcmp(h, "OggS", 4) ||
+		    !tn_read(s->f, s->lace, h[26]))
+			return false;
+		s->nlace = h[26];
+		s->at = 0;
+		if (tn_le32(h + 14) == s->serial) return true;
+		for (i = 0, skip = 0; i < s->nlace; i++) skip += s->lace[i];
+		if (fseeko(s->f, skip, SEEK_CUR)) return false;
+	}
+	return false;
+}
+
+/* The next `n` bytes into `buf`, or past them when it is NULL. */
+static bool tn_get(tn_src *s, unsigned char *buf, uint32_t n)
+{
+	if (s->mode == TN_PLAIN)
+		return buf ? tn_read(s->f, buf, n) : !fseeko(s->f, (off_t)n, SEEK_CUR);
+	if (s->mode == TN_UNSYNC) {
+		while (n) {
+			int c = s->budget-- > 0 ? getc(s->f) : EOF;
+			bool stuffed = s->ff && c == 0;
+
+			if (c == EOF) return false;
+			s->ff = c == 0xFF;
+			if (stuffed) continue;
+			if (buf) *buf++ = (unsigned char)c;
+			n--;
+		}
+		return true;
+	}
+	while (n) {
+		uint32_t k;
+
+		if (!s->left) {
+			if (s->end || (s->at == s->nlace && !ogg_page(s))) return false;
+			if (s->at == s->nlace) continue;          /* a page of no segments */
+			s->left = s->lace[s->at++];
+			s->end = s->left < 255;
+			continue;
+		}
+		k = n < s->left ? n : s->left;
+		if (buf) {
+			if (!tn_read(s->f, buf, k)) return false;
+			buf += k;
+		} else if (fseeko(s->f, (off_t)k, SEEK_CUR)) {
+			return false;
+		}
+		s->left -= k;
+		n -= k;
+	}
+	return true;
+}
+
+/* The number at the start of `p`: "3", "3/12", " 03", in ASCII, UTF-8 or
+ * UTF-16 (whose zeros and byte order mark are passed over). 0 for none. */
+static int tn_number(const unsigned char *p, size_t n)
+{
+	int v = 0;
+	size_t i;
+
+	/* What may come first: space, NUL, a byte order mark's bytes. */
+	for (i = 0; i < n && (!p[i] || strchr(" \xEF\xBB\xBF\xFF\xFE", p[i])); i++) {}
+	for (; i < n; i++) {
+		if (!p[i]) continue;
+		if (p[i] < '0' || p[i] > '9') break;
+		if (v < 100000) v = v * 10 + (p[i] - '0');
+	}
+	return v;
+}
+
+/* The ID3v2 tag whose "ID3" header is `h`, the file just past it. */
+static void tn_id3(FILE *f, const unsigned char h[10], trackno *t)
+{
+	int ver = h[3], step;
+	uint32_t left = tn_safe32(h + 6);
+	tn_src s = { .f = f, .mode = TN_PLAIN, .budget = TN_UNSYNC_MAX };
+	unsigned char x[10];
+
+	if (ver < 2 || ver > 4 || (ver == 2 && (h[5] & 0x40))) return;   /* 2.2 compressed */
+	/* 2.4 unsynchronises frame by frame, which the digits do not notice. */
+	if (ver < 4 && (h[5] & 0x80)) s.mode = TN_UNSYNC;
+	if (ver > 2 && (h[5] & 0x40)) {                              /* extended header */
+		uint32_t n;
+
+		if (left < 4 || !tn_get(&s, x, 4)) return;
+		n = ver == 3 ? tn_be32(x) : tn_safe32(x) - 4;    /* 2.4 counts itself */
+		if (n > left - 4 || !tn_get(&s, NULL, n)) return;
+		left -= 4 + n;
+	}
+	for (step = 0; step < TN_STEPS; step++) {
+		uint32_t hl = ver == 2 ? 6 : 10, size, k, pre = 0;
+		int *dst = NULL;
+		unsigned char v[40];
+
+		if (left < hl || !tn_get(&s, x, hl) || !x[0]) return;    /* padding */
+		left -= hl;
+		size = ver == 2 ? tn_be32(x + 2) & 0xFFFFFF
+		     : ver == 3 ? tn_be32(x + 4) : tn_safe32(x + 4);
+		if (size > left) return;
+		if (!memcmp(x, ver == 2 ? "TRK" : "TRCK", ver == 2 ? 3 : 4)) dst = &t->track;
+		if (!memcmp(x, ver == 2 ? "TPA" : "TPOS", ver == 2 ? 3 : 4)) dst = &t->disc;
+		if (ver == 3 && (x[9] & 0xC0)) dst = NULL;               /* packed, sealed */
+		if (ver == 4 && (x[9] & 0x0C)) dst = NULL;
+		if (ver == 3 && (x[9] & 0x20)) pre = 1;                  /* group id */
+		if (ver == 4) pre = ((x[9] & 0x40) ? 1 : 0) + ((x[9] & 0x01) ? 4 : 0);
+		left -= size;
+		if (!dst || size <= pre + 1) {
+			if (!tn_get(&s, NULL, size)) return;
+			continue;
+		}
+		k = size - pre < sizeof v ? size - pre : sizeof v;
+		if (!tn_get(&s, NULL, pre) || !tn_get(&s, v, k) || !tn_get(&s, NULL, size - pre - k))
+			return;
+		*dst = tn_number(v + 1, k - 1);                          /* past the encoding */
+	}
+}
+
+/* A Vorbis comment block: the vendor, a count, then "KEY=value" each after
+ * its length. `left` is the most it can be. A cover in one is seeked past. */
+static void tn_vorbis(tn_src *s, uint32_t left, trackno *t)
+{
+	unsigned char b[48];
+	uint32_t n, count, i, k;
+
+	if (left < 4 || !tn_get(s, b, 4)) return;
+	left -= 4;
+	n = tn_le32(b);
+	if (n > left || !tn_get(s, NULL, n)) return;
+	left -= n;
+	if (left < 4 || !tn_get(s, b, 4)) return;
+	left -= 4;
+	count = tn_le32(b);
+	for (i = 0; i < count && i < TN_STEPS && left >= 4; i++) {
+		if (!tn_get(s, b, 4)) return;
+		left -= 4;
+		n = tn_le32(b);
+		if (n > left) return;
+		left -= n;
+		k = n < sizeof b ? n : sizeof b;
+		if (!tn_get(s, b, k) || !tn_get(s, NULL, n - k)) return;
+		if (k > 12 && !strncasecmp((char *)b, "TRACKNUMBER=", 12))
+			t->track = tn_number(b + 12, k - 12);
+		if (k > 11 && !strncasecmp((char *)b, "DISCNUMBER=", 11))
+			t->disc = tn_number(b + 11, k - 11);
+	}
+}
+
+/* FLAC, the file just past "fLaC": metadata blocks, the comments being one. */
+static void tn_flac(FILE *f, trackno *t)
+{
+	unsigned char h[4];
+	int step;
+
+	for (step = 0; step < TN_STEPS && tn_read(f, h, 4); step++) {
+		uint32_t n = tn_be32(h) & 0xFFFFFF;
+
+		if ((h[0] & 127) == 4) {
+			tn_src s = { .f = f, .mode = TN_PLAIN };
+
+			tn_vorbis(&s, n, t);
+			return;
+		}
+		if ((h[0] & 128) || fseeko(f, (off_t)n, SEEK_CUR)) return;
+	}
+}
+
+/* Ogg, the file at its first page: the stream's second packet is the
+ * comments, for Vorbis, Opus and FLAC in Ogg alike. */
+static void tn_ogg(FILE *f, trackno *t)
+{
+	unsigned char h[27], b[8];
+	off_t start = ftello(f);
+	tn_src s = { .f = f, .mode = TN_OGG };
+	int step;
+
+	if (!tn_read(f, h, sizeof h) || fseeko(f, start, SEEK_SET)) return;
+	s.serial = tn_le32(h + 14);
+	if (!tn_get(&s, b, 8)) return;
+	/* The rest of the first packet. */
+	for (step = 0; step < TN_STEPS && tn_get(&s, NULL, 1); step++) {}
+	if (step == TN_STEPS) return;
+	s.end = false;
+	if (!memcmp(b, "\1vorbis", 7)) {
+		if (tn_get(&s, b, 7)) tn_vorbis(&s, UINT32_MAX, t);
+	} else if (!memcmp(b, "OpusHead", 8)) {
+		if (tn_get(&s, b, 8) && !memcmp(b, "OpusTags", 8)) tn_vorbis(&s, UINT32_MAX, t);
+	} else if (!memcmp(b, "\177FLAC", 5)) {
+		if (tn_get(&s, b, 4) && (b[0] & 127) == 4) tn_vorbis(&s, tn_be32(b) & 0xFFFFFF, t);
+	}
+}
+
+/* MP4: the atoms from here to `end`, down moov/udta/meta/ilst to trkn and
+ * disk. The media itself (mdat) and a cover (covr) are only seeked past. */
+static void tn_mp4(FILE *f, off_t end, int depth, int *steps, trackno *t)
+{
+	off_t at = ftello(f);
+
+	while (depth < 8 && end - at >= 8 && (*steps)-- > 0) {
+		unsigned char h[8], x[16];
+		uint64_t size, hl = 8;
+
+		if (fseeko(f, at, SEEK_SET) || !tn_read(f, h, 8)) return;
+		size = tn_be32(h);
+		if (size == 1) {
+			if (!tn_read(f, x, 8)) return;
+			size = (uint64_t)tn_be32(x) << 32 | tn_be32(x + 4);
+			hl = 16;
+		} else if (size == 0) {
+			size = (uint64_t)(end - at);
+		}
+		if (size < hl || size > (uint64_t)(end - at)) return;
+		if (!memcmp(h + 4, "moov", 4) || !memcmp(h + 4, "udta", 4) ||
+		    !memcmp(h + 4, "ilst", 4)) {
+			tn_mp4(f, at + (off_t)size, depth + 1, steps, t);
+		} else if (!memcmp(h + 4, "meta", 4)) {
+			/* Four bytes of version first, except in QuickTime's own. */
+			if (tn_read(f, x, 8) && !fseeko(f, memcmp(x + 4, "hdlr", 4) ? -4 : -8, SEEK_CUR))
+				tn_mp4(f, at + (off_t)size, depth + 1, steps, t);
+		} else if (!memcmp(h + 4, "trkn", 4) || !memcmp(h + 4, "disk", 4)) {
+			/* A data atom: size, "data", type, locale, 2 spare, the number. */
+			if (size >= hl + 20 && tn_read(f, x, 16) && !memcmp(x + 4, "data", 4)) {
+				unsigned char v[4];
+
+				if (tn_read(f, v, 4))
+					*(h[4] == 't' ? &t->track : &t->disc) = v[2] << 8 | v[3];
+			}
+		}
+		at += (off_t)size;
+	}
+}
+
+/* WAV, the file just past "RIFF....WAVE": an ID3 chunk, or INFO's ITRK. */
+static void tn_wav(FILE *f, trackno *t)
+{
+	unsigned char h[10], v[16];
+	int step;
+
+	for (step = 0; step < TN_STEPS && tn_read(f, h, 8); step++) {
+		uint32_t n = tn_le32(h + 4), k;
+
+		if (!memcmp(h, "LIST", 4) && n >= 4) {
+			if (!tn_read(f, v, 4)) return;
+			if (!memcmp(v, "INFO", 4)) continue;          /* into it */
+			n -= 4;
+		} else if (!memcmp(h, "id3 ", 4) || !memcmp(h, "ID3 ", 4)) {
+			off_t at = ftello(f);
+
+			if (tn_read(f, h, 10) && !memcmp(h, "ID3", 3)) tn_id3(f, h, t);
+			if (fseeko(f, at, SEEK_SET)) return;
+		} else if (!memcmp(h, "ITRK", 4) || !memcmp(h, "IPRT", 4)) {
+			k = n < sizeof v ? n : sizeof v;
+			if (!tn_read(f, v, k)) return;
+			t->track = tn_number(v, k);
+			n -= k;
+			if (fseeko(f, (off_t)n + ((n + k) & 1), SEEK_CUR)) return;
+			continue;
+		}
+		if (fseeko(f, (off_t)n + (n & 1), SEEK_CUR)) return;
+	}
+}
+
+bool ml_track_number(const char *path, int *disc, int *track)
+{
+	trackno t = { 0, 0 };
+	unsigned char h[12];
+	FILE *f = fopen(path, "rb");
+
+	if (!f) return false;
+	if (tn_read(f, h, 10) && !memcmp(h, "ID3", 3)) {
+		off_t past = 10 + (off_t)tn_safe32(h + 6) + ((h[5] & 0x10) ? 10 : 0);
+
+		tn_id3(f, h, &t);
+		/* A FLAC with an ID3 tag in front has its comments after it. */
+		if (!t.track && !fseeko(f, past, SEEK_SET) && tn_read(f, h, 4) &&
+		    !memcmp(h, "fLaC", 4))
+			tn_flac(f, &t);
+	} else if (!fseeko(f, 0, SEEK_SET) && tn_read(f, h, 12)) {
+		if (!memcmp(h, "fLaC", 4)) {
+			if (!fseeko(f, 4, SEEK_SET)) tn_flac(f, &t);
+		} else if (!memcmp(h, "OggS", 4)) {
+			if (!fseeko(f, 0, SEEK_SET)) tn_ogg(f, &t);
+		} else if (!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4)) {
+			tn_wav(f, &t);
+		} else if (!memcmp(h + 4, "ftyp", 4)) {
+			int steps = TN_STEPS;
+			off_t end;
+
+			if (!fseeko(f, 0, SEEK_END) && (end = ftello(f)) > 0 && !fseeko(f, 0, SEEK_SET))
+				tn_mp4(f, end, 0, &steps, &t);
+		}
+	}
+	fclose(f);
+	*disc = t.disc > 0 ? t.disc : 1;
+	*track = t.track;
+	return t.track > 0;
+}
+
+typedef struct { int disc, track, i; } order_key;
+
+static int cmp_order(const void *a, const void *b)
+{
+	const order_key *x = a, *y = b;
+
+	if (x->disc != y->disc) return x->disc - y->disc;
+	if (x->track != y->track) return x->track - y->track;
+	return x->i - y->i;                                  /* the scan's: by name */
+}
+
+void ml_play_order(const char *root, const ml_lib *l, int al, int *out)
+{
+	const ml_album *a = &l->albums[al];
+	order_key *k;
+	int i;
+
+	for (i = 0; i < a->n; i++) out[i] = i;
+	if (a->singles || a->n < 2 || !(k = malloc(sizeof *k * (size_t)a->n))) return;
+	for (i = 0; i < a->n; i++) {
+		char p[LIB_PATH * 3];
+
+		/* One without a number and the folder's names are the order: no
+		 * need to read the rest. */
+		if (snprintf(p, sizeof p, "%s/%s", root, l->tracks[a->first + i].path) >= (int)sizeof p ||
+		    !ml_track_number(p, &k[i].disc, &k[i].track))
+			break;
+		k[i].i = i;
+	}
+	if (i == a->n) {
+		qsort(k, (size_t)a->n, sizeof *k, cmp_order);
+		for (i = 0; i < a->n; i++) out[i] = k[i].i;
+	}
+	free(k);
 }
 
 /* ---- the shelf's orders ----------------------------------------------------- */

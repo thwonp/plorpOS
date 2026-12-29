@@ -16,6 +16,8 @@
  * daemon does, and asking it about every file on the card would be a request
  * per track on the way into a screen. Folder and file names are what the card
  * is organized by anyway, and they are what the person who filled it chose.
+ * The one exception is the order an album plays in, which reads track numbers,
+ * only when that album is opened or played (ml_play_order).
  *
  * Two shapes are understood:
  *
@@ -24,9 +26,10 @@
  *                                      it - a podcast, a compilation - which is
  *                                      its own artist with one album
  *
- * Tracks sort by file name, which puts "01 ..." before "02 ..."; the number
- * is then taken off the name that is shown. Pure: directory reads and nothing
- * else, so tools/muselib-check.c can hand it a folder and look. */
+ * The scan sorts tracks by file name, which puts "01 ..." before "02 ..."; the
+ * number is then taken off the name that is shown. Pure: directory and file
+ * reads and nothing else, so tools/muselib-check.c can hand it a folder and
+ * look. */
 
 typedef struct { char name[128]; char path[LIB_PATH]; } ml_track;
 /* `singles`: Music/Singles, the songs the launcher moved there from the top of
@@ -66,6 +69,18 @@ void ml_free(ml_lib *lib);
 
 /* Whether a file name is audio Muse plays, by extension. */
 bool ml_is_audio(const char *name);
+
+/* The disc and track number in a file's tags: ID3v2 (TRCK, TPOS), MP4 (trkn,
+ * disk), Vorbis comments in FLAC and Ogg, WAV's. False with no track number;
+ * no disc number is disc 1. */
+bool ml_track_number(const char *path, int *disc, int *track);
+
+/* The order album `al` plays in: out[k] is the offset from its first track of
+ * the k-th to be heard, for each of its n. By disc, track, then name when
+ * every file has a track number; otherwise, and for Singles, by name, as
+ * scanned. Reads the files' tags, so ask when the album is opened, not for
+ * the shelf. */
+void ml_play_order(const char *root, const ml_lib *l, int al, int *out);
 
 /* The name a track is shown by: no extension, and no leading track number -
  * "03 High And Dry.mp3" is "High And Dry". */
