@@ -55,8 +55,8 @@ The 480x800 screen is portrait, and so is plorpOS:
 | swipe sideways on a menu row | changes its value, one step |
 | swipe elsewhere | moves along the shelf |
 | swipe in from the left or right edge | B |
-| swipe down from the top edge | Muse+ (or what **Select Shortcut (Top Swipe)** says), in a game too |
-| swipe up from the bottom edge | game switcher (or what **Menu Hold (Bottom Swipe)** says), in a game too |
+| swipe down from the top edge | Muse+ (or what **Select (Top Swipe)** in Shortcuts says), in a game too |
+| swipe up from the bottom edge | game switcher (or what **Menu Hold (Bottom Swipe)** there says), in a game too |
 | pinch two fingers together | the same; not in a DS game |
 | spread two fingers apart | closes Recent games |
 | hold | Y (favorite) |

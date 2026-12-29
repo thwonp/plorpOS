@@ -60,12 +60,12 @@ int ctl_rows(ctl_page p, ctl_dir dir, menu_row *out);
  * controls-check links without it. */
 extern const char *ctl_bright_keys;
 
-/* What SELECT does (System Settings > Select Shortcut, plorpos-bn9.12) - on
- * the Anywhere page, and as the game page says it: "Muse+, in that menu".
- * NULL for nothing: the row is left out. Set by main. */
-extern const char *ctl_select_does, *ctl_select_game;
-/* What a Menu hold does (Menu Hold, plorpos-bn9.13): "Recent", "Muse+" or
- * NULL, on the shelf and game pages. Set by main. */
-extern const char *ctl_hold_does;
+/* What System Settings > Shortcuts says of each button (plorpos-b94k.64):
+ * "Muse+", "Recent", "Settings", or NULL for nothing and the row is left out.
+ * SELECT also as the game page says it ("Muse+, in that menu") and as Muse+'s
+ * does; the hold also as the game page does. Set by main. */
+extern const char *ctl_select_does, *ctl_select_game, *ctl_select_muse;
+extern const char *ctl_hold_does, *ctl_hold_game;
+extern const char *ctl_menu_does, *ctl_start_does;
 
 #endif

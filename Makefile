@@ -28,7 +28,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
         adb adb-elf adb-res adb-vendor adb-restart adb-run adb-log \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
         check-raset check-rasignin check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
-        check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
+        check-db check-stats check-sort check-bt check-backlog check-ss check-shortcut check-hkbind check-btnmap check-shaderlist check-battery \
         check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-chdread check-vscroll hooks storeprobe deploy restart logs
 
 ifeq ($(PLATFORM),gkd)
@@ -68,7 +68,7 @@ endif
 CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-httpd check-idle check-rahash \
          check-raset check-rasignin check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
          check-db check-stats check-sort check-bt check-backlog check-ss \
-         check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
+         check-muselib check-musequeue check-museart check-controls check-shortcut check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
          check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-cardslice check-chdread \
@@ -789,6 +789,15 @@ build-native/controls-check: tools/controls-check.c src/controls.c \
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/controls-check.c src/controls.c src/abswap.c
 
+# System Settings > Shortcuts (plorpos-b94k.64): what each button gives where,
+# the one that is always Menu, and START alone.
+check-shortcut: build-native/shortcut-check
+	@./build-native/shortcut-check
+
+build-native/shortcut-check: tools/shortcut-check.c src/shortcut.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/shortcut-check.c
+
 # Swap A and B in Menus (plorpos-ip8t): what a press counts as, and every
 # text that names A or B naming the button that does it.
 check-abswap: build-native/abswap-check
@@ -801,7 +810,7 @@ build-native/abswap-check: tools/abswap-check.c src/abswap.c src/abswap.h FORCE
 
 build-native/menu-check: tools/menu-check.c src/wifi_menu.c src/wifi.c \
                         src/sys_menu.c src/menu.c src/game_menu.c \
-                        src/audioout.c src/wifi_menu.h src/sys_menu.h \
+                        src/audioout.c src/wifi_menu.h src/sys_menu.h src/shortcut.h \
                         src/game_menu.h src/menu.h src/audioout.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ \

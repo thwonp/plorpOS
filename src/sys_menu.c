@@ -192,11 +192,25 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	return PM_ROWS;
 }
 
-const char *sys_menu_sc_label(int a)
+int sys_menu_shortcuts_build(const sys_ui *u, menu_row *out, const char **heading)
 {
-	static const char *const label[SC_COUNT] = { "Muse+", "Switcher", "off" };
+	static const char *const does[SC_COUNT] = { "Muse+", "Switcher", "Off", "Menu" };
+	/* On a touch panel the edge swipes follow two of them: from the top as
+	 * SELECT, from the bottom as the hold (plorpos-d98.21). */
+#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
+	static const char *const name[SCB_COUNT] =
+		{ "Start", "Menu Press", "Menu Hold (Bottom Swipe)", "Select (Top Swipe)" };
+#else
+	static const char *const name[SCB_COUNT] = { "Start", "Menu Press", "Menu Hold", "Select" };
+#endif
 
-	return label[a >= 0 && a < SC_COUNT ? a : SC_MUSE];
+	*heading = "Shortcuts";
+	for (int b = 0; b < SCB_COUNT; b++) out[b] = (menu_row){ name[b], does[u->sc[b]], true };
+#if defined(PLATFORM_RGDS)
+	/* On the secondary, beside the shelf or a game (plorpos-b94k.40). */
+	out[SH_RIGHT] = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
+#endif
+	return SH_ROWS;
 }
 
 int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
@@ -243,22 +257,7 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 #endif
 	sys_menu_auto_off_label(u->auto_off, b->c, sizeof b->c);
 	out[ST_SLEEP]    = (menu_row){ "Auto Sleep",      b->c, true };
-	/* plorpos-bn9.12: SELECT where it opened Muse+ - Muse+, the game switcher,
-	 * or nothing. */
-	/* plorpos-bn9.13: MENU held - the switcher, Muse+ from anywhere, a game
-	 * included, or nothing. On a touch panel the edge swipes follow the two:
-	 * from the top as SELECT, from the bottom as the hold (plorpos-d98.21). */
-#if defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
-	out[ST_SELECT]   = (menu_row){ "Select Shortcut (Top Swipe)", sys_menu_sc_label(u->sc_select), true };
-	out[ST_HOLD]     = (menu_row){ "Menu Hold (Bottom Swipe)", sys_menu_sc_label(u->sc_hold), true };
-#else
-	out[ST_SELECT]   = (menu_row){ "Select Shortcut", sys_menu_sc_label(u->sc_select), true };
-	out[ST_HOLD]     = (menu_row){ "Menu Hold", sys_menu_sc_label(u->sc_hold), true };
-#endif
-#if defined(PLATFORM_RGDS)
-	/* On the secondary, beside the shelf or a game (plorpos-b94k.40). */
-	out[ST_RIGHT]    = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
-#endif
+	out[ST_SHORTCUTS] = (menu_row){ "Shortcuts", NULL, true };
 	/* The launcher's screens only; a game's buttons are Button Mapping's. */
 	out[ST_ABSWAP]   = (menu_row){ "Swap A and B in Menus", u->ab_swap ? "on" : "off", true };
 #if defined(PLATFORM_ROTATE)
