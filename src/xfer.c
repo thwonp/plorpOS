@@ -291,7 +291,9 @@ int xfer_rename(const char *from, const char *to)
 
 	if (!strcmp(from, to)) return 0;
 	if (there(from, to)) { errno = EEXIST; return -1; }
-	if (!same_file(from, to)) return rename(from, to);
+	/* A change of case alone goes by way of "~" even where `to` is not found:
+	 * the Bricks' vfat then refuses a short name, "one.bin" to "One.bin". */
+	if (strcasecmp(from, to) && !same_file(from, to)) return rename(from, to);
 	base = base ? base + 1 : to;
 	if (snprintf(via, sizeof via, "%.*s~%s", (int)(base - to), to, base) >= (int)sizeof via) {
 		errno = ENAMETOOLONG;
