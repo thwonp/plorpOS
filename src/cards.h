@@ -139,4 +139,37 @@ static inline int gamelist_step(int i, int d)
 	return i < 0 ? i + n : i;
 }
 
+/* A shelf's own layout (its Menu's Layout row, plorpos-b94k.65): 0 is Default,
+ * which follows UI Settings; then Detailed List, Art List, Coverflow -
+ * GAMELISTS from its second entry round to its first. */
+#define SHELF_GL_COUNT (GAMELIST_COUNT + 1)
+
+/* The GAMELISTS index the shelf is drawn with. */
+static inline int shelf_gl_index(int own, int global)
+{
+	return own ? own % GAMELIST_COUNT : global;
+}
+
+static inline const char *shelf_gl_name(int own)
+{
+	return own ? GAMELISTS[own % GAMELIST_COUNT].name : "Default";
+}
+
+/* From a stored id; an unknown one is Default. */
+static inline int shelf_gl_find(const char *id)
+{
+	int own;
+
+	for (own = 1; own < SHELF_GL_COUNT; own++)
+		if (id && !strcmp(GAMELISTS[own % GAMELIST_COUNT].id, id)) return own;
+	return 0;
+}
+
+static inline int shelf_gl_step(int own, int d)
+{
+	int i = (own + d) % SHELF_GL_COUNT;
+
+	return i < 0 ? i + SHELF_GL_COUNT : i;
+}
+
 #endif

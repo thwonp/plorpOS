@@ -74,6 +74,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * them and it has none. See SM_FAV_ROWS. */
 		if (u->fav) {
 			out[0] = (menu_row){ "Sort By", u->sort ? u->sort : "Name", true };
+			out[1] = (menu_row){ "Layout", u->layout ? u->layout : "Default", true };
 			return SM_FAV_ROWS;
 		}
 		if (u->muse) {
@@ -139,6 +140,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * of every game's own: a level down each (plorpos-bn9.3). */
 		snprintf(b->h, sizeof b->h, "%s Defaults", u->sys_name ? u->sys_name : "Shelf");
 		out[SM_DEFAULTS] = (menu_row){ b->h, NULL, true };
+		out[SM_LAYOUT]  = (menu_row){ "Layout", u->layout ? u->layout : "Default", true };
 		out[SM_RESET]   = (menu_row){ "Reset Overrides", NULL, true };
 		/* Just this system. Needs the network like its counterpart in
 		 * Settings > Scraping, and says so rather than opening a screen that

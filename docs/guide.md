@@ -240,7 +240,7 @@ devices. Not on the Miyoo Mini Flip.
 | Row | Does |
 |---|---|
 | **UI Theme** | `Plain Jane` (a drawn card per system) or `Fancy Pants` (a photo of the console, name under it). Art is in `plorpOS/cards/` |
-| **Gamelist Layout** | `Coverflow`, `Detailed List` or `Art List`. See [Shelves](#shelves) |
+| **Gamelist Layout** | `Coverflow`, `Detailed List` or `Art List`, for every game shelf without its own (MENU > Layout). See [Look](#look) |
 | **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first, Video and Muse+ last |
 | **Fonts** | below |
 | **Battery Percentage** | the charge in a disc top right, green ring charging, red low. Off: only a red dot when low |
@@ -303,7 +303,8 @@ Version, address, battery, uptime.
   and your place (`11 / 156`) under it. Up/Down move, Left/Right jump by
   letter, L1/R1 a screenful.
 - **Art List**: the same, with only your place under the art.
-- Favorites and Ports follow Gamelist Layout. Muse+ has its own.
+- Favorites and Ports follow Gamelist Layout too, and any game shelf can have
+  its own ([System menu](#system-menu) > Layout). Muse+ has its own.
 - A on a game with an autosave continues it.
 
 ### System menu
@@ -314,11 +315,12 @@ MENU on a shelf of games. That system only.
 |---|---|
 | **Sort By** | `Name`, `Play Time`, `Last Played` or `Recently Added` (file date). Per system. Unknown games sort last |
 | **<Shelf> Defaults** | what every game here plays with until it has its own (e.g. "Super NES Defaults") |
+| **Layout** | `Default` (follows UI Settings > Gamelist Layout), `Detailed List`, `Art List` or `Coverflow`. This shelf only |
 | **Reset Overrides** | on Ports only for Governor. **Reset All** on top, then a row per kind with how many games have one. Asks Yes/No. The defaults stay |
 | **Scrape Shelf** | fetch this system's missing art (needs Wi-Fi) |
 | **Rescan Folder** | read the card again for ROMs copied since boot (Over The Hare does it for you) |
 
-On Favorites the menu is only Sort By.
+On Favorites the menu is only Sort By and Layout.
 
 ### <Shelf> Defaults
 

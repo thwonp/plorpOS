@@ -147,6 +147,8 @@ typedef struct {
 	 * before this existed and what an untouched one still is. On Muse's
 	 * shelf an ml_order instead, whose zero is by artist. */
 	int sort;
+	/* The shelf's own Gamelist Layout, 0 Default: see shelf_gl_index. */
+	int gl;
 	coverflow cf;
 	/* NULL on a real shelf, where every game belongs to the system whose
 	 * shelf it is. Favorites is a shelf of games drawn from many systems, so
@@ -1380,6 +1382,36 @@ static const char *engine_label(app *a, int sys)
 	return NULL;
 }
 
+/* ---------- per-system Gamelist Layout ------------------------------------ */
+
+static int g_gl;     /* Gamelist Layout, an index into GAMELISTS */
+static const char *shot_gl;          /* --gamelist: a Gamelist Layout id, for the shots */
+
+/* How shelf `sys` is drawn: its own Layout (its Menu), else UI Settings'.
+ * --gamelist wins over both. */
+static const gamelist_layout *shelf_layout(const app *a, int sys)
+{
+	return &GAMELISTS[shelf_gl_index(shot_gl ? 0 : a->view[sys].gl, g_gl)];
+}
+
+/* Stored per tag, as sort.<TAG> is; Default stores nothing. */
+static int shelf_gl_load(const char *tag)
+{
+	char key[CFG_STR + 24], id[CFG_STR];
+
+	snprintf(key, sizeof key, "gamelist_layout.%s", tag);
+	return db_get_str(db_dev(), key, id, sizeof id, NULL) ? shelf_gl_find(id) : 0;
+}
+
+static void shelf_gl_save(const char *tag, int own)
+{
+	char key[CFG_STR + 24];
+
+	snprintf(key, sizeof key, "gamelist_layout.%s", tag);
+	if (own) db_set_str(db_dev(), key, GAMELISTS[shelf_gl_index(own, 0)].id);
+	else db_del(db_dev(), key);
+}
+
 /* ---------- per-system sort order ----------------------------------------- */
 
 /* Keyed on the tag for the same reason display.<TAG> is, and stored beside it.
@@ -1394,6 +1426,7 @@ static void sort_load(app *a)
 	int i;
 
 	for (i = 0; i < a->sys.count; i++) {
+		a->view[i].gl = shelf_gl_load(a->sys.systems[i].tag);
 		snprintf(key, sizeof key, "sort.%s", a->sys.systems[i].tag);
 		if (!db_get_str(db_dev(), key, name, sizeof name, NULL)) continue;
 		a->view[i].sort = is_muse(&a->sys.systems[i]) ? (int)ml_order_index(name)
@@ -1528,7 +1561,6 @@ static SDL_Texture *load_image(SDL_Renderer *r, const char *path, int *w, int *h
  * runs per card per frame and the shelf should not ask the database how to
  * draw itself. */
 static int g_cards;
-static int g_gl;     /* Gamelist Layout, an index into GAMELISTS */
 /* System Order (plorpos-xpt.9), read at boot like the two above. */
 static sys_order g_order;
 #if defined(PLATFORM_RGDS)
@@ -7966,7 +7998,7 @@ static void gl_draw(app *a, const gl_list *L)
 
 static bool gl_active(const app *a)
 {
-	return GAMELISTS[g_gl].list && a->sys.count > 0 &&
+	return a->sys.count > 0 && shelf_layout(a, a->sys_cursor)->list &&
 	       !is_muse(&a->sys.systems[a->sys_cursor]);
 }
 
@@ -8052,7 +8084,7 @@ static void gl_games_list(app *a, gl_list *L)
 	 * cursor change only if it is asked on the frames in between. */
 	L->phase = title_phase(a);
 	gl_geometry(&g, L);
-	if (GAMELISTS[g_gl].meta && L->n > 0) {
+	if (shelf_layout(a, a->sys_cursor)->meta && L->n > 0) {
 		gl_facts(a, v, L->cur, g.pane_w);
 		for (int i = 0; i < g_gl_facts.n; i++)
 			memcpy(L->under[L->nunder++], g_gl_facts.line[i], sizeof L->under[0]);
@@ -9887,6 +9919,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.muse_src   = u.muse ? muse_src_shown() : MSRC_MUSIC;
 		u.muse_src_only = u.muse && muse_src_only();
 		u.muse_dlq   = u.muse ? muse_dlq_label() : NULL;
+		u.layout     = shelf_gl_name(a->view[sys].gl);
 		u.sort       = u.muse ? ml_order_label(muse_sort_shown(a->view[sys].sort), u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -17266,9 +17299,9 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				return MENU_STAY;
 			}
 		}
-		/* Favorites' menu is its own rows too, Sort By alone - see
-		 * SM_FAV_ROWS - so its Sort By is row 0 and not SM_SORT. */
-		if (a->view[a->sys_cursor].owner) sel = SM_SORT;
+		/* Favorites' menu is its own rows too, Sort By and Layout - see
+		 * SM_FAV_ROWS - so they are rows 0 and 1, not the enum's. */
+		if (a->view[a->sys_cursor].owner) sel = sel == 1 ? SM_LAYOUT : SM_SORT;
 		/* Sort order, on the same left/right idiom.
 		 *
 		 * The cursor follows the GAME, not its index. Re-sorting under a
@@ -17289,6 +17322,13 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				v->sort = (v->sort + d + ML_ORDERS) % ML_ORDERS;
 			shelf_resort(a, a->sys_cursor);
 			sort_save(a);
+			return MENU_STAY;
+		}
+		if (sel == SM_LAYOUT && (d || key == IN_ACCEPT)) {
+			sysview *v = &a->view[a->sys_cursor];
+
+			v->gl = shelf_gl_step(v->gl, d ? d : 1);
+			shelf_gl_save(a->sys.systems[a->sys_cursor].tag, v->gl);
 			return MENU_STAY;
 		}
 		if (key != IN_ACCEPT) return MENU_STAY;
@@ -28594,7 +28634,7 @@ static void update_games(app *a)
 	 * reassigned onto the other: stepping always runs along the row, and the
 	 * letter jump always runs across it. Turning the shelf turns the d-pad
 	 * with it and nothing is left doing two jobs. */
-	bool vert = GAMELISTS[g_gl].list;
+	bool vert = shelf_layout(a, a->sys_cursor)->list;
 	/* The coverflow is a column on a portrait screen too (cf_vertical). */
 	bool col = vert || cf_vertical(&CF_LAYOUT_GAMES, TORTOS_SCREEN_W, TORTOS_SCREEN_H);
 	in_button back = col ? IN_UP : IN_LEFT, fwd = col ? IN_DOWN : IN_RIGHT;
@@ -28803,6 +28843,8 @@ static void build_favorites_shelf(app *a)
 	a->view[0].list.items = items;
 	a->view[0].list.count = n;
 	a->view[0].list.scanned = true;
+	/* Here too: a rebuild on Y does not go through sort_load. */
+	a->view[0].gl = shelf_gl_load("FAV");
 	a->view[0].owner = owner;
 	a->view[0].tex = calloc((size_t)n, sizeof *a->view[0].tex);
 	a->view[0].tw  = calloc((size_t)n, sizeof *a->view[0].tw);
@@ -29923,7 +29965,6 @@ static float shot_np_at = 83.0f;
 /* --mode NAME plays whatever the shot shows in that play mode: the mark beside
  * the track count is drawn from it. */
 static const char *shot_mode;
-static const char *shot_gl;          /* --gamelist: a Gamelist Layout id, for the shots */
 static float shot_slot_aspect = 4.0f / 3.0f;
 
 /* A stand-in for a paused game frame, at whatever shape was asked for: the

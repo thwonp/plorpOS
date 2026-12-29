@@ -152,6 +152,7 @@ typedef enum { SC_BOXART, SC_SS, SC_IMPORT, SC_ROWS } sc_row;
  * its X menu (Game Overrides). Scrape Shelf was Box Art. */
 typedef enum {
 	SM_SORT, SM_DEFAULTS,
+	SM_LAYOUT, /* this shelf's Gamelist Layout (plorpos-b94k.65) */
 	SM_RESET, /* Reset Overrides: only on a shelf diatom plays */
 	SM_BOXART, SM_RESCAN,
 	SM_ROWS
@@ -204,8 +205,9 @@ typedef enum { SR_CORE, SR_DISPLAY, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALET
  *
  * Sort By is true of a shelf of favorites, so that is what it gets (Eric's
  * call, 2026-09-17; the Games count row went from every shelf menu,
- * plorpos-9jo - the shelf itself shows the count). */
-#define SM_FAV_ROWS 1
+ * plorpos-9jo - the shelf itself shows the count), and Layout under it
+ * (plorpos-b94k.65). */
+#define SM_FAV_ROWS 2
 
 /* What Muse's shelf menu is: how many albums - Sort By - by artist or by album, its own
  * two orders, where a console's shelf has four - Album Art to fetch covers for
@@ -370,6 +372,7 @@ typedef struct {
 	 * the same reason dmode is one: this file must not know the table, or a
 	 * check that links it would have to link the table too. */
 	const char *sort;
+	const char *layout;      /* the shelf's own, shelf_gl_name; NULL is Default */
 } sys_ui;
 
 /* Seconds to the label a row shows, in NextUI's own spelling (its
