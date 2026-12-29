@@ -46,7 +46,7 @@ Gamelist Layout.
 | **MENU** | a menu for where you are: the plorpOS menu (systems row), the system menu (a shelf), the in-game menu (a game) |
 | **MENU** inside a menu | closes the whole menu. B goes back one screen |
 | **MENU**, held 0.7 s | the game switcher (or what **Menu Hold** says). A tap still opens the menu, on release |
-| **SELECT** | Muse+ from anywhere but a running game (the in-game menu included). Again to close. **Select Shortcut** changes it |
+| **SELECT** | Muse+ from anywhere but a running game (the in-game menu included). Again to close. **Shortcuts** changes it |
 | **POWER** tap | sleep: screen dark at once, suspend 10 s later. A tap wakes. In a game, the game is saved first |
 | **POWER** held | save and power off |
 
@@ -66,8 +66,8 @@ RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 - Drag to scroll a menu or list; a flick coasts.
 - In a menu, swipe a row left or right to change its value, one step a swipe.
 - A quick tap with two fingers = X (game details), with three = MENU.
-- Swipe down from the top edge = SELECT (**Select Shortcut (Top Swipe)**).
-- Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)**).
+- Swipe down from the top edge = SELECT (**Shortcuts > Select (Top Swipe)**).
+- Swipe up from the bottom edge = MENU held (**Shortcuts > Menu Hold (Bottom Swipe)**).
 - Pinch two fingers together = the same as the bottom edge. Spread them apart to
   close the game switcher.
 - In a game: the two edge swipes and the pinch. Not the pinch in a DS game on
@@ -195,16 +195,18 @@ devices. Not on the Miyoo Mini Flip.
 | **Volume Limiter** | the most each output may go. See [Volume Limiter](#volume-limiter) |
 | **Auto Off** | idle time before the device powers off (back where you were at next start). Setting it turns Auto Sleep to `never`, and the other way round |
 | **Auto Sleep** | idle time before it sleeps, as a POWER tap. Counts only on the shelf and in menus, never during play |
-| **Select Shortcut** | what SELECT opens where it opened Muse+: `Muse+` (default), `Switcher` or `off`. Inside Muse+ SELECT still closes it |
-| **Menu Hold** | what holding MENU opens: `Switcher` (default), `Muse+` or `off` |
-| **Right Swipe** | RG DS: a swipe in from the second screen's right edge opens `Videos` there (default), or `Off`. See [On the second screen](#on-the-second-screen-rg-ds) |
+| **Shortcuts** | what **Start** (default `Menu`), **Menu Press** (`Menu`), **Menu Hold** (`Switcher`) and **Select** (`Muse+`) do: `Menu`, `Switcher`, `Muse+` or `off` |
+| **Shortcuts > Right Swipe** | RG DS: a swipe in from the second screen's right edge opens `Videos` there (default), or `Off`. See [On the second screen](#on-the-second-screen-rg-ds) |
 | **Swap A and B in Menus** | `on`: B confirms and A goes back (Xbox layout) on every plorpOS screen, Muse+ and the in-game menu included. Games keep their buttons (see Button Mapping). Off by default |
 
 - **Menu Hold** on `Muse+` works from any screen. In a game, the game pauses
   under Muse+ and another hold goes back to it. Leave Muse+ any other way and
   the game ends (saved, as Save and Quit) and you land on the main shelf.
-- On touch screens the two rows are **Select Shortcut (Top Swipe)** and
-  **Menu Hold (Bottom Swipe)**.
+- **Start** and **Menu Press** count on the shelves only: in a game, MENU is
+  always the menu. Inside Muse+ SELECT still closes it. One of the four always
+  opens the menu.
+- On touch screens two rows are **Select (Top Swipe)** and **Menu Hold (Bottom
+  Swipe)**.
 - Device rows (Mute Switch, USB Debugging, Sleep Poweroff, Lid Close, Rotate
   rows): see your install guide.
 
@@ -1029,7 +1031,7 @@ bottom edge opens the recent games.
   they convert to the screen's size here, whatever Convert Videos says (`480p`
   and `Low Data` stay as set). It asks only if the server may not convert.
 
-**Right Swipe** (System Settings): `Videos` (default) or `Off`. Swipe in from the
+**Right Swipe** (System Settings > Shortcuts): `Videos` (default) or `Off`. Swipe in from the
 second screen's right edge to open Videos there, beside the shelf or a game. What
 you pick plays there. Not in DS games, nor while a menu, Muse+ or a video is
 open on the main screen. A swipe in from a side goes back, from the first list
