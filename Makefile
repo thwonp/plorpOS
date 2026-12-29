@@ -27,7 +27,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
 .PHONY: check-paused all clean native toolchain vendor boot payload release install-card \
         adb adb-elf adb-res adb-vendor adb-restart adb-run adb-log \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
-        check-raset check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
+        check-raset check-rasignin check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
         check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-chdread check-vscroll hooks storeprobe deploy restart logs
 
@@ -66,7 +66,7 @@ endif
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
 CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-httpd check-idle check-rahash \
-         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
+         check-raset check-rasignin check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
@@ -898,6 +898,16 @@ build-native/raset-check: tools/raset-check.c src/rafetch.c src/rajson.c src/rah
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' $(TP_CFLAGS) \
 	      -o $@ tools/raset-check.c src/rafetch.c src/rajson.c src/rahash.c src/chdread.c src/net.c src/tailscale.c src/atomic.c src/db.c $(TP_OBJ)
+
+# What sign-in says to a wrong password, a refusal and no server, against a
+# server on this machine.
+check-rasignin: build-native/rasignin-check
+	@./build-native/rasignin-check 2>/dev/null
+
+build-native/rasignin-check: tools/rasignin-check.c src/rafetch.c src/rajson.c src/rahash.c src/chdread.c src/net.c src/tailscale.c src/atomic.c src/db.c $(TP_OBJ) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -DTORTOS_VERSION='"check"' -DRASIGNIN_CHECK $(TP_CFLAGS) \
+	      -o $@ tools/rasignin-check.c src/rafetch.c src/rajson.c src/rahash.c src/chdread.c src/net.c src/tailscale.c src/atomic.c src/db.c $(TP_OBJ) -lpthread
 
 # Whether this build can reach ScreenScraper, and whether an account survives
 # a restart. The live half needs a network and .screenscraper.env, and skips

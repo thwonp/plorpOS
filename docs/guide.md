@@ -689,7 +689,9 @@ Books: **Authors**, **Books**, **Favorites**, **Playlists**, **Coverflow**.
 `Music/Radiohead/The Bends/01 Planet Telex.mp3`.
 
 - MP3, M4A, M4B, AAC, FLAC, Ogg, Opus, WAV.
-- Tracks play in file-name order; a leading number is hidden.
+- An album plays by the disc and track numbers in its files' tags when every
+  file has its own number; otherwise in file-name order. Audiobooks too.
+  `Music/Singles` is always by name. A leading number in a name is hidden.
 - An album folder straight in `Music/` moves under its artist when the tags
   agree on one; otherwise it stays.
 - Loose songs in `Music/` move to `Music/Singles/` (cover:

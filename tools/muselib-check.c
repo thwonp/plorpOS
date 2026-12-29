@@ -6,8 +6,9 @@
  * A folder is built under /tmp in both shapes muselib understands, with the
  * litter a Mac leaves on a card copied from it, and read back. Then the
  * questions the screens ask of it: which album is this track in, where is that
- * album's cover kept, and which album is each card on the shelf in either of
- * its orders.
+ * album's cover kept, which album is each card on the shelf in either of its
+ * orders, and what order an album plays in by its files' tags - good, cut
+ * short and hostile.
  *
  * No SDL, no daemon, no device.
  */
@@ -529,6 +530,327 @@ static void articles(void)
 	ml_ignore_articles = false;
 }
 
+/* ---- track numbers: files built byte by byte ----------------------------- */
+
+typedef struct { unsigned char p[8192]; size_t n; } buf;
+
+static void put(buf *b, const void *v, size_t n)
+{
+	if (b->n + n > sizeof b->p) { printf("  FAIL: test buffer\n"); failures++; return; }
+	memcpy(b->p + b->n, v, n);
+	b->n += n;
+}
+static void str(buf *b, const char *s) { put(b, s, strlen(s)); }
+static void u8(buf *b, int v) { unsigned char c = (unsigned char)v; put(b, &c, 1); }
+static void be(buf *b, unsigned long v, int w) { while (w--) u8(b, (int)(v >> (w * 8))); }
+static void le32(buf *b, unsigned long v) { for (int i = 0; i < 4; i++) u8(b, (int)(v >> (i * 8))); }
+static void safe32(buf *b, unsigned long v) { for (int i = 3; i >= 0; i--) u8(b, (int)(v >> (i * 7)) & 127); }
+
+static void save(const char *rel, const void *p, size_t n)
+{
+	char path[512];
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/%s", root, rel);
+	f = fopen(path, "wb");
+	if (f) { fwrite(p, 1, n, f); fclose(f); }
+}
+
+/* An ID3v2 text frame; `utf16` writes the digits as UTF-16 with its mark. */
+static void frame(buf *b, int ver, const char *id, const char *text, bool utf16)
+{
+	size_t n = 1 + (utf16 ? 2 + 2 * strlen(text) : strlen(text));
+
+	str(b, id);
+	if (ver == 2) be(b, n, 3);
+	else { if (ver == 4) safe32(b, n); else be(b, n, 4); be(b, 0, 2); }
+	u8(b, utf16);
+	if (!utf16) { str(b, text); return; }
+	be(b, 0xFFFE, 2);
+	for (; *text; text++) { u8(b, *text); u8(b, 0); }
+}
+
+/* A picture frame before the text ones, to be walked past. */
+static void picture(buf *b, int ver)
+{
+	str(b, ver == 2 ? "PIC" : "APIC");
+	if (ver == 2) be(b, 3000, 3);
+	else { if (ver == 4) safe32(b, 3000); else be(b, 3000, 4); be(b, 0, 2); }
+	for (int i = 0; i < 3000; i++) u8(b, 0xAB);
+}
+
+static void id3(buf *out, int ver, int flags, const buf *frames)
+{
+	str(out, "ID3"); u8(out, ver); u8(out, 0); u8(out, flags);
+	safe32(out, frames->n);
+	put(out, frames->p, frames->n);
+}
+
+static void vorbis(buf *b, const char *const *kv, int n)
+{
+	le32(b, 6); str(b, "vendor"); le32(b, (unsigned long)n);
+	for (int i = 0; i < n; i++) { le32(b, strlen(kv[i])); str(b, kv[i]); }
+}
+
+static void flac(buf *b, const char *const *kv, int n)
+{
+	buf c = { .n = 0 };
+
+	vorbis(&c, kv, n);
+	str(b, "fLaC");
+	u8(b, 0); be(b, 34, 3); for (int i = 0; i < 34; i++) u8(b, 0);
+	u8(b, 0x84); be(b, c.n, 3); put(b, c.p, c.n);
+}
+
+/* One packet as Ogg pages of at most `per` segments. */
+static void ogg_packet(buf *b, const unsigned char *p, size_t n, int per, unsigned serial)
+{
+	size_t segs = n / 255 + 1, done = 0, off = 0;
+
+	while (done < segs) {
+		size_t k = segs - done < (size_t)per ? segs - done : (size_t)per, i;
+
+		str(b, "OggS"); u8(b, 0); u8(b, done ? 1 : 0);
+		for (i = 0; i < 8; i++) u8(b, 0);
+		le32(b, serial); le32(b, 0); le32(b, 0); u8(b, (int)k);
+		for (i = 0; i < k; i++) u8(b, done + i + 1 < segs ? 255 : (int)(n % 255));
+		for (i = 0; i < k; i++) {
+			size_t len = done + i + 1 < segs ? 255 : n % 255;
+
+			put(b, p + off, len);
+			off += len;
+		}
+		done += k;
+	}
+}
+
+static void ogg(buf *b, bool opus, const char *const *kv, int n, int per)
+{
+	buf id = { .n = 0 }, c = { .n = 0 };
+
+	str(&id, opus ? "OpusHead" : "\1vorbis");
+	for (int i = 0; i < 20; i++) u8(&id, 0);
+	str(&c, opus ? "OpusTags" : "\3vorbis");
+	vorbis(&c, kv, n);
+	ogg_packet(b, id.p, id.n, 255, 7);
+	ogg_packet(b, (const unsigned char *)"other stream", 12, 255, 9);
+	ogg_packet(b, c.p, c.n, per, 7);
+}
+
+static void atom(buf *b, const char *type, const buf *body)
+{
+	be(b, 8 + body->n, 4); str(b, type); put(b, body->p, body->n);
+}
+
+/* ftyp, a media atom, and moov after it as many encoders leave it. */
+static void m4a(buf *b, int track, int disc)
+{
+	buf ftyp = { .n = 0 }, mdat = { .n = 0 }, ilst = { .n = 0 }, meta = { .n = 0 },
+	    udta = { .n = 0 }, moov = { .n = 0 }, hdlr = { .n = 0 }, covr = { .n = 0 };
+
+	str(&ftyp, "M4A "); be(&ftyp, 0, 4);
+	for (int i = 0; i < 2000; i++) u8(&mdat, 0x55);
+	for (int i = 0; i < 1000; i++) u8(&covr, 0xAB);
+	atom(&ilst, "covr", &covr);
+	for (int which = 0; which < 2; which++) {
+		buf data = { .n = 0 }, item = { .n = 0 };
+
+		be(&data, 0, 4); be(&data, 0, 4); be(&data, 0, 2);
+		be(&data, which ? disc : track, 2); be(&data, 12, 2);
+		atom(&item, "data", &data);
+		if (which ? disc : track) atom(&ilst, which ? "disk" : "trkn", &item);
+	}
+	be(&meta, 0, 4);
+	be(&hdlr, 0, 4);
+	atom(&meta, "hdlr", &hdlr);
+	atom(&meta, "ilst", &ilst);
+	atom(&udta, "meta", &meta);
+	atom(&moov, "udta", &udta);
+	atom(b, "ftyp", &ftyp);
+	atom(b, "mdat", &mdat);
+	atom(b, "moov", &moov);
+}
+
+static void expect(const char *what, const buf *b, bool has, int disc, int track)
+{
+	char path[512];
+	int d = -1, t = -1;
+	bool got;
+
+	save("t.bin", b->p, b->n);
+	snprintf(path, sizeof path, "%s/t.bin", root);
+	got = ml_track_number(path, &d, &t);
+	CHECK(got == has && (!has || (d == disc && t == track)),
+	      "%s: %s disc %d track %d", what, got ? "found" : "none", d, t);
+}
+
+/* Every prefix of a good file, and the file with each byte made huge: none may
+ * crash or hang (the sanitizers would say), whatever it answers. */
+static void hostile(const buf *good)
+{
+	char path[512];
+	int d, t;
+
+	snprintf(path, sizeof path, "%s/t.bin", root);
+	for (size_t n = 0; n < good->n; n += n < 200 ? 1 : 97) {
+		save("t.bin", good->p, n);
+		ml_track_number(path, &d, &t);
+	}
+	for (size_t i = 0; i < good->n && i < 400; i++)
+		for (int v = 0; v < 3; v++) {
+			buf b = *good;
+
+			b.p[i] = v == 0 ? 0xFF : v == 1 ? 0 : 0x7F;
+			save("t.bin", b.p, b.n);
+			ml_track_number(path, &d, &t);
+		}
+}
+
+static void tags(void)
+{
+	static const char *const KV[] = { "TITLE=x", "tracknumber=3/12", "DISCNUMBER=2" };
+	static char art[3000];
+	const char *const KVART[] = { art, "TRACKNUMBER=07" };
+	buf b, f;
+
+	printf("track numbers in tags\n");
+	for (int ver = 2; ver <= 4; ver++) {
+		char what[32];
+
+		f.n = b.n = 0;
+		picture(&f, ver);
+		frame(&f, ver, ver == 2 ? "TRK" : "TRCK", "3/12", ver == 3);
+		frame(&f, ver, ver == 2 ? "TPA" : "TPOS", "2", false);
+		for (int i = 0; i < 20; i++) u8(&f, 0);
+		id3(&b, ver, 0, &f);
+		snprintf(what, sizeof what, "ID3v2.%d", ver);
+		expect(what, &b, true, 2, 3);
+		hostile(&b);
+	}
+	f.n = b.n = 0;
+	frame(&f, 3, "TRCK", "11", false);
+	id3(&b, 3, 0, &f);
+	expect("no disc is disc 1", &b, true, 1, 11);
+
+	/* Unsynchronised 2.3: a 00 after each FF, in the picture too. */
+	f.n = b.n = 0;
+	str(&f, "APIC"); be(&f, 2, 4); be(&f, 0, 2); u8(&f, 0xFF); u8(&f, 0); u8(&f, 0xE0);
+	frame(&f, 3, "TRCK", "4", false);
+	id3(&b, 3, 0x80, &f);
+	expect("unsynchronised", &b, true, 1, 4);
+	hostile(&b);
+
+	f.n = b.n = 0;                                   /* 2.3 extended header */
+	be(&f, 6, 4); be(&f, 0, 2); be(&f, 0, 4);
+	frame(&f, 3, "TRCK", "5", false);
+	id3(&b, 3, 0x40, &f);
+	expect("extended header", &b, true, 1, 5);
+
+	f.n = b.n = 0;                                   /* a size past the tag */
+	str(&f, "TRCK"); be(&f, 0xFFFFFFF0u, 4); be(&f, 0, 2);
+	id3(&b, 3, 0, &f);
+	expect("oversized frame", &b, false, 0, 0);
+	f.n = b.n = 0;
+	frame(&f, 3, "TRCK", "junk", false);
+	id3(&b, 3, 0, &f);
+	expect("not a number", &b, false, 0, 0);
+
+	b.n = 0; flac(&b, KV, 3);
+	expect("FLAC", &b, true, 2, 3);
+	hostile(&b);
+	f.n = b.n = 0; frame(&f, 3, "TIT2", "x", false); id3(&b, 3, 0, &f); flac(&b, KV, 3);
+	expect("FLAC behind an ID3 tag", &b, true, 2, 3);
+
+	for (int opus = 0; opus < 2; opus++) {
+		b.n = 0; ogg(&b, opus, KV, 3, 255);
+		expect(opus ? "Opus" : "Vorbis", &b, true, 2, 3);
+		hostile(&b);
+	}
+	memset(art, 'A', sizeof art - 1);
+	memcpy(art, "METADATA_BLOCK_PICTURE=", 23);
+	b.n = 0; ogg(&b, true, KVART, 2, 3);
+	expect("Ogg, the number after a cover, over pages", &b, true, 1, 7);
+	hostile(&b);
+
+	b.n = 0; m4a(&b, 3, 2);
+	expect("M4A", &b, true, 2, 3);
+	hostile(&b);
+	b.n = 0; m4a(&b, 9, 0);
+	expect("M4A, no disk", &b, true, 1, 9);
+	b.n = 0; m4a(&b, 0, 1);
+	expect("M4A, no trkn", &b, false, 0, 0);
+
+	b.n = 0; str(&b, "RIFF"); le32(&b, 40); str(&b, "WAVELIST"); le32(&b, 14);
+	str(&b, "INFOITRK"); le32(&b, 2); str(&b, "8"); u8(&b, 0);
+	expect("WAV INFO", &b, true, 1, 8);
+	hostile(&b);
+	b.n = 0; str(&b, "not audio at all");
+	expect("junk", &b, false, 0, 0);
+}
+
+static void mp3(const char *rel, const char *track, const char *disc)
+{
+	buf f = { .n = 0 }, b = { .n = 0 };
+
+	if (track) frame(&f, 3, "TRCK", track, false);
+	if (disc) frame(&f, 3, "TPOS", disc, false);
+	id3(&b, 3, 0, &f);
+	save(rel, b.p, b.n);
+}
+
+static void play_order(void)
+{
+	char c[300];
+	ml_lib l;
+	int out[8], al;
+
+	printf("the order an album plays in\n");
+	dir("ocard"); dir("ocard/Music"); dir("ocard/Music/A"); dir("ocard/Music/A/Tagged");
+	dir("ocard/Music/A/Partly"); dir("ocard/Music/A/Twice"); dir("ocard/Music/Singles");
+	mp3("ocard/Music/A/Twice/1-1.mp3", "1", NULL);     /* two discs that do not say so */
+	mp3("ocard/Music/A/Twice/1-2.mp3", "2", NULL);
+	mp3("ocard/Music/A/Twice/2-1.mp3", "1", NULL);
+	mp3("ocard/Music/A/Tagged/a.mp3", "2", "2");
+	mp3("ocard/Music/A/Tagged/b.mp3", "10", "1");
+	mp3("ocard/Music/A/Tagged/c.mp3", "1", "2");
+	mp3("ocard/Music/A/Tagged/d.mp3", "2/10", NULL);
+	mp3("ocard/Music/A/Tagged/e.mp3", "3", "1");
+	mp3("ocard/Music/A/Partly/a.mp3", "2", NULL);
+	mp3("ocard/Music/A/Partly/b.mp3", "1", NULL);
+	mp3("ocard/Music/A/Partly/c.mp3", NULL, "1");
+	mp3("ocard/Music/Singles/a.mp3", "2", NULL);
+	mp3("ocard/Music/Singles/b.mp3", "1", NULL);
+	snprintf(c, sizeof c, "%s/ocard", root);
+	CHECK(ml_scan_card(c, &l), "scans");
+
+	al = album_named(&l, "Tagged");
+	CHECK(al >= 0 && l.albums[al].n == 5, "five tracks");
+	if (al >= 0 && l.albums[al].n == 5) {
+		ml_play_order(c, &l, al, out);
+		CHECK(out[0] == 3 && out[1] == 4 && out[2] == 1 && out[3] == 2 && out[4] == 0,
+		      "disc, then track: %d %d %d %d %d", out[0], out[1], out[2], out[3], out[4]);
+	}
+	al = album_named(&l, "Partly");
+	CHECK(al >= 0, "Partly");
+	if (al >= 0) {
+		ml_play_order(c, &l, al, out);
+		CHECK(out[0] == 0 && out[1] == 1 && out[2] == 2, "one without a number: by name");
+	}
+	al = album_named(&l, "Twice");
+	CHECK(al >= 0, "Twice");
+	if (al >= 0) {
+		ml_play_order(c, &l, al, out);
+		CHECK(out[0] == 0 && out[1] == 1 && out[2] == 2, "one number on two files: by name");
+	}
+	al = album_named(&l, ML_SINGLES);
+	CHECK(al >= 0, "Singles");
+	if (al >= 0) {
+		ml_play_order(c, &l, al, out);
+		CHECK(out[0] == 0 && out[1] == 1, "Singles is no record: by name");
+	}
+	ml_free(&l);
+}
+
 int main(void)
 {
 	char cmd[300];
@@ -545,6 +867,8 @@ int main(void)
 	plex();
 	jellyfin();
 	prune();
+	tags();
+	play_order();
 
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
 	if (system(cmd) != 0) { }
