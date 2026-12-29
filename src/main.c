@@ -1136,8 +1136,8 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	 * for the Pokemon games, mGBA stays every other game's (plorpos-oe0.28). */
 #if defined(PLATFORM_ANDROID)
 	/* The Game Boy and Color shelves are arqGBA's there (its Game Boy side is arqGB), and PokeDaisy is over arqGB. */
-	{ "armgba", "arqGBA", "pokedaisy_gbc", "PokeDaisy", "armgba", ALT_ON_ALL, true, "GB", "pokedaisy" },
-	{ "armgba", "arqGBA", "pokedaisy_gbc", "PokeDaisy", "armgba", ALT_ON_ALL, true, "GBC", "pokedaisy" },
+	{ "armgba", "arqGBA", "pokedaisy_gbc", "PokeDaisy", "mgba", ALT_ON_ALL, true, "GB", "pokedaisy" },
+	{ "armgba", "arqGBA", "pokedaisy_gbc", "PokeDaisy", "mgba", ALT_ON_ALL, true, "GBC", "pokedaisy" },
 #endif
 	/* PokeDaisy is two cores, one per job (plorpos-oe0.45). The Game Boy Advance shelf's pokedaisy_gba is the companion over
 	 * armGBA (a recompiler: a frame takes 4.2 ms on the Brick against 7.1 with mGBA, EXPAND on); its Game Boy side (Gambatte,
@@ -1259,6 +1259,46 @@ static void arqgba_states_copy(const app *a)
 		statemig_copy_once(from, to, ".from-armgba");
 	}
 }
+
+#if defined(PLATFORM_ANDROID)
+/* States were in <plorp folder>/States before 0.1.0: into P_STATES, where plorpOS keeps them. The Game Boy, Color and SNES
+ * shelves' own folders held arqGBA's and arqSNES's, which have a folder of their own now. */
+static void states_move(const app *a)
+{
+	char old[LIB_PATH * 2], from[LIB_PATH * 2 + 256], to[LIB_PATH * 2 + 256], mk[LIB_PATH * 2 + 300];
+
+	snprintf(old, sizeof old, "%s/States", P_CARD);
+	if (access(old, F_OK) != 0) return;
+	for (int i = 0; i < a->sys.count; i++) {
+		const system_cfg *sc = &a->sys.systems[i];
+		const char *own = !strcmp(sc->core, "arq_snes") ? "/arq_snes" :
+		                  !strcmp(sc->tag, "GB") || !strcmp(sc->tag, "GBC") ? "/arqgba" : "";
+		struct dirent *e;
+		DIR *d;
+
+		snprintf(from, sizeof from, "%s/%s", old, sc->folder);
+		if (!(d = opendir(from))) continue;
+		while ((e = readdir(d))) {
+			struct stat st;
+
+			if (e->d_name[0] == '.') continue;
+			snprintf(from, sizeof from, "%s/%s/%s", old, sc->folder, e->d_name);
+			if (stat(from, &st) || !S_ISDIR(st.st_mode)) continue;
+			snprintf(mk, sizeof mk, "%s/.from-armgba", from);
+			unlink(mk);
+			snprintf(to, sizeof to, "%s/%s/%s", P_STATES, sc->folder, e->d_name);
+			msrv_mkdirs(to);
+			statemig_fold(from, to);
+		}
+		closedir(d);
+		snprintf(from, sizeof from, "%s/%s", old, sc->folder);
+		snprintf(to, sizeof to, "%s/%s%s", P_STATES, sc->folder, own);
+		msrv_mkdirs(to);
+		statemig_fold(from, to);
+	}
+	rmdir(old);   /* only when empty */
+}
+#endif
 
 /* A Saves folder for every shelf that keeps its saves there, so saves from another device have somewhere to go before a game
  * has run here: a new card has them (mk/plorpos-files.sh), one updated from an older version does not (plorpos-me34). PSP
@@ -3140,6 +3180,13 @@ static const char *persist_folder(app *a, int s, const char *file)
 	const char *core = shelf_core(a, s, file), *f = core;
 	int k = alt_core(sc);
 
+#if defined(PLATFORM_ANDROID)
+	/* The one SNES core there; on plorpOS the shelf's own folder is Snes9x's, and a card can be used in both. */
+	if (!strcmp(core, "arq_snes")) {
+		snprintf(buf, sizeof buf, "%s/%s", sc->folder, core);
+		return buf;
+	}
+#endif
 	if (k < 0 || !strcmp(core, ALT_CORES[k].bare)) return sc->folder;
 	if (!strcmp(core, ALT_CORES[k].alt) && ALT_CORES[k].folder) f = ALT_CORES[k].folder;
 	/* arqGBA has armGBA's file name, armgba, but armGBA v1.6's states are in armgba: arqGBA's go in a folder of its
@@ -3250,7 +3297,7 @@ static bool db_paths_ready(char *dev, size_t ndev, char *lib, size_t nlib,
 static void persist_dir_ensure(app *a, int s, const char *file)
 {
 	char d[LIB_PATH * 2];
-	mkdir(P_STATES, 0755);
+	msrv_mkdirs(P_STATES);
 	snprintf(d, sizeof d, "%s/%s", P_STATES, a->sys.systems[s].folder);
 	mkdir(d, 0755);
 	snprintf(d, sizeof d, "%s/%s", P_STATES, persist_folder(a, s, file));
@@ -33402,6 +33449,9 @@ int main(int argc, char *argv[])
 	 * launch, because the mode has to reach Diatom with the first RUN. */
 	display_load(&a);
 	shader_load(&a);
+#if defined(PLATFORM_ANDROID)
+	states_move(&a);
+#endif
 	ds_states_fold(&a);
 	arqgba_states_copy(&a);
 	engine_load(&a);

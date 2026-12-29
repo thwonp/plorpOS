@@ -312,7 +312,8 @@ void paths_init(void)
 	snprintf(cores, sizeof cores, "%s/cores", P_ROOT);
 	P_CORES = (v = getenv("TORTOS_CORES")) ? v : cores;
 #if defined(PLATFORM_ANDROID)
-	snprintf(states, sizeof states, "%s/States", P_CARD);
+	/* Where a plorpOS card has them: one card, one set of states. */
+	snprintf(states, sizeof states, "%s/.userdata/shared/.tortos", P_CARD);
 #else
 	snprintf(states, sizeof states, "%s/.tortos", P_SHARED);
 #endif
