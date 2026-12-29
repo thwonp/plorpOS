@@ -263,6 +263,167 @@ static void rmtree(const char *dir)
 	rmdir(dir);
 }
 
+/* ---- Tidy names ------------------------------------------------------- */
+
+static char g_before[8][512], g_moves[16][512];
+static int g_nbefore, g_nmoves, g_nafter;
+
+static void on_before(const char *abs) { snprintf(g_before[g_nbefore++ % 8], 512, "%s", abs); }
+
+static void on_after(const hare_move *mv, int n)
+{
+	g_nafter++;
+	g_nmoves = 0;
+	for (int i = 0; i < n && i < 16; i++)
+		snprintf(g_moves[g_nmoves++], 512, "%s > %s", strrchr(mv[i].from, '/') + 1, strrchr(mv[i].to, '/') + 1);
+}
+
+static void card_file(const char *rel, const char *text)
+{
+	char p[512];
+
+	snprintf(p, sizeof p, "%s/%s", g_card, rel);
+	for (char *s = p + strlen(g_card) + 1; (s = strchr(s, '/')); *s++ = '/') { *s = '\0'; mkdir(p, 0777); }
+	mkfile(p, text);
+}
+
+/* The file at `rel` holds `text`. */
+static bool card_has(const char *rel, const char *text)
+{
+	char p[512], got[64] = "";
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/%s", g_card, rel);
+	if (!(f = fopen(p, "r"))) return false;
+	got[fread(got, 1, sizeof got - 1, f)] = '\0';
+	fclose(f);
+	return !strcmp(got, text);
+}
+
+/* The POST for the plan in `body`, for the folder `p`. */
+static int tidy_post(const char *p, const char *plan_body, char *body, size_t n)
+{
+	const char *s = strstr(plan_body, "\"plan\":\"");
+	char q[512];
+
+	snprintf(q, sizeof q, "/api/tidy?p=%s&plan=%.16s", p, s ? s + 8 : "");
+	return req("POST", q, g_cookie, NULL, 0, body, n);
+}
+
+static void tidy_names(void)
+{
+	static const char *const NOT[] = {
+		"music", "roms/NES", "music/Singles", "music/Plex", "music/Plex/A.Band.Here",
+		"music/Jellyfin/A.Band.Here", "music/Playlists", "books/Sam.Author.Name",
+		"books/Sam.Author.Name/The.Copied.Book",
+	};
+	char plan[8192], body[4096], p[512];
+	struct stat st;
+	size_t i;
+
+	hare_set_before_change(on_before);
+	hare_set_after_rename(on_after);
+	card_file("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/01..First.Song.mp3", "1");
+	card_file("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/01..First.Song.lrc", "words");
+	card_file("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/02.Same.Name.mp3", "2a");
+	card_file("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/02_same_name.mp3", "2b");
+	card_file("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/03.Taken.Name.mp3", "3a");
+	card_file("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/03 Taken Name.mp3", "3b");
+	card_file("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/some.other.file.txt", "t");
+	card_file("Music/Singles/a.loose.song.mp3", "s");
+	card_file("Music/Plex/A.Band.Here/An.Album.Here/a.b.song.mp3", "s");
+	card_file("Music/Jellyfin/A.Band.Here/An.Album.Here/a.b.song.mp3", "s");
+	card_file("Music/Playlists/x.m3u", "");
+	card_file("Audiobooks/Sam.Author.Name/The.Copied.Book/part.one.here.mp3", "s");
+	card_file("Audiobooks/Sam.Author.Name/The.Copied.Book/.abs", "li_1");
+#define ALBUM "music/The.Band/The.Band.-.Big.Album.1991.FLAC"
+
+	CHECK(get("/api/tidy?p=" ALBUM, NULL) == 401, "names were listed without the PIN");
+	CHECK(post("/api/tidy?p=" ALBUM, NULL) == 401, "RENAMED WITHOUT THE PIN");
+	for (i = 0; i < sizeof NOT / sizeof NOT[0]; i++) {
+		snprintf(p, sizeof p, "/api/tidy?p=%s", NOT[i]);
+		CHECK(get(p, g_cookie) == 403, "%s was offered", NOT[i]);
+		CHECK(post(p, g_cookie) == 403, "%s was tidied", NOT[i]);
+		snprintf(p, sizeof p, "/api/list?p=%s", NOT[i]);
+		req("GET", p, g_cookie, NULL, 0, body, sizeof body);
+		CHECK(!strstr(body, "\"tidy\":true"), "%s has the button", NOT[i]);
+	}
+	req("GET", "/api/list?p=" ALBUM, g_cookie, NULL, 0, body, sizeof body);
+	CHECK(json_ok(body) && strstr(body, "\"tidy\":true"), "an album has no button: %s", body);
+
+	CHECK(req("GET", "/api/tidy?p=" ALBUM, g_cookie, NULL, 0, plan, sizeof plan) == 200 && json_ok(plan),
+	      "no list: %s", plan);
+	CHECK(strstr(plan, "\"doing\":3") && strstr(plan, "\"to\":\"01 First Song.mp3\"") &&
+	      strstr(plan, "\"to\":\"01 First Song.lrc\"") && strstr(plan, "\"to\":\"Big Album\",\"folder\":true"),
+	      "the list is wrong: %s", plan);
+	CHECK(strstr(plan, "two files would get this name") && strstr(plan, "already there"),
+	      "what is skipped does not say why: %s", plan);
+	CHECK(!strstr(plan, ".txt"), "a file that is no track is in the list: %s", plan);
+	CHECK(card_has("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/01..First.Song.mp3", "1") && !g_nafter,
+	      "looking renamed something");
+
+	/* The folder changes between the look and the go. */
+	card_file("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/04.New.One.mp3", "4");
+	CHECK(tidy_post(ALBUM, plan, body, sizeof body) == 409, "a list that is out of date was done: %s", body);
+	CHECK(card_has("Music/The.Band/The.Band.-.Big.Album.1991.FLAC/01..First.Song.mp3", "1") && !g_nafter &&
+	      !g_nbefore, "an out of date list renamed something");
+
+	req("GET", "/api/tidy?p=" ALBUM, g_cookie, NULL, 0, plan, sizeof plan);
+	CHECK(tidy_post(ALBUM, plan, body, sizeof body) == 200 && json_ok(body) &&
+	      strstr(body, "\"renamed\":4,\"of\":4,\"failed\":\"\",\"folder\":\"Big Album\""), "not done: %s", body);
+	CHECK(card_has("Music/The.Band/Big Album/01 First Song.mp3", "1") &&
+	      card_has("Music/The.Band/Big Album/01 First Song.lrc", "words") &&
+	      card_has("Music/The.Band/Big Album/02.Same.Name.mp3", "2a") &&
+	      card_has("Music/The.Band/Big Album/02_same_name.mp3", "2b") &&
+	      card_has("Music/The.Band/Big Album/03.Taken.Name.mp3", "3a") &&
+	      card_has("Music/The.Band/Big Album/03 Taken Name.mp3", "3b") &&
+	      card_has("Music/The.Band/Big Album/04 New One.mp3", "4") &&
+	      card_has("Music/The.Band/Big Album/some.other.file.txt", "t"), "A FILE IS NOT WHERE IT SHOULD BE");
+	CHECK(g_nbefore == 1 && g_nafter == 1 && g_nmoves == 4 &&
+	      !strcmp(g_moves[3], "The.Band.-.Big.Album.1991.FLAC > Big Album"),
+	      "the launcher was told %d times of %d renames", g_nafter, g_nmoves);
+
+	/* The card refuses the second rename: the artist's folder cannot be
+	 * written, so the track is renamed and the album is not. */
+	card_file("Music/Shut.Off.Band/Some.Fine.Album/01.One.Song.mp3", "1");
+	snprintf(p, sizeof p, "%s/Music/Shut.Off.Band", g_card);
+	if (geteuid() != 0) {
+		chmod(p, 0555);
+		req("GET", "/api/tidy?p=music/Shut.Off.Band/Some.Fine.Album", g_cookie, NULL, 0, plan, sizeof plan);
+		CHECK(tidy_post("music/Shut.Off.Band/Some.Fine.Album", plan, body, sizeof body) == 200 &&
+		      strstr(body, "\"renamed\":1,\"of\":2,\"failed\":\"Some.Fine.Album: "),
+		      "a failure halfway was not told: %s", body);
+		chmod(p, 0777);
+		CHECK(card_has("Music/Shut.Off.Band/Some.Fine.Album/01 One Song.mp3", "1"), "the track is gone");
+		CHECK(g_nafter == 2 && g_nmoves == 1, "the launcher was not told of what was done");
+	}
+
+	/* Rename never goes over something either, and tells the launcher. */
+	CHECK(post("/api/rename?p=music/The.Band/Big%20Album/03.Taken.Name.mp3&to=03%20Taken%20Name.mp3",
+	           g_cookie) == 409 && card_has("Music/The.Band/Big Album/03 Taken Name.mp3", "3b"),
+	      "A RENAME WENT OVER ANOTHER FILE");
+	g_nafter = 0;
+	CHECK(post("/api/rename?p=music/The.Band&to=Band", g_cookie) == 200 && g_nafter == 1 &&
+	      !strcmp(g_moves[0], "The.Band > Band"), "the launcher was not told of a rename");
+	CHECK(post("/api/rename?p=roms/NES/Contra.nes&to=C.nes", g_cookie) == 200 &&
+	      post("/api/rename?p=roms/NES/C.nes&to=Contra.nes", g_cookie) == 200 && g_nafter == 1,
+	      "a game's rename was told as music");
+
+	/* Too many to show is refused, not cut short. */
+	for (i = 0; i <= HARE_TIDY_MAX; i++) {
+		snprintf(p, sizeof p, "Music/Lots.Of.Them/%04zu.a.song.mp3", i);
+		card_file(p, "");
+	}
+	CHECK(get("/api/tidy?p=music/Lots.Of.Them", g_cookie) == 413, "a folder over the most was listed");
+
+	snprintf(p, sizeof p, "rm -rf '%s/Music/'* '%s/Audiobooks/'*", g_card, g_card);
+	if (system(p) != 0) { }
+	snprintf(p, sizeof p, "%s/Music", g_card);
+	CHECK(stat(p, &st) == 0, "the root went too");
+	hare_set_before_change(NULL);
+	hare_set_after_rename(NULL);
+}
+
 int main(void)
 {
 	char body[4096];
@@ -488,6 +649,9 @@ int main(void)
 			CHECK(stat(p, &st) == 0, "cheevos.cfg was deleted");
 		}
 	}
+
+	printf("  tidying the names in a folder, as shown and never over anything:\n");
+	tidy_names();
 
 	printf("  deleting a folder with what is in it, where that is allowed:\n");
 	{

@@ -52,6 +52,183 @@ void ml_track_name(const char *file, char *out, int n)
 	out[len] = '\0';
 }
 
+/* ---- names to rename to ------------------------------------------------------
+ *
+ * Tidy names, on the transfer page: Eric Reinsmidt's, from TortOS (4c4da740,
+ * 38933d76, and b0e946b7 for the rules they clean by). */
+
+/* Whether `s` joins its words with dots or underscores instead of spaces:
+ * no space at all, two words or more, and one of them three letters or more,
+ * so "Used.To.Be" is words and "R.E.M." is initials. */
+static bool scene_style(const char *s)
+{
+	int words = 0, long_words = 0, run = 0;
+
+	if (strchr(s, ' ')) return false;
+	for (; ; s++) {
+		if (*s && *s != '.' && *s != '_') { run++; continue; }
+		if (run) words++;
+		if (run >= 3) long_words++;
+		run = 0;
+		if (!*s) break;
+	}
+	return words >= 2 && long_words >= 1;
+}
+
+/* Spaces for dots and underscores, then one space at a time and none at the
+ * ends. True when it changed anything. */
+static bool unscene(char *s)
+{
+	char *r, *w;
+
+	if (!scene_style(s)) return false;
+	for (r = s; *r; r++)
+		if (*r == '.' || *r == '_') *r = ' ';
+	for (r = w = s; *r; r++)
+		if (*r != ' ' || (w > s && w[-1] != ' ')) *w++ = *r;
+	while (w > s && w[-1] == ' ') w--;
+	*w = '\0';
+	return true;
+}
+
+/* A word that only says what format or bitrate a download was. */
+static bool format_word(const char *w, size_t n)
+{
+	static const char *const WORDS[] = {
+		"mp3", "flac", "aac", "m4a", "ogg", "opus", "wav", "web", "webrip",
+		"cd", "cdrip", "vinyl", "kbps", "320kbps", "256kbps", "192kbps",
+		"128kbps", "v0", "v2", "16bit", "24bit", "44khz", "48khz", NULL
+	};
+	int i;
+
+	for (i = 0; WORDS[i]; i++)
+		if (strlen(WORDS[i]) == n && !strncasecmp(w, WORDS[i], n)) return true;
+	return false;
+}
+
+static void clean_album(char s[128], const char *artist)
+{
+	char out[128], clean_artist[128];
+	const char *p, *word;
+	size_t o = 0, al;
+	bool first = true;
+
+	if (!unscene(s)) return;
+	/* Its artist in front, when that leaves a name behind. */
+	snprintf(clean_artist, sizeof clean_artist, "%s", artist ? artist : "");
+	unscene(clean_artist);
+	al = strlen(clean_artist);
+	p = s;
+	if (al && !strncasecmp(p, clean_artist, al) && !strncmp(p + al, " - ", 3) && p[al + 3])
+		p += al + 3;
+	/* Word by word, up to a release year, without the format words. */
+	while (*p) {
+		size_t n;
+
+		while (*p == ' ') p++;
+		if (!*p) break;
+		word = p;
+		while (*p && *p != ' ') p++;
+		n = (size_t)(p - word);
+		if (!first && n == 4 && (!strncmp(word, "19", 2) || !strncmp(word, "20", 2)) &&
+		    isdigit((unsigned char)word[2]) && isdigit((unsigned char)word[3]))
+			break;
+		first = false;
+		if (format_word(word, n)) continue;
+		if (o) out[o++] = ' ';          /* never longer than `s` was */
+		memcpy(out + o, word, n);
+		o += n;
+	}
+	/* A trailing lone dash, left where "Artist - " was the whole of it. */
+	while (o > 0 && (out[o - 1] == '-' || out[o - 1] == ' ')) o--;
+	out[o] = '\0';
+	if (o) memcpy(s, out, o + 1);
+}
+
+/* A name rather than a number: "1.5.mp3" is not track 1 of something. */
+static bool has_letter(const char *s)
+{
+	for (; *s; s++)
+		if (isalpha((unsigned char)*s) || (unsigned char)*s >= 0x80) return true;
+	return false;
+}
+
+bool ml_tidy_file(const char *name, char *out, size_t n)
+{
+	const char *dot = strrchr(name, '.'), *p = name, *q;
+	char stem[256], num[8] = "";
+	size_t len;
+	bool dotted = false;    /* the number joined on by dots or underscores alone */
+
+	if (!dot || dot == name) return false;
+	/* The track number, up to three digits, and whatever joined it on. */
+	while (isdigit((unsigned char)*p)) p++;
+	q = p;
+	while (*q == ' ' || *q == '-' || *q == '.' || *q == '_') q++;
+	if (p > name && p - name <= 3 && q > p && q < dot) {
+		snprintf(num, sizeof num, "%.*s ", (int)(p - name), name);
+		dotted = strspn(p, "._") == (size_t)(q - p);
+		p = q;
+	} else {
+		p = name;
+	}
+	len = (size_t)(dot - p);
+	if (len >= sizeof stem) return false;
+	memcpy(stem, p, len);
+	stem[len] = '\0';
+	/* A title of one word has nothing to unscene, but "03..Toes" is the same
+	 * download as "01..American.Music" and loses its dots the same way. */
+	if (!unscene(stem) && !(dotted && has_letter(stem))) return false;
+	if (!stem[0]) return false;
+	if ((size_t)snprintf(out, n, "%s%s%s", num, stem, dot) >= n) return false;
+	return strcmp(out, name) != 0;
+}
+
+bool ml_tidy_folder(const char *name, bool album, const char *artist, char *out, size_t n)
+{
+	char s[128];
+
+	if (strlen(name) >= sizeof s) return false;
+	snprintf(s, sizeof s, "%s", name);
+	/* A year ends an album's name; it can be part of an artist's. */
+	if (album) clean_album(s, artist);
+	else       unscene(s);
+	if (!s[0] || !strcmp(s, name)) return false;
+	return (size_t)snprintf(out, n, "%s", s) < n;
+}
+
+bool ml_song_key(const char *rel, char *out, size_t n)
+{
+	const char *p = rel, *base, *dot, *dirend;
+	size_t o = 0, m;
+
+	if (!rel || strncmp(rel, "Music/", 6)) return false;
+	p += 6;
+	if (!strncmp(p, ML_PLEX "/", sizeof ML_PLEX)) p += sizeof ML_PLEX;
+	else if (!strncmp(p, ML_JELLYFIN "/", sizeof ML_JELLYFIN)) p += sizeof ML_JELLYFIN;
+	base = strrchr(p, '/');
+	base = base ? base + 1 : p;
+	dirend = base;
+	dot = strrchr(base, '.');
+	m = dot && dot > base ? (size_t)(dot - base) : strlen(base);
+	/* "01 ", "101 " (disc 1), "05 - ": the number a copy is named by */
+	{
+		size_t k = 0;
+
+		while (k < m && base[k] >= '0' && base[k] <= '9') k++;
+		if (k > 0 && k < m && strchr(" ._-", base[k])) {
+			while (k < m && strchr(" ._-", base[k])) k++;
+			if (k < m) { base += k; m -= k; }
+		}
+	}
+	for (const char *c = p; c < dirend && o + 1 < n; c++)
+		out[o++] = (char)((*c >= 'A' && *c <= 'Z') ? *c + 32 : *c);
+	for (size_t i = 0; i < m && o + 1 < n; i++)
+		out[o++] = (char)((base[i] >= 'A' && base[i] <= 'Z') ? base[i] + 32 : base[i]);
+	out[o] = '\0';
+	return o > 0;
+}
+
 /* How much of a path is its folder: "A/B/c.mp3" is 3, "c.mp3" is 0. */
 static size_t dir_len(const char *path)
 {
@@ -172,6 +349,21 @@ static void list_dir(const char *dir, names *dirs, names *files)
 	closedir(d);
 	if (dirs)  qsort(dirs->v, (size_t)dirs->n, sizeof *dirs->v, cmp_name);
 	if (files) qsort(files->v, (size_t)files->n, sizeof *files->v, cmp_name);
+}
+
+int ml_list_files(const char *dir, char ***out)
+{
+	names files = { 0 };
+
+	list_dir(dir, NULL, &files);
+	*out = files.v;
+	return files.n;
+}
+
+void ml_list_free(char **v, int n)
+{
+	while (n > 0) free(v[--n]);
+	free(v);
 }
 
 /* ---- the library ---------------------------------------------------------- */

@@ -58,6 +58,7 @@
 #include "abs.h"
 #include "museart.h"
 #include "muselib.h"
+#include "musemove.h"
 #include "muse_empty.h"
 #include "textwrap.h"
 #include "playlist.h"
@@ -2599,40 +2600,6 @@ static void srv_check_tick(void)
 #define PC_FILE_MAX (256 * 1024)
 static void pc_path(char *out, size_t n) { snprintf(out, n, "%s/muse-plays.tsv", P_USERDATA); }
 
-/* The key of the song at card-relative `rel` ("Music/<artist>/<album>/<file>",
- * or "Music/Plex/..." for a download); false for anything else. */
-static bool pc_key(const char *rel, char *out, size_t n)
-{
-	const char *p = rel, *base, *dot, *dirend;
-	size_t o = 0, m;
-
-	if (!rel || strncmp(rel, "Music/", 6)) return false;
-	p += 6;
-	if (!strncmp(p, ML_PLEX "/", sizeof ML_PLEX)) p += sizeof ML_PLEX;
-	else if (!strncmp(p, ML_JELLYFIN "/", sizeof ML_JELLYFIN)) p += sizeof ML_JELLYFIN;
-	base = strrchr(p, '/');
-	base = base ? base + 1 : p;
-	dirend = base;
-	dot = strrchr(base, '.');
-	m = dot && dot > base ? (size_t)(dot - base) : strlen(base);
-	/* "01 ", "101 " (disc 1), "05 - ": the number a copy is named by */
-	{
-		size_t k = 0;
-
-		while (k < m && base[k] >= '0' && base[k] <= '9') k++;
-		if (k > 0 && k < m && strchr(" ._-", base[k])) {
-			while (k < m && strchr(" ._-", base[k])) k++;
-			if (k < m) { base += k; m -= k; }
-		}
-	}
-	for (const char *c = p; c < dirend && o + 1 < n; c++)
-		out[o++] = (char)((*c >= 'A' && *c <= 'Z') ? *c + 32 : *c);
-	for (size_t i = 0; i < m && o + 1 < n; i++)
-		out[o++] = (char)((base[i] >= 'A' && base[i] <= 'Z') ? base[i] + 32 : base[i]);
-	out[o] = '\0';
-	return o > 0;
-}
-
 /* The key of the track the daemon plays as `t`: a server's by the path its
  * copy has or would have, a card file's own. */
 static bool pc_key_of_play(const char *t, char *out, size_t n)
@@ -2641,8 +2608,8 @@ static bool pc_key_of_play(const char *t, char *out, size_t n)
 
 	for (int i = 0; i < g_nsrv; i++)
 		if (msrv_is_path(g_srvs[i], t))
-			return msrv_card_path(g_srvs[i], t, cp, sizeof cp) && pc_key(cp, out, n);
-	return pc_key(t, out, n);
+			return msrv_card_path(g_srvs[i], t, cp, sizeof cp) && ml_song_key(cp, out, n);
+	return ml_song_key(t, out, n);
 }
 
 typedef struct { char *path; int n; } pc_ent;
@@ -2671,7 +2638,7 @@ static int pc_load(pc_ent **out, bool by_count)
 
 		line[strcspn(line, "\t\r\n")] = '\0';
 		if (!strncmp(line, "k:", 2)) snprintf(key, sizeof key, "%s", line + 2);
-		else if (!pc_key(line, key, sizeof key)) continue;   /* an early build's paths: those a card file has */
+		else if (!ml_song_key(line, key, sizeof key)) continue;   /* an early build's paths: those a card file has */
 		if (!key[0]) continue;
 		if (n == cap) {
 			pc_ent *ne = realloc(e, sizeof *e * (size_t)(cap = cap ? cap * 2 : 256));
@@ -11366,22 +11333,59 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	return true;
 }
 
-/* A folder about to be deleted whole from Over The Hare: if Muse is playing
- * or paused on a file in it, stop Muse first. The shelf is rebuilt when the
- * screen closes, as for any change there; this is only so the player is not
- * left holding a file that is gone. */
-static void muse_before_delete(const char *abs)
+/* A folder about to be deleted whole from Over The Hare, or a folder or file
+ * about to be renamed there: if Muse is on that file or on one in that folder,
+ * stop Muse first. The shelf is rebuilt when the screen closes, as for any
+ * change there; this is only so the player is not left holding a file that is
+ * gone. A book leaves the player altogether, its place kept: played from here,
+ * its Timeline would count its files in the old library's order. */
+static void muse_before_change(const char *abs)
 {
-	const char *p = musec_path();
+	const char *orphan = muse_orphan_rel();
+	const char *p = orphan ? orphan : musec_track(musec_now()->index);
 	char full[LIB_PATH * 2];
 	size_t n = strlen(abs);
 
-	if (!p[0]) return;
+	if (!p) return;
 	snprintf(full, sizeof full, "%s/%s", P_CARD, p);
-	if (!strncmp(full, abs, n) && full[n] == '/') {
-		fprintf(stderr, "muse: stopped, its folder is being deleted\n");
+	/* As on the card, case aside: a playlist made on a PC may spell it so. */
+	if (strncasecmp(full, abs, n) || (full[n] && full[n] != '/')) return;
+	fprintf(stderr, "muse: stopped, what it played is being renamed or deleted\n");
+	if (!orphan && musec_is_book()) {
+		book_keep(true);
+		musec_forget();
+	} else {
 		musec_stop();
 	}
+}
+
+typedef struct { mm_move *mv; int n; } muse_moves;
+
+static bool muse_moved_to(void *ctx, const char *path, char *out, size_t n)
+{
+	const muse_moves *m = ctx;
+
+	return mm_path(m->mv, m->n, path, out, n);
+}
+
+/* The transfer page renamed these, in Music or Audiobooks: what Muse keeps
+ * under the old names follows (musemove.h). The library in memory is read
+ * again on the way out of the screen. */
+static void muse_after_rename(const hare_move *mv, int n)
+{
+	size_t card = strlen(P_CARD) + 1;
+	muse_moves m = { calloc((size_t)n, sizeof *m.mv), 0 };
+	unsigned t0 = plat_now_ms();
+
+	if (!m.mv) return;
+	for (int i = 0; i < n; i++)
+		if (!strncmp(mv[i].from, P_CARD, card - 1) && !strncmp(mv[i].to, P_CARD, card - 1))
+			m.mv[m.n++] = (mm_move){ mv[i].from + card, mv[i].to + card };
+	mm_follow(P_CARD, P_USERDATA, m.mv, m.n);
+	musec_queue_follow(muse_moved_to, &m);
+	mfav_forget();
+	fprintf(stderr, "muse: %d renames followed in %u ms\n", m.n, plat_now_ms() - t0);
+	free(m.mv);
 }
 
 /* Singles' cover, put back when it has gone (upstream e1b6beb). */
@@ -11398,7 +11402,8 @@ static void xfer_screen(app *a)
 
 	g_logs_app = a;
 	hare_set_logs(pack_logs);
-	hare_set_before_delete(muse_before_delete);
+	hare_set_before_change(muse_before_change);
+	hare_set_after_rename(muse_after_rename);
 	singles_cover();                /* back, if it was taken off the card */
 	if (!hare_start(P_ROMS, P_CARD, P_SHARED, P_WEB)) {
 		menu_row row = { "Could not start", NULL, false };
@@ -21811,7 +21816,7 @@ static muse_exit muse_most_played(app *a)
 		pc_ent k = { key, 0 }, *f;
 
 		if (g_srv) { if (!msrv_card_path(g_srv, p, cp, sizeof cp)) continue; p = cp; }
-		if (!pc_key(p, key, sizeof key)) continue;
+		if (!ml_song_key(p, key, sizeof key)) continue;
 		f = bsearch(&k, e, (size_t)n, sizeof *e, pc_cmp_path);
 		if (!f) continue;
 		if (nh == cap) {                         /* keep the best half: bounded however big the library */

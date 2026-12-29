@@ -851,6 +851,39 @@ static void play_order(void)
 	ml_free(&l);
 }
 
+/* Names to rename to. "" is one to leave alone. */
+static void tidy(void)
+{
+	static const struct { const char *in, *out; } F[] = {
+		{ "01..American.Music.mp3", "01 American Music.mp3" },
+		{ "03..Toes.mp3", "03 Toes.mp3" },
+		{ "02_Used_To_Be.FLAC", "02 Used To Be.FLAC" },
+		{ "Good.Feeling.m4a", "Good Feeling.m4a" },
+		{ "01 American Music.mp3", "" }, { "04 - R.E.M..mp3", "" },
+		{ "R.E.M.mp3", "" }, { "1.5.mp3", "" }, { "05.mp3", "" },
+		{ ".mp3", "" }, { "noext", "" },
+	};
+	static const struct { const char *in; bool album; const char *artist, *out; } D[] = {
+		{ "Violent.Femmes.-.Why.Do.Birds.Sing.1991.FLAC", true, "Violent.Femmes", "Why Do Birds Sing" },
+		{ "Why_Do_Birds_Sing_320kbps", true, NULL, "Why Do Birds Sing" },
+		{ "1984.Remastered.Songs", true, NULL, "1984 Remastered Songs" },
+		{ "Class.Of.1984", false, NULL, "Class Of 1984" },
+		{ "Why Do Birds Sing (1991)", true, NULL, "" }, { "R.E.M.", false, NULL, "" },
+	};
+	char out[256];
+	size_t i;
+
+	printf("  names to rename to:\n");
+	for (i = 0; i < sizeof F / sizeof F[0]; i++) {
+		if (!ml_tidy_file(F[i].in, out, sizeof out)) out[0] = '\0';
+		CHECK(!strcmp(out, F[i].out), "%s to \"%s\", not \"%s\"", F[i].in, out, F[i].out);
+	}
+	for (i = 0; i < sizeof D / sizeof D[0]; i++) {
+		if (!ml_tidy_folder(D[i].in, D[i].album, D[i].artist, out, sizeof out)) out[0] = '\0';
+		CHECK(!strcmp(out, D[i].out), "%s to \"%s\", not \"%s\"", D[i].in, out, D[i].out);
+	}
+}
+
 int main(void)
 {
 	char cmd[300];
@@ -869,6 +902,7 @@ int main(void)
 	prune();
 	tags();
 	play_order();
+	tidy();
 
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
 	if (system(cmd) != 0) { }

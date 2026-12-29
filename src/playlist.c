@@ -288,6 +288,30 @@ bool pl_rename(const char *dir, const char *from, const char *to)
 	return rename(a, b) == 0;
 }
 
+bool pl_follow(const char *dir, const char *name, const char *card,
+               bool (*to)(void *ctx, const char *path, char *out, size_t n), void *ctx)
+{
+	char f[PL_PATH_MAX], path[PL_PATH_MAX], now[PL_PATH_MAX], line[PL_PATH_MAX + 8];
+	bool any = false, ok = true;
+	pl_doc d;
+
+	pl_file(dir, name, f, sizeof f);
+	if (!doc_load(f, &d)) return false;
+	for (int i = 0; i < d.n && ok; i++) {
+		char *s;
+
+		if (!pl_entry(d.ln[i], card, path, sizeof path) || !to(ctx, path, now, sizeof now)) continue;
+		pl_line(now, line, sizeof line);
+		if (!(s = strdup(line))) { ok = false; break; }
+		free(d.ln[i]);
+		d.ln[i] = s;
+		any = true;
+	}
+	if (ok && any) ok = doc_write(f, &d, -1, -1, -1);
+	doc_free(&d);
+	return ok;
+}
+
 bool pl_delete(const char *dir, const char *name)
 {
 	char f[PL_PATH_MAX];

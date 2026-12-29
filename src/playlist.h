@@ -3,6 +3,7 @@
 #define TORTOS_PLAYLIST_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 /* Muse's playlists (plorpos-era.5): .m3u files in <card>/Music/Playlists,
  * the owner's choice, so they are plain files other players and a PC can
@@ -47,6 +48,10 @@ bool pl_remove_at(const char *dir, const char *name, int index);
 bool pl_swap(const char *dir, const char *name, int a, int b);
 /* False when `to` exists or either name is not a good one. */
 bool pl_rename(const char *dir, const char *from, const char *to);
+/* Every entry `to` gives a new card-relative path, written so; the rest of the
+ * file stays. For tracks renamed on the card. False when it could not be. */
+bool pl_follow(const char *dir, const char *name, const char *card,
+               bool (*to)(void *ctx, const char *path, char *out, size_t n), void *ctx);
 bool pl_delete(const char *dir, const char *name);
 bool pl_exists(const char *dir, const char *name);
 

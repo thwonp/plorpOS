@@ -86,6 +86,24 @@ void ml_play_order(const char *root, const ml_lib *l, int al, int *out);
  * "03 High And Dry.mp3" is "High And Dry". */
 void ml_track_name(const char *file, char *out, int n);
 
+/* Names made plain, to rename to (Tidy names, on the transfer page): words
+ * joined by dots or underscores get spaces. A file keeps its track number and
+ * its extension: "01..American.Music.mp3" is "01 American Music.mp3". An
+ * `album`'s folder also loses its `artist` in front (NULL for none), a release
+ * year and what follows it, and words like FLAC and 320kbps; an artist's only
+ * gets its spaces. False when there is nothing to change. */
+bool ml_tidy_file(const char *name, char *out, size_t n);
+bool ml_tidy_folder(const char *name, bool album, const char *artist, char *out, size_t n);
+
+/* What names the SONG at card-relative `rel` ("Music/<artist>/<album>/<file>",
+ * or "Music/Plex/..." for a download) in the play counts: artist/album/title,
+ * lower case, no track number. False for anything else. */
+bool ml_song_key(const char *rel, char *out, size_t n);
+
+/* The audio files in one folder, in the scan's order, for ml_list_free. */
+int  ml_list_files(const char *dir, char ***out);
+void ml_list_free(char **v, int n);
+
 /* The album `track` - a path relative to the root - is in, or -1. By folder,
  * not by name: two artists can each have a "Greatest Hits", and the folder is
  * the one thing that tells them apart. */

@@ -135,6 +135,13 @@ Network Services, System Settings, UI Settings, Game Settings, Controls, About.
 - The PIN is new every time.
 - What you sent is on the shelf when you leave the screen.
 - It only works while its screen is open.
+- **Tidy names**, in an album's, artist's or book's folder, puts spaces for the
+  dots and underscores some downloads have, and drops the year and words like
+  FLAC from the folder's name. You see every new name before anything is
+  renamed. A name that is taken is skipped.
+- **Rename** and **Tidy names** take along the cover, favorites, playlists, play
+  counts and a book's place, speed, Timeline and bookmarks. Muse stops if it is
+  playing from there.
 - **Download logs** (bottom of the first page) gives one `.tar.gz` of the last
   ten boots' logs, with network, headset and account names masked.
 

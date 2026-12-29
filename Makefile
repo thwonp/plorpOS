@@ -72,7 +72,7 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
          check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-cardslice check-chdread \
-         check-video check-vscroll
+         check-video check-vscroll check-musemove
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -572,10 +572,10 @@ build-native/vid-live: tools/vid-live.c $(VID_LIVE_SRC) FORCE
 check-hare: build-native/hare-check
 	@./build-native/hare-check
 
-build-native/hare-check: tools/hare-check.c src/hare.c src/httpd.c src/xfer.c FORCE
+build-native/hare-check: tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/hare-check.c src/hare.c src/httpd.c src/xfer.c
+	      -o $@ tools/hare-check.c src/hare.c src/httpd.c src/xfer.c src/muselib.c
 
 # Hare's transport, driven by a real client over a real socket. An HTTP parser
 # is where "looks right" and "is right" part company: every browser sends the
@@ -1247,6 +1247,15 @@ build-native/playlist-check: tools/playlist-check.c src/playlist.c src/playlist.
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/playlist-check.c src/playlist.c src/muselib.c
+
+# What Muse keeps under a name, after the transfer page renamed it (plorpos-b94k.63).
+check-musemove: build-native/musemove-check
+	@./build-native/musemove-check
+
+build-native/musemove-check: tools/musemove-check.c src/musemove.c src/musemove.h src/muselib.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/musemove-check.c src/musemove.c src/muselib.c src/playlist.c src/xfer.c src/db.c src/atomic.c
 
 # Podcast feeds and OPML (plorpos-7ni.2): the reader's edge cases.
 # Video (plorpos-b94k): names and headers, the card's library on a card made
