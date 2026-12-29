@@ -179,6 +179,8 @@ The PIN is new every time.
 
 - **In a game:** MENU opens the in-game menu, held opens the game switcher.
   SELECT in that menu opens Muse+. POWER saves before sleeping or turning off.
+- **System Settings > Shortcuts** changes what MENU, MENU held, SELECT and START
+  open.
 - **Volume** buttons work everywhere. **Brightness** is MENU + volume (GKD:
   Home + volume; RG DS: per screen, see its guide).
 - **Sticks:** the left stick is the d-pad; the right stick and stick clicks are

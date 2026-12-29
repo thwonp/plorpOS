@@ -61,7 +61,8 @@ Edge swipes on the second screen, anywhere:
 - **Up from the bottom**: **Recent games**. Pick one to play it, even from
   inside another game.
 - **In from the right**: **Videos**. Pick one to play it on the second screen,
-  beside the shelf or a game. **Right Swipe** in System Settings turns it off.
+  beside the shelf or a game. **Right Swipe** in System Settings >
+  Shortcuts turns it off.
 
 ### Buttons and brightness
 
@@ -94,8 +95,8 @@ Both screens are touchscreens. The one plorpOS is on does what the buttons do:
 | swipe sideways on a menu row | changes its value, one step |
 | swipe elsewhere | d-pad (longer goes further, a flick coasts) |
 | swipe in from the left or right edge | B |
-| swipe down from the top edge | Muse+ (or what Select Shortcut says) |
-| swipe up from the bottom edge | Recent games (or what Menu Hold says) |
+| swipe down from the top edge | Muse+ (or what **Select (Top Swipe)** in Shortcuts says) |
+| swipe up from the bottom edge | Recent games (or what **Menu Hold (Bottom Swipe)** there says) |
 | pinch two fingers together | the same |
 | spread two fingers apart | closes Recent games |
 | long press | Y (favorite) |

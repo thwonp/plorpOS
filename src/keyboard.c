@@ -340,6 +340,7 @@ kb_result kb_prompt_hint(SDL_Renderer *r, in_state *in, const char *title, const
 
 		if (in->pressed[IN_START]) {
 			snprintf(buf, (size_t)cap, "%s", k.buf);
+			plat_start_spent();
 			return KB_ACCEPT;
 		}
 		if (in->pressed[IN_MENU]) return KB_CANCEL;

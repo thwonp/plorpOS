@@ -32,7 +32,7 @@ static void ck(int cond, const char *what)
  * written with no air around the slash - "L1/R1", not "L1 / R1". */
 static const char *const BUTTONS[] = {
 	"Up/Down", "Left/Right", "A", "B", "X", "Y", "L1/R1",
-	"MENU", "SELECT", "POWER", "Volume rocker", "F1/F2",
+	"MENU", "SELECT", "POWER", "Volume rocker", "F1/F2", "START",
 };
 #define NBUTTONS ((int)(sizeof BUTTONS / sizeof BUTTONS[0]))
 
@@ -111,6 +111,7 @@ static void every_button_somewhere(void)
 	for (i = 0; i < NBUTTONS; i++) {
 		int seen = pages_naming(BUTTONS[i]);
 
+		if (!strcmp(BUTTONS[i], "START") && !ctl_start_does) continue;   /* Off: no row */
 		snprintf(msg, sizeof msg, "%s is on no page", BUTTONS[i]);
 		ck(seen >= 1, msg);
 	}
@@ -233,14 +234,14 @@ static void pages_are_named(void)
 	   "a page number out of range is the first one");
 }
 
-/* Select Shortcut (plorpos-bn9.12): the pages say what SELECT is set to,
+/* Shortcuts' Select (plorpos-bn9.12): the pages say what SELECT is set to,
  * and set to nothing, its rows go - every page still reads right. */
 static void select_follows_the_setting(void)
 {
 	menu_row rows[CTL_MAX_ROWS];
 	int n, i, said = 0;
 
-	printf("SELECT follows Select Shortcut\n");
+	printf("SELECT follows Shortcuts\n");
 	ctl_select_does = "Recent";
 	ctl_select_game = "Recent, in that menu";
 	n = ctl_rows(CTL_ANYWHERE, CTL_COVERFLOW, rows);
@@ -260,18 +261,35 @@ static void select_follows_the_setting(void)
 	ctl_select_game = "Muse+, in that menu";
 }
 
-/* Menu Hold (plorpos-bn9.13): the shelf and game pages say what a hold
+/* Shortcuts' Menu Hold (plorpos-bn9.13): the shelf and game pages say what a hold
  * opens, and say nothing of it when it is off. */
 static void hold_follows_the_setting(void)
 {
 	printf("MENU (held) follows Menu Hold\n");
 	ck(pages_naming("MENU (held)") == 2, "the shelf and game pages name the hold");
-	ctl_hold_does = "Muse+";
+	ctl_hold_does = ctl_hold_game = "Muse+";
 	rows_fit();
-	ctl_hold_does = NULL;
+	ctl_hold_does = ctl_hold_game = NULL;
 	ck(pages_naming("MENU (held)") == 0, "off: no page names it");
 	rows_fit();
-	ctl_hold_does = "Recent";
+	ctl_hold_does = ctl_hold_game = "Recent";
+}
+
+/* START and a MENU press (plorpos-b94k.64). In a game MENU is the menu
+ * whatever Shortcuts says, so that page keeps it. */
+static void start_and_menu_follow(void)
+{
+	printf("START and MENU follow Shortcuts\n");
+	ck(pages_naming("START") == 0, "START off: no page names it");
+	ctl_start_does = "Settings";
+	ctl_menu_does = NULL;
+	ck(pages_naming("START") == 1, "the shelf page names START");
+	ck(pages_naming("MENU") == 1, "MENU off: only the game page names it");
+	every_button_somewhere();
+	no_page_repeats();
+	rows_fit();
+	ctl_start_does = NULL;
+	ctl_menu_does = "Settings";
 }
 
 /* What the shelf's page says a button does. */
@@ -308,6 +326,7 @@ int main(void)
 	direction_changes_the_shelf();
 	select_follows_the_setting();
 	hold_follows_the_setting();
+	start_and_menu_follow();
 	swap_follows_the_setting();
 
 	if (fails) {
