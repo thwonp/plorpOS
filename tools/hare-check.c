@@ -403,6 +403,8 @@ static void tidy_names(void)
 	           g_cookie) == 409 && card_has("Music/The.Band/Big Album/03 Taken Name.mp3", "3b"),
 	      "A RENAME WENT OVER ANOTHER FILE");
 	g_nafter = 0;
+	CHECK(post("/api/rename?p=music/The.Band/Big%20Album/03.Taken.Name.mp3&to=03%20TAKEN%20name.mp3",
+	           g_cookie) == 409, "a rename made two names that differ in case alone");
 	CHECK(post("/api/rename?p=music/The.Band&to=Band", g_cookie) == 200 && g_nafter == 1 &&
 	      !strcmp(g_moves[0], "The.Band > Band"), "the launcher was not told of a rename");
 	CHECK(post("/api/rename?p=roms/NES/Contra.nes&to=C.nes", g_cookie) == 200 &&
@@ -415,6 +417,12 @@ static void tidy_names(void)
 		card_file(p, "");
 	}
 	CHECK(get("/api/tidy?p=music/Lots.Of.Them", g_cookie) == 413, "a folder over the most was listed");
+	{
+		static char big[512 * 1024];
+
+		CHECK(req("GET", "/api/list?p=music/Lots.Of.Them", g_cookie, NULL, 0, big, sizeof big) == 200 &&
+		      strstr(big, "\"dir\":false,\"size\":-1}"), "the card was asked for a thousand sizes");
+	}
 
 	snprintf(p, sizeof p, "rm -rf '%s/Music/'* '%s/Audiobooks/'*", g_card, g_card);
 	if (system(p) != 0) { }

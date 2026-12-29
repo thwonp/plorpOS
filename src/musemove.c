@@ -141,11 +141,18 @@ static char *song_of(const char *path, bool folder)
 /* Worked out once: there can be a thousand renames and as many plays. */
 static void songs_of(mm *m)
 {
+	char p[MM_PATH * 2], now[MM_PATH];
+	struct stat st;
 	int i;
 
 	if (!(m->song = calloc((size_t)m->n + 1, sizeof *m->song))) return;
 	for (i = 0; i < m->n; i++) {
-		m->song[i].folder = !ml_is_audio(base_of(m->mv[i].from));
+		/* Asked of the card, where the later renames left it: an album's
+		 * folder can end in ".MP3" too. */
+		mm_path(m->mv + i + 1, m->n - i - 1, m->mv[i].to, now, sizeof now);
+		snprintf(p, sizeof p, "%s/%s", m->card, now);
+		m->song[i].folder = stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+		if (!m->song[i].folder && !ml_is_audio(base_of(m->mv[i].from))) continue;
 		m->song[i].was = song_of(m->mv[i].from, m->song[i].folder);
 		m->song[i].now = song_of(m->mv[i].to, m->song[i].folder);
 	}

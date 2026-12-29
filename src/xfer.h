@@ -91,8 +91,9 @@ bool xfer_decode(const char *in, char *out, size_t outn);
 bool xfer_name_ok(const char *name);
 
 /* Rename `from` to `to`, both absolute and in one folder, and never over
- * something else: taken says whether another file or folder has that name, and
- * the rename then fails with EEXIST. "abc" to "ABC" is one file on the card,
+ * something else: taken says whether another file or folder there has that
+ * name, whatever its case, and the rename fails with EEXIST when it would go
+ * over one. "abc" to "ABC" is one file on the card,
  * where the kernel makes that rename do nothing and say it worked, so it goes
  * by way of "~ABC". 0, or -1 with errno and everything where it was. */
 bool xfer_name_taken(const char *from, const char *to);

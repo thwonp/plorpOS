@@ -258,7 +258,7 @@ function draw() {
 			li.append(s);
 			const sz = document.createElement('span');
 			sz.className = 'size';
-			sz.textContent = human(e.size);
+			sz.textContent = e.size < 0 ? '' : human(e.size);   /* -1: a folder too big to ask */
 			li.append(sz);
 		}
 
