@@ -18,6 +18,7 @@
  * On Android (github.com/thwonp/plorp-android, native/video) main is a thread of a
  * process of its own, SDL's calls are answered over EGL, MediaCodec decodes,
  * and what freezes this elsewhere holds it: player.h, vp_held. */
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -41,6 +42,7 @@
 #include <mpv/render_gl.h>
 
 #include "../abswap.h"
+#include "../outgate.h"
 #include "../platform.h"
 #include "player.h"
 #ifdef PLATFORM_ANDROID
@@ -661,6 +663,20 @@ static void touched(vp_touch t)
 }
 
 /* ---- control: the sound's device ---- */
+
+#ifndef PLAT_PIPEWIRE
+/* In front of libasound's, for mpv: it opens a DAC that was pulled and put back
+ * again by itself, and not before that one has its level (outgate.h). */
+int snd_pcm_open(void **pcm, const char *name, int stream, int mode);
+int snd_pcm_open(void **pcm, const char *name, int stream, int mode)
+{
+	static int (*real)(void **, const char *, int, int);
+
+	if (!outgate_ok(name)) return -EBUSY;
+	if (!real) *(void **)&real = dlsym(RTLD_NEXT, "snd_pcm_open");
+	return real ? real(pcm, name, stream, mode) : -ENOSYS;
+}
+#endif
 
 static struct { char raw[200]; bool named, none, open; int tries; long long t_try; } snd;
 

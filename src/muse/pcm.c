@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* See pcm.h. */
 #include "pcm.h"
+#include "../outgate.h"
 
 #include <dlfcn.h>
 #include <sys/ioctl.h>
@@ -153,7 +154,8 @@ bool pcm_open(const char *device)
 
 	if (!alsa_bind()) return false;
 	pcm_close();
-	r = a_open(&g_pcm, device, SND_PCM_STREAM_PLAYBACK, 0);
+	/* As a busy one: asked again while the launcher sets its level. */
+	r = outgate_ok(device) ? a_open(&g_pcm, device, SND_PCM_STREAM_PLAYBACK, 0) : -EBUSY;
 	g_last = r < 0 ? r : 0;
 	if (r < 0) {
 		snprintf(g_err, sizeof g_err, "open %s: %s", device, a_strerror(r));

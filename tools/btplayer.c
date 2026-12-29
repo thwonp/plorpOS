@@ -42,9 +42,13 @@
  * by time (bt_volume_follow). Written to /tmp/tortos_btvol as
  * `<PCM name> <0..127> <stamp>`, the stamp being this clock's milliseconds,
  * which only go up - so a new report never reads as the last one, as a
- * reused inode number could make it. Nothing for four seconds after a
- * transport appears or is mended: that is the headset reporting where it
- * already was, and at connect the Brick's level is the one that wins.
+ * reused inode number could make it. For four seconds after a transport
+ * appears or is mended a "q" stands behind it: that is the headset reporting
+ * where it already was, and at connect the Brick's level is the one that wins
+ * (one that says it is louder than it was sent is sent it again).
+ *
+ * And it tells the launcher whether a headset can be turned down at all, and
+ * has bluealsa do it for one that cannot (src/btlevel.h, plorpos-lxzb.50).
  *
  * And a headset's play, pause, next and previous. Not as calls on this player
  * - none came, from either headset - but as keys: BlueZ gives every AVRCP
@@ -66,6 +70,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../src/btlevel.h"
+
 typedef struct { const char *name, *message; unsigned bits; void *pad; } dbus_error;
 typedef struct { void *pad[16]; } dbus_iter;      /* at least DBusMessageIter's size */
 typedef struct {
@@ -80,6 +86,8 @@ typedef struct {
 #define TYPE_STRING     ((int)'s')
 #define TYPE_DICT_ENTRY ((int)'e')
 #define TYPE_UINT16     ((int)'q')
+#define TYPE_BOOLEAN    ((int)'b')
+#define TYPE_VARIANT    ((int)'v')
 #define NOT_HANDLED     1
 #define PLAYER_PATH     "/org/tortos/player"
 
@@ -197,15 +205,101 @@ static void *call(void *conn, const char *path, const char *iface, const char *m
 	return reply;
 }
 
-static bool has_volume(void *conn, const char *transport)
-{
-	void *r = call(conn, transport, "org.freedesktop.DBus.Properties", "Get",
-	               TYPE_STRING, "org.bluez.MediaTransport1", TYPE_STRING, "Volume");
+static void *g_conn;
 
-	if (!r) return false;
+static int btl_volume(const char *transport)
+{
+	void *r = call(g_conn, transport, "org.freedesktop.DBus.Properties", "Get",
+	               TYPE_STRING, "org.bluez.MediaTransport1", TYPE_STRING, "Volume");
+	dbus_iter it, var;
+	unsigned short v = 0;
+	bool ok = false;
+
+	if (!r) return -1;
+	if (iter_init(r, &it) && iter_type(&it) == TYPE_VARIANT) {
+		iter_recurse(&it, &var);
+		if ((ok = iter_type(&var) == TYPE_UINT16)) iter_get(&var, &v);
+	}
 	message_unref(r);
+	return ok ? v : -1;
+}
+
+static bool set_property(const char *dest, const char *path, const char *iface,
+                         const char *name, int type, const void *value)
+{
+	const char sig[2] = { (char)type, 0 };
+	void *msg = new_call(dest, path, "org.freedesktop.DBus.Properties", "Set"), *reply;
+	dbus_iter args, var;
+	dbus_error err;
+
+	if (!msg) return false;
+	iter_init_append(msg, &args);
+	append_basic(&args, TYPE_STRING, &iface);
+	append_basic(&args, TYPE_STRING, &name);
+	open_container(&args, TYPE_VARIANT, sig, &var);
+	append_basic(&var, type, value);
+	close_container(&args, &var);
+	error_init(&err);
+	reply = send_block(g_conn, msg, 5000, &err);
+	message_unref(msg);
+	if (!reply) { error_free(&err); return false; }
+	message_unref(reply);
 	return true;
 }
+
+static bool btl_volume_set(const char *transport, int v)
+{
+	unsigned short q = (unsigned short)v;
+
+	return set_property("org.bluez", transport, "org.bluez.MediaTransport1", "Volume", TYPE_UINT16, &q);
+}
+
+/* /org/bluez/hci0/dev_X/sep1/fd3 is /org/bluealsa/hci0/dev_X/a2dpsrc/sink. */
+static bool btl_soft_set(const char *transport, bool on)
+{
+	const char *hci = strstr(transport, "/hci"), *dev = strstr(transport, "/dev_");
+	unsigned b = on;                          /* dbus_bool_t */
+	char path[160];
+
+	if (!hci || !dev || hci > dev) return false;
+	snprintf(path, sizeof path, "/org/bluealsa%.*s/a2dpsrc/sink", (int)(dev + 5 + 17 - hci), hci);
+	return set_property("org.bluealsa", path, "org.bluealsa.PCM1", "SoftVolume", TYPE_BOOLEAN, &b);
+}
+
+/* GetManagedObjects: a{oa{sa{sv}}}. */
+static bool btl_find(const char *pcm, char *transport, size_t n)
+{
+	void *msg = new_call("org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"), *r;
+	dbus_iter it, objs, obj, ifs, one;
+	dbus_error err;
+	bool found = false;
+
+	if (!msg) return false;
+	error_init(&err);
+	r = send_block(g_conn, msg, 5000, &err);
+	message_unref(msg);
+	if (!r) { error_free(&err); return false; }
+	if (iter_init(r, &it) && iter_type(&it) == TYPE_ARRAY)
+		for (iter_recurse(&it, &objs); iter_type(&objs) == TYPE_DICT_ENTRY; iter_next(&objs)) {
+			const char *path, *iface;
+			char its[32];
+
+			iter_recurse(&objs, &obj);
+			iter_get(&obj, &path);
+			if (!btl_pcm(path, its, sizeof its) || strcmp(its, pcm) || !iter_next(&obj)) continue;
+			for (iter_recurse(&obj, &ifs); iter_type(&ifs) == TYPE_DICT_ENTRY; iter_next(&ifs)) {
+				iter_recurse(&ifs, &one);
+				iter_get(&one, &iface);
+				if (strcmp(iface, "org.bluez.MediaTransport1")) continue;
+				snprintf(transport, n, "%s", path);
+				found = true;
+			}
+		}
+	message_unref(r);
+	return found;
+}
+
+static void btl_wait(int ms) { usleep((useconds_t)ms * 1000); }
 
 /* The transport's device, e.g. /org/bluez/hci0/dev_C0_86_B3_A7_48_7F. */
 static bool device_of(void *conn, const char *transport, char *out, size_t n)
@@ -249,24 +343,21 @@ static void mend(void *conn, const char *transport)
 		message_unref(r);
 }
 
-/* Transports to look at, and when. Stage 0 is the first look, two seconds
- * after it appears - a headset whose AVRCP comes up after the transport
- * reports into it by itself; stage 1 is after a mend, and the last. */
-#define WATCHED 4
-static struct { char path[160]; long due; int stage; } g_watch[WATCHED];
+static long g_quiet_until;   /* headset volumes are no button presses before this */
 
-static long g_quiet_until;   /* no headset volumes passed on before this */
+static void btl_quiet(int ms)
+{
+	if (g_quiet_until < now_ms() + ms) g_quiet_until = now_ms() + ms;
+}
 
-/* /org/bluez/hci0/dev_A8_F5_E1_4A_93_71/sep1/fd8 -> bt_A8_F5_E1_4A_93_71, the
- * name launch.sh publishes (bt_pcm_name in bt-alsa.sh). */
 static void publish_volume(const char *transport, unsigned volume)
 {
-	const char *dev = strstr(transport, "/dev_");
+	char pcm[32];
 	FILE *f;
 
-	if (!dev || strlen(dev) < 5 + 17) return;
+	if (!btl_pcm(transport, pcm, sizeof pcm)) return;
 	if (!(f = fopen("/tmp/tortos_btvol.tmp", "w"))) return;
-	fprintf(f, "bt_%.17s %u %ld\n", dev + 5, volume, now_ms());
+	fprintf(f, "%s %u %ld%s\n", pcm, volume, now_ms(), now_ms() < g_quiet_until ? " q" : "");
 	fclose(f);
 	rename("/tmp/tortos_btvol.tmp", "/tmp/tortos_btvol");
 }
@@ -283,6 +374,7 @@ static void on_properties(void *msg)
 	if (strcmp(iface, "org.bluez.MediaTransport1")) return;
 	if (!iter_next(&args) || iter_type(&args) != TYPE_ARRAY) return;
 	for (iter_recurse(&args, &dict); iter_type(&dict) == TYPE_DICT_ENTRY; iter_next(&dict)) {
+		struct btl_transport *t = btl_at(path);
 		unsigned short volume;
 
 		iter_recurse(&dict, &entry);
@@ -291,8 +383,8 @@ static void on_properties(void *msg)
 		iter_recurse(&entry, &var);
 		if (iter_type(&var) != TYPE_UINT16) continue;
 		iter_get(&var, &volume);
-		if (now_ms() < g_quiet_until) continue;
-		publish_volume(path, volume);
+		if (t && t->mode == BTL_SOFT) t->late = true;
+		else publish_volume(path, volume);
 	}
 }
 
@@ -300,53 +392,67 @@ static int on_signal(void *conn, void *msg, void *data)
 {
 	dbus_iter args, dict, entry;
 	const char *path = NULL, *iface;
-	int i;
+	bool made;
 
 	(void)conn; (void)data;
 	if (is_signal(msg, "org.freedesktop.DBus.Properties", "PropertiesChanged")) {
 		on_properties(msg);
 		return NOT_HANDLED;
 	}
-	if (!is_signal(msg, "org.freedesktop.DBus.ObjectManager", "InterfacesAdded"))
+	made = is_signal(msg, "org.freedesktop.DBus.ObjectManager", "InterfacesAdded");
+	if (!made && !is_signal(msg, "org.freedesktop.DBus.ObjectManager", "InterfacesRemoved"))
 		return NOT_HANDLED;
 	if (!iter_init(msg, &args) || iter_type(&args) != TYPE_OBJECT) return NOT_HANDLED;
 	iter_get(&args, &path);
 	if (!iter_next(&args) || iter_type(&args) != TYPE_ARRAY) return NOT_HANDLED;
+	if (!made) {                                    /* (o path, as interfaces) */
+		for (iter_recurse(&args, &dict); iter_type(&dict) == TYPE_STRING; iter_next(&dict)) {
+			iter_get(&dict, &iface);
+			if (!strcmp(iface, "org.bluez.MediaTransport1")) btl_gone(path);
+		}
+		return NOT_HANDLED;
+	}
 	for (iter_recurse(&args, &dict); iter_type(&dict) == TYPE_DICT_ENTRY; iter_next(&dict)) {
 		iter_recurse(&dict, &entry);
 		iter_get(&entry, &iface);
 		if (strcmp(iface, "org.bluez.MediaTransport1")) continue;
-		for (i = 0; i < WATCHED && g_watch[i].path[0]; i++) { }
-		if (i == WATCHED) break;
-		snprintf(g_watch[i].path, sizeof g_watch[i].path, "%s", path);
-		g_watch[i].due = now_ms() + 2000;
-		g_watch[i].stage = 0;
+		btl_added(path)->due = now_ms() + 2000;
 		g_quiet_until = now_ms() + 4000;
 		break;
 	}
 	return NOT_HANDLED;
 }
 
+/* Stage 0 is the first look at a new transport, two seconds after it appears -
+ * a headset whose AVRCP comes up after the transport reports into it by
+ * itself; stage 1 is after a mend, and the last, also for a stream the mend
+ * made anew (btl_mended). */
 static void look(void *conn)
 {
 	int i;
 
-	for (i = 0; i < WATCHED; i++) {
-		char *p = g_watch[i].path;
+	for (i = 0; i < TRANSPORTS; i++) {
+		struct btl_transport *t = &g_tr[i];
 
-		if (!p[0] || now_ms() < g_watch[i].due) continue;
-		if (has_volume(conn, p)) {
-			if (g_watch[i].stage) fprintf(stderr, "btplayer: %s has its volume back\n", p);
-			p[0] = '\0';
-		} else if (g_watch[i].stage == 0) {
-			fprintf(stderr, "btplayer: %s came up without a volume; asking again\n", p);
-			mend(conn, p);
+		if (!t->path[0] || !t->due || now_ms() < t->due) continue;
+		t->due = 0;
+		if (btl_volume(t->path) >= 0) {
+			if (t->stage) fprintf(stderr, "btplayer: %s has its volume back\n", t->path);
+			/* It has one and yet it did not move: its AVRCP may only be coming
+			 * up, and a report of the level BlueZ has makes no signal. */
+			if (t->mode == BTL_SOFT && t->tries++ < 4) {
+				t->late = true;
+				t->due = now_ms() + 3000;
+			}
+		} else if (t->stage == 0) {
+			fprintf(stderr, "btplayer: %s came up without a volume; asking again\n", t->path);
+			mend(conn, t->path);
+			btl_mended(t->path);
 			g_quiet_until = now_ms() + 4000;
-			g_watch[i].stage = 1;
-			g_watch[i].due = now_ms() + 3000;
+			t->stage = 1;
+			t->due = now_ms() + 3000;
 		} else {
-			fprintf(stderr, "btplayer: %s still has no volume; leaving it\n", p);
-			p[0] = '\0';
+			fprintf(stderr, "btplayer: %s still has no volume; leaving it\n", t->path);
 		}
 	}
 }
@@ -445,7 +551,7 @@ int main(void)
 		return 1;
 	}
 	error_init(&err);
-	conn = bus_get(BUS_SYSTEM, &err);
+	g_conn = conn = bus_get(BUS_SYSTEM, &err);
 	if (!conn) {
 		fprintf(stderr, "btplayer: system bus: %s\n", err.message ? err.message : "?");
 		return 1;
@@ -463,6 +569,8 @@ int main(void)
 
 	add_match(conn, "type='signal',sender='org.bluez',"
 	          "interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'", &err);
+	add_match(conn, "type='signal',sender='org.bluez',"
+	          "interface='org.freedesktop.DBus.ObjectManager',member='InterfacesRemoved'", &err);
 	add_filter(conn, on_signal, NULL, NULL);
 	add_match(conn, "type='signal',sender='org.bluez',"
 	          "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',"
@@ -473,6 +581,7 @@ int main(void)
 		long next_find = 0;
 
 		while (dispatch(conn, 100)) {
+			btl_follow();     /* before a mend, which can take seconds */
 			look(conn);
 			if (now_ms() >= next_find) {
 				find_keyboards();

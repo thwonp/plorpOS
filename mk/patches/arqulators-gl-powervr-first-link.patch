@@ -1,0 +1,25 @@
+Ours (Arqulators): gglCreateProgram links each program once, with no constants, on the game's thread. PowerVR's
+compiler (GE8300) takes about two seconds a program, and a renderer has four big ones (draw.frag's builds) or five, so
+the first N64 start on a device, and the first after a core update, loaded for 11 s when all were linked there (Brick,
+v1.7, 2026-12-16), long enough for the launcher to take the emulator for dead. Since 1a1579e Arqulators links what
+gfxPrepare asks for on a thread there, but not these. Skipped on PowerVR when the driver has no parallel compile. This
+is what is left of our own compile-thread patch (arqulators-gl-compile-thread.patch, up to arqN64 v1.9.3).
+---
+--- a/gfx/gl/commands.c
++++ b/gfx/gl/commands.c
+@@ -75,9 +75,13 @@ GfxProgram* gglCreateProgram(GfxDevice* device, const struct GfxProgramInfo* inf
+ 	memcpy(p->bindings, info->bindings, sizeof p->bindings);
+ 	p->constantBytes = info->constantBytes, p->specs = info->specs;
+ 	GGL_LINK(d->programs, p);
+-	// Link it once now, so a program the context can't take fails here and not at its first draw.
++	// Link it once now, so a program the context can't take fails here and not at its first draw. Not on
++	// PowerVR, whose compiler takes about two seconds a program and has no background of its own: nothing
++	// may ever draw with these. A program that doesn't link fails at its first use there.
+ 	static const uint32_t none[GFX_SPECS_MAX];
+-	if (!linked(d, p, none)) {
++	const char* renderer = (const char*) d->gl.GetString(GL_RENDERER);
++	bool const slow = !d->parallel && renderer && strstr(renderer, "PowerVR");
++	if (!slow && !linked(d, p, none)) {
+ 		gglProgramFree(d, p);
+ 		return NULL;
+ 	}

@@ -529,6 +529,8 @@ void plat_audio_speaker_only(bool on) { (void)on; }
 bool plat_bt_audio(void) { return false; }
 bool plat_usb_audio(void) { return false; }
 void plat_sink_follow(bool game) { (void)game; }
+int  plat_sink_level(void) { return -1; }
+bool sink_new(void) { return false; }
 void plat_audio_settle(unsigned ms) { (void)ms; }
 
 /* ---- sleep and power: Android's ---------------------------------------- */

@@ -223,6 +223,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 	if (u->res_shown) { ids[n] = GO_RES; out[n++] = (menu_row){ "Resolution", V(u->res), true }; }
 	if (u->edge_shown) { ids[n] = GO_EDGE; out[n++] = (menu_row){ "Edge Coverage", V(u->edge), true }; }
 	if (u->skip_shown) { ids[n] = GO_SKIP; out[n++] = (menu_row){ "Frame Skip", V(u->skip), true }; }
+	if (u->pad_shown) { ids[n] = GO_PAD; out[n++] = (menu_row){ "Controller", u->dualshock ? "DualShock" : "Standard", true }; }
 	if (u->fill_shown) { ids[n] = GO_FILL; out[n++] = (menu_row){ "Display", V(u->fill), true }; }
 #if defined(PLATFORM_RGDS)
 	/* Both panels, always, on the RG DS: nothing to lay out or fit (plorpos-rgds.18.1). */

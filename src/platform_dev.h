@@ -43,6 +43,12 @@ extern int cur_vol, cur_bright;
 int  clampi(int v, int lo, int hi);
 void levels_save(void);
 void apply_volume(int v);
+/* PipeWire: true once after the sound went to a new DAC or headset. The level
+ * is the output's from then on, plat_sink_level (plorpos-lxzb.44). */
+bool sink_new(void);
+#ifdef PLATFORM_RGDS
+int rgds_out_limit(void);
+#endif
 void apply_brightness(int b);
 void backlight_off(void);
 /* Forget what was remembered about the jack and the mute switch - called when
@@ -58,6 +64,8 @@ bool plat_resident_stopping(void);
 /* The resident Diatom's pid, from the socket's peer; -1 if none. */
 pid_t diatom_pid(void);
 bool battery_read(const char *dir, int *pct, bool *charging);
+/* true: that power_supply directory says online 0. */
+bool supply_offline(const char *dir);
 /* Up to ms for a POWER press (1) or release (0) on fd_power; platform.c. */
 bool power_key_within(int ms, int value);
 #if defined(PLATFORM_H700)

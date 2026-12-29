@@ -27,7 +27,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
 .PHONY: check-paused all clean native toolchain vendor boot payload release install-card \
         adb adb-elf adb-res adb-vendor adb-restart adb-run adb-log \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
-        check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
+        check-raset check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
         check-db check-stats check-sort check-bt check-backlog check-ss check-hkbind check-btnmap check-shaderlist check-battery \
         check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-chdread check-coredl check-vscroll hooks storeprobe deploy restart logs
 
@@ -66,7 +66,7 @@ endif
 # of good intentions is a plan. A check nobody runs is a check that does not
 # exist, and check-menus was about to join eight others in that state.
 CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-httpd check-idle check-rahash \
-         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout \
+         check-raset check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
@@ -683,6 +683,99 @@ build-native/audioout-check: tools/audioout-check.c src/audioout.c \
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/audioout-check.c src/audioout.c
+
+WWALK = build-native/wiredwalk-gkd build-native/wiredwalk-rgds build-native/wiredwalk-brick build-native/wiredwalk-h700
+# The volume of a DAC or headset under a video or PICO-8: main.c's own lines
+# (plorpos-lxzb.44).
+check-childvol: build-native/childvol-check build-native/outgate-check build-native/portsnd-check build-native/pwvol-check-gkd build-native/pwvol-check-rgds build-native/pwvol-check-rotate $(WWALK)
+	@./build-native/childvol-check
+	@./build-native/outgate-check
+	@./build-native/portsnd-check
+	@./build-native/pwvol-check-gkd
+	@./build-native/pwvol-check-rgds
+	@./build-native/pwvol-check-rotate
+	@./build-native/wiredwalk-gkd
+	@./build-native/wiredwalk-rgds
+	@./build-native/wiredwalk-brick
+	@./build-native/wiredwalk-h700
+	@sh tools/resident-check.sh
+
+build-native/childvol-check: tools/childvol-check.c src/main.c src/platform_brick.c src/audioout.c src/audioout.h src/jackwatch.h FORCE
+	@mkdir -p build-native
+	sed -n "/^static bool g_game_ticking/,/^\/\* Where the system's sound goes, for both players/p" src/main.c \
+	      | sed '$$d' > build-native/childvol.inc
+	sed -n '/^#define \(GAIN\|HP\|SPK\)_RAW_/p; /^#define \(GAIN\|SPEAKER\|HP\)_CTL/p; /^static \(int jack_was\|bool jack_coming\)/p; /^void apply_volume(int v)$$/,/^}/p; /^void plat_audio_jack_poll(void)$$/,/^}/p; /^static bool jack_quiet/,/^}/p; /^static void jack_loud/,/^}/p; /^#define JACK_EVENT_MS/p; /^static void jack_step/,/^}/p' \
+	    src/platform_brick.c > build-native/jackvol.inc
+	mkdir -p build-native/og
+	sed -n '/^\/\* What the kernel made for a connection/,/^static char g_bt_link/p' src/main.c \
+	      | sed '$$d; $(OG_PATHS)' > build-native/outnodes.inc
+	sed -i '$(OG_PATHS)' build-native/childvol.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok-child"' \
+	      -o $@ tools/childvol-check.c src/audioout.c -lm
+
+# Who may open a DAC or headset, and when (plorpos-lxzb.48, .50): the launcher's
+# look at them and aout_apply too, on a made-up /proc, /dev and /sys.
+OG_PATHS = s,/proc/asound/,build-native/og/proc/,g; s,/dev/snd/,build-native/og/dev/,g; \
+           s,/sys/class/bluetooth,build-native/og/bt,g; s,/tmp/tortos_bt,build-native/og/bt_,g
+build-native/outgate-check: tools/outgate-check.c src/outgate.h src/btlevel.h build-native/childvol-check FORCE
+	sed -n '/^\/\* What the kernel made for a connection/,/^static aout_state aout_now/p' src/main.c \
+	      | sed '1i #if 1  /* the PLAT_PIPEWIRE one it stands in */' \
+	      | sed '/^static aout_state aout_now/d; $(OG_PATHS)' > build-native/outlook.inc
+	sed -n '/^static void aout_apply(bool force)$$/,/^}/p' src/main.c > build-native/outapply.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok"' \
+	      -o $@ tools/outgate-check.c src/audioout.c -lm
+
+# A port's own /dev/snd (plorpos-lxzb.55), over the same made-up one.
+build-native/portsnd-check: tools/portsnd-check.c src/portsnd.c src/portsnd.h build-native/outgate-check FORCE
+	sed -n '/^static void port_sound(/,/^}/p' src/main.c > build-native/portsound.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Ibuild-native -DOUTGATE_FILE='"build-native/og/ok-port"' \
+	      -DPORTSND_CONF='"build-native/og/port.conf"' -DPORTSND_DEV='"build-native/og/dev"' \
+	      -DPORTSND_DIR='"build-native/og/port"' -DPORTSND_CARDS='"build-native/og/proc/cards"' \
+	      -DPORTSND_SYS='"build-native/og/sys"' -o $@ tools/portsnd-check.c src/audioout.c -lpthread -lm
+
+# The same for the PipeWire ports, each on its own output code.
+PWVOL_gkd    = /^static pthread_mutex_t vol_mu/,/^static void backlight_write/p; \
+               /^\#define JACK_/p; /^static volatile uint32_t \*jack_regs/p; /^static bool  *jack_in/p; \
+               /^static bool  *route_speaker_only/p; /^static .*jack_\(cap\|lower\|set\)(.*);/p; /^static int  *jack_back/p; \
+               /^static void \*jack_worker/,/^}/p; /^static bool route_bt;/,/^static void \*route_worker/p; \
+               /^static int wpctl_level(void)$$/,/^void plat_settings_init/p
+# The RG DS: platform_gkd.c with its own jack.
+JACK_rgds    = /^static pthread_mutex_t vol_mu/,/^static void backlight_write/p; /^static volatile uint32_t \*jack_regs/p; \
+               /^static bool  *jack_in/p; /^static bool  *route_speaker_only/p; /^static int wpctl_level(void)$$/,/^void plat_settings_init/p
+PWVOL_rgds   = $(JACK_rgds); /^static bool route_bt;/,/^static void \*route_worker/p
+PWVOL_rotate = /^static pthread_mutex_t vol_mu/,/^static void \*route_worker/p; \
+               /^int plat_sink_level/,/^void plat_audio_settle/p
+build-native/pwvol-check-%: tools/pwvol-check.c src/platform.c src/platform_gkd.c src/platform_rotate.c src/audioout.c build-native/childvol-check FORCE
+	@mkdir -p build-native/pwvol-$*
+	sed -n '$(PWVOL_$*)' src/platform_$(subst rgds,gkd,$*).c \
+	      | sed '/^static void backlight_write/d; /^static void \*route_worker/d; /^void plat_settings_init/d; /^void plat_audio_settle/d' \
+	      > build-native/pwvol-$*/pwvol-port.inc
+	sed -n '/^			bool came = false;/,/&sink_level, .*wpctl_level/p' src/platform_$(subst rgds,gkd,$*).c > build-native/pwvol-$*/pwvol-look.inc
+	sed -n '/^int plat_volume_get(void)/,/^}/p; /^static int vol_top = /,/^}/p' src/platform.c > build-native/pwvol-$*/pwvol-keys.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -pthread -DPWVOL_$* $(if $(filter rgds,$*),-DPLATFORM_RGDS) -Ibuild-native/pwvol-$* -Ibuild-native \
+	      -o $@ tools/pwvol-check.c src/audioout.c
+
+# Every state of the wired output and every event from it (plorpos-lxzb.63, .64).
+WWALK_gkd   = /^static pthread_mutex_t vol_mu/,/^static void backlight_write/p; \
+              /^\#define JACK_/p; /^static volatile uint32_t \*jack_regs/p; /^static bool  *jack_in/p; \
+              /^static bool  *route_speaker_only/p; /^static .*jack_\(cap\|lower\|set\)(.*);/p; /^static int  *jack_back/p; \
+              /^static void \*jack_worker/,/^}/p; /^static bool route_bt;/,/^\/\* ---- headset buttons/p; \
+              /^static int wpctl_level(void)$$/,/^void plat_settings_init/p
+WWALK_rgds  = $(JACK_rgds); /^static bool route_bt;/,/^\/\* ---- headset buttons/p
+WWALK_brick = /^\#define \(GAIN\|HP\|SPK\)_RAW_/p; /^\#define \(GAIN\|SPEAKER\|HP\)_CTL/p; /^static \(int jack_was\|bool jack_coming\)/p; \
+              /^void apply_volume(int v)$$/,/^}/p; /^void plat_audio_jack_poll(void)$$/,/^}/p; \
+              /^static bool jack_quiet/,/^}/p; /^static void jack_loud/,/^}/p; /^\#define JACK_EVENT_MS/p; /^static void jack_step/,/^}/p
+WWALK_h700  = /^static bool jack_coming/p; /^\#define \(LINEOUT_CTL\|VOL_RAW_\|JACK_LOOK\|JACK_EVENT\|PIO_\)/p; /^static long vol_raw/,/^}/p; \
+              /^void apply_volume(int v)$$/,/^}/p; /^void plat_audio_jack_poll(void)$$/,/^}/p; /^static void \*jack_watch/,/^}/p
+build-native/wiredwalk-%: tools/wiredwalk-check.c src/main.c src/platform.c src/platform_gkd.c src/platform_brick.c src/platform_h700.c src/audioout.c src/jackwatch.h build-native/outgate-check FORCE
+	@mkdir -p build-native/wwalk-$*
+	sed -n '$(WWALK_$*)' src/platform_$(subst rgds,gkd,$*).c | sed '/^static void backlight_write/d; /^void plat_settings_init/d; /^\/\* ---- headset buttons/d' \
+	      > build-native/wwalk-$*/wwalk-port.inc
+	sed -n '/^static int vol_top = /p; /^int plat_volume_get(void)/,/^}/p; /^void plat_volume_ceiling/p; /^void plat_volume_nudge/,/^}/p' \
+	      src/platform.c > build-native/wwalk-$*/wwalk-keys.inc
+	sed -n '/^static aout_state aout_now(void)/,/^}/p' src/main.c > build-native/wwalk-$*/wwalk-aoutnow.inc
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -g $(if $(filter rgds,$*),-DWALK_gkd -DPLATFORM_RGDS) -DWALK_$* -Ibuild-native/wwalk-$* -Ibuild-native \
+	      -DOUTGATE_FILE='"build-native/og/ok-walk"' -o $@ tools/wiredwalk-check.c src/audioout.c -lm
 
 # What MENU > Controls says: every button on exactly one page, and rows short
 # enough to sit still. The page is the device's own copy of the controls list,
