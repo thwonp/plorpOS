@@ -139,6 +139,9 @@ async function go(path, hist) {
 			(b.dir - a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true }));
 	}
 	draw();
+	$('tidy').hidden = !data.tidy;
+	tidyPlan = null;
+	$('tidypanel').hidden = true;
 
 	const url = '#' + enc(cwd);
 	if (hist === 'replace') history.replaceState({ path: cwd }, '', url);
@@ -332,6 +335,70 @@ async function removeEntry(e, all) {
 		await go(cwd, 'none');
 	} catch (err) { toast(err.message, true); }
 }
+
+/* ---- Tidy names --------------------------------------------------------
+ *
+ * The device works the new names out and every one is shown here before any
+ * is made: "01..American.Music.mp3" to "01 American Music.mp3", and the folder
+ * to its album's name. `plan` names the list that was shown. The device does
+ * that list or, when the folder has changed since, nothing. */
+let tidyPlan = null;          /* { path, plan } of the list on screen */
+
+async function tidyShow() {
+	const path = cwd;
+	let t;
+	try {
+		t = await (await api('GET', '/api/tidy?p=' + enc(path))).json();
+	} catch (err) { toast(err.message, true); return; }
+	if (path !== cwd) return;                     /* moved on meanwhile */
+	if (!t.items.length) {
+		tidyPlan = null;
+		$('tidypanel').hidden = true;
+		toast('The names here are tidy already');
+		return;
+	}
+	const left = t.items.length - t.doing;
+	$('tidyhead').textContent = t.doing + (t.doing === 1 ? ' name to change' : ' names to change') +
+		(left ? ', ' + left + ' skipped' : '');
+	$('tidylist').textContent = '';
+	/* The folder first, though it is renamed last. */
+	for (const i of t.items.slice().sort((a, b) => b.folder - a.folder)) {
+		const li = document.createElement('li');
+		if (i.skip) li.className = 'skip';
+		const from = document.createElement('span');
+		from.className = 'from';
+		from.textContent = (i.folder ? 'This folder: ' : '') + i.from;
+		const to = document.createElement('span');
+		to.className = 'to';
+		to.textContent = i.to + (i.skip ? ' (skipped: ' + i.skip + ')' : '');
+		li.append(from, to);
+		$('tidylist').append(li);
+	}
+	tidyPlan = { path, plan: t.plan };
+	$('tidygo').disabled = t.doing === 0;
+	$('tidypanel').hidden = false;
+	$('tidypanel').scrollIntoView({ block: 'nearest' });
+}
+
+async function tidyGo() {
+	if (!tidyPlan) return;
+	const { path, plan } = tidyPlan;
+	$('tidygo').disabled = true;
+	try {
+		const t = await (await api('POST', '/api/tidy?p=' + enc(path) + '&plan=' + plan)).json();
+		/* The folder may have a new name: go to it. */
+		if (path === cwd) await go(path.slice(0, path.lastIndexOf('/') + 1) + t.folder, 'replace');
+		if (t.failed) toast('Renamed ' + t.renamed + ' of ' + t.of + ', then stopped at ' + t.failed, true);
+		else toast('Renamed ' + t.renamed);
+	} catch (err) {
+		toast(err.message, true);
+		await tidyShow();                     /* the names as they are now */
+	}
+}
+
+$('tidy').onclick = tidyShow;
+$('tidygo').onclick = tidyGo;
+$('tidycancel').onclick = () => { tidyPlan = null; $('tidypanel').hidden = true; };
 
 $('newfolder').onclick = async () => {
 	if (!cwd) { toast('Pick a folder first', true); return; }

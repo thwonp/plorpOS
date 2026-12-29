@@ -90,4 +90,12 @@ bool xfer_decode(const char *in, char *out, size_t outn);
  * root lookup, because a rename names a sibling rather than a path. */
 bool xfer_name_ok(const char *name);
 
+/* Rename `from` to `to`, both absolute and in one folder, and never over
+ * something else: taken says whether another file or folder has that name, and
+ * the rename then fails with EEXIST. "abc" to "ABC" is one file on the card,
+ * where the kernel makes that rename do nothing and say it worked, so it goes
+ * by way of "~ABC". 0, or -1 with errno and everything where it was. */
+bool xfer_name_taken(const char *from, const char *to);
+int  xfer_rename(const char *from, const char *to);
+
 #endif
