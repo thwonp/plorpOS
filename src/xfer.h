@@ -94,8 +94,8 @@ bool xfer_name_ok(const char *name);
  * something else: taken says whether another file or folder there has that
  * name, whatever its case, and the rename fails with EEXIST when it would go
  * over one. "abc" to "ABC" is one file on the card,
- * where the kernel makes that rename do nothing and say it worked, so it goes
- * by way of "~ABC". 0, or -1 with errno and everything where it was. */
+ * where the kernel makes that rename do nothing and say it worked, or refuses
+ * it, so it goes by way of "~ABC". 0, or -1 with errno and everything where it was. */
 bool xfer_name_taken(const char *from, const char *to);
 int  xfer_rename(const char *from, const char *to);
 
