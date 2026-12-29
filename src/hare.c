@@ -29,6 +29,9 @@
  * JSON_MAX is some 20,000 games at 200 bytes each, and a bound on what a
  * browser can have a 1 GB device allocate. */
 #define JSON_MIN  (64 * 1024)
+/* Over this many in a folder, no sizes. Asking the card for one reads the
+ * folder up to that file, so 4,000 took a Brick 34 s, and the launcher waits. */
+#define SIZES_MAX 1000
 #define JSON_MAX  (4 * 1024 * 1024)
 
 /* Its own clock, for the same reason httpd.c has one: the lockout is about
@@ -444,7 +447,7 @@ static bool tidy_look(const char *abs, tidy_plan *p, int *status, const char **w
 	const xfer_root *rt = muse_root(abs);
 	const char *base = strrchr(abs, '/') + 1;
 	size_t plen = (size_t)(base - 1 - abs);
-	char path[XFER_PATH_MAX], artist[XFER_NAME_MAX + 1] = "";
+	char path[XFER_PATH_MAX], from[XFER_PATH_MAX], artist[XFER_NAME_MAX + 1] = "";
 	unsigned long long h = 14695981039346656037ull;
 	int i, k, files = 0, songs = 0;
 	struct dirent *e;
@@ -503,7 +506,8 @@ static bool tidy_look(const char *abs, tidy_plan *p, int *status, const char **w
 		if (snprintf(path, sizeof path, "%.*s/%s", t->folder ? (int)plen : (int)strlen(abs), abs,
 		             t->to) >= (int)sizeof path)
 			t->skip = "the name is too long";
-		else if (lstat(path, &st) == 0)
+		else if (snprintf(from, sizeof from, "%.*s/%s", t->folder ? (int)plen : (int)strlen(abs), abs,
+		                  t->from) < (int)sizeof from && xfer_name_taken(from, path))
 			t->skip = "already there";
 		for (k = 0; k < i; k++)
 			if (!p->it[k].folder && !t->folder && !strcasecmp(p->it[k].to, t->to))
@@ -662,7 +666,8 @@ static void route_list(httpd_req *r)
 	jbuf  j = { 0 };
 	DIR  *d;
 	struct dirent *e;
-	bool  first = true;
+	bool  first = true, sizes;
+	int   count = 0;
 
 	httpd_query(r, "p", raw, sizeof raw);
 	if (raw[0] && !xfer_decode(raw, req, sizeof req)) {
@@ -711,6 +716,9 @@ static void route_list(httpd_req *r)
 	JLIT(&j, "{\"path\":");
 	jstr(&j, req);
 	JLIT(&j, ",\"entries\":[");
+	while (count <= SIZES_MAX && readdir(d)) count++;
+	sizes = count <= SIZES_MAX;
+	rewinddir(d);
 
 	while ((e = readdir(d))) {
 		char full[XFER_PATH_MAX];
@@ -723,7 +731,12 @@ static void route_list(httpd_req *r)
 		if (n > 5 && !strcmp(e->d_name + n - 5, ".part")) continue;
 		if (snprintf(full, sizeof full, "%s/%s", abs, e->d_name) >= (int)sizeof full)
 			continue;
-		if (stat(full, &st) != 0) continue;
+		if (!sizes && (e->d_type == DT_REG || e->d_type == DT_DIR)) {
+			st.st_mode = e->d_type == DT_DIR ? S_IFDIR : S_IFREG;
+			st.st_size = -1;
+		} else if (stat(full, &st) != 0) {
+			continue;
+		}
 
 		{
 			char child[XFER_PATH_MAX];
