@@ -299,19 +299,21 @@ static void tortos_menu_offline(void)
 	 * on a Brick, each its own percentage. */
 	ck(ST_VOLLIM == ST_AUDIO + 1 && !strcmp(rows[ST_VOLLIM].label, "Volume Limiter")
 	   && rows[ST_VOLLIM].live && !rows[ST_VOLLIM].value, "Volume Limiter is a door under Audio Output");
-	/* Select Shortcut (plorpos-bn9.12): after the sleep rows, before the
-	 * side switch; Muse+ until set. */
-	ck(ST_SELECT > ST_SLEEP && ST_SELECT < ST_MUTESW && !strcmp(rows[ST_SELECT].label, "Select Shortcut")
-	   && !strcmp(val(&rows[ST_SELECT]), "Muse+"), "Select Shortcut reads Muse+, under the sleep rows");
-	ck(!strcmp(sys_menu_sc_label(SC_SWITCHER), "Switcher") && !strcmp(sys_menu_sc_label(SC_OFF), "off"),
-	   "and Switcher, off");
-	/* Menu Hold (plorpos-bn9.13) right under it. */
-	ck(ST_HOLD == ST_SELECT + 1 && !strcmp(rows[ST_HOLD].label, "Menu Hold"), "Menu Hold follows it");
-	u.sc_hold = SC_SWITCHER;
-	sys_menu_system_build(&u, rows, &b, &heading);
-	ck(!strcmp(val(&rows[ST_HOLD]), "Switcher"), "Menu Hold reads Switcher");
+	ck(ST_SHORTCUTS > ST_SLEEP && ST_SHORTCUTS < ST_MUTESW && !strcmp(rows[ST_SHORTCUTS].label, "Shortcuts")
+	   && rows[ST_SHORTCUTS].live && !rows[ST_SHORTCUTS].value, "Shortcuts is a door under the sleep rows");
+	{
+		menu_row sh[SH_ROWS];
+		sys_ui su = u;
+
+		su.sc_start = SC_MENU; su.sc_press = SC_APPS; su.sc_hold = SC_SWITCHER; su.sc_select = SC_OFF;
+		ck(sys_menu_shortcuts_build(&su, sh, &heading) == SH_ROWS && !strcmp(heading, "Shortcuts"), "Shortcuts submenu");
+		ck(!strcmp(sh[SH_START].label, "Start") && !strcmp(val(&sh[SH_START]), "Menu"), "Start reads Menu");
+		ck(!strcmp(sh[SH_PRESS].label, "Menu Press") && !strcmp(val(&sh[SH_PRESS]), "Apps"), "Menu Press reads Apps");
+		ck(!strcmp(sh[SH_HOLD].label, "Menu Hold") && !strcmp(val(&sh[SH_HOLD]), "Switcher"), "Menu Hold reads Switcher");
+		ck(!strcmp(sh[SH_SELECT].label, "Select") && !strcmp(val(&sh[SH_SELECT]), "off"), "Select reads off");
+	}
 	/* Swap A and B in Menus (plorpos-ip8t) under that, off until set. */
-	ck(ST_ABSWAP == ST_HOLD + 1 && !strcmp(rows[ST_ABSWAP].label, "Swap A and B in Menus")
+	ck(ST_ABSWAP == ST_SHORTCUTS + 1 && !strcmp(rows[ST_ABSWAP].label, "Swap A and B in Menus")
 	   && !strcmp(val(&rows[ST_ABSWAP]), "off"), "Swap A and B in Menus follows, off");
 	u.ab_swap = true;
 	sys_menu_system_build(&u, rows, &b, &heading);

@@ -219,9 +219,33 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 
 const char *sys_menu_sc_label(int a)
 {
-	static const char *const label[SC_COUNT] = { "Muse+", "Switcher", "off" };
+	static const char *const label[SC_COUNT] = { "Muse+", "Switcher", "off", "Menu", "Apps" };
 
 	return label[a >= 0 && a < SC_COUNT ? a : SC_MUSE];
+}
+
+/* On a touch panel the gestures follow the two they share a row with: from the
+ * top as SELECT, from the bottom as the hold (plorpos-d98.21). */
+int sys_menu_shortcuts_build(const sys_ui *u, menu_row *out, const char **heading)
+{
+	*heading = "Shortcuts";
+	out[SH_START]  = (menu_row){ "Start", sys_menu_sc_label(u->sc_start), true };
+	out[SH_PRESS]  = (menu_row){ "Menu Press", sys_menu_sc_label(u->sc_press), true };
+#if defined(PLATFORM_ANDROID)
+	out[SH_HOLD]   = (menu_row){ "Menu Hold, Pinch In", sys_menu_sc_label(u->sc_hold), true };
+	out[SH_SELECT] = (menu_row){ "Select, 3-Finger Tap", sys_menu_sc_label(u->sc_select), true };
+#elif defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
+	out[SH_HOLD]   = (menu_row){ "Menu Hold (Bottom Swipe)", sys_menu_sc_label(u->sc_hold), true };
+	out[SH_SELECT] = (menu_row){ "Select (Top Swipe)", sys_menu_sc_label(u->sc_select), true };
+#else
+	out[SH_HOLD]   = (menu_row){ "Menu Hold", sys_menu_sc_label(u->sc_hold), true };
+	out[SH_SELECT] = (menu_row){ "Select", sys_menu_sc_label(u->sc_select), true };
+#endif
+#if defined(PLATFORM_RGDS)
+	/* On the secondary, beside the shelf or a game (plorpos-b94k.40). */
+	out[SH_RIGHT]  = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
+#endif
+	return SH_ROWS;
 }
 
 int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
@@ -275,25 +299,9 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	sys_menu_auto_off_label(u->auto_off, b->c, sizeof b->c);
 	out[ST_SLEEP]    = (menu_row){ "Auto Sleep",      b->c, true };
 #endif   /* !PLATFORM_ANDROID */
-	/* plorpos-bn9.12: SELECT where it opened Muse+ - Muse+, the game switcher,
-	 * or nothing. */
-	/* plorpos-bn9.13: MENU held - the switcher, Muse+ from anywhere, a game
-	 * included, or nothing. On a touch panel the edge swipes follow the two:
-	 * from the top as SELECT, from the bottom as the hold (plorpos-d98.21). */
+	out[ST_SHORTCUTS] = (menu_row){ "Shortcuts", NULL, true };
 #if defined(PLATFORM_ANDROID)
-	out[ST_SELECT]   = (menu_row){ "Select, 3-Finger Tap", sys_menu_sc_label(u->sc_select), true };
-	out[ST_HOLD]     = (menu_row){ "Menu Hold, Pinch In", sys_menu_sc_label(u->sc_hold), true };
 	out[ST_FACESWAP] = (menu_row){ "Swap Buttons", u->face_swap ? "A/B and X/Y" : u->ab_swap ? "A/B in menus" : "off", true };
-#elif defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
-	out[ST_SELECT]   = (menu_row){ "Select Shortcut (Top Swipe)", sys_menu_sc_label(u->sc_select), true };
-	out[ST_HOLD]     = (menu_row){ "Menu Hold (Bottom Swipe)", sys_menu_sc_label(u->sc_hold), true };
-#else
-	out[ST_SELECT]   = (menu_row){ "Select Shortcut", sys_menu_sc_label(u->sc_select), true };
-	out[ST_HOLD]     = (menu_row){ "Menu Hold", sys_menu_sc_label(u->sc_hold), true };
-#endif
-#if defined(PLATFORM_RGDS)
-	/* On the secondary, beside the shelf or a game (plorpos-b94k.40). */
-	out[ST_RIGHT]    = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
 #endif
 	/* The launcher's screens only; a game's buttons are Button Mapping's. */
 #if !defined(PLATFORM_ANDROID)

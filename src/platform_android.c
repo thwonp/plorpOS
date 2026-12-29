@@ -262,6 +262,12 @@ static SDL_JoystickID trig_pad[2] = { -1, -1 };
 bool plat_two_sticks(void) { return sticks; }
 bool plat_start_tap(void) { return start_tap; }
 
+bool plat_has_pad(void)
+{
+	for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_IsGameController(i)) return true;
+	return false;
+}
+
 static void trig(in_state *st, int i)
 {
 	set_btn(st, i ? IN_R2 : IN_L2, trig_axis[i] || trig_key[i]);

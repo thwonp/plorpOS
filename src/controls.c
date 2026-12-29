@@ -54,6 +54,7 @@ static int moving(ctl_dir dir, menu_row *out)
 
 /* How MENU is held. main sets another where Android takes a held one. */
 const char *ctl_hold_keys = "MENU (held)";
+const char *ctl_start_does = "Menu", *ctl_press_does = "Settings";
 
 static int shelf(menu_row *out)
 {
@@ -63,9 +64,8 @@ static int shelf(menu_row *out)
 	out[n++] = (menu_row){ ab_text("B"), "Back",         false };
 	out[n++] = (menu_row){ "X", "Game details", false };
 	out[n++] = (menu_row){ "Y", "Favorite",     false };
-#if defined(PLATFORM_ANDROID)
-	out[n++] = (menu_row){ "Start", "Menu",     false };
-#endif
+	if (ctl_start_does)
+		out[n++] = (menu_row){ "START", ctl_start_does, false };
 	if (ctl_hold_does)
 		out[n++] = (menu_row){ ctl_hold_keys, ctl_hold_does, false };
 	return n;
@@ -131,14 +131,16 @@ static int anywhere(menu_row *out)
 	 * wherever you are: the settings for whatever is in front of you. In a
 	 * game it is a different menu, and that page says so. */
 #if defined(PLATFORM_ANDROID)
-	out[n++] = (menu_row){ "MENU",          "Settings",      false };
+	if (ctl_press_does)
+		out[n++] = (menu_row){ "MENU",  ctl_press_does,  false };
 	out[n++] = (menu_row){ "MENU is",       "Guide or Back",  false };
 	/* For a pad with neither, or one whose held Back is Android's Home. */
 	out[n++] = (menu_row){ "Start, then Select", "MENU",     false };
 	if (ctl_hold_does)
 		out[n++] = (menu_row){ "... held",  ctl_hold_does, false };
 #else
-	out[n++] = (menu_row){ "MENU",          "Settings",   false };
+	if (ctl_press_does)
+		out[n++] = (menu_row){ "MENU",  ctl_press_does, false };
 	out[n++] = (menu_row){ "Volume rocker", "Sound",      false };
 	out[n++] = (menu_row){ ctl_bright_keys, "Brightness", false };
 	out[n++] = (menu_row){ "POWER",         "Tap sleep, hold off", false };

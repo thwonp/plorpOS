@@ -81,6 +81,7 @@ extern const char *const plat_pico8_path;
  * ADR-0044). */
 bool plat_two_sticks(void);
 #if defined(PLATFORM_ANDROID)
+bool plat_has_pad(void);
 bool plat_start_tap(void);   /* START let go in the last poll, with no other button in between */
 #endif
 

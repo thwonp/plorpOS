@@ -102,9 +102,19 @@ typedef enum {
 	VL_ROWS
 } vl_row;
 
-/* What SELECT opens where it opened Muse+ (Select Shortcut, plorpos-bn9.12),
- * and a Menu hold (Menu Hold, .13): db "shortcut.select" / "shortcut.hold". */
-typedef enum { SC_MUSE, SC_SWITCHER, SC_OFF, SC_COUNT } sc_action;
+/* What a shortcut does; saved as the number, so new ones go last. SC_APPS: the
+ * Apps shelf, which only Android has. */
+typedef enum { SC_MUSE, SC_SWITCHER, SC_OFF, SC_MENU, SC_APPS, SC_COUNT } sc_action;
+
+/* System Settings > Shortcuts: START and a Menu press on the shelves, a Menu
+ * hold (plorpos-bn9.13), SELECT where it opened Muse+ (bn9.12). */
+typedef enum {
+	SH_START, SH_PRESS, SH_HOLD, SH_SELECT,
+#if defined(PLATFORM_RGDS)
+	SH_RIGHT,                   /* the secondary's right edge (plorpos-b94k.40) */
+#endif
+	SH_ROWS
+} sh_row;
 
 /* Settings > System Settings: the clock, the two timers, the battery
  * indicator, and the side switch where there is one. */
@@ -129,11 +139,7 @@ typedef enum {
 	ST_SLEEP,                   /* Battery Percentage: UI Settings (plorpos-bn9.11) */
 #endif
 #endif   /* !PLATFORM_ANDROID */
-	ST_SELECT,                  /* Select Shortcut (plorpos-bn9.12) */
-	ST_HOLD,                    /* Menu Hold (plorpos-bn9.13) */
-#if defined(PLATFORM_RGDS)
-	ST_RIGHT,                   /* the secondary's right edge (plorpos-b94k.40) */
-#endif
+	ST_SHORTCUTS,               /* a door: Shortcuts */
 #if defined(PLATFORM_ANDROID)
 	ST_FACESWAP,                /* a pad that says A for its B, games too: pd_face_swap */
 #else
@@ -353,11 +359,10 @@ typedef struct {
 	aout_policy audio_policy;
 	aout_dest   audio_dest;
 	int         vlim[AOUT_USB + 1]; /* Volume Limiter, percent, by aout_dest (bn9.9) */
-	int         sc_select;   /* Select Shortcut, an sc_action (bn9.12) */
+	int         sc_start, sc_press, sc_hold, sc_select;   /* Shortcuts, each an sc_action */
 #if defined(PLATFORM_ANDROID)
 	bool        face_swap;   /* Swap A/B and X/Y */
 #endif
-	int         sc_hold;     /* Menu Hold, an sc_action (bn9.13) */
 	bool        right_videos; /* RG DS: Right Swipe opens Videos (b94k.40) */
 	bool        ab_swap;     /* Swap A and B in Menus (ip8t) */
 
@@ -437,8 +442,11 @@ enum { SP_ALL, SP_FIRST };
 int sys_menu_scrape_pick_build(const char *const *names, const bool *on, int n,
                                menu_row *out, const char **heading);
 
-/* An sc_action as its row reads: "Muse+", "Switcher", "off". */
+/* An sc_action as its row reads: "Muse+", "Switcher", "off", "Menu", "Apps". */
 const char *sys_menu_sc_label(int a);
+
+/* System Settings > Shortcuts. Returns SH_ROWS. */
+int sys_menu_shortcuts_build(const sys_ui *u, menu_row *out, const char **heading);
 
 /* Settings > System Settings. Returns ST_ROWS. */
 int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,

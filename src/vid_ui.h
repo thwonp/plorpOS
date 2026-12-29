@@ -983,7 +983,7 @@ static bool vid_up_next(app *a, const vid_item *it)
  * shelf asked for, power. */
 static bool vid_leaving(const app *a)
 {
-	bool go = !a->running || want_quit || g_switch_tag[0] || g_sw_shelf || g_go_switcher;
+	bool go = !a->running || want_quit || g_switch_tag[0] || g_sw_shelf || g_go_switcher || g_go_apps;
 
 #if defined(PLATFORM_ROTATE)
 	/* Only a turn that asks for a screen. The ones made with something paused
@@ -1318,7 +1318,7 @@ static void vid_screen(app *a)
 		if (in_repeat(in, IN_BRIGHTUP)) plat_brightness_nudge(+1);
 		if (in_repeat(in, IN_BRIGHTDN)) plat_brightness_nudge(-1);
 		if (in->pressed[IN_SWITCHER] && g_sc_hold == SC_SWITCHER) { g_go_switcher = true; break; }
-		if (in->pressed[IN_SWITCHER] || in->pressed[IN_SELECT]) {
+		if ((in->pressed[IN_SWITCHER] && g_sc_hold != SC_MENU) || in->pressed[IN_SELECT]) {
 			shortcut_keys(a, NULL, NULL);
 			ui_redraw_now();
 			continue;
@@ -1339,7 +1339,7 @@ static void vid_screen(app *a)
 		if (in_repeat(in, IN_L2)) t = (V.tab + vid_tabs() - 1) % vid_tabs();
 		if (in_repeat(in, IN_R2)) t = (V.tab + 1) % vid_tabs();
 		if (t >= 0) { V.moved = true; vid_tab_set(t); continue; }
-		if (in->pressed[IN_MENU]) { vid_menu(a); ui_redraw_now(); continue; }
+		if (menu_asked(a)) { vid_menu(a); ui_redraw_now(); continue; }
 		if (hit == VID_HIT_EMPTY && n == 0) {        /* as its message says */
 			if (V.src != VSRC_LOCAL && !vid_cur()->ready()) in->pressed[IN_ACCEPT] = true;
 			else if (V.favs && V.st == VS_DONE && !vid_cur()->why()[0]) { vid_fav_hold(); continue; }
