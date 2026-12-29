@@ -1786,6 +1786,15 @@ static bool is_muse(const system_cfg *s)
 	return s && !strcmp(s->tag, "MUSE");
 }
 
+/* Favorites and Apps: a shelf the launcher builds, with SM_FAV_ROWS for a
+ * menu. By what it HAS, not by its name or its position: a shelf with no core
+ * and no folder is the built one, and a check can hand that over without
+ * inventing a flag day. */
+static bool shelf_built(const system_cfg *s)
+{
+	return !is_muse(s) && s->core[0] == '\0' && s->folder[0] == '\0';
+}
+
 /* Video, the shelf beside it, is known by its tag for the same reason. The
  * rose its cards are drawn in: tools/genvideocard.py has the same value. */
 #define VIDEO_ACCENT 0xE85D75u
@@ -10102,11 +10111,8 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 #else
 		u.sys_core   = sc->core;
 #endif
-		/* By what it HAS, not by its name or its position: a shelf with no
-		 * core and no folder is the built one, and a check can hand that
-		 * over without inventing a flag day. */
 		u.muse       = is_muse(sc);
-		u.fav        = !u.muse && sc->core[0] == '\0' && sc->folder[0] == '\0';
+		u.fav        = shelf_built(sc);
 #if defined(PLATFORM_ANDROID)
 		u.apps       = is_apps(sc);
 		u.hidden_apps = apps_hidden_count();
@@ -13739,7 +13745,7 @@ static int menu_shelf_width(app *a)
 	for (i = 0; i < a->sys.count; i++) {
 		if (is_video(&a->sys.systems[i])) continue;   /* its menu is its own (vid_ui.h) */
 		bool muse = is_muse(&a->sys.systems[i]);
-		bool own  = muse || a->view[i].owner;
+		bool own  = muse || shelf_built(&a->sys.systems[i]);
 		int  srow = own ? 0 : SM_SORT, show = -1;
 
 		n = menu_build(a, SCREEN_GAMES, i, rows, &bufs, &heading);
@@ -17618,7 +17624,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				return MENU_STAY;
 			}
 		}
-		/* Favorites' menu is its own rows too, Sort By and Layout - see
+		/* Favorites' and Apps' menu is its own rows too, Sort By and Layout - see
 		 * SM_FAV_ROWS - so they are rows 0 and 1, not the enum's. */
 #if defined(PLATFORM_ANDROID)
 		if (is_apps(&a->sys.systems[a->sys_cursor]) && sel == SM_FAV_ROWS) {
@@ -17628,7 +17634,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 			return MENU_DONE;
 		}
 #endif
-		if (a->view[a->sys_cursor].owner) sel = sel == 1 ? SM_LAYOUT : SM_SORT;
+		if (shelf_built(&a->sys.systems[a->sys_cursor])) sel = sel == 1 ? SM_LAYOUT : SM_SORT;
 		/* Sort order, on the same left/right idiom.
 		 *
 		 * The cursor follows the GAME, not its index. Re-sorting under a
