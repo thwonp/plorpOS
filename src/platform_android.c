@@ -245,7 +245,6 @@ static bool hat_dir[4], key_dir[4], stick_dir[4], rstick_dir[4];
 /* Start is held and Select came with it: the pair is Menu, for a pad with
  * neither a Guide nor a Back button. */
 static bool chord;
-static bool start_alone, start_tap;
 /* A pad there has a stick (pd_has_sticks). */
 static bool sticks;
 /* L2 and R2: an axis past half way, a button, or both at once on pads that
@@ -260,7 +259,6 @@ static SDL_JoystickID trig_pad[2] = { -1, -1 };
 #define STICK_RELEASE 10923
 
 bool plat_two_sticks(void) { return sticks; }
-bool plat_start_tap(void) { return start_tap; }
 
 bool plat_has_pad(void)
 {
@@ -364,10 +362,8 @@ static void event(const SDL_Event *e, in_state *st)
 		bool down = e->type == SDL_CONTROLLERBUTTONDOWN;
 		int  c = e->cbutton.button;
 
-		if (c == SDL_CONTROLLER_BUTTON_START) {
-			if (!down && start_alone) start_tap = true;
-			start_alone = down;
-		} else if (down) start_alone = false;
+		/* MENU, as the pair or the button, is seen on its release. */
+		if (down && c != SDL_CONTROLLER_BUTTON_START) plat_start_spent();
 		if (c >= SDL_CONTROLLER_BUTTON_DPAD_UP && c <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
 			static const int dir[4] = { 2, 3, 0, 1 };   /* up, down, left, right */
 			int d = dir[c - SDL_CONTROLLER_BUTTON_DPAD_UP];
@@ -460,7 +456,8 @@ void plat_input_flush(void)
 	memset(rstick_dir, 0, sizeof rstick_dir);
 	memset(trig_axis, 0, sizeof trig_axis);
 	memset(trig_key, 0, sizeof trig_key);
-	chord = start_alone = false;
+	chord = false;
+	start_flushed();
 	touch_reset();
 	menu_filter_reset(menu_held());
 }
@@ -471,7 +468,6 @@ void plat_input_poll(in_state *st)
 	bool tapped[4] = { false };
 
 	memset(st->pressed, 0, sizeof st->pressed);
-	start_tap = false;
 	while (SDL_PollEvent(&e)) event(&e, st);
 	bg_wait(st);
 	if (g_terminating) st->quit_requested = true;

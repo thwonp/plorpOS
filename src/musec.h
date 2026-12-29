@@ -154,6 +154,9 @@ bool musec_is_mix(void);
  * last `keep` go (muq_slide), without a PLAY - it plays on, and L1 goes back
  * through what was heard. Nothing for an empty queue or a book. */
 void musec_refill(const char *const *paths, int n, int keep);
+/* Tracks renamed on the card: every queued path `to` gives a new one takes it,
+ * and the queue stands otherwise as it was. */
+void musec_queue_follow(bool (*to)(void *ctx, const char *path, char *out, size_t n), void *ctx);
 /* The queue in its own order, and the place in it of the track now. */
 int musec_queue(const char *const **paths, int *current, const char **artist,
                 const char **album);

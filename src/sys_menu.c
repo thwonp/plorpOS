@@ -77,10 +77,11 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * them and it has none. See SM_FAV_ROWS. */
 		if (u->fav) {
 			out[0] = (menu_row){ "Sort By", u->sort ? u->sort : "Name", true };
+			out[1] = (menu_row){ "Layout", u->layout ? u->layout : "Default", true };
 #if defined(PLATFORM_ANDROID)
 			if (u->apps) {
 				snprintf(b->a, sizeof b->a, "%d", u->hidden_apps);
-				out[1] = (menu_row){ "Hidden Apps", b->a, true };
+				out[SM_FAV_ROWS] = (menu_row){ "Hidden Apps", b->a, true };
 				return SM_FAV_ROWS + 1;
 			}
 #endif
@@ -149,6 +150,7 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 		 * of every game's own: a level down each (plorpos-bn9.3). */
 		snprintf(b->h, sizeof b->h, "%s Defaults", u->sys_name ? u->sys_name : "Shelf");
 		out[SM_DEFAULTS] = (menu_row){ b->h, NULL, true };
+		out[SM_LAYOUT]  = (menu_row){ "Layout", u->layout ? u->layout : "Default", true };
 		out[SM_RESET]   = (menu_row){ "Reset Overrides", NULL, true };
 		/* Just this system. Needs the network like its counterpart in
 		 * Settings > Scraping, and says so rather than opening a screen that
@@ -217,33 +219,26 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	return PM_ROWS;
 }
 
-const char *sys_menu_sc_label(int a)
-{
-	static const char *const label[SC_COUNT] = { "Muse+", "Switcher", "off", "Menu", "Apps" };
-
-	return label[a >= 0 && a < SC_COUNT ? a : SC_MUSE];
-}
-
-/* On a touch panel the gestures follow the two they share a row with: from the
- * top as SELECT, from the bottom as the hold (plorpos-d98.21). */
 int sys_menu_shortcuts_build(const sys_ui *u, menu_row *out, const char **heading)
 {
-	*heading = "Shortcuts";
-	out[SH_START]  = (menu_row){ "Start", sys_menu_sc_label(u->sc_start), true };
-	out[SH_PRESS]  = (menu_row){ "Menu Press", sys_menu_sc_label(u->sc_press), true };
+	static const char *const does[SC_APPS + 1] = { "Muse+", "Switcher", "Off", "Menu", "Apps" };
+	/* On a touch panel the edge swipes follow two of them: from the top as
+	 * SELECT, from the bottom as the hold (plorpos-d98.21). */
 #if defined(PLATFORM_ANDROID)
-	out[SH_HOLD]   = (menu_row){ "Menu Hold, Pinch In", sys_menu_sc_label(u->sc_hold), true };
-	out[SH_SELECT] = (menu_row){ "Select, 3-Finger Tap", sys_menu_sc_label(u->sc_select), true };
+	static const char *const name[SCB_COUNT] =
+		{ "Start", "Menu Press", "Menu Hold, Pinch In", "Select, 3-Finger Tap" };
 #elif defined(PLATFORM_ROTATE) || defined(PLATFORM_RGDS) || defined(PLATFORM_ZERO40)   /* UI_TOUCH */
-	out[SH_HOLD]   = (menu_row){ "Menu Hold (Bottom Swipe)", sys_menu_sc_label(u->sc_hold), true };
-	out[SH_SELECT] = (menu_row){ "Select (Top Swipe)", sys_menu_sc_label(u->sc_select), true };
+	static const char *const name[SCB_COUNT] =
+		{ "Start", "Menu Press", "Menu Hold (Bottom Swipe)", "Select (Top Swipe)" };
 #else
-	out[SH_HOLD]   = (menu_row){ "Menu Hold", sys_menu_sc_label(u->sc_hold), true };
-	out[SH_SELECT] = (menu_row){ "Select", sys_menu_sc_label(u->sc_select), true };
+	static const char *const name[SCB_COUNT] = { "Start", "Menu Press", "Menu Hold", "Select" };
 #endif
+
+	*heading = "Shortcuts";
+	for (int b = 0; b < SCB_COUNT; b++) out[b] = (menu_row){ name[b], does[u->sc[b]], true };
 #if defined(PLATFORM_RGDS)
 	/* On the secondary, beside the shelf or a game (plorpos-b94k.40). */
-	out[SH_RIGHT]  = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
+	out[SH_RIGHT] = (menu_row){ "Right Swipe", u->right_videos ? "Videos" : "Off", true };
 #endif
 	return SH_ROWS;
 }

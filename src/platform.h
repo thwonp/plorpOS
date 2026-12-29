@@ -82,7 +82,6 @@ extern const char *const plat_pico8_path;
 bool plat_two_sticks(void);
 #if defined(PLATFORM_ANDROID)
 bool plat_has_pad(void);
-bool plat_start_tap(void);   /* START let go in the last poll, with no other button in between */
 #endif
 
 /* The codec's own name, for aout_state.codec. The Bricks' alsa-lib settles
@@ -123,6 +122,9 @@ typedef enum {
 	 * or a swipe up from the bottom of a touch panel - the game switcher
 	 * (plorpos-gl5). One poll down, the next up, as the touch presses are. */
 	IN_SWITCHER,
+	/* Not a key either: START pressed and let go with nothing else pressed
+	 * (shortcut.h). The press itself is IN_START, as ever. */
+	IN_START_TAP,
 	IN_COUNT,
 	IN_NONE = -1,
 } in_button;
@@ -200,6 +202,9 @@ void plat_lowres(bool on);
 bool plat_input_init(void);
 void plat_input_quit(void);
 void plat_input_poll(in_state *st);
+/* The START now down has done its work, or is half of a chord: letting go of
+ * it is no IN_START_TAP. */
+void plat_start_spent(void);
 void plat_input_flush(void);
 /* The buttons alone, for a program that plat_run runs (the video player,
  * plorpos-b94k.2): the same nodes and the same Menu rules, but no SDL events,
@@ -791,10 +796,10 @@ bool plat_resident_sleep_asked(void);
 /* GESTURE_SHELF: the Rotate's swivel opened with "main shelf" and the game
  * not kept (plorpos-5eq.23): the game ends and the shelf is next. */
 /* GESTURE_RECENTS: the swivel opened with "recents" - the switcher whatever
- * Menu Hold says, which GESTURE_SWITCHER (a Menu hold, a swipe up) follows
+ * Shortcuts says, which GESTURE_SWITCHER (a Menu hold, a swipe up) follows
  * (plorpos-bn9.13). */
-/* GESTURE_TOP: a swipe down from the top edge over a game - what Select
- * Shortcut says, as SELECT on the shelf (plorpos-d98.21); GESTURE_MUSE is
+/* GESTURE_TOP: a swipe down from the top edge over a game - what Shortcuts
+ * says of Select, as SELECT on the shelf (plorpos-d98.21); GESTURE_MUSE is
  * Muse+ whatever it says (the Rotate's swivel). */
 typedef enum { GESTURE_NONE, GESTURE_MUSE, GESTURE_SWITCHER, GESTURE_MENU,
                GESTURE_SHELF, GESTURE_RECENTS, GESTURE_TOP } gesture;

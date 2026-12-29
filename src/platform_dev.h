@@ -26,6 +26,10 @@ extern int fd_power;                         /* -1 when the device has none */
  * with whether Menu is down right then (a held one is spent). */
 void menu_filter(in_state *st);
 void menu_filter_reset(bool held_now);
+/* START alone (shortcut.h), which set_btn watches: plat_input_flush threw the
+ * queue away, or a press read elsewhere is replayed to this screen. */
+void start_flushed(void);
+void start_replayed(void);
 extern volatile sig_atomic_t g_terminating;
 /* One line to the resident emulator; false when it is not connected. */
 bool dsend(const char *fmt, ...);

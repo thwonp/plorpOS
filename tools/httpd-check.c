@@ -20,6 +20,8 @@
  *   - a short write on the way out, so a download resumes where it stopped
  *   - headers bigger than the buffer, which must be refused rather than
  *     overflow it
+ *   - an upload refused before its body is read, where the reason has to reach
+ *     a client that is still sending, and the next request has to be found
  *   - the end of a request, reported once and as what it was, whole or cut
  *     off, so a screen showing a transfer knows when to stop showing it
  *
@@ -67,8 +69,12 @@ static void handler(httpd_req *r, bool done, void *ctx)
 
 	if (!done) {
 		/* First call: decide what happens to the body. */
-		if (!strcmp(m, "PUT")) {
+		if (!strcmp(p, "/refuse")) {
+			httpd_reply_status(r, 403, "not there");
+			return;
+		} else if (!strcmp(m, "PUT")) {
 			httpd_want_body(r, HTTPD_BODY_FILE, g_sink);
+			if (!strcmp(p, "/put-tail")) httpd_drop_last(r);
 		} else if (!strcmp(m, "POST")) {
 			if (httpd_content_len(r) > HTTPD_MEM_MAX) {
 				httpd_reply_status(r, 413, "too big");
@@ -78,7 +84,8 @@ static void handler(httpd_req *r, bool done, void *ctx)
 		} else {
 			httpd_want_body(r, HTTPD_BODY_NONE, NULL);
 		}
-		if (httpd_content_len(r) > 0) return;   /* wait for the body */
+		/* Wait for the body - and for the end of an upload with none. */
+		if (httpd_content_len(r) > 0 || !strcmp(m, "PUT")) return;
 	}
 
 	if (!strcmp(p, "/echo")) {
@@ -93,7 +100,7 @@ static void handler(httpd_req *r, bool done, void *ctx)
 		const char *h = httpd_header(r, "X-Thing");
 		httpd_reply(r, 200, "text/plain", h ? h : "(none)",
 		            strlen(h ? h : "(none)"), NULL);
-	} else if (!strcmp(p, "/put")) {
+	} else if (!strcmp(p, "/put") || !strcmp(p, "/put-tail")) {
 		char n[32];
 		snprintf(n, sizeof n, "%ld", httpd_content_len(r));
 		httpd_reply(r, 200, "text/plain", n, strlen(n), NULL);
@@ -200,7 +207,9 @@ static bool cl_write(int fd, const void *buf, size_t len)
 	size_t sent = 0;
 
 	while (sent < len) {
-		ssize_t n = write(fd, p + sent, len - sent);
+		/* Not SIG_IGN for the process: the server has to survive a closed
+		 * connection by itself, as it does in the launcher. */
+		ssize_t n = send(fd, p + sent, len - sent, MSG_NOSIGNAL);
 
 		if (n > 0) { sent += (size_t)n; continue; }
 		if (n < 0 && (errno == EINTR)) continue;
@@ -291,7 +300,7 @@ static int status_of(const char *resp)
 int main(void)
 {
 	char resp[16384];
-	char tmpf[256], tmpsink[256];
+	char tmpf[128], tmpsink[128];
 	FILE *f;
 
 	snprintf(tmpf,    sizeof tmpf,    "/tmp/tortos-httpd-%ld.bin", (long)getpid());
@@ -413,6 +422,86 @@ int main(void)
 		settle();
 	}
 
+	/* The last byte of one is not kept (see hare.c), wherever the packets
+	 * happen to cut; and no body at all is still a file. */
+	printf("  an upload without its last byte, and an empty one:\n");
+	{
+		static const struct { const char *path; size_t send, land; } up[] = {
+			{ "/put-tail", 131073, 131072 },
+			{ "/put-tail", 1, 0 },
+			{ "/put", 131072, 131072 },
+			{ "/put", 0, 0 },
+		};
+		char *big = malloc(131073), *back = malloc(131074);
+		size_t i;
+
+		for (i = 0; i < 131073; i++) big[i] = (char)(i % 251);
+		for (i = 0; i < sizeof up / sizeof up[0]; i++) {
+			char req[256];
+			size_t got = 0;
+			int fd;
+
+			fresh(tmpf);
+			remove(tmpsink);
+			fd = cl_connect();
+			snprintf(req, sizeof req,
+			         "PUT %s HTTP/1.1\r\nHost: x\r\nContent-Length: %zu\r\n\r\n",
+			         up[i].path, up[i].send);
+			cl_write(fd, req, strlen(req));
+			talk(fd, big, up[i].send, resp, sizeof resp);
+			CHECK(status_of(resp) == 200, "%s, %zu bytes: status was %d",
+			      up[i].path, up[i].send, status_of(resp));
+			f = fopen(tmpsink, "rb");
+			CHECK(f != NULL, "%s, %zu bytes: no file", up[i].path, up[i].send);
+			if (f) { got = fread(back, 1, 131074, f); fclose(f); }
+			CHECK(got == up[i].land && !memcmp(back, big, got),
+			      "%s, %zu bytes: landed as %zu, wanted %zu",
+			      up[i].path, up[i].send, got, up[i].land);
+			close(fd);
+			settle();
+		}
+		free(big);
+		free(back);
+	}
+
+	/* Closing on a client that is still sending resets the connection, and
+	 * the browser says "connection lost" in place of the reason. */
+	printf("  a refused upload is read to its end, then told why:\n");
+	{
+		size_t n = 4000000;
+		char *big = calloc(1, n);
+		int i;
+
+		for (i = 0; i < 2; i++) {
+			const char *next = "GET /echo?v=after HTTP/1.1\r\nHost: x\r\n\r\n";
+			char req[256];
+			int fd;
+
+			fresh(tmpf);
+			/* Refused by the route, then by the card: a folder that is not
+			 * there cannot be written to. */
+			if (i) snprintf(g_sink, sizeof g_sink, "%s.none/x", tmpsink);
+			fd = cl_connect();
+			snprintf(req, sizeof req,
+			         "PUT %s HTTP/1.1\r\nHost: x\r\nContent-Length: %zu\r\n\r\n",
+			         i ? "/put" : "/refuse", n);
+			cl_write(fd, req, strlen(req));
+			CHECK(cl_write(fd, big, n), "the connection closed on the body");
+			talk(fd, "", 0, resp, sizeof resp);
+			CHECK(status_of(resp) == (i ? 507 : 403), "status was %d", status_of(resp));
+			CHECK(strstr(resp, i ? "could not write" : "not there") != NULL,
+			      "the reason did not arrive");
+			resp[0] = '\0';
+			talk(fd, next, strlen(next), resp, sizeof resp);
+			CHECK(!strcmp(body_of(resp), "after"),
+			      "the connection was no use afterwards: \"%s\"", body_of(resp));
+			close(fd);
+			settle();
+		}
+		snprintf(g_sink, sizeof g_sink, "%s", tmpsink);
+		free(big);
+	}
+
 	printf("  a download, streamed from the card:\n");
 	fresh(tmpf);
 	{
@@ -453,6 +542,30 @@ int main(void)
 		      "a finished download reported its end %d time(s), whole=%d",
 		      g_ends, g_end_whole);
 		free(big);
+	}
+
+	/* Reaching the next line is the check: this ended the process. */
+	printf("  a client that leaves in the middle of a download:\n");
+	{
+		const char *req = "GET /file HTTP/1.1\r\nHost: x\r\n\r\n";
+		int i;
+
+		/* More than the sockets hold between them, so there is still some to
+		 * send once it has gone. */
+		CHECK(truncate(tmpf, 20000000) == 0, "could not grow the fixture");
+		for (i = 0; i < 20; i++) {
+			int fd;
+
+			fresh(tmpf);
+			fd = cl_connect();
+			cl_write(fd, req, strlen(req));
+			/* The headers and no more. Leaving with some unread resets the
+			 * connection, and the server's next write is a plain error. */
+			CHECK(recv(fd, resp, 1000, 0) > 0, "no download to leave");
+			close(fd);
+			settle();
+			CHECK(httpd_conn_count() == 0, "its connection is still open");
+		}
 	}
 
 	printf("  headers larger than the buffer are refused, not overflowed:\n");

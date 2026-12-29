@@ -54,7 +54,15 @@ static int moving(ctl_dir dir, menu_row *out)
 
 /* How MENU is held. main sets another where Android takes a held one. */
 const char *ctl_hold_keys = "MENU (held)";
-const char *ctl_start_does = "Menu", *ctl_press_does = "Settings";
+/* What System Settings > Shortcuts says (plorpos-b94k.64): NULL when nothing,
+ * and its row goes. main sets them. */
+const char *ctl_select_does = "Muse+";
+const char *ctl_select_game = "Muse+, in that menu";
+const char *ctl_select_muse = "Close Muse+";
+const char *ctl_hold_does = "Recent";
+const char *ctl_hold_game = "Recent";
+const char *ctl_menu_does = "Settings";
+const char *ctl_start_does;
 
 static int shelf(menu_row *out)
 {
@@ -71,20 +79,13 @@ static int shelf(menu_row *out)
 	return n;
 }
 
-/* What SELECT does, from System Settings > Select Shortcut (plorpos-bn9.12):
- * NULL when nothing, and its row goes. main sets them. */
-const char *ctl_select_does = "Muse+";
-const char *ctl_select_game = "Muse+, in that menu";
-/* And a Menu hold, from Menu Hold (plorpos-bn9.13). */
-const char *ctl_hold_does = "Recent";
-
 static int game(menu_row *out)
 {
 	int n = 0;
 
 	out[n++] = (menu_row){ "MENU",   "Pause and menu",     false };
-	if (ctl_hold_does)
-		out[n++] = (menu_row){ ctl_hold_keys, ctl_hold_does, false };
+	if (ctl_hold_game)
+		out[n++] = (menu_row){ ctl_hold_keys, ctl_hold_game, false };
 	if (ctl_select_game)
 		out[n++] = (menu_row){ "SELECT", ctl_select_game, false };
 #if !defined(PLATFORM_ANDROID)
@@ -114,7 +115,7 @@ static int muse(menu_row *out)
 	out[n++] = (menu_row){ "Y (Now Playing)", "Mode/speed", false };
 	/* B is not here. It goes back in Muse exactly as it does everywhere else,
 	 * and the shelf's page already says so. */
-	out[n++] = (menu_row){ "SELECT",     "Close Muse+",    false };
+	out[n++] = (menu_row){ "SELECT",     ctl_select_muse,  false };
 	return n;
 }
 
@@ -131,16 +132,16 @@ static int anywhere(menu_row *out)
 	 * wherever you are: the settings for whatever is in front of you. In a
 	 * game it is a different menu, and that page says so. */
 #if defined(PLATFORM_ANDROID)
-	if (ctl_press_does)
-		out[n++] = (menu_row){ "MENU",  ctl_press_does,  false };
+	if (ctl_menu_does)
+		out[n++] = (menu_row){ "MENU",  ctl_menu_does,  false };
 	out[n++] = (menu_row){ "MENU is",       "Guide or Back",  false };
 	/* For a pad with neither, or one whose held Back is Android's Home. */
 	out[n++] = (menu_row){ "Start, then Select", "MENU",     false };
 	if (ctl_hold_does)
 		out[n++] = (menu_row){ "... held",  ctl_hold_does, false };
 #else
-	if (ctl_press_does)
-		out[n++] = (menu_row){ "MENU",  ctl_press_does, false };
+	if (ctl_menu_does)
+		out[n++] = (menu_row){ "MENU",  ctl_menu_does, false };
 	out[n++] = (menu_row){ "Volume rocker", "Sound",      false };
 	out[n++] = (menu_row){ ctl_bright_keys, "Brightness", false };
 	out[n++] = (menu_row){ "POWER",         "Tap sleep, hold off", false };
@@ -171,7 +172,8 @@ static int touch(menu_row *out)
 	out[n++] = (menu_row){ "Pinch out",      "Close Recent",   false };
 	out[n++] = (menu_row){ "Side edge in",   "Back",           false };
 #else
-	out[n++] = (menu_row){ "Three fingers",  "Menu",           false };
+	if (ctl_menu_does)
+		out[n++] = (menu_row){ "Three fingers",  ctl_menu_does,    false };
 	out[n++] = (menu_row){ "Side edge in",   "Back",           false };
 	/* A swipe down is SELECT on the shelf (touch.c), so it follows the
 	 * setting there (plorpos-bn9.12). */

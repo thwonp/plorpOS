@@ -18,6 +18,7 @@
 #if defined(PLATFORM_ANDROID)
 #include "pd_bridge.h"
 #endif
+#include "shortcut.h"
 #include "config.h"   /* CFG_MAX_SYSTEMS: one hotkey row per shelf */
 
 #include <ctype.h>
@@ -340,9 +341,16 @@ void set_btn(in_state *st, in_button b, bool down)
 	set_btn_as(st, b, down);
 }
 
+static sc_start start_w;
+_Static_assert(IN_COUNT <= SC_BTNS, "SC_BTNS < IN_COUNT");
+void plat_start_spent(void) { start_w.alone = false; }
+void start_flushed(void) { sc_start_flush(&start_w, plat_now_ms()); }
+void start_replayed(void) { start_w.alone = true; }
+
 void set_btn_as(in_state *st, in_button b, bool down)
 {
 	if (b == IN_NONE) return;
+	if (sc_start_step(&start_w, b == IN_START, b, down, plat_now_ms())) st->pressed[IN_START_TAP] = true;
 	if (down && !st->down[b]) {
 		st->pressed[b] = true;
 		st->down_since[b] = SDL_GetTicks();

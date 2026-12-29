@@ -1,7 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* See xfer.h for why every path the browser sends comes through here. */
+#include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
 
 #include "xfer.h"
 
@@ -240,4 +244,64 @@ bool xfer_resolve(const char *url_path, char *out, size_t outn)
 		used += n;
 	}
 	return true;
+}
+
+/* The same file under both names: they differ in case alone, on a card that
+ * does not tell them apart. */
+static bool same_file(const char *a, const char *b)
+{
+	struct stat x, y;
+
+	return lstat(a, &x) == 0 && lstat(b, &y) == 0 &&
+	       x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+}
+
+static bool there(const char *from, const char *to)
+{
+	struct stat st;
+
+	return lstat(to, &st) == 0 && !same_file(from, to);
+}
+
+bool xfer_name_taken(const char *from, const char *to)
+{
+	const char *base = strrchr(to, '/'), *was = strrchr(from, '/');
+	char dir[XFER_PATH_MAX];
+	struct dirent *e;
+	bool taken = there(from, to);
+	DIR *d;
+
+	if (taken || !base || !was) return taken;
+	/* vfat as the Bricks mount it tells cases apart; a PC does not. */
+	if (snprintf(dir, sizeof dir, "%.*s", (int)(base - to), to) >= (int)sizeof dir ||
+	    !(d = opendir(dir)))
+		return false;
+	while (!taken && (e = readdir(d)))
+		taken = !strcasecmp(e->d_name, base + 1) && strcmp(e->d_name, was + 1);
+	closedir(d);
+	return taken;
+}
+
+int xfer_rename(const char *from, const char *to)
+{
+	char via[XFER_PATH_MAX + 1];
+	const char *base = strrchr(to, '/');
+	struct stat st;
+	int e;
+
+	if (!strcmp(from, to)) return 0;
+	if (there(from, to)) { errno = EEXIST; return -1; }
+	if (!same_file(from, to)) return rename(from, to);
+	base = base ? base + 1 : to;
+	if (snprintf(via, sizeof via, "%.*s~%s", (int)(base - to), to, base) >= (int)sizeof via) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	if (lstat(via, &st) == 0) { errno = EEXIST; return -1; }
+	if (rename(from, via) != 0) return -1;
+	if (rename(via, to) == 0) return 0;
+	e = errno;
+	rename(via, from);
+	errno = e;
+	return -1;
 }

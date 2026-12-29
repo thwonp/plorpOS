@@ -45,11 +45,14 @@ Gamelist Layout.
 | **MENU + volume** | brightness, everywhere, held the same way |
 | **MENU** | a menu for where you are: the plorpOS menu (systems row), the system menu (a shelf), the in-game menu (a game) |
 | **MENU** inside a menu | closes the whole menu. B goes back one screen |
-| **MENU**, held 0.7 s | the game switcher (or what **Menu Hold** says). A tap still opens the menu, on release |
-| **SELECT** | Muse+ from anywhere but a running game (the in-game menu included). Again to close. **Shortcuts** changes it |
+| **MENU**, held 0.7 s | the game switcher. A tap still opens the menu, on release |
+| **SELECT** | Muse+ from anywhere but a running game (the in-game menu included). Again to close |
+| **START** | nothing, until you give it something |
 | **POWER** tap | sleep: screen dark at once, suspend 10 s later. A tap wakes. In a game, the game is saved first |
 | **POWER** held | save and power off |
 
+- **System Settings > [Shortcuts](#shortcuts)** changes what START, MENU, MENU
+  held and SELECT open.
 - Left stick = d-pad, where there is one.
 - Right stick: free for hotkeys. Only games that read it see it, such as a
   PlayStation game with **Controller** on `DualShock` ([X menu](#x-menu)).
@@ -65,9 +68,9 @@ RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 - Tap selects; a tap on the selected row opens it (starts the game).
 - Drag to scroll a menu or list; a flick coasts.
 - In a menu, swipe a row left or right to change its value, one step a swipe.
-- A quick tap with two fingers = X (game details), with three = MENU.
-- Swipe down from the top edge = SELECT (**Shortcuts > Select (Top Swipe)**).
-- Swipe up from the bottom edge = MENU held (**Shortcuts > Menu Hold (Bottom Swipe)**).
+- A quick tap with two fingers = X (game details), with three = a MENU press.
+- Swipe down from the top edge = SELECT (**Select (Top Swipe)** in [Shortcuts](#shortcuts)).
+- Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)** there).
 - Pinch two fingers together = the same as the bottom edge. Spread them apart to
   close the game switcher.
 - In a game: the two edge swipes and the pinch. Not the pinch in a DS game on
@@ -135,6 +138,13 @@ Network Services, System Settings, UI Settings, Game Settings, Controls, About.
 - The PIN is new every time.
 - What you sent is on the shelf when you leave the screen.
 - It only works while its screen is open.
+- **Tidy names**, in an album's, artist's or book's folder, puts spaces for the
+  dots and underscores some downloads have, and drops the year and words like
+  FLAC from the folder's name. You see every new name before anything is
+  renamed. A name that is taken is skipped.
+- **Rename** and **Tidy names** take along the cover, favorites, playlists, play
+  counts and a book's place, speed, Timeline and bookmarks. Muse stops if it is
+  playing from there.
 - **Download logs** (bottom of the first page) gives one `.tar.gz` of the last
   ten boots' logs, with network, headset and account names masked.
 
@@ -195,27 +205,42 @@ devices. Not on the Miyoo Mini Flip.
 | **Volume Limiter** | the most each output may go. See [Volume Limiter](#volume-limiter) |
 | **Auto Off** | idle time before the device powers off (back where you were at next start). Setting it turns Auto Sleep to `never`, and the other way round |
 | **Auto Sleep** | idle time before it sleeps, as a POWER tap. Counts only on the shelf and in menus, never during play |
-| **Shortcuts** | what **Start** (default `Menu`), **Menu Press** (`Menu`), **Menu Hold** (`Switcher`) and **Select** (`Muse+`) do: `Menu`, `Switcher`, `Muse+` or `off` |
-| **Shortcuts > Right Swipe** | RG DS: a swipe in from the second screen's right edge opens `Videos` there (default), or `Off`. See [On the second screen](#on-the-second-screen-rg-ds) |
+| **Shortcuts** | what START, MENU and SELECT open. See [Shortcuts](#shortcuts) |
 | **Swap A and B in Menus** | `on`: B confirms and A goes back (Xbox layout) on every plorpOS screen, Muse+ and the in-game menu included. Games keep their buttons (see Button Mapping). Off by default |
 
+- Device rows (Mute Switch, USB Debugging, Sleep Poweroff, Lid Close, Rotate
+  rows): see your install guide.
+
+### Shortcuts
+
+| Row | Opens, unless you change it |
+|---|---|
+| **Start** | `Off` |
+| **Menu Press** | `Menu` |
+| **Menu Hold** | `Switcher`. On touch screens **Menu Hold (Bottom Swipe)** |
+| **Select** | `Muse+`. On touch screens **Select (Top Swipe)** |
+| **Right Swipe** | RG DS only: `Videos`, or `Off`. See [On the second screen](#on-the-second-screen-rg-ds) |
+
+- Each of the first four can be `Menu`, `Switcher`, `Muse+` or `Off`. One of
+  them is always `Menu`: the last one can't be changed.
+- The button that opened something closes it.
+- In a game, a MENU press is always the in-game menu, and START and SELECT are
+  the game's. **Menu Hold** and the two swipes do what their row says; on `Menu`
+  they open the in-game menu.
+- START acts when you let go of it, and only pressed alone. Screens with a use
+  for START (the keyboard, the custom EQ, Scrape Systems) keep it.
+- Inside Muse+, the button on `Menu` opens Muse+'s own menu. SELECT closes Muse+
+  unless it is the one on `Menu`.
 - **Menu Hold** on `Muse+` works from any screen. In a game, the game pauses
   under Muse+ and another hold goes back to it. Leave Muse+ any other way and
   the game ends (saved, as Save and Quit) and you land on the main shelf.
-- **Start** and **Menu Press** count on the shelves only: in a game, MENU is
-  always the menu. Inside Muse+ SELECT still closes it. One of the four always
-  opens the menu.
-- On touch screens two rows are **Select (Top Swipe)** and **Menu Hold (Bottom
-  Swipe)**.
-- Device rows (Mute Switch, USB Debugging, Sleep Poweroff, Lid Close, Rotate
-  rows): see your install guide.
 
 ### UI Settings
 
 | Row | Does |
 |---|---|
 | **UI Theme** | `Plain Jane` (a drawn card per system) or `Fancy Pants` (a photo of the console, name under it). Art is in `plorpOS/cards/` |
-| **Gamelist Layout** | `Coverflow`, `Detailed List` or `Art List`. See [Shelves](#shelves) |
+| **Gamelist Layout** | `Coverflow`, `Detailed List` or `Art List`, for every game shelf without its own (MENU > Layout). See [Look](#look) |
 | **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first, Video and Muse+ last |
 | **Fonts** | below |
 | **Battery Percentage** | the charge in a disc top right, green ring charging, red low. Off: only a red dot when low |
@@ -278,7 +303,8 @@ Version, address, battery, uptime.
   and your place (`11 / 156`) under it. Up/Down move, Left/Right jump by
   letter, L1/R1 a screenful.
 - **Art List**: the same, with only your place under the art.
-- Favorites and Ports follow Gamelist Layout. Muse+ has its own.
+- Favorites and Ports follow Gamelist Layout too, and any game shelf can have
+  its own ([System menu](#system-menu) > Layout). Muse+ has its own.
 - A on a game with an autosave continues it.
 
 ### System menu
@@ -289,11 +315,12 @@ MENU on a shelf of games. That system only.
 |---|---|
 | **Sort By** | `Name`, `Play Time`, `Last Played` or `Recently Added` (file date). Per system. Unknown games sort last |
 | **<Shelf> Defaults** | what every game here plays with until it has its own (e.g. "Super NES Defaults") |
+| **Layout** | `Default` (follows UI Settings > Gamelist Layout), `Detailed List`, `Art List` or `Coverflow`. This shelf only |
 | **Reset Overrides** | on Ports only for Governor. **Reset All** on top, then a row per kind with how many games have one. Asks Yes/No. The defaults stay |
 | **Scrape Shelf** | fetch this system's missing art (needs Wi-Fi) |
 | **Rescan Folder** | read the card again for ROMs copied since boot (Over The Hare does it for you) |
 
-On Favorites the menu is only Sort By.
+On Favorites the menu is only Sort By and Layout.
 
 ### <Shelf> Defaults
 
@@ -691,7 +718,9 @@ Books: **Authors**, **Books**, **Favorites**, **Playlists**, **Coverflow**.
 `Music/Radiohead/The Bends/01 Planet Telex.mp3`.
 
 - MP3, M4A, M4B, AAC, FLAC, Ogg, Opus, WAV.
-- Tracks play in file-name order; a leading number is hidden.
+- An album plays by the disc and track numbers in its files' tags when every
+  file has its own number; otherwise in file-name order. Audiobooks too.
+  `Music/Singles` is always by name. A leading number in a name is hidden.
 - An album folder straight in `Music/` moves under its artist when the tags
   agree on one; otherwise it stays.
 - Loose songs in `Music/` move to `Music/Singles/` (cover:

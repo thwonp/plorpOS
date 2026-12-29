@@ -1440,6 +1440,16 @@ void musec_refill(const char *const *paths, int n, int keep)
 	g_now.count = g_qn;
 }
 
+void musec_queue_follow(bool (*to)(void *ctx, const char *path, char *out, size_t n), void *ctx)
+{
+	char now[LIB_PATH], *p;
+	int i;
+
+	/* What the daemon was told comes next is said again on its next POS. */
+	for (i = 0; i < g_qn; i++)
+		if (to(ctx, g_q[i], now, sizeof now) && (p = strdup(now))) { free(g_q[i]); g_q[i] = p; }
+}
+
 int musec_queue(const char *const **paths, int *current, const char **artist,
                 const char **album)
 {

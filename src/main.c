@@ -65,6 +65,7 @@
 #include "abs.h"
 #include "museart.h"
 #include "muselib.h"
+#include "musemove.h"
 #include "muse_empty.h"
 #include "textwrap.h"
 #include "playlist.h"
@@ -153,6 +154,8 @@ typedef struct {
 	 * before this existed and what an untouched one still is. On Muse's
 	 * shelf an ml_order instead, whose zero is by artist. */
 	int sort;
+	/* The shelf's own Gamelist Layout, 0 Default: see shelf_gl_index. */
+	int gl;
 	coverflow cf;
 	/* NULL on a real shelf, where every game belongs to the system whose
 	 * shelf it is. Favorites is a shelf of games drawn from many systems, so
@@ -1510,6 +1513,36 @@ static const char *engine_label(app *a, int sys)
 	return NULL;
 }
 
+/* ---------- per-system Gamelist Layout ------------------------------------ */
+
+static int g_gl;     /* Gamelist Layout, an index into GAMELISTS */
+static const char *shot_gl;          /* --gamelist: a Gamelist Layout id, for the shots */
+
+/* How shelf `sys` is drawn: its own Layout (its Menu), else UI Settings'.
+ * --gamelist wins over both. */
+static const gamelist_layout *shelf_layout(const app *a, int sys)
+{
+	return &GAMELISTS[shelf_gl_index(shot_gl ? 0 : a->view[sys].gl, g_gl)];
+}
+
+/* Stored per tag, as sort.<TAG> is; Default stores nothing. */
+static int shelf_gl_load(const char *tag)
+{
+	char key[CFG_STR + 24], id[CFG_STR];
+
+	snprintf(key, sizeof key, "gamelist_layout.%s", tag);
+	return db_get_str(db_dev(), key, id, sizeof id, NULL) ? shelf_gl_find(id) : 0;
+}
+
+static void shelf_gl_save(const char *tag, int own)
+{
+	char key[CFG_STR + 24];
+
+	snprintf(key, sizeof key, "gamelist_layout.%s", tag);
+	if (own) db_set_str(db_dev(), key, GAMELISTS[shelf_gl_index(own, 0)].id);
+	else db_del(db_dev(), key);
+}
+
 /* ---------- per-system sort order ----------------------------------------- */
 
 /* Keyed on the tag for the same reason display.<TAG> is, and stored beside it.
@@ -1524,6 +1557,7 @@ static void sort_load(app *a)
 	int i;
 
 	for (i = 0; i < a->sys.count; i++) {
+		a->view[i].gl = shelf_gl_load(a->sys.systems[i].tag);
 		snprintf(key, sizeof key, "sort.%s", a->sys.systems[i].tag);
 		if (!db_get_str(db_dev(), key, name, sizeof name, NULL)) continue;
 		a->view[i].sort = is_muse(&a->sys.systems[i]) ? (int)ml_order_index(name)
@@ -1658,7 +1692,6 @@ static SDL_Texture *load_image(SDL_Renderer *r, const char *path, int *w, int *h
  * runs per card per frame and the shelf should not ask the database how to
  * draw itself. */
 static int g_cards;
-static int g_gl;     /* Gamelist Layout, an index into GAMELISTS */
 /* System Order (plorpos-xpt.9), read at boot like the two above. */
 static sys_order g_order;
 #if defined(PLATFORM_RGDS)
@@ -1887,6 +1920,69 @@ static bool g_muse_pod;
 static bool g_pod_stale;
 static int  g_pod_added;
 static int *g_pod_stamp;
+
+/* The order album `al` plays in (ml_play_order), its tags read the first time
+ * it is asked for and kept while the library is this one. The scan's own order
+ * for a server's library, and for a copy of an Audiobookshelf book, whose
+ * places are counted in the server's file order. NULL out of memory, which is
+ * the scan's order too. */
+static const int *muse_order(int al)
+{
+	static int **ord;
+	static int n;
+	static unsigned gen;
+	const ml_album *b;
+	char id[64];
+	int i;
+
+	if (!ord || gen != g_muse_gen || n != g_muse.nalbums) {
+		for (i = 0; ord && i < n; i++) free(ord[i]);
+		free(ord);
+		n = g_muse.nalbums;
+		gen = g_muse_gen;
+		ord = calloc((size_t)n + 1, sizeof *ord);
+	}
+	if (!ord || al < 0 || al >= n) return NULL;
+	b = &g_muse.albums[al];
+	if (ord[al] || b->n <= 0 || g_srv || g_muse_abs || g_muse_pod ||
+	    abs_item(g_muse.tracks[b->first].path, id, sizeof id))
+		return ord[al];
+	if ((ord[al] = malloc(sizeof **ord * (size_t)b->n))) {
+		unsigned t0 = plat_now_ms();
+
+		ml_play_order(g_muse_root, &g_muse, al, ord[al]);
+		fprintf(stderr, "muse: %s: order of %d tracks in %u ms\n", b->name, b->n,
+		        plat_now_ms() - t0);
+	}
+	return ord[al];
+}
+
+/* The k-th track heard of album `al`, as an index into the library. */
+static int muse_track_at(int al, int k)
+{
+	const int *o = muse_order(al);
+
+	return g_muse.albums[al].first + (o ? o[k] : k);
+}
+
+/* A book's file is kept (Timeline, bookmarks) by its place in name order, so
+ * one written before tags ordered the book still means the same file. These
+ * turn a place in the queue into that, and back. */
+static int muse_file_no(int al, int k)
+{
+	const int *o = muse_order(al);
+
+	return o && k >= 0 && k < g_muse.albums[al].n ? o[k] : k;
+}
+
+static int muse_play_no(int al, int file)
+{
+	const int *o = muse_order(al);
+
+	for (int k = 0; o && k < g_muse.albums[al].n; k++)
+		if (o[k] == file) return k;
+	return file;
+}
 
 /* Offline Mode (plorpos-5tm.16), one per server Source: only what is on the
  * card shown, and nothing asked of the network. */
@@ -2326,7 +2422,7 @@ static int book_place(int al, double *at)
 	db_get_str(db_dev(), key, val, sizeof val, "");
 	if (!(tab = strchr(val, '\t'))) return 0;
 	for (i = 0; i < b->n; i++) {
-		const char *p = g_muse.tracks[b->first + i].path;
+		const char *p = g_muse.tracks[muse_track_at(al, i)].path;
 		const char *f = strrchr(p, '/');
 
 		if (!strcmp(f ? f + 1 : p, tab + 1)) { *at = atof(val); return i; }
@@ -2672,40 +2768,6 @@ static void srv_check_tick(void)
 #define PC_FILE_MAX (256 * 1024)
 static void pc_path(char *out, size_t n) { snprintf(out, n, "%s/muse-plays.tsv", P_USERDATA); }
 
-/* The key of the song at card-relative `rel` ("Music/<artist>/<album>/<file>",
- * or "Music/Plex/..." for a download); false for anything else. */
-static bool pc_key(const char *rel, char *out, size_t n)
-{
-	const char *p = rel, *base, *dot, *dirend;
-	size_t o = 0, m;
-
-	if (!rel || strncmp(rel, "Music/", 6)) return false;
-	p += 6;
-	if (!strncmp(p, ML_PLEX "/", sizeof ML_PLEX)) p += sizeof ML_PLEX;
-	else if (!strncmp(p, ML_JELLYFIN "/", sizeof ML_JELLYFIN)) p += sizeof ML_JELLYFIN;
-	base = strrchr(p, '/');
-	base = base ? base + 1 : p;
-	dirend = base;
-	dot = strrchr(base, '.');
-	m = dot && dot > base ? (size_t)(dot - base) : strlen(base);
-	/* "01 ", "101 " (disc 1), "05 - ": the number a copy is named by */
-	{
-		size_t k = 0;
-
-		while (k < m && base[k] >= '0' && base[k] <= '9') k++;
-		if (k > 0 && k < m && strchr(" ._-", base[k])) {
-			while (k < m && strchr(" ._-", base[k])) k++;
-			if (k < m) { base += k; m -= k; }
-		}
-	}
-	for (const char *c = p; c < dirend && o + 1 < n; c++)
-		out[o++] = (char)((*c >= 'A' && *c <= 'Z') ? *c + 32 : *c);
-	for (size_t i = 0; i < m && o + 1 < n; i++)
-		out[o++] = (char)((base[i] >= 'A' && base[i] <= 'Z') ? base[i] + 32 : base[i]);
-	out[o] = '\0';
-	return o > 0;
-}
-
 /* The key of the track the daemon plays as `t`: a server's by the path its
  * copy has or would have, a card file's own. */
 static bool pc_key_of_play(const char *t, char *out, size_t n)
@@ -2714,8 +2776,8 @@ static bool pc_key_of_play(const char *t, char *out, size_t n)
 
 	for (int i = 0; i < g_nsrv; i++)
 		if (msrv_is_path(g_srvs[i], t))
-			return msrv_card_path(g_srvs[i], t, cp, sizeof cp) && pc_key(cp, out, n);
-	return pc_key(t, out, n);
+			return msrv_card_path(g_srvs[i], t, cp, sizeof cp) && ml_song_key(cp, out, n);
+	return ml_song_key(t, out, n);
 }
 
 typedef struct { char *path; int n; } pc_ent;
@@ -2744,7 +2806,7 @@ static int pc_load(pc_ent **out, bool by_count)
 
 		line[strcspn(line, "\t\r\n")] = '\0';
 		if (!strncmp(line, "k:", 2)) snprintf(key, sizeof key, "%s", line + 2);
-		else if (!pc_key(line, key, sizeof key)) continue;   /* an early build's paths: those a card file has */
+		else if (!ml_song_key(line, key, sizeof key)) continue;   /* an early build's paths: those a card file has */
 		if (!key[0]) continue;
 		if (n == cap) {
 			pc_ent *ne = realloc(e, sizeof *e * (size_t)(cap = cap ? cap * 2 : 256));
@@ -2987,7 +3049,7 @@ static void muse_adopt_orphan(void)
 		return;
 	}
 	for (i = 0; i < g_muse.albums[al].n; i++) {
-		paths[i] = g_muse.tracks[g_muse.albums[al].first + i].path;
+		paths[i] = g_muse.tracks[muse_track_at(al, i)].path;
 		if (!strcmp(paths[i], t)) start = i;
 	}
 	fprintf(stderr, "muse: %s adopted at file %d\n", g_muse.albums[al].name, start + 1);
@@ -4504,48 +4566,10 @@ static void aout_save(aout_policy p)
 	db_set_str(db_dev(), "audioout", p == AOUT_SPEAKER ? "speaker" : "auto");
 }
 
-/* System Settings > Shortcuts, each an sc_action. SELECT wherever it opened
- * Muse+ (plorpos-bn9.12); MENU held, a swipe up on the Rotate (bn9.13); START
- * and a MENU press on the shelves alone. */
-static int  g_sc_select = SC_MUSE;
-static int  g_sc_hold = SC_SWITCHER;
-static int  g_sc_start = SC_MENU;
-#if defined(PLATFORM_ANDROID)
-#define SC_PRESS_DEFAULT SC_APPS    /* often the pad's Home button, so home */
-#else
-#define SC_PRESS_DEFAULT SC_MENU
-#endif
-static int  g_sc_press = SC_PRESS_DEFAULT;
-/* In the order the rows go round. */
-static const int SC_ORDER[] = {
-	SC_MENU,
-#if defined(PLATFORM_ANDROID)
-	SC_APPS,
-#endif
-	SC_SWITCHER, SC_MUSE, SC_OFF };
-#define SC_CHOICES ((int)(sizeof SC_ORDER / sizeof SC_ORDER[0]))
-
-/* Its place in SC_ORDER; -1: not one of this device's. */
-static int sc_place(int act)
-{
-	for (int i = 0; i < SC_CHOICES; i++) if (SC_ORDER[i] == act) return i;
-	return -1;
-}
-
-static int sc_load(const char *key, int dflt)
-{
-	int v = db_get_int(db_dev(), key, dflt);
-
-	return sc_place(v) < 0 ? dflt : v;
-}
-
-static void shortcuts_load(void)
-{
-	g_sc_start  = sc_load("shortcut.start", SC_MENU);
-	g_sc_press  = sc_load("shortcut.press", SC_PRESS_DEFAULT);
-	g_sc_hold   = sc_load("shortcut.hold", SC_SWITCHER);
-	g_sc_select = sc_load("shortcut.select", SC_MUSE);
-}
+/* Shortcuts (plorpos-b94k.64): what START, a MENU press, a MENU hold - a swipe
+ * up on a touch panel - and SELECT open: sc_actions by sc_button, db SC_KEY.
+ * What one does right now is sc_now's answer. */
+static int g_sc[SCB_COUNT] = SC_DEFAULTS;
 #if defined(PLATFORM_ANDROID)
 static bool g_face_swap;    /* Swap A/B and X/Y: pd_face_swap, done where the keys come in */
 #endif
@@ -8175,7 +8199,7 @@ static void gl_draw(app *a, const gl_list *L)
 
 static bool gl_active(const app *a)
 {
-	return GAMELISTS[g_gl].list && a->sys.count > 0 &&
+	return a->sys.count > 0 && shelf_layout(a, a->sys_cursor)->list &&
 	       !is_muse(&a->sys.systems[a->sys_cursor]);
 }
 
@@ -8261,7 +8285,7 @@ static void gl_games_list(app *a, gl_list *L)
 	 * cursor change only if it is asked on the frames in between. */
 	L->phase = title_phase(a);
 	gl_geometry(&g, L);
-	if (GAMELISTS[g_gl].meta && L->n > 0) {
+	if (shelf_layout(a, a->sys_cursor)->meta && L->n > 0) {
 		gl_facts(a, v, L->cur, g.pane_w);
 		for (int i = 0; i < g_gl_facts.n; i++)
 			memcpy(L->under[L->nunder++], g_gl_facts.line[i], sizeof L->under[0]);
@@ -10118,6 +10142,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.muse_src   = u.muse ? muse_src_shown() : MSRC_MUSIC;
 		u.muse_src_only = u.muse && muse_src_only();
 		u.muse_dlq   = u.muse ? muse_dlq_label() : NULL;
+		u.layout     = shelf_gl_name(a->view[sys].gl);
 		u.sort       = u.muse ? ml_order_label(muse_sort_shown(a->view[sys].sort), u.muse_books)
 		                      : SORTS[a->view[sys].sort].label;
 	} else {
@@ -10155,8 +10180,6 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 #if defined(PLATFORM_OAKMOSS)
 		u.adb_restart = plat_adb_restart();
 #endif
-#if defined(PLATFORM_RGDS)
-#endif
 		u.audio_policy = ao.policy;
 		u.audio_dest   = aout_actual(&ao);
 		for (int d = AOUT_SPK; d <= AOUT_USB; d++) u.vlim[d] = aout_limit_pct((aout_dest)d);
@@ -10165,16 +10188,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.no_files = !g_droid_files && !pd_has_files_access();
 		u.folder = plorp_folder();
 		u.hidden_apps = apps_hidden_count();
-#endif
-		u.sc_start = g_sc_start;
-		u.sc_press = g_sc_press;
-		u.sc_hold = g_sc_hold;
-		u.sc_select = g_sc_select;
-#if defined(PLATFORM_ANDROID)
 		u.face_swap = g_face_swap;
-#endif
-#if defined(PLATFORM_RGDS)
-		u.right_videos = g_right_videos;
 #endif
 		u.ab_swap = ab_swapped();
 
@@ -10269,16 +10283,13 @@ static void wait_panel(app *a, const char *heading, const char *msg)
  * came back has to see it still up, or that second one would stay open. */
 static bool g_menu_closing;
 
-/* MENU, or a hold set to it. */
-static bool menu_asked(const app *a)
-{
-	return a->in.pressed[IN_MENU] || (a->in.pressed[IN_SWITCHER] && g_sc_hold == SC_MENU);
-}
+static bool sc_asked(const app *a, sc_action act);
 
-/* True when a menu screen should leave: B, MENU, or a MENU pressed deeper in. */
+/* True when a menu screen should leave: B, MENU - or whichever button
+ * Shortcuts has on Menu - or one of those pressed deeper in. */
 static bool menu_leaving(app *a)
 {
-	if (menu_asked(a)) g_menu_closing = true;
+	if (sc_asked(a, SC_MENU)) g_menu_closing = true;
 	return a->in.pressed[IN_BACK] || g_menu_closing;
 }
 
@@ -10576,6 +10587,8 @@ typedef struct {
 	/* Muse's passing word (muse_toast) over the panel: Network Services says
 	 * how a Check for update ended that way (plorpos-koo). */
 	bool     toasts;
+	/* START is this screen's own (its key handler's), not a shortcut. */
+	bool     own_start;
 } menu_style;
 
 /* SELECT: Muse, over whatever is on screen. Declared here, after menu_style,
@@ -10599,66 +10612,102 @@ static bool g_hold_game, g_muse_shown, g_muse_held;
  * menu and what they opened (plorpos-bn9.22). */
 static bool g_game_under;
 /* Muse+'s own MENU is up (muse_menu), and the key that closed it to go back
- * to Muse+ with: SELECT or a hold (plorpos-bn9.22). */
+ * to Muse+ with: SELECT to close it, else muse_switch_key's (plorpos-bn9.22). */
 static int       g_muse_menu_up;
 static in_button g_muse_menu_key = IN_NONE;
-static bool muse_hold_acts(void);
+static in_button muse_switch_key(const app *a);
 
-static const char *sc_does(int act)
+static bool g_switch_game;        /* the switcher is up over a paused game */
+#if defined(PLATFORM_ROTATE)
+static int  g_sw_go;              /* a turn under way: see swivel_check */
+#endif
+
+static const in_button SC_IN[SCB_COUNT] = { IN_START_TAP, IN_MENU, IN_SWITCHER, IN_SELECT };
+
+/* What a button opens on the screen up now (sc_does). */
+static int sc_now(sc_button b)
 {
-	return act == SC_OFF ? NULL : act == SC_SWITCHER ? "Recent" : sys_menu_sc_label(act);
+	bool second = g_muse_sec;
+
+#if defined(PLATFORM_ANDROID)
+	/* The Back button too, so Apps is the shelves' alone (the main loop asks for
+	 * it there): in a menu, in Muse+ and without a pad it is still Menu. */
+	if (b == SCB_MENU && g_sc[b] == SC_APPS) return SC_MENU;
+#endif
+#if defined(PLATFORM_RGDS)
+	second = second || g_sec_busy;
+#endif
+#if defined(PLATFORM_ROTATE)
+	/* swivel_check closes Muse+ with a SELECT, which must not be its menu. */
+	if (b == SCB_SELECT && g_sw_go && g_muse_up) second = true;
+#endif
+	return sc_does(g_sc, b, !g_muse_up && (g_game_under || g_switch_game), second);
 }
 
-/* The Controls page says what the setting does (src/controls.c). */
+/* A button that opens `act` was pressed. */
+static bool sc_asked(const app *a, sc_action act)
+{
+	for (int b = 0; b < SCB_COUNT; b++)
+		if (a->in.pressed[SC_IN[b]] && sc_now((sc_button)b) == (int)act) return true;
+	return false;
+}
+
+/* Inside Muse+: SELECT closes it whatever it opens elsewhere, but for Menu,
+ * which is Muse+'s own; START and a MENU press close it when they open it. */
+static bool muse_close_asked(const app *a)
+{
+	return (a->in.pressed[IN_SELECT] && sc_now(SCB_SELECT) != SC_MENU) ||
+	       (a->in.pressed[IN_START_TAP] && sc_now(SCB_START) == SC_MUSE) ||
+	       (a->in.pressed[IN_MENU] && sc_now(SCB_MENU) == SC_MUSE);
+}
+
+/* The Controls page says what the settings do (src/controls.c). */
 static void shortcut_told(void)
 {
+	static const char *const says[SC_APPS + 1] = { "Muse+", "Recent", NULL, "Settings", "Apps" };
 	static char game_sel[32];
+	int sel = g_sc[SCB_SELECT], hold = g_sc[SCB_HOLD];
 
-	ctl_start_does = sc_does(g_sc_start);
-	ctl_press_does = g_sc_press == SC_MENU ? "Settings" : sc_does(g_sc_press);
-	ctl_select_does = sc_does(g_sc_select);
-	if (ctl_select_does) snprintf(game_sel, sizeof game_sel, "%s, in that menu", ctl_select_does);
-	ctl_select_game = ctl_select_does ? game_sel : NULL;
-	ctl_hold_does = sc_does(g_sc_hold);
+	ctl_start_does = says[g_sc[SCB_START]];
+	ctl_menu_does = says[g_sc[SCB_MENU]];
+	ctl_hold_does = says[hold];
+	ctl_hold_game = hold == SC_MENU ? "Pause and menu" : says[hold];
+	ctl_select_does = says[sel];
+	if (says[sel]) snprintf(game_sel, sizeof game_sel, "%s, in that menu", says[sel]);
+	ctl_select_game = sel == SC_OFF ? NULL : sel == SC_MENU ? "Close that menu" : game_sel;
+	ctl_select_muse = sel == SC_MENU ? "Muse+'s menu" : "Close Muse+";
 }
 
-/* SELECT where it opened Muse+ (plorpos-bn9.12), and a Menu hold there set
- * to Muse+ (.13) - not from a menu over Muse+ itself. True when Muse ended
- * what was underneath it - muse_open's answer. */
+/* A shortcut to Muse+ or the switcher, pressed in a menu or screen
+ * (plorpos-bn9.12, .13, b94k.64) - but a Menu hold's Muse+ not from a menu over
+ * Muse+ itself, and a hold's switcher not from any. True when Muse ended what
+ * was underneath it - muse_open's answer. */
 static bool shortcut_keys(app *a, const menu_style *over, void *ctx)
 {
-	bool gone = false, opened = false;
+	bool gone = false, opened = false, hold = a->in.pressed[IN_SWITCHER];
 
-	/* In Muse+'s own MENU, or what it opened: a hold and SELECT (a swivel
-	 * turn's SELECT too) close back to Muse+, which then does what it does
-	 * with them - the hold, or closing, whatever Select Shortcut says, as
-	 * SELECT does in Muse+ itself (plorpos-bn9.22). */
-	if (g_muse_menu_up &&
-	    ((a->in.pressed[IN_SWITCHER] && muse_hold_acts()) || a->in.pressed[IN_SELECT])) {
-		g_muse_menu_key = a->in.pressed[IN_SWITCHER] ? IN_SWITCHER : IN_SELECT;
-		g_menu_closing = true;
+	/* In Muse+'s own MENU, or what it opened: what closes Muse+ or opens the
+	 * switcher in Muse+ itself (a swivel turn's SELECT too) closes back to
+	 * it, which then does that (plorpos-bn9.22). */
+	if (g_muse_menu_up) {
+		in_button k = muse_switch_key(a);
+
+		if (k == IN_NONE && muse_close_asked(a)) k = IN_SELECT;
+		if (k != IN_NONE) {
+			g_muse_menu_key = k;
+			g_menu_closing = true;
+		}
 		return false;
 	}
-	if (a->in.pressed[IN_SWITCHER]) {
-		if (g_sc_hold == SC_APPS) {
-			g_go_apps = true;
-		} else {
-			if (g_sc_hold != SC_MUSE || g_muse_up) return false;
-			gone = muse_open(a, over, ctx);
-			opened = true;
-		}
-	} else if (!a->in.pressed[IN_SELECT]) {
-		return false;
-	} else if (g_sc_select == SC_MENU) {
-		g_menu_closing = true;         /* as MENU does here */
-	} else if (g_sc_select == SC_APPS) {
-		g_go_apps = true;
-	} else if (g_sc_select == SC_MUSE) {
+	if (sc_asked(a, SC_MUSE)) {
+		if (hold && g_muse_up) return false;
 		gone = muse_open(a, over, ctx);
 		opened = true;
-	} else if (g_sc_select == SC_SWITCHER) {
+	} else if (!hold && sc_asked(a, SC_SWITCHER)) {
 		g_go_switcher = true;
-	}
+	} else if (sc_asked(a, SC_APPS)) {
+		g_go_apps = true;
+	} else return false;
 	/* Muse's own menu may have asked for it too, and Muse cleared the flag. */
 	if (g_go_switcher || g_go_apps) g_menu_closing = true;
 	/* A hold closed that Muse+ over a paused game's menu: back to the game,
@@ -10680,7 +10729,6 @@ enum { SW_GO_NONE, SW_GO_MUSE, SW_GO_SHELF, SW_GO_RECENTS, SW_GO_RESUME,
         * row as written - the game ends for the shelf, or the switcher. */
        SW_GO_QUIT, SW_GO_SWITCH };
 #define SW_GO_MS 1500u
-static int      g_sw_go;
 static unsigned g_sw_at;
 static bool     g_native_menu;        /* a port's or PICO-8's menu is up */
 
@@ -10759,6 +10807,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (!rows[sel].live) sel = menu_step_sel(rows, n, sel, +1);
 
 		menu_poll(a, &mv, rows, n, &sel, false);
+		if (st->own_start) a->in.pressed[IN_START_TAP] = false;
 		/* Where the sound goes, followed in the menus too: a headset connected
 		 * from the Bluetooth screen, or a cable plugged in, only took the sound
 		 * once the menus were left - seen 2026-09-26. It sends only on a change.
@@ -10782,7 +10831,8 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * borrows its backdrop and its power rule for as long as it is up.
 		 * Rebuilt on the way back, because anything may have changed while
 		 * Muse covered it - a Bluetooth headset connecting, for one. */
-		if (a->in.pressed[IN_SELECT] || a->in.pressed[IN_SWITCHER]) {
+		if (a->in.pressed[IN_SELECT] || a->in.pressed[IN_SWITCHER] ||
+		    a->in.pressed[IN_MENU] || a->in.pressed[IN_START_TAP]) {
 			if (shortcut_keys(a, st, ctx)) return MENU_LEFT_GONE;
 			continue;
 		}
@@ -11609,22 +11659,59 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 	return true;
 }
 
-/* A folder about to be deleted whole from Over The Hare: if Muse is playing
- * or paused on a file in it, stop Muse first. The shelf is rebuilt when the
- * screen closes, as for any change there; this is only so the player is not
- * left holding a file that is gone. */
-static void muse_before_delete(const char *abs)
+/* A folder about to be deleted whole from Over The Hare, or a folder or file
+ * about to be renamed there: if Muse is on that file or on one in that folder,
+ * stop Muse first. The shelf is rebuilt when the screen closes, as for any
+ * change there; this is only so the player is not left holding a file that is
+ * gone. A book leaves the player altogether, its place kept: played from here,
+ * its Timeline would count its files in the old library's order. */
+static void muse_before_change(const char *abs)
 {
-	const char *p = musec_path();
+	const char *orphan = muse_orphan_rel();
+	const char *p = orphan ? orphan : musec_track(musec_now()->index);
 	char full[LIB_PATH * 2];
 	size_t n = strlen(abs);
 
-	if (!p[0]) return;
+	if (!p) return;
 	snprintf(full, sizeof full, "%s/%s", P_CARD, p);
-	if (!strncmp(full, abs, n) && full[n] == '/') {
-		fprintf(stderr, "muse: stopped, its folder is being deleted\n");
+	/* As on the card, case aside: a playlist made on a PC may spell it so. */
+	if (strncasecmp(full, abs, n) || (full[n] && full[n] != '/')) return;
+	fprintf(stderr, "muse: stopped, what it played is being renamed or deleted\n");
+	if (!orphan && musec_is_book()) {
+		book_keep(true);
+		musec_forget();
+	} else {
 		musec_stop();
 	}
+}
+
+typedef struct { mm_move *mv; int n; } muse_moves;
+
+static bool muse_moved_to(void *ctx, const char *path, char *out, size_t n)
+{
+	const muse_moves *m = ctx;
+
+	return mm_path(m->mv, m->n, path, out, n);
+}
+
+/* The transfer page renamed these, in Music or Audiobooks: what Muse keeps
+ * under the old names follows (musemove.h). The library in memory is read
+ * again on the way out of the screen. */
+static void muse_after_rename(const hare_move *mv, int n)
+{
+	size_t card = strlen(P_CARD) + 1;
+	muse_moves m = { calloc((size_t)n, sizeof *m.mv), 0 };
+	unsigned t0 = plat_now_ms();
+
+	if (!m.mv) return;
+	for (int i = 0; i < n; i++)
+		if (!strncmp(mv[i].from, P_CARD, card - 1) && !strncmp(mv[i].to, P_CARD, card - 1))
+			m.mv[m.n++] = (mm_move){ mv[i].from + card, mv[i].to + card };
+	mm_follow(P_CARD, P_USERDATA, m.mv, m.n);
+	musec_queue_follow(muse_moved_to, &m);
+	mfav_forget();
+	fprintf(stderr, "muse: %d renames followed in %u ms\n", m.n, plat_now_ms() - t0);
+	free(m.mv);
 }
 
 /* Singles' cover, put back when it has gone (upstream e1b6beb). */
@@ -11641,7 +11728,8 @@ static void xfer_screen(app *a)
 
 	g_logs_app = a;
 	hare_set_logs(pack_logs);
-	hare_set_before_delete(muse_before_delete);
+	hare_set_before_change(muse_before_change);
+	hare_set_after_rename(muse_after_rename);
 	singles_cover();                /* back, if it was taken off the card */
 	if (!hare_start(P_ROMS, P_CARD, P_SHARED, P_WEB)) {
 		menu_row row = { "Could not start", NULL, false };
@@ -14427,7 +14515,7 @@ static void eq_filter_screen(app *a, eq_ed *e, int k)
 {
 	eq_fctx c = { e, k };
 
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a), .own_start = true },
 	         eq_f_build, eq_f_key, &c);
 }
 
@@ -14557,7 +14645,7 @@ static void eq_create_screen(app *a, bool peq)
 		for (int k = 0; k < EQG_N; k++)
 			e->f[k] = (eq_f){ k == 0 ? 1 : k == EQG_N - 1 ? 2 : 0, EQG_HZ[k], 0, k == 0 || k == EQG_N - 1 ? 3 : 4 };
 	}
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a), .own_start = true },
 	         peq ? eq_ed_build : eqg_build, peq ? eq_ed_key : eqg_key, e);
 	free(e);
 	g_eq_preview[0] = '\0';
@@ -16508,7 +16596,7 @@ static void scrape_pick_screen(app *a)
 		sp.sys[sp.n] = i;
 		sp.name[sp.n++] = s->name;
 	}
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a) },
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a), .own_start = true },
 	         scrape_pick_build, scrape_pick_key, &sp);
 }
 
@@ -16687,8 +16775,8 @@ static int system_settings_build(void *ctx, menu_row *rows, int max,
 #if SYS_HAS_VLIM
 static void vollimit_screen(app *a);
 #endif
-
 static void shortcuts_screen(app *a);
+
 static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel)
 {
 	int d = key == IN_RIGHT ? 1 : key == IN_LEFT ? -1 : 0;
@@ -16780,7 +16868,6 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		return MENU_STAY;
 	}
 #endif
-	/* A door: only A opens it. */
 	if (sel == ST_SHORTCUTS) {
 		if (key == IN_ACCEPT) shortcuts_screen(a);
 		return MENU_STAY;
@@ -16909,59 +16996,45 @@ static void vollimit_screen(app *a)
 
 static int shortcuts_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
-	subset_ctx *c = ctx;
-	char ss[WIFI_SSID_MAX];
-	sys_ui u;
+	sys_ui u = { 0 };
 
-	(void)max;
-	menu_ui(c->a, SCREEN_SYSTEMS, 0, &u, ss, sizeof ss);
+	(void)ctx; (void)max;
+	memcpy(u.sc, g_sc, sizeof u.sc);
+#if defined(PLATFORM_RGDS)
+	u.right_videos = g_right_videos;
+#endif
 	return sys_menu_shortcuts_build(&u, rows, heading);
 }
 
-static void shortcut_set(int row, int act)
-{
-	static int *const val[] = { [SH_START] = &g_sc_start, [SH_PRESS] = &g_sc_press,
-	                            [SH_HOLD] = &g_sc_hold, [SH_SELECT] = &g_sc_select };
-	static const char *const key[] = { [SH_START] = "shortcut.start", [SH_PRESS] = "shortcut.press",
-	                                   [SH_HOLD] = "shortcut.hold", [SH_SELECT] = "shortcut.select" };
-
-	*val[row] = act;
-	db_set_int(db_dev(), key[row], act);
-}
-
-/* Left, right and A go round. */
+/* Left, right and A go round. All four are saved: sc_fix may have changed one
+ * the database still has as it was. */
 static menu_result shortcuts_key(app *a, void *ctx, in_button key, int sel)
 {
-	int d = key == IN_LEFT ? -1 : key == IN_RIGHT || key == IN_ACCEPT ? 1 : 0;
-	const int now[] = { [SH_START] = g_sc_start, [SH_PRESS] = g_sc_press,
-	                    [SH_HOLD] = g_sc_hold, [SH_SELECT] = g_sc_select };
+	int d = key == IN_RIGHT || key == IN_ACCEPT ? 1 : key == IN_LEFT ? -1 : 0;
 
 	(void)a; (void)ctx;
-	if (!d || sel < 0) return MENU_STAY;
 #if defined(PLATFORM_RGDS)
-	if (sel == SH_RIGHT) {
+	if (d && sel == SH_RIGHT) {
 		g_right_videos = !g_right_videos;
 		db_set_int(db_dev(), "swipe.right", g_right_videos);
 		return MENU_STAY;
 	}
 #endif
-	if (sel > SH_SELECT) return MENU_STAY;
-	shortcut_set(sel, SC_ORDER[(sc_place(now[sel]) + d + SC_CHOICES) % SC_CHOICES]);
-	/* Nothing left that opens the menu, and so this screen: another one does. */
-	if (g_sc_start != SC_MENU && g_sc_press != SC_MENU && g_sc_hold != SC_MENU && g_sc_select != SC_MENU)
-		shortcut_set(sel == SH_PRESS ? SH_START : SH_PRESS, SC_MENU);
-	plat_menu_hold(g_sc_hold != SC_OFF);      /* the next RUN tells Diatom */
+	if (!d || sel < 0 || sel >= SCB_COUNT) return MENU_STAY;
+	if (!sc_step(g_sc, (sc_button)sel, d)) {
+		muse_toast("One button must stay on Menu");
+		return MENU_STAY;
+	}
+	for (int b = 0; b < SCB_COUNT; b++) db_set_int(db_dev(), SC_KEY[b], g_sc[b]);
+	plat_menu_hold(g_sc[SCB_HOLD] != SC_OFF);         /* the next RUN tells Diatom */
 	shortcut_told();
 	return MENU_STAY;
 }
 
 static void shortcuts_screen(app *a)
 {
-	subset_ctx c = { .a = a };
-
-	menu_run(a, &(menu_style){ .accent = MENU_ACCENT,
-	                           .fixed_w = menu_std_width(a) },
-	         shortcuts_build, shortcuts_key, &c);
+	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a), .toasts = true },
+	         shortcuts_build, shortcuts_key, NULL);
 }
 
 static void system_settings_screen(app *a)
@@ -17545,17 +17618,17 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				return MENU_STAY;
 			}
 		}
-		/* Favorites' menu is its own rows too, Sort By alone - see
-		 * SM_FAV_ROWS - so its Sort By is row 0 and not SM_SORT. */
-		if (a->view[a->sys_cursor].owner) sel = SM_SORT;
+		/* Favorites' menu is its own rows too, Sort By and Layout - see
+		 * SM_FAV_ROWS - so they are rows 0 and 1, not the enum's. */
 #if defined(PLATFORM_ANDROID)
-		if (is_apps(&a->sys.systems[a->sys_cursor]) && sel == 1) {
+		if (is_apps(&a->sys.systems[a->sys_cursor]) && sel == SM_FAV_ROWS) {
 			if (key != IN_ACCEPT) return MENU_STAY;
 			hidden_apps_screen(a);
 			/* The shelf may have grown under this menu. */
 			return MENU_DONE;
 		}
 #endif
+		if (a->view[a->sys_cursor].owner) sel = sel == 1 ? SM_LAYOUT : SM_SORT;
 		/* Sort order, on the same left/right idiom.
 		 *
 		 * The cursor follows the GAME, not its index. Re-sorting under a
@@ -17576,6 +17649,13 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				v->sort = (v->sort + d + ML_ORDERS) % ML_ORDERS;
 			shelf_resort(a, a->sys_cursor);
 			sort_save(a);
+			return MENU_STAY;
+		}
+		if (sel == SM_LAYOUT && (d || key == IN_ACCEPT)) {
+			sysview *v = &a->view[a->sys_cursor];
+
+			v->gl = shelf_gl_step(v->gl, d ? d : 1);
+			shelf_gl_save(a->sys.systems[a->sys_cursor].tag, v->gl);
 			return MENU_STAY;
 		}
 		if (key != IN_ACCEPT) return MENU_STAY;
@@ -18258,7 +18338,7 @@ static bool switcher_run(app *a, SDL_Texture *bg, bool in_game, sw_pick *pick,
 	 * 0 undecided, 1 across, 2 up (remove), 3 down (play). */
 	float off = 0, lift = 0;
 	int axis = 0;
-	bool removing = false, launching = false;
+	bool removing = false, launching = false, was_game;
 
 	*powered = false;
 	plat_touch_free(true);
@@ -18270,6 +18350,8 @@ static bool switcher_run(app *a, SDL_Texture *bg, bool in_game, sw_pick *pick,
 	 * down - and every switcher after that closed on its first frame
 	 * (plorpos-6ei.20). */
 	g_menu_closing = false;
+	was_game = g_switch_game;
+	g_switch_game = in_game;
 
 	while (!done && !want_quit && a->running) {
 		plat_input_poll(&a->in);
@@ -18333,15 +18415,13 @@ static bool switcher_run(app *a, SDL_Texture *bg, bool in_game, sw_pick *pick,
 				if (off != 0 || lift != 0) ui_redraw_now();
 			}
 		}
-		/* A hold closes it on Switcher; on Muse+ it is Muse+ over it
-		 * (plorpos-bn9.13, shortcut_keys). */
-		if (menu_leaving(a) || (a->in.pressed[IN_SWITCHER] && g_sc_hold == SC_SWITCHER)) done = -1;
+		/* The button that opens it closes it again; one on Muse+ is Muse+
+		 * over it (plorpos-bn9.12, .13). */
+		if (menu_leaving(a) || sc_asked(a, SC_SWITCHER)) done = -1;
 #ifdef UI_TOUCH
 		if (touch_spread_take()) done = -1;   /* the pinch that opened it, undone */
 #endif
-		/* SELECT set to the switcher closes it again (plorpos-bn9.12). */
-		if (a->in.pressed[IN_SELECT] && g_sc_select == SC_SWITCHER) done = -1;
-		else shortcut_keys(a, NULL, NULL);
+		if (!sc_asked(a, SC_SWITCHER)) shortcut_keys(a, NULL, NULL);
 		if (n > 0 && a->in.pressed[IN_ACCEPT]) {
 			pick->sys = e[sel].sys;
 			pick->item = e[sel].item;
@@ -18408,6 +18488,7 @@ static bool switcher_run(app *a, SDL_Texture *bg, bool in_game, sw_pick *pick,
 		draw_battery(a->r);
 		plat_present(a->r);
 	}
+	g_switch_game = was_game;
 	plat_touch_free(false);
 	for (i = 0; i < n; i++)
 		if (e[i].tex) { SDL_DestroyTexture(e[i].tex); e[i].tex = NULL; }
@@ -18435,14 +18516,15 @@ static bool switcher_in_game(app *a, SDL_Texture *bg, bool *powered)
  * unwinds as before and nothing launches. */
 static sw_pick g_muse_pick;
 static bool g_muse_sw_ok;
-static bool muse_switch_unwind(app *a)
+static bool muse_switch_unwind(app *a, in_button key)
 {
 	bool powered;
 
 	/* Menu Hold on Muse+ (plorpos-bn9.13): the hold closes Muse+ - over a
 	 * game, back into it (game_menu). */
-	if (g_sc_hold == SC_MUSE) { g_muse_held = true; return true; }
-	if (g_sc_hold == SC_APPS) { g_go_apps = true; return true; }
+	if (key == IN_SWITCHER && g_sc[SCB_HOLD] == SC_MUSE) { g_muse_held = true; return true; }
+	for (int b = 0; b < SCB_COUNT; b++)
+		if (SC_IN[b] == key && sc_now((sc_button)b) == SC_APPS) { g_go_apps = true; return true; }
 
 	if (!g_muse_sw_ok) { g_muse_sw = true; return true; }
 	if (switcher_run(a, NULL, false, &g_muse_pick, &powered)) { g_muse_sw = true; return true; }
@@ -18781,7 +18863,7 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 		menu_poll(a, &mv, rows, n, NULL, false);
 
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_ACCEPT]) done = 1;
-		if (a->in.pressed[IN_MENU]) { done = 1; close_all = true; g_menu_closing = true; }
+		if (sc_asked(a, SC_MENU)) { done = 1; close_all = true; g_menu_closing = true; }
 		/* Only over the shelf. Over a game this card is the in-game menu's,
 		 * and Muse would need that menu's power rule, which this screen does
 		 * not have to give it. SELECT from the in-game menu itself works. */
@@ -19309,11 +19391,18 @@ static const menu_style *g_muse_over;
 static void             *g_muse_over_ctx;
 static bool              g_muse_gone;    /* that rule ended what was underneath */
 
-/* A Menu hold inside Muse+ acts: on Switcher, not over a menu or game (as
- * before); on Muse+, always - it closes Muse+ (plorpos-bn9.13); on Apps too. */
-static bool muse_hold_acts(void)
+/* The button pressed inside Muse+ that muse_switch_unwind is for, or IN_NONE:
+ * START, a MENU press or a hold on Switcher, not over a menu or game (as
+ * before); a hold on Muse+, always - it closes Muse+ (plorpos-bn9.13). SELECT
+ * only ever closes it. Apps: any of them, a game under it ends. */
+static in_button muse_switch_key(const app *a)
 {
-	return g_sc_hold == SC_MUSE || g_sc_hold == SC_APPS || (g_sc_hold == SC_SWITCHER && !g_muse_over);
+	if (a->in.pressed[IN_SWITCHER] && sc_now(SCB_HOLD) == SC_MUSE) return IN_SWITCHER;
+	for (int b = 0; b < SCB_SELECT; b++)
+		if (a->in.pressed[SC_IN[b]] && sc_now((sc_button)b) == SC_APPS) return SC_IN[b];
+	for (int b = 0; b < SCB_SELECT && !g_muse_over; b++)
+		if (a->in.pressed[SC_IN[b]] && sc_now((sc_button)b) == SC_SWITCHER) return SC_IN[b];
+	return IN_NONE;
 }
 
 static void muse_backdrop(app *a)
@@ -19840,8 +19929,8 @@ static muse_exit muse_menu(app *a)
 	 * (plorpos-bn9.12). SELECT there closes Muse+, as in Muse+ itself - and
 	 * so does a swivel turn's (bn9.22). */
 	if (want_quit || !a->running || g_go_switcher || g_go_apps || key == IN_SELECT) return MUSE_CLOSE;
-	/* A hold there is a hold in Muse+ (plorpos-bn9.22). */
-	if (key == IN_SWITCHER && muse_switch_unwind(a)) return MUSE_CLOSE;
+	/* The switcher, or a hold, there is one in Muse+ (plorpos-bn9.22). */
+	if (key != IN_NONE && muse_switch_unwind(a, key)) return MUSE_CLOSE;
 	return g_muse_gen != gen ? MUSE_REBUILT : MUSE_BACK;
 }
 
@@ -19907,7 +19996,7 @@ static int muse_long_pick(app *a, const char *header, lp_rows *rows, int n, int 
 			pwr_action pa = power_check(a);
 			if (pa == PWR_POWEROFF) { muse_power(a); break; }
 		}
-		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_SELECT]) break;
+		if (a->in.pressed[IN_BACK] || muse_close_asked(a)) break;
 		memset(&L, 0, sizeof L);
 		L.key = GL_KEY_PICK;
 		L.header = header;
@@ -20116,7 +20205,7 @@ static bool muse_search_screen(app *a)
 		int al = ml_album_of(&g_muse, g_muse.tracks[idx[k]].path);
 
 		if (al < 0) goto out;
-		g_tset_sel0 = idx[k] - g_muse.albums[al].first;   /* on the track */
+		g_tset_sel0 = muse_play_no(al, idx[k] - g_muse.albums[al].first);   /* on the track */
 		muse_tracks(a, al, false);
 	}
 	opened = true;
@@ -20318,7 +20407,7 @@ static void np_lyrics(app *a)
 			pwr_action pa = power_check(a);
 			if (pa == PWR_POWEROFF) { muse_power(a); break; }
 		}
-		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_SELECT]) break;
+		if (a->in.pressed[IN_BACK] || muse_close_asked(a)) break;
 		/* The queue moved on: that song's lyrics, once its own title has come
 		 * (or 1.5 s, two songs of one name), and not over a step under way. */
 		lyr_job_poll();
@@ -20457,7 +20546,7 @@ static void tl_note(int al, int index, double at, char kind)
 	}
 	tl_path(path, sizeof path);
 	if (!(f = fopen(path, "a"))) return;
-	fprintf(f, "%s\t%lld\t%d\t%.1f\t%c\n", id, (long long)time(NULL), index, at, kind);
+	fprintf(f, "%s\t%lld\t%d\t%.1f\t%c\n", id, (long long)time(NULL), muse_file_no(al, index), at, kind);
 	sz = ftell(f);
 	fclose(f);
 	if (sz > TL_FILE_MAX) tl_compact(path);
@@ -20510,6 +20599,7 @@ static int tl_load(int al, tl_ev *out, int max)
 		if (strncmp(buf, id, idl) || buf[idl] != '\t') continue;
 		if (sscanf(buf + idl + 1, "%lld\t%d\t%lf\t%c", &e.when, &e.index, &e.at, &k) != 4) continue;
 		e.kind = k;
+		e.index = muse_play_no(al, e.index);
 		if (n == max) { memmove(out, out + 1, sizeof *out * (size_t)(max - 1)); n--; }
 		out[n++] = e;
 	}
@@ -20613,7 +20703,9 @@ static int bm_load(int al, bm_ent *out, int max)
 	if (!(f = fopen(path, "r"))) return 0;
 	while (n < max && fgets(line, sizeof line, f)) {
 		if (strncmp(line, id, idl) || line[idl] != '\t') continue;
-		if (sscanf(line + idl + 1, "%lld\t%d\t%lf", &out[n].when, &out[n].index, &out[n].at) == 3) n++;
+		if (sscanf(line + idl + 1, "%lld\t%d\t%lf", &out[n].when, &out[n].index, &out[n].at) != 3) continue;
+		out[n].index = muse_play_no(al, out[n].index);
+		n++;
 	}
 	fclose(f);
 	qsort(out, (size_t)n, sizeof *out, bm_cmp);
@@ -20628,7 +20720,7 @@ static void bm_add(int al, int index, double at)
 	bm_book_id(al, id, sizeof id);
 	bm_path(path, sizeof path);
 	if (!(f = fopen(path, "a"))) return;
-	fprintf(f, "%s\t%lld\t%d\t%.1f\n", id, (long long)time(NULL), index, at);
+	fprintf(f, "%s\t%lld\t%d\t%.1f\n", id, (long long)time(NULL), muse_file_no(al, index), at);
 	fclose(f);
 }
 
@@ -20974,13 +21066,13 @@ static muse_exit muse_now_screen(app *a)
 			if (pa == PWR_POWEROFF) { muse_power(a); how = MUSE_CLOSE; break; }
 		}
 		if (a->in.pressed[IN_BACK]) break;
-		if (a->in.pressed[IN_SELECT]) { how = MUSE_CLOSE; break; }
-		if (a->in.pressed[IN_SWITCHER] && muse_hold_acts()) {
-			if (muse_switch_unwind(a)) { how = MUSE_CLOSE; break; }
+		if (muse_close_asked(a)) { how = MUSE_CLOSE; break; }
+		if (muse_switch_key(a) != IN_NONE) {
+			if (muse_switch_unwind(a, muse_switch_key(a))) { how = MUSE_CLOSE; break; }
 			memset(&drawn, 0, sizeof drawn);     /* the switcher drew over it */
 			continue;
 		}
-		if (menu_asked(a)) {
+		if (sc_asked(a, SC_MENU)) {
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
 			memset(&drawn, 0, sizeof drawn);     /* the menu drew over it */
@@ -21091,7 +21183,7 @@ static int muse_playing_album(int *row)
 	if (al < 0) return -1;
 	if (row)
 		for (i = 0; i < g_muse.albums[al].n; i++)
-			if (!strcmp(g_muse.tracks[g_muse.albums[al].first + i].path, t))
+			if (!strcmp(g_muse.tracks[muse_track_at(al, i)].path, t))
 				*row = i;
 	return al;
 }
@@ -21993,9 +22085,9 @@ static muse_exit muse_tset_run(app *a, muse_tset *ts, bool now)
 			open_now = true;
 		}
 		if (a->in.pressed[IN_BACK]) done = 1;
-		if (a->in.pressed[IN_SELECT]) { how = MUSE_CLOSE; break; }
-		if (a->in.pressed[IN_SWITCHER] && muse_hold_acts()) {
-			if (muse_switch_unwind(a)) { how = MUSE_CLOSE; break; }
+		if (muse_close_asked(a)) { how = MUSE_CLOSE; break; }
+		if (muse_switch_key(a) != IN_NONE) {
+			if (muse_switch_unwind(a, muse_switch_key(a))) { how = MUSE_CLOSE; break; }
 			continue;
 		}
 		{
@@ -22085,7 +22177,7 @@ static muse_exit muse_tset_run(app *a, muse_tset *ts, bool now)
 		}
 		/* After a rescan the library `ts` points into is gone: not one more
 		 * frame from it. */
-		if (menu_asked(a)) {
+		if (sc_asked(a, SC_MENU)) {
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
 			continue;
@@ -22139,7 +22231,8 @@ static muse_exit muse_tracks(app *a, int album, bool now)
 	if (!(trk = calloc((size_t)al->n + 1, sizeof *trk))) return MUSE_BACK;
 	/* Offline Mode: a Plex album's tracks on the card only (owner). */
 	for (i = n = 0; i < al->n; i++)
-		if (!g_srv || !msrv_get_offline(g_srv) || msrv_track_local(g_srv, al->first + i)) trk[n++] = al->first + i;
+		if (!g_srv || !msrv_get_offline(g_srv) || msrv_track_local(g_srv, al->first + i))
+			trk[n++] = muse_track_at(album, i);
 	ts = (muse_tset){ trk, n, album, al->name,
 	                  g_muse.artists[muse_artist_of(album)].name, NULL, NULL };
 	how = muse_tset_run(a, &ts, now);
@@ -22177,7 +22270,7 @@ static muse_exit muse_most_played(app *a)
 		pc_ent k = { key, 0 }, *f;
 
 		if (g_srv) { if (!msrv_card_path(g_srv, p, cp, sizeof cp)) continue; p = cp; }
-		if (!pc_key(p, key, sizeof key)) continue;
+		if (!ml_song_key(p, key, sizeof key)) continue;
 		f = bsearch(&k, e, (size_t)n, sizeof *e, pc_cmp_path);
 		if (!f) continue;
 		if (nh == cap) {                         /* keep the best half: bounded however big the library */
@@ -22618,7 +22711,7 @@ static bool book_start(int al)
 	/* The episode playing is the Queue's first: what plays next is under it
 	 * (owner, plorpos-7ni.12). */
 	if (pod_is_path(g_muse.tracks[b->first].path)) pod_queue_top(al);
-	for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[b->first + i].path;
+	for (i = 0; i < b->n; i++) paths[i] = g_muse.tracks[muse_track_at(al, i)].path;
 	/* Auto Rewind for a book opened again: by how long since it was last
 	 * played or paused (booklast, the Timeline's note). */
 	if (at > 0 && db_get_int(db_dev(), "muse.autorewind", 0)) {
@@ -23157,7 +23250,7 @@ static void muse_tabs_screen(app *a)
 #endif
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (power_check(a) == PWR_POWEROFF) { muse_power(a); break; }
-		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU] || a->in.pressed[IN_SELECT]) break;
+		if (a->in.pressed[IN_BACK] || sc_asked(a, SC_MENU) || muse_close_asked(a)) break;
 		if (in_repeat(&a->in, IN_UP))   sel = (sel + MT_N - 1) % MT_N;
 		if (in_repeat(&a->in, IN_DOWN)) sel = (sel + 1) % MT_N;
 #ifdef UI_VSCROLL
@@ -23541,8 +23634,8 @@ static muse_exit muse_book_list(app *a, int which)
 			if (pa == PWR_POWEROFF) { muse_power(a); how = MUSE_CLOSE; break; }
 		}
 		if (a->in.pressed[IN_BACK]) break;
-		if (a->in.pressed[IN_SELECT]) { how = MUSE_CLOSE; break; }
-		if (menu_asked(a)) {
+		if (muse_close_asked(a)) { how = MUSE_CLOSE; break; }
+		if (sc_asked(a, SC_MENU)) {
 			how = muse_menu(a);
 			if (how != MUSE_BACK) break;
 			continue;
@@ -24304,8 +24397,8 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 				goto move_draw;
 			}
 		}
-		if (a->in.pressed[IN_SWITCHER] && muse_hold_acts()) {
-			if (muse_switch_unwind(a)) break;
+		if (muse_switch_key(a) != IN_NONE) {
+			if (muse_switch_unwind(a, muse_switch_key(a))) break;
 			continue;
 		}
 		if (a->in.pressed[IN_BACK] && drilled && tab == MT_ARTISTS) {
@@ -24330,7 +24423,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 			}
 			continue;
 		}
-		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_SELECT]) break;
+		if (a->in.pressed[IN_BACK] || muse_close_asked(a)) break;
 		{
 			int hit = ui_hit_take(), t = -1;   /* a footer tab tapped */
 
@@ -24559,7 +24652,7 @@ static void muse_list_screen(app *a, sysview **vp, bool now, int playing)
 			ui_redraw_now();
 			continue;
 		}
-		if (menu_asked(a)) {
+		if (sc_asked(a, SC_MENU)) {
 			muse_exit how = muse_menu(a);
 
 			if (how == MUSE_CLOSE) break;
@@ -26747,18 +26840,6 @@ static void muse_open_shelf(app *a, bool card)
 	if (g_muse_sw && a->running) { g_muse_sw = false; switcher_launch(a, &g_muse_pick); }
 }
 
-/* What a shortcut's gesture over a game does: Select's from the top, Menu
- * Hold's from the bottom or a hold (plorpos-d98.21); the swivel's "recents" is
- * always the switcher (bn9.13). SC_COUNT: not a shortcut, `g` says it all. */
-static int game_shortcut(gesture *g)
-{
-	int act = *g == GESTURE_TOP ? g_sc_select : *g == GESTURE_SWITCHER ? g_sc_hold : SC_COUNT;
-
-	if (act == SC_MENU) *g = GESTURE_MENU;
-	else if (*g == GESTURE_TOP) *g = act == SC_SWITCHER ? GESTURE_RECENTS : GESTURE_MUSE;
-	return act;
-}
-
 static void apps_open(app *a)
 {
 	int i;
@@ -26772,40 +26853,15 @@ static void apps_open(app *a)
 	ui_redraw_now();
 }
 
-/* A shortcut on the shelves. False: it is off. */
-static bool shelf_shortcut(app *a, int act)
-{
-	switch (act) {
-	case SC_MENU:     tortos_menu(a); return true;
-	case SC_APPS:     apps_open(a); return true;
-	case SC_SWITCHER: switcher_shelf(a); return true;
-	case SC_MUSE:     muse_open_shelf(a, false); return true;
-	default:          return false;
-	}
-}
-
-/* With no pad there is no START, and Android's Back has to open the menu. */
-static int menu_press_does(void)
+/* A MENU press on a shelf, set to Apps (see sc_now). Without a pad it is the
+ * phone's Back, and only the menu. */
+static bool menu_press_apps(const app *a)
 {
 #if defined(PLATFORM_ANDROID)
-	if (!plat_has_pad()) return SC_MENU;
-#endif
-	return g_sc_press;
-}
-
-/* START let go on the shelves, pressed there with nothing else since: Android
- * has START, then SELECT for MENU. Every pass of the shelf's loop. */
-static bool start_tapped(const app *a)
-{
-	static bool alone;
-
-	for (int b = 0; b < IN_COUNT; b++) if (a->in.pressed[b]) alone = b == IN_START;
-	if (!alone || a->in.down[IN_START]) return false;
-	alone = false;
-#if defined(PLATFORM_ANDROID)
-	return plat_start_tap();       /* MENU, as the pair, is seen on its release */
+	return a->in.pressed[IN_MENU] && g_sc[SCB_MENU] == SC_APPS && plat_has_pad();
 #else
-	return true;
+	(void)a;
+	return false;
 #endif
 }
 
@@ -27001,6 +27057,23 @@ static void port_sound(const aout_state *s, const char *out)
 	portsnd_follow(dac && dac[0] && !strcmp(out, dac) && !musec_playing() ? dac : NULL);
 }
 
+/* The same for Apps, which ends the game. */
+static bool sc_gesture_apps(gesture g)
+{
+	return (g == GESTURE_TOP && g_sc[SCB_SELECT] == SC_APPS) ||
+	       (g == GESTURE_SWITCHER && g_sc[SCB_HOLD] == SC_APPS);
+}
+
+/* A swipe from the top over a game, or a Menu hold, as the gesture that opens
+ * what Shortcuts says of it: on Menu, none - the in-game menu, as MENU. */
+static gesture sc_gesture(gesture g)
+{
+	if (g == GESTURE_TOP)
+		return g_sc[SCB_SELECT] == SC_SWITCHER ? GESTURE_RECENTS
+		     : g_sc[SCB_SELECT] == SC_MENU ? GESTURE_NONE : GESTURE_MUSE;
+	return g == GESTURE_SWITCHER && g_sc[SCB_HOLD] == SC_MENU ? GESTURE_NONE : g;
+}
+
 static run_choice native_menu(void *ctx)
 {
 	app *a = ctx;
@@ -27042,22 +27115,25 @@ static run_choice native_menu(void *ctx)
 	 * held is the switcher: another game ends this one, and launch() starts
 	 * it (plorpos-gl5.3). */
 	g_game_under = true;      /* plorpos-bn9.22 */
-	/* A swipe from the top is what Select Shortcut says, as SELECT on the
-	 * shelf: Muse+, the switcher (Menu Hold or not), or straight back
-	 * (plorpos-d98.21). */
+	/* A swipe from the top is what Shortcuts says of Select, as SELECT on the
+	 * shelf: Muse+, the switcher (Menu Hold or not), this menu, or straight
+	 * back (plorpos-d98.21). */
 	gesture why = plat_run_menu_why();
-	int act = game_shortcut(&why);
+	bool top_off = why == GESTURE_TOP && g_sc[SCB_SELECT] == SC_OFF;
 
-	if (act == SC_OFF) {
-		/* Straight back to the game. */
-	} else if (act == SC_APPS) {
+	why = sc_gesture(why);
+	if (top_off) {
+		/* Select off: straight back to the game. */
+	} else if (sc_gesture_apps(why)) {
 		g_go_apps = true;
 	} else if (why == GESTURE_SHELF) {
 #if defined(PLATFORM_ROTATE)
 		g_sw_shelf = true;        /* the swivel: the game ends for the shelf */
 #endif
 		c.choice = RUN_QUIT;
-	} else if (why == GESTURE_SWITCHER && g_sc_hold == SC_MUSE) {
+	} else if (why == GESTURE_SWITCHER && g_sc[SCB_HOLD] == SC_OFF) {
+		/* Menu Hold off (plorpos-bn9.13): straight back to the game. */
+	} else if (why == GESTURE_SWITCHER && g_sc[SCB_HOLD] == SC_MUSE) {
 		/* Muse+ over the game; only a hold goes back to it, as in game_menu. */
 		if (muse_open(a, &st, &c)) {
 			if (want_quit || !a->running) c.choice = RUN_QUIT;
@@ -28532,20 +28608,28 @@ static void launch_one(app *a)
 				if (r == RES_PAUSED) {
 					gesture g = plat_resident_gesture_asked();
 
-					int act = game_shortcut(&g);
-
-					/* A hold: only a Diatom before hold=off (bn9.21)
-					 * pauses for it, so back. */
-					if (act == SC_OFF) {
+					/* A swipe from the top follows Select, as in
+					 * native_menu (plorpos-d98.21). */
+					if (g == GESTURE_TOP && g_sc[SCB_SELECT] == SC_OFF) {
 						plat_resident_line("RESUME");
 						continue;
 					}
-					if (act == SC_APPS) {
+					if (sc_gesture_apps(g)) {
 						g_go_apps = g_sw_shelf = true;
 						plat_resident_line("STOP");
 						continue;
 					}
-					if (g == GESTURE_SWITCHER && g_sc_hold == SC_MUSE) {
+					g = sc_gesture(g);
+
+					/* A Menu hold or a swipe up follows Menu Hold; the
+					 * swivel's "recents" is always the switcher (bn9.13).
+					 * Off: only a Diatom before hold=off (bn9.21) pauses
+					 * for it, so back. */
+					if (g == GESTURE_SWITCHER && g_sc[SCB_HOLD] == SC_OFF) {
+						plat_resident_line("RESUME");
+						continue;
+					}
+					if (g == GESTURE_SWITCHER && g_sc[SCB_HOLD] == SC_MUSE) {
 						g_hold_game = true;
 						game_menu(a, true);
 						continue;
@@ -29085,7 +29169,7 @@ static void update_games(app *a)
 	 * reassigned onto the other: stepping always runs along the row, and the
 	 * letter jump always runs across it. Turning the shelf turns the d-pad
 	 * with it and nothing is left doing two jobs. */
-	bool vert = GAMELISTS[g_gl].list;
+	bool vert = shelf_layout(a, a->sys_cursor)->list;
 	/* The coverflow is a column on a portrait screen too (cf_vertical). */
 	bool col = vert || cf_vertical(&CF_LAYOUT_GAMES, TORTOS_SCREEN_W, TORTOS_SCREEN_H);
 	in_button back = col ? IN_UP : IN_LEFT, fwd = col ? IN_DOWN : IN_RIGHT;
@@ -29300,6 +29384,8 @@ static void build_favorites_shelf(app *a)
 	a->view[0].list.items = items;
 	a->view[0].list.count = n;
 	a->view[0].list.scanned = true;
+	/* Here too: a rebuild on Y does not go through sort_load. */
+	a->view[0].gl = shelf_gl_load("FAV");
 	a->view[0].owner = owner;
 	a->view[0].tex = calloc((size_t)n, sizeof *a->view[0].tex);
 	a->view[0].tw  = calloc((size_t)n, sizeof *a->view[0].tw);
@@ -30426,7 +30512,6 @@ static float shot_np_at = 83.0f;
 /* --mode NAME plays whatever the shot shows in that play mode: the mark beside
  * the track count is drawn from it. */
 static const char *shot_mode;
-static const char *shot_gl;          /* --gamelist: a Gamelist Layout id, for the shots */
 static float shot_slot_aspect = 4.0f / 3.0f;
 
 /* A stand-in for a paused game frame, at whatever shape was asked for: the
@@ -33504,14 +33589,15 @@ int main(int argc, char *argv[])
 		(void)muse_hk_get(0);     /* read, and the volume holds told (5eq.14) */
 		g_aout_policy = aout_load();
 		vlim_load();
-		shortcuts_load();
 #if defined(PLATFORM_ANDROID)
-	g_face_swap = db_get_int(db_dev(), "pad.faceswap", pd_face_swap_default()) != 0;
-	pd_face_swap(g_face_swap);
-	if (pd_menu_hold_is_home()) ctl_hold_keys = "Start, Select (held)";
-	requests_tidy();                 /* before anything asks a server */
+		g_face_swap = db_get_int(db_dev(), "pad.faceswap", pd_face_swap_default()) != 0;
+		pd_face_swap(g_face_swap);
+		if (pd_menu_hold_is_home()) ctl_hold_keys = "Start, Select (held)";
+		requests_tidy();                 /* before anything asks a server */
 #endif
-		plat_menu_hold(g_sc_hold != SC_OFF);      /* plorpos-bn9.21 */
+		for (int b = 0; b < SCB_COUNT; b++) g_sc[b] = db_get_int(db_dev(), SC_KEY[b], SC_DEFAULT[b]);
+		sc_fix(g_sc);
+		plat_menu_hold(g_sc[SCB_HOLD] != SC_OFF);      /* plorpos-bn9.21 */
 #if defined(PLATFORM_RGDS)
 		g_right_videos = db_get_int(db_dev(), "swipe.right", 1) != 0;
 #endif
@@ -33971,7 +34057,6 @@ int main(int argc, char *argv[])
 		/* Back on the shelf, so any menu MENU closed is closed: put the flag
 		 * down before anything here can open another. See menu_leaving. */
 		g_menu_closing = false;
-		bool start = start_tapped(&a);
 #if defined(PLATFORM_ANDROID)
 		android_shelf_tick(&a);
 #endif
@@ -33994,24 +34079,20 @@ int main(int argc, char *argv[])
 		}
 #endif
 
-		/* SELECT is Muse, on the shelf and on every screen but a running
-		 * game - see muse_open. Before the shelf's own keys, which do not use
-		 * it, so every layout gets it from this one line. Or what Shortcuts
-		 * says (plorpos-bn9.12): the switcher or Apps asked for from a menu
-		 * or screen opens here once they have all closed. */
+		/* The shortcuts (plorpos-b94k.64), on the shelf and on every screen
+		 * but a running game: SELECT is Muse+, MENU held a second (or a swipe
+		 * up from the bottom of a touch panel) the game switcher, MENU this
+		 * screen's own menu, the counterpart to the one it opens in a game -
+		 * or what Shortcuts says, START too. Before the shelf's own keys,
+		 * which use none of them, so every layout gets them from these lines.
+		 * A switcher or Apps asked for from a menu or screen opens here once they
+		 * have all closed. */
 		if (g_go_switcher) { g_go_switcher = false; switcher_shelf(&a); continue; }
 		if (g_go_apps) { g_go_apps = false; apps_open(&a); continue; }
-		if (a.in.pressed[IN_SELECT] && shelf_shortcut(&a, g_sc_select)) continue;
-
-		/* Menu held a second (or a swipe up from the bottom of the Rotate's
-		 * panel) is the game switcher, here as in a game (plorpos-gl5.2), or
-		 * what Menu Hold says (plorpos-bn9.13). */
-		if (a.in.pressed[IN_SWITCHER] && shelf_shortcut(&a, g_sc_hold)) continue;
-
-		/* MENU on the shelf is TortOS's own menu, the counterpart to the one
-		 * MENU opens in a game, or what Menu Press says. */
-		if (a.in.pressed[IN_MENU] && shelf_shortcut(&a, menu_press_does())) continue;
-		if (start && shelf_shortcut(&a, g_sc_start)) continue;
+		if (sc_asked(&a, SC_APPS) || menu_press_apps(&a)) { apps_open(&a); continue; }
+		if (sc_asked(&a, SC_MUSE)) { muse_open_shelf(&a, false); continue; }
+		if (sc_asked(&a, SC_SWITCHER)) { switcher_shelf(&a); continue; }
+		if (sc_asked(&a, SC_MENU)) { tortos_menu(&a); continue; }
 		if (a.screen == SCREEN_SYSTEMS) update_systems(&a);
 		else update_games(&a);
 		if (!a.running) break;
