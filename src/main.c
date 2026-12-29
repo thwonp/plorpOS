@@ -31648,39 +31648,49 @@ static const char *mb_label(long long bytes, char *out, size_t n)
 }
 
 /* A core as the list names it: what it plays first, for that is what a player
- * looks for. A manifest row that is not here yet shows its id. */
+ * looks for. In the list's order: by maker, as the shelf's Maker order has them,
+ * its consoles, then its handhelds, each by the year of the oldest system. A
+ * manifest row that is not here yet shows its id, last. */
 static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
+	{ "fbneo",             "Arcade, Neo Geo",   "FBNeo" },
 	{ "fceumm",            "NES",               "FCEUmm" },
-	{ "gambatte",          "GB, GB Color",      "Gambatte" },
-	{ "armgba",            "GB, GBC, GBA",      "arqGBA" },
-	{ "mgba",              "GB, Advance",       "mGBA" },
 	{ "snes9x2010",        "SNES",              "Snes9x 2010" },
 	{ "arq_snes",          "SNES",              "arqSNES" },
 	{ "arq_n64",           "Nintendo 64",       "arqN64" },
-	{ "dsperate",          "Nintendo DS",       "DSperate" },
+	{ "gambatte",          "GB, GB Color",      "Gambatte" },
+	{ "armgba",            "GB, GBC, GBA",      "arqGBA" },
+	{ "mgba",              "GB, Advance",       "mGBA" },
 	{ "pokedaisy_gbc",     "PokeDaisy GB",      "PokeDaisy GB" },
 	{ "pokedaisy_gba",     "PokeDaisy GBA",     "PokeDaisy GBA" },
+	{ "dsperate",          "Nintendo DS",       "DSperate" },
 	{ "pokedaisy_ds",      "PokeDaisy DS",      "PokeDaisy DS" },
 	{ "picodrive",         "Sega 8/16-bit",     "PicoDrive" },
 	{ "yabanjin",          "Saturn",            "Yabanjin" },
 	{ "flycastrophe",      "Dreamcast",         "Flycastrophe" },
 	{ "mednafen_pce_fast", "TurboGrafx-16",     "PCE Fast" },
-	{ "fbneo",             "Arcade, Neo Geo",   "FBNeo" },
 	{ "mednafen_ngp",      "Neo Geo Pocket",    "NeoPop" },
 	{ "pcsx_rearmed",      "PlayStation",       "PCSX" },
 	{ "ppsspp",            "PSP",               "PPSSPP" },
 	{ "fake08",            "PICO-8",            "fake-08" },
 };
 
+#define CORE_NAMES (sizeof CORE_NAME / sizeof CORE_NAME[0])
+
+/* Its place in CORE_NAME; CORE_NAMES: not there. */
+static size_t core_rank(const char *id)
+{
+	size_t i = 0;
+
+	while (i < CORE_NAMES && strcmp(CORE_NAME[i].id, id)) i++;
+	return i;
+}
+
 static const char *core_name(const char *id, const char **plays)
 {
-	for (size_t i = 0; i < sizeof CORE_NAME / sizeof CORE_NAME[0]; i++)
-		if (!strcmp(CORE_NAME[i].id, id)) {
-			if (plays) *plays = CORE_NAME[i].plays;
-			return CORE_NAME[i].name;
-		}
-	if (plays) *plays = id;
-	return id;
+	size_t i = core_rank(id);
+
+	if (plays) *plays = i < CORE_NAMES ? CORE_NAME[i].plays : id;
+	return i < CORE_NAMES ? CORE_NAME[i].name : id;
 }
 
 /* What getting it means: the core and its own files, less what is there. */
@@ -31844,9 +31854,10 @@ static void cores_want(cores_ctx *c)
 static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	cores_ctx *c = ctx;
+	const core_row *by[COREDL_MAX];
 	long long sum = 0;
 	char sz[24];
-	int n = 0;
+	int n = 0, nby = 0;
 
 	*heading = "Core Downloader";
 	cores_want(c);
@@ -31854,11 +31865,13 @@ static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
 	if (c->nwant) snprintf(c->all, sizeof c->all, "%d, %s", c->nwant, mb_label(sum, sz, sizeof sz));
 	rows[n++] = (menu_row){ "Get All for My Games", c->nwant ? c->all : "up to date", c->nwant > 0 };
 	c->nrow = 0;
-	for (int i = 0; i < coredl_count() && n < max; i++) {
-		const core_row *r = coredl_at(i);
+	for (size_t k = 0; k <= CORE_NAMES; k++)
+		for (int i = 0; i < coredl_count(); i++)
+			if (!coredl_is_assets(coredl_at(i)) && core_rank(coredl_at(i)->id) == k) by[nby++] = coredl_at(i);
+	for (int i = 0; i < nby && n < max; i++) {
+		const core_row *r = by[i];
 		core_state st = coredl_state(r);
 
-		if (coredl_is_assets(r)) continue;
 		c->row[c->nrow++] = r;
 		const char *plays, *name = core_name(r->id, &plays);
 
@@ -33365,6 +33378,17 @@ int main(int argc, char *argv[])
 		/* MENU on the shelf is TortOS's own menu, the counterpart to the one
 		 * MENU opens in a game. It draws over the shelf and returns here. */
 		if (a.in.pressed[IN_MENU]) { tortos_menu(&a); continue; }
+#if defined(PLATFORM_ANDROID)
+		{
+			/* START too, for pads whose MENU is Android's Home. On its release:
+			 * START, then SELECT is MENU. Not one pressed on another screen. */
+			static bool start_here;
+
+			if (a.in.pressed[IN_START]) start_here = true;
+			if (plat_start_tap() && start_here) { start_here = false; tortos_menu(&a); continue; }
+			if (!a.in.down[IN_START]) start_here = false;
+		}
+#endif
 		if (a.screen == SCREEN_SYSTEMS) update_systems(&a);
 		else update_games(&a);
 		if (!a.running) break;

@@ -63,6 +63,9 @@ static int shelf(menu_row *out)
 	out[n++] = (menu_row){ ab_text("B"), "Back",         false };
 	out[n++] = (menu_row){ "X", "Game details", false };
 	out[n++] = (menu_row){ "Y", "Favorite",     false };
+#if defined(PLATFORM_ANDROID)
+	out[n++] = (menu_row){ "Start", "Menu",     false };
+#endif
 	if (ctl_hold_does)
 		out[n++] = (menu_row){ ctl_hold_keys, ctl_hold_does, false };
 	return n;

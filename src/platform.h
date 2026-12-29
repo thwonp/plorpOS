@@ -80,6 +80,9 @@ extern const char *const plat_pico8_path;
 /* Two sticks (the Brick Pro): the first is then labelled "L Stick" (diatom
  * ADR-0044). */
 bool plat_two_sticks(void);
+#if defined(PLATFORM_ANDROID)
+bool plat_start_tap(void);   /* START let go in the last poll, with no other button in between */
+#endif
 
 /* The codec's own name, for aout_state.codec. The Bricks' alsa-lib settles
  * what "default" means once per process, and a process that met a USB DAC
