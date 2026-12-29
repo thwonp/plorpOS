@@ -524,7 +524,14 @@ static bool consume(conn *c, httpd_handler fn, void *ctx)
 				 * 2026-10-05: a console's whole cover list arrived empty. An
 				 * upload never showed it, because its handler only renames
 				 * the file, and the bytes landed under the new name after. */
-				if (c->r.sink_f) { fclose(c->r.sink_f); c->r.sink_f = NULL; }
+				if (c->r.sink_f) {
+					bool ok = fclose(c->r.sink_f) == 0;
+
+					c->r.sink_f = NULL;
+					/* The last of it is written here, so a full card may
+					 * only say so now. */
+					if (!ok) { remove(c->r.sink); sink_failed(&c->r); }
+				}
 				if (!c->r.replied) fn(&c->r, true, ctx);
 				begin_response(c);
 				return true;
