@@ -803,7 +803,11 @@ void ml_play_order(const char *root, const ml_lib *l, int al, int *out)
 	}
 	if (i == a->n) {
 		qsort(k, (size_t)a->n, sizeof *k, cmp_order);
-		for (i = 0; i < a->n; i++) out[i] = k[i].i;
+		/* Two files with one number: discs that do not say which they are,
+		 * and sorting would mix them. The names know. */
+		for (i = 1; i < a->n; i++)
+			if (k[i].disc == k[i - 1].disc && k[i].track == k[i - 1].track) break;
+		for (int j = 0; i == a->n && j < a->n; j++) out[j] = k[j].i;
 	}
 	free(k);
 }

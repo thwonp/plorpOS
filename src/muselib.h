@@ -76,9 +76,9 @@ bool ml_is_audio(const char *name);
 bool ml_track_number(const char *path, int *disc, int *track);
 
 /* The order album `al` plays in: out[k] is the offset from its first track of
- * the k-th to be heard, for each of its n. By disc, track, then name when
- * every file has a track number; otherwise, and for Singles, by name, as
- * scanned. Reads the files' tags, so ask when the album is opened, not for
+ * the k-th to be heard, for each of its n. By disc and track when every file
+ * has a track number and no two the same; otherwise, and for Singles, by
+ * name, as scanned. Reads the files' tags, so ask when the album is opened, not for
  * the shelf. */
 void ml_play_order(const char *root, const ml_lib *l, int al, int *out);
 

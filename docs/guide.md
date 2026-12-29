@@ -690,7 +690,7 @@ Books: **Authors**, **Books**, **Favorites**, **Playlists**, **Coverflow**.
 
 - MP3, M4A, M4B, AAC, FLAC, Ogg, Opus, WAV.
 - An album plays by the disc and track numbers in its files' tags when every
-  file has a track number; otherwise in file-name order. Audiobooks too.
+  file has its own number; otherwise in file-name order. Audiobooks too.
   `Music/Singles` is always by name. A leading number in a name is hidden.
 - An album folder straight in `Music/` moves under its artist when the tags
   agree on one; otherwise it stays.

@@ -806,12 +806,15 @@ static void play_order(void)
 
 	printf("the order an album plays in\n");
 	dir("ocard"); dir("ocard/Music"); dir("ocard/Music/A"); dir("ocard/Music/A/Tagged");
-	dir("ocard/Music/A/Partly"); dir("ocard/Music/Singles");
+	dir("ocard/Music/A/Partly"); dir("ocard/Music/A/Twice"); dir("ocard/Music/Singles");
+	mp3("ocard/Music/A/Twice/1-1.mp3", "1", NULL);     /* two discs that do not say so */
+	mp3("ocard/Music/A/Twice/1-2.mp3", "2", NULL);
+	mp3("ocard/Music/A/Twice/2-1.mp3", "1", NULL);
 	mp3("ocard/Music/A/Tagged/a.mp3", "2", "2");
 	mp3("ocard/Music/A/Tagged/b.mp3", "10", "1");
 	mp3("ocard/Music/A/Tagged/c.mp3", "1", "2");
 	mp3("ocard/Music/A/Tagged/d.mp3", "2/10", NULL);
-	mp3("ocard/Music/A/Tagged/e.mp3", "2", "1");       /* d's pair: by name */
+	mp3("ocard/Music/A/Tagged/e.mp3", "3", "1");
 	mp3("ocard/Music/A/Partly/a.mp3", "2", NULL);
 	mp3("ocard/Music/A/Partly/b.mp3", "1", NULL);
 	mp3("ocard/Music/A/Partly/c.mp3", NULL, "1");
@@ -825,13 +828,19 @@ static void play_order(void)
 	if (al >= 0 && l.albums[al].n == 5) {
 		ml_play_order(c, &l, al, out);
 		CHECK(out[0] == 3 && out[1] == 4 && out[2] == 1 && out[3] == 2 && out[4] == 0,
-		      "disc, track, name: %d %d %d %d %d", out[0], out[1], out[2], out[3], out[4]);
+		      "disc, then track: %d %d %d %d %d", out[0], out[1], out[2], out[3], out[4]);
 	}
 	al = album_named(&l, "Partly");
 	CHECK(al >= 0, "Partly");
 	if (al >= 0) {
 		ml_play_order(c, &l, al, out);
 		CHECK(out[0] == 0 && out[1] == 1 && out[2] == 2, "one without a number: by name");
+	}
+	al = album_named(&l, "Twice");
+	CHECK(al >= 0, "Twice");
+	if (al >= 0) {
+		ml_play_order(c, &l, al, out);
+		CHECK(out[0] == 0 && out[1] == 1 && out[2] == 2, "one number on two files: by name");
 	}
 	al = album_named(&l, ML_SINGLES);
 	CHECK(al >= 0, "Singles");
