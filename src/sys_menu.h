@@ -20,6 +20,7 @@
 #include <stddef.h>
 
 #include "menu.h"
+#include "shortcut.h"
 #include "config.h"
 #include "wifi.h"
 #include "audioout.h"
@@ -98,10 +99,6 @@ typedef enum {
 	VL_ROWS
 } vl_row;
 
-/* What SELECT opens where it opened Muse+ (Select Shortcut, plorpos-bn9.12),
- * and a Menu hold (Menu Hold, .13): db "shortcut.select" / "shortcut.hold". */
-typedef enum { SC_MUSE, SC_SWITCHER, SC_OFF, SC_COUNT } sc_action;
-
 /* Settings > System Settings: the clock, the two timers, the battery
  * indicator, and the side switch where there is one. */
 typedef enum {
@@ -118,11 +115,7 @@ typedef enum {
 #endif
 	ST_SLEEP,                   /* Battery Percentage: UI Settings (plorpos-bn9.11) */
 #endif
-	ST_SELECT,                  /* Select Shortcut (plorpos-bn9.12) */
-	ST_HOLD,                    /* Menu Hold (plorpos-bn9.13) */
-#if defined(PLATFORM_RGDS)
-	ST_RIGHT,                   /* the secondary's right edge (plorpos-b94k.40) */
-#endif
+	ST_SHORTCUTS,               /* a door: Shortcuts (plorpos-b94k.64) */
 	ST_ABSWAP,                  /* Swap A and B in Menus (plorpos-ip8t) */
 #if defined(PLATFORM_ROTATE)
 	ST_SW_CLOSED, ST_SW_OPEN,   /* what a turn of the swivel does (plorpos-5eq.1) */
@@ -159,6 +152,7 @@ typedef enum { SC_BOXART, SC_SS, SC_IMPORT, SC_ROWS } sc_row;
  * its X menu (Game Overrides). Scrape Shelf was Box Art. */
 typedef enum {
 	SM_SORT, SM_DEFAULTS,
+	SM_LAYOUT, /* this shelf's Gamelist Layout (plorpos-b94k.65) */
 	SM_RESET, /* Reset Overrides: only on a shelf diatom plays */
 	SM_BOXART, SM_RESCAN,
 	SM_ROWS
@@ -211,8 +205,9 @@ typedef enum { SR_CORE, SR_DISPLAY, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALET
  *
  * Sort By is true of a shelf of favorites, so that is what it gets (Eric's
  * call, 2026-09-17; the Games count row went from every shelf menu,
- * plorpos-9jo - the shelf itself shows the count). */
-#define SM_FAV_ROWS 1
+ * plorpos-9jo - the shelf itself shows the count), and Layout under it
+ * (plorpos-b94k.65). */
+#define SM_FAV_ROWS 2
 
 /* What Muse's shelf menu is: how many albums - Sort By - by artist or by album, its own
  * two orders, where a console's shelf has four - Album Art to fetch covers for
@@ -332,8 +327,7 @@ typedef struct {
 	aout_policy audio_policy;
 	aout_dest   audio_dest;
 	int         vlim[AOUT_USB + 1]; /* Volume Limiter, percent, by aout_dest (bn9.9) */
-	int         sc_select;   /* Select Shortcut, an sc_action (bn9.12) */
-	int         sc_hold;     /* Menu Hold, an sc_action (bn9.13) */
+	int         sc[SCB_COUNT]; /* Shortcuts, sc_actions by sc_button (b94k.64) */
 	bool        right_videos; /* RG DS: Right Swipe opens Videos (b94k.40) */
 	bool        ab_swap;     /* Swap A and B in Menus (ip8t) */
 
@@ -378,6 +372,7 @@ typedef struct {
 	 * the same reason dmode is one: this file must not know the table, or a
 	 * check that links it would have to link the table too. */
 	const char *sort;
+	const char *layout;      /* the shelf's own, shelf_gl_name; NULL is Default */
 } sys_ui;
 
 /* Seconds to the label a row shows, in NextUI's own spelling (its
@@ -413,8 +408,16 @@ enum { SP_ALL, SP_FIRST };
 int sys_menu_scrape_pick_build(const char *const *names, const bool *on, int n,
                                menu_row *out, const char **heading);
 
-/* An sc_action as its row reads: "Muse+", "Switcher", "off". */
-const char *sys_menu_sc_label(int a);
+/* System Settings > Shortcuts (plorpos-b94k.64): a row a button, in sc_button's
+ * order, and what only a page has. Returns SH_ROWS. */
+enum {
+	SH_LAST = SCB_COUNT - 1,
+#if defined(PLATFORM_RGDS)
+	SH_RIGHT,                   /* the secondary's right edge (plorpos-b94k.40) */
+#endif
+	SH_ROWS
+};
+int sys_menu_shortcuts_build(const sys_ui *u, menu_row *out, const char **heading);
 
 /* Settings > System Settings. Returns ST_ROWS. */
 int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,

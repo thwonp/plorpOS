@@ -37,7 +37,7 @@
 #define IDLE_MS      20000
 
 typedef enum {
-	C_FREE, C_HEAD, C_BODY, C_RESP, C_FILE, C_DRAIN
+	C_FREE, C_HEAD, C_BODY, C_RESP, C_FILE
 } conn_state;
 
 struct httpd_req {
@@ -55,6 +55,7 @@ struct httpd_req {
 	char *mem;                  /* HTTPD_BODY_MEM, malloc'd */
 	size_t mem_len;
 	long  body_got;
+	bool  drop_last;            /* see httpd_drop_last */
 
 	/* --- response ------------------------------------------------------ */
 	int    status;
@@ -211,6 +212,8 @@ void httpd_want_body(httpd_req *r, httpd_body_mode mode, const char *sink_path)
 	if (mode == HTTPD_BODY_FILE && sink_path)
 		snprintf(r->sink, sizeof r->sink, "%s", sink_path);
 }
+
+void httpd_drop_last(httpd_req *r) { r->drop_last = true; }
 
 /* ---- writing a response --------------------------------------------- */
 
@@ -406,8 +409,8 @@ static bool parse_head(conn *c, char *block)
 	return true;
 }
 
-/* Everything the handler asked to keep. False means the connection is done
- * for - the disk refused, or the client sent more than it said. */
+/* Everything the handler asked to keep. False means it could not be kept: the
+ * disk refused, or it is more than belongs in memory. */
 static bool sink_bytes(conn *c, const char *buf, size_t n)
 {
 	httpd_req *r = &c->r;
@@ -422,6 +425,7 @@ static bool sink_bytes(conn *c, const char *buf, size_t n)
 		return true;
 	}
 	if (r->mode == HTTPD_BODY_FILE) {
+		if (r->drop_last && n && r->body_got + (long)n == r->content_len) n--;
 		if (!r->sink_f) {
 			r->sink_f = fopen(r->sink, "wb");
 			if (!r->sink_f) return false;
@@ -430,6 +434,18 @@ static bool sink_bytes(conn *c, const char *buf, size_t n)
 		return true;
 	}
 	return true;                               /* HTTPD_BODY_NONE: discarded */
+}
+
+/* The card would not take the body. What did land goes now rather than with
+ * the request, since the rest of the body is still to be read. */
+static void sink_failed(httpd_req *r)
+{
+	if (r->sink_f) {
+		fclose(r->sink_f);
+		r->sink_f = NULL;
+		remove(r->sink);
+	}
+	httpd_reply_status(r, 507, "could not write that to the card");
 }
 
 static void begin_response(conn *c)
@@ -478,23 +494,15 @@ static bool consume(conn *c, httpd_handler fn, void *ctx)
 			/* First call: the handler says what to do with the body, and may
 			 * answer outright instead.
 			 *
-			 * Whether that ends the connection depends on whether a body is
-			 * still coming. A GET has none, so replying here is simply a fast
-			 * answer and the next request may already be in the buffer behind
-			 * it. A refused PUT has one, and those bytes are about to arrive
-			 * with nothing willing to read them - after which this connection
-			 * cannot find where the next request starts, so it closes.
-			 *
-			 * Conflating the two closed the connection after every GET, which
-			 * looked exactly like the pipelining bug this consumer was written
-			 * to fix and was in fact a second one hiding behind it. */
+			 * An answer waits for whatever body is still coming. A GET has
+			 * none, so it goes straight out. A refused PUT has one, and the
+			 * browser is busy sending it: answering and closing here reset
+			 * the connection under it, and the page said "connection lost"
+			 * instead of the reason. Read to its end, the reason arrives and
+			 * the next request is where it should be. A client that stops
+			 * halfway still goes at IDLE_MS. */
 			c->r.seen = true;
 			fn(&c->r, false, ctx);
-			if (c->r.replied) {
-				if (c->r.content_len > 0) c->close_after = true;
-				c->st = C_RESP;
-				return true;
-			}
 			c->st = C_BODY;
 			continue;
 		}
@@ -504,6 +512,11 @@ static bool consume(conn *c, httpd_handler fn, void *ctx)
 			size_t use;
 
 			if (left <= 0) {
+				/* No byte ever came to open the file with, and an empty file
+				 * is still a file. */
+				if (!c->r.replied && c->r.mode == HTTPD_BODY_FILE &&
+				    !c->r.sink_f && !sink_bytes(c, "", 0))
+					sink_failed(&c->r);
 				/* The body's file closed, and so written out, BEFORE the
 				 * handler is told it is complete: a handler that reads it back
 				 * found it short by whatever was still buffered - all of a
@@ -511,20 +524,24 @@ static bool consume(conn *c, httpd_handler fn, void *ctx)
 				 * 2026-10-05: a console's whole cover list arrived empty. An
 				 * upload never showed it, because its handler only renames
 				 * the file, and the bytes landed under the new name after. */
-				if (c->r.sink_f) { fclose(c->r.sink_f); c->r.sink_f = NULL; }
-				fn(&c->r, true, ctx);
+				if (c->r.sink_f) {
+					bool ok = fclose(c->r.sink_f) == 0;
+
+					c->r.sink_f = NULL;
+					/* The last of it is written here, so a full card may
+					 * only say so now. */
+					if (!ok) { remove(c->r.sink); sink_failed(&c->r); }
+				}
+				if (!c->r.replied) fn(&c->r, true, ctx);
 				begin_response(c);
 				return true;
 			}
 			if (c->used == 0) return true;        /* need more from the socket */
 			use = c->used;
 			if ((long)use > left) use = (size_t)left;
-			if (!sink_bytes(c, c->buf, use)) {
-				httpd_reply_status(&c->r, 507, "could not write that to the card");
-				c->close_after = true;
-				c->st = C_RESP;
-				return true;
-			}
+			/* Once there is an answer, the rest is only read. */
+			if (!c->r.replied && !sink_bytes(c, c->buf, use))
+				sink_failed(&c->r);
 			c->r.body_got += (long)use;
 			memmove(c->buf, c->buf + use, c->used - use);
 			c->used -= use;
@@ -632,7 +649,9 @@ static bool pump_write(conn *c, httpd_end end, void *ctx, int *did)
 		}
 
 		if (len > budget) len = budget;
-		put = send(c->fd, src, len, 0);
+		/* MSG_NOSIGNAL: nothing in the launcher ignores SIGPIPE, so a browser
+		 * that left in the middle of a reply took the launcher with it. */
+		put = send(c->fd, src, len, MSG_NOSIGNAL);
 		if (put < 0) {
 			if (errno == EAGAIN || errno == EWOULDBLOCK) {
 				if (src == filebuf) {

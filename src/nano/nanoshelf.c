@@ -426,6 +426,23 @@ static bool fav_toggle(int s, const char *file_in)
 static ml_lib lib;
 static volatile int lib_ready;   /* 1 once the walk below has finished */
 
+/* The k-th track heard of album `al` (ml_play_order), its tags read when it
+ * is first listed or played; the last album's order is kept. */
+static int ord_of = -1;          /* reset when the library is read again */
+
+static int track_at(int al, int k)
+{
+	static int *ord;
+
+	if (al != ord_of) {
+		free(ord);
+		ord = malloc(sizeof *ord * (size_t)(lib.albums[al].n + 1));
+		if (ord) ml_play_order(CARD, &lib, al, ord);
+		ord_of = al;
+	}
+	return lib.albums[al].first + (ord ? ord[k] : k);
+}
+
 /* The card's Music folder, walked once in the background at start: 4167
  * tracks took 1.8 s cold on the Nano (plorpos-ggv.4), which is not a wait to
  * put in front of the first screen. */
@@ -1024,10 +1041,9 @@ static void row_label(const view *v, int i, char *buf, size_t n)
 		snprintf(buf, n, "%s", lib.albums[lib.artists[v->arg].first + i].name);
 		break;
 	case V_TRACKS: {
-		const ml_album *a = &lib.albums[v->arg];
-		const char *path = lib.tracks[a->first + i].path;
+		const ml_track *t = &lib.tracks[track_at(v->arg, i)];
 
-		snprintf(buf, n, "%s%s", !strcmp(path, musec_path()) ? "> " : "", lib.tracks[a->first + i].name);
+		snprintf(buf, n, "%s%s", !strcmp(t->path, musec_path()) ? "> " : "", t->name);
 		break;
 	}
 	case V_QUEUE: {
@@ -1555,6 +1571,7 @@ static void rescan_card(void)
 	lib_ready = 0;
 	__sync_synchronize();
 	ml_free(&lib);
+	ord_of = -1;
 	if (pthread_create(&th, NULL, lib_walk, NULL) == 0) pthread_detach(th);
 	else lib_walk(NULL);
 }
@@ -1628,7 +1645,7 @@ static void play_album(int al, int start)
 	for (i = 0; i < lib.nartists; i++)
 		if (al >= lib.artists[i].first && al < lib.artists[i].first + lib.artists[i].n)
 			artist = lib.artists[i].name;
-	for (i = 0; i < a->n; i++) paths[i] = lib.tracks[a->first + i].path;
+	for (i = 0; i < a->n; i++) paths[i] = lib.tracks[track_at(al, i)].path;
 	musec_play(paths, a->n, start, 0, a->book, 1.0, artist, a->name);
 	publish();     /* "playing" now, so a game would let go in time */
 }

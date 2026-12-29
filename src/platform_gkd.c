@@ -1232,6 +1232,7 @@ void plat_input_flush(void)
 	{
 		unsigned long bits[KEY_MAX / (8 * sizeof(unsigned long)) + 1] = { 0 };
 
+		start_flushed();
 		menu_filter_reset(fd_pad >= 0 && ioctl(fd_pad, EVIOCGKEY(sizeof bits), bits) >= 0 &&
 		                  (bits[BTN_MODE / (8 * sizeof bits[0])] >> (BTN_MODE % (8 * sizeof bits[0])) & 1));
 	}
@@ -1543,6 +1544,7 @@ static void pad_read(in_state *st)
 		}
 	if (home_missed) set_btn(st, IN_HOME, home_down);
 	home_missed = false;
+	if (anb_down) plat_start_spent();      /* Anbernic + START, a spent one too */
 #endif
 	for (int i = 0; i < 4; i++) {
 		set_btn(st, (in_button)(IN_LEFT + i), pad_dir[i] || stick_dir[i]);
@@ -1907,8 +1909,11 @@ void plat_input_poll(in_state *st)
 		}
 	} else {
 		pad_read(st);
+		int again = 0;
+
 		for (int b = 0; b < IN_COUNT; b++)
-			if (b_pad_again[b]) { st->pressed[b] = true; b_pad_again[b] = false; }  /* once: a held one fired already */
+			if (b_pad_again[b]) { st->pressed[b] = true; b_pad_again[b] = false; again++; }  /* once: a held one fired already */
+		if (again == 1 && st->pressed[IN_START]) start_replayed();   /* its release is still to come */
 	}
 #else
 	pad_read(st);

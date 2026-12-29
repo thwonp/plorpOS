@@ -425,6 +425,7 @@ void plat_input_flush(void)
 	memset(stick_dir, 0, sizeof stick_dir);
 	memset(rstick_dir, 0, sizeof rstick_dir);
 	menu_sent = menu_pulse = switcher_pulse = false;
+	start_flushed();
 	/* Menu still held - the hold that opened the switcher - is spent: its
 	 * release must not arrive as a fresh Menu and close what it opened. */
 	{
@@ -573,6 +574,7 @@ static void pad_read(in_state *st)
 		set_btn(st, (in_button)(IN_SLEFT + i), stick_dir[i]);
 		set_btn(st, (in_button)(IN_RSLEFT + i), rstick_dir[i]);
 	}
+	if (menu_down) plat_start_spent();      /* MENU + START, a spent MENU too */
 	if (menu_down && !menu_sent && !menu_spent &&
 	    plat_now_ms() - menu_t0 >= SWITCHER_HOLD_MS) {
 		menu_spent = true;

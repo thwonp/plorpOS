@@ -73,6 +73,7 @@ bool ra_sign_in(const char *user, const char *password, char *err, size_t errn)
 	char body[2048];
 	net_field f[3];
 	jsv root, v;
+	int http;
 
 	if (err && errn) err[0] = '\0';
 	if (!user || !*user || !password || !*password) {
@@ -87,8 +88,14 @@ bool ra_sign_in(const char *user, const char *password, char *err, size_t errn)
 	f[0].k = "r"; f[0].v = "login2";
 	f[1].k = "u"; f[1].v = user;
 	f[2].k = "p"; f[2].v = password;
-	if (net_post_buf(f, 3, body, sizeof body, 20) < 0) {
-		if (err) snprintf(err, errn, "could not reach retroachievements.org");
+	if (net_post_buf_http(f, 3, body, sizeof body, 20, &http) < 0) {
+		if (!err) return false;
+		if (http == 401)
+			snprintf(err, errn, "wrong user name or password");
+		else if (http >= 400)
+			snprintf(err, errn, "retroachievements.org refused (HTTP %d)", http);
+		else
+			snprintf(err, errn, "could not reach retroachievements.org");
 		return false;
 	}
 

@@ -46,10 +46,21 @@ void hare_stop(void);
  * download should be called. Unset, the route answers that there are none. */
 void hare_set_logs(bool (*pack)(char *path, size_t pn, char *name, size_t nn));
 
-/* Called with a folder's absolute path just before it is deleted with
- * everything in it, so the launcher can stop Muse if it is playing a file in
- * there. Unset, nothing is told. */
-void hare_set_before_delete(void (*fn)(const char *abs));
+/* Called with an absolute path just before a folder is deleted with everything
+ * in it, or a folder or file in Music or Audiobooks is renamed, so the launcher
+ * can stop Muse if it is playing that or a file in there. Unset, nothing is
+ * told. */
+void hare_set_before_change(void (*fn)(const char *abs));
+
+/* Called once after a rename in Music or Audiobooks, by Rename or by Tidy
+ * names, with every rename that was made, in order, as absolute paths: the
+ * launcher moves what it keeps under the old names. Unset, nothing is told. */
+typedef struct { const char *from, *to; } hare_move;
+void hare_set_after_rename(void (*fn)(const hare_move *mv, int n));
+
+/* The most files Tidy names looks at in one folder. The launcher does nothing
+ * else while it renames them. */
+#define HARE_TIDY_MAX 1000
 
 /* The most a delete takes at once, files and folders together. More than
  * this is almost certainly the wrong folder, and it is asked for in parts. */

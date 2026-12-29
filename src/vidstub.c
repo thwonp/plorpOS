@@ -11,7 +11,7 @@
 #error "VID_STUB is for the host only"
 #endif
 
-#include "platform.h"
+#include "platform_dev.h"
 #include "ui.h"
 #include "vid.h"
 #include "vidmark.h"
@@ -370,10 +370,11 @@ static void f_tick(void) { }
 /* ---- keys from a script ----------------------------------------------------
  *
  * TORTOS_KEYS drives the real screens: button names, "wait:MS", "shot:NAME"
- * (the next frame, to $TORTOS_SHOTS/NAME.png), "yhold" (Y for 700 ms), one each 120 ms; at the end the
+ * (the next frame, to $TORTOS_SHOTS/NAME.png), "yhold" (Y for 700 ms), "start"
+ * (down, then up) and "start+select" (SELECT while it is down), one each 120 ms; at the end the
  * launcher quits. TORTOS_GAPS=MS: says when the loop went that long without
  * looking at the buttons. */
-static struct { const char *at; char shot[64], last[64]; unsigned next, seen, yup; } K;
+static struct { const char *at; char shot[64], last[64]; unsigned next, seen, yup; bool start; } K;
 
 void vidstub_poll(in_state *st)
 {
@@ -396,6 +397,7 @@ void vidstub_poll(in_state *st)
 		st->down[IN_Y] = (int)(now_ms() - K.yup) < 0;
 		if (!st->down[IN_Y]) K.yup = 0;
 	}
+	if (K.start) { set_btn(st, IN_START, false); K.start = false; }
 	if (!K.at || K.shot[0] || (int)(now_ms() - K.next) < 0) return;
 	K.at += strspn(K.at, " ");
 	n = strcspn(K.at, " ");
@@ -406,6 +408,12 @@ void vidstub_poll(in_state *st)
 	if (strncmp(w, "wait:", 5)) snprintf(K.last, sizeof K.last, "%s", w);
 	if (!strncmp(w, "wait:", 5)) { K.next = now_ms() + (unsigned)atoi(w + 5); return; }
 	if (!strncmp(w, "shot:", 5)) { snprintf(K.shot, sizeof K.shot, "%s", w + 5); ui_redraw_now(); return; }
+	if (!strcmp(w, "start") || !strcmp(w, "start+select")) {
+		set_btn(st, IN_START, true);
+		if (w[5]) { set_btn(st, IN_SELECT, true); set_btn(st, IN_SELECT, false); }
+		K.start = true;
+		return;
+	}
 	if (!strcmp(w, "yhold")) {
 		st->pressed[IN_Y] = st->down[IN_Y] = true;
 		st->down_since[IN_Y] = SDL_GetTicks();

@@ -330,6 +330,7 @@ void plat_input_flush(void)
 	while (SDL_PollEvent(&e)) { }
 	while (fd_pad >= 0 && read(fd_pad, &ev, sizeof ev) == (ssize_t)sizeof ev) { }
 	menu_sent = menu_pulse = switcher_pulse = false;
+	start_flushed();
 	{
 		unsigned long bits[KEY_MAX / (8 * sizeof(unsigned long)) + 1] = { 0 };
 
@@ -418,6 +419,7 @@ static void pad_read(in_state *st)
 		for (size_t k = 0; k < sizeof padmap / sizeof padmap[0]; k++)
 			if (padmap[k].code == ev.code) set_btn(st, padmap[k].b, down);
 	}
+	if (menu_down) plat_start_spent();      /* MENU + START, a spent MENU too */
 	if (menu_down && !menu_sent && !menu_spent &&
 	    plat_now_ms() - menu_t0 >= SWITCHER_HOLD_MS) {
 		menu_spent = true;

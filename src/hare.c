@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 #include <sys/stat.h>
@@ -13,6 +14,7 @@
 #include <time.h>
 
 #include "hare.h"
+#include "muselib.h"
 #include "xfer.h"
 #include "replace.h"
 
@@ -22,9 +24,12 @@
 #define MAX_TRIES      5
 #define LOCKOUT_MS 30000u
 
-/* One page of listing. A ROM folder of 500 entries is ordinary and the whole
- * thing has to fit in one reply, because there is no paging in the client. */
-#define JSON_MAX (256 * 1024)
+/* One page of listing. The whole folder has to fit in one reply, because there
+ * is no paging in the client. It starts at JSON_MIN and grows as it needs to;
+ * JSON_MAX is some 20,000 games at 200 bytes each, and a bound on what a
+ * browser can have a 1 GB device allocate. */
+#define JSON_MIN  (64 * 1024)
+#define JSON_MAX  (4 * 1024 * 1024)
 
 /* Its own clock, for the same reason httpd.c has one: the lockout is about
  * wall time and has nothing to do with frames. */
@@ -46,7 +51,8 @@ static int      g_uploads;
 static bool     g_shelf_changed;  /* something the shelf would show has moved */
 static char     g_last[128];
 static bool   (*g_pack_logs)(char *path, size_t pn, char *name, size_t nn);
-static void   (*g_before_delete)(const char *abs);
+static void   (*g_before_change)(const char *abs);
+static void   (*g_after_rename)(const hare_move *mv, int n);
 static unsigned long g_in, g_out;
 
 /* ---- randomness ------------------------------------------------------ */
@@ -135,7 +141,9 @@ static bool session_valid(const httpd_req *r)
 
 /* ---- small writers ---------------------------------------------------- */
 
-typedef struct { char *p; size_t used, cap; bool over; } jbuf;
+/* `max` is how far `cap` may grow, for a buffer that may; 0 for one that is
+ * the size it was made. */
+typedef struct { char *p; size_t used, cap, max; bool over; } jbuf;
 
 /* Literals go through this, so the LENGTH IS THE COMPILER'S PROBLEM.
  *
@@ -152,7 +160,13 @@ typedef struct { char *p; size_t used, cap; bool over; } jbuf;
 
 static void jput(jbuf *j, const char *s, size_t n)
 {
-	if (j->over || j->used + n >= j->cap) { j->over = true; return; }
+	while (!j->over && j->used + n >= j->cap) {
+		char *p = j->cap < j->max ? realloc(j->p, j->cap * 2) : NULL;
+
+		if (p) { j->p = p; j->cap *= 2; }
+		else j->over = true;
+	}
+	if (j->over) return;
 	memcpy(j->p + j->used, s, n);
 	j->used += n;
 }
@@ -257,7 +271,8 @@ void hare_set_logs(bool (*pack)(char *path, size_t pn, char *name, size_t nn))
 	g_pack_logs = pack;
 }
 
-void hare_set_before_delete(void (*fn)(const char *abs)) { g_before_delete = fn; }
+void hare_set_before_change(void (*fn)(const char *abs)) { g_before_change = fn; }
+void hare_set_after_rename(void (*fn)(const hare_move *mv, int n)) { g_after_rename = fn; }
 
 /* ---- a folder and everything in it ----------------------------------------
  *
@@ -323,6 +338,313 @@ static const char *base_of(const char *p)
 	return s ? s + 1 : p;
 }
 
+/* ---- Tidy names --------------------------------------------------------------
+ *
+ * A music or audiobook folder's names made plain: its tracks', their lyrics'
+ * and its own (ml_tidy_file, ml_tidy_folder). From Eric Reinsmidt's in TortOS
+ * (4c4da740, 38933d76). GET lists what would change, and POST does exactly
+ * that list: it works it out again and refuses when it is not the one the page
+ * was shown. A name already there, or that two files would get, is skipped.
+ * Files first, the folder last, and the first rename the card refuses ends it:
+ * nothing is ever removed, so every file is there under one name or the other. */
+typedef struct {
+	char from[XFER_NAME_MAX + 1], to[XFER_NAME_MAX + 1];
+	const char *skip;               /* why it is left alone, or NULL */
+	bool folder;
+} tidy_item;
+
+typedef struct {
+	tidy_item *it;
+	int n, doing;
+	char id[17];                    /* names this list, for the POST */
+} tidy_plan;
+
+/* The Music or Audiobooks root `abs` is inside, not being it, or NULL. */
+static const xfer_root *muse_root(const char *abs)
+{
+	int i;
+
+	for (i = 0; i < xfer_root_count(); i++) {
+		const xfer_root *rt = xfer_root_at(i);
+		size_t n = strlen(rt->path);
+
+		if (strcmp(rt->name, "music") && strcmp(rt->name, "books")) continue;
+		if (!strncmp(abs, rt->path, n) && abs[n] == '/' && abs[n + 1]) return rt;
+	}
+	return NULL;
+}
+
+/* A folder at the top of Music that is the launcher's: Singles, the playlists,
+ * and the servers' downloads, which are found again by their names. */
+static bool launchers_own(const char *name, size_t n)
+{
+	static const char *const OWN[] = { ML_SINGLES, ML_PLEX, ML_JELLYFIN, "Playlists" };
+	size_t i;
+
+	for (i = 0; i < sizeof OWN / sizeof OWN[0]; i++)
+		if (strlen(OWN[i]) == n && !strncasecmp(name, OWN[i], n)) return true;
+	return false;
+}
+
+/* Whether Tidy names is for this folder. Not one of the launcher's own, nor
+ * anything hidden, nor a downloaded copy of an Audiobookshelf book - the .abs
+ * file in it says so - or the author's folder it is in, both of which are
+ * found again by their names. */
+static bool tidy_for(const char *abs)
+{
+	const xfer_root *rt = muse_root(abs);
+	const char *rel;
+	char p[XFER_PATH_MAX + 8];
+	struct dirent *e;
+	struct stat st;
+	bool own = false;
+	DIR *d;
+
+	if (!rt) return false;
+	rel = abs + strlen(rt->path) + 1;
+	if (rel[0] == '.' || strstr(rel, "/.")) return false;
+	if (!strcmp(rt->name, "music")) return !launchers_own(rel, strcspn(rel, "/"));
+	snprintf(p, sizeof p, "%s/.abs", abs);
+	if (stat(p, &st) == 0 || !(d = opendir(abs))) return false;
+	while (!own && (e = readdir(d))) {
+		if (e->d_name[0] == '.' || e->d_type == DT_REG) continue;
+		own = snprintf(p, sizeof p, "%s/%s/.abs", abs, e->d_name) < (int)sizeof p &&
+		      stat(p, &st) == 0;
+	}
+	closedir(d);
+	return !own;
+}
+
+static bool is_lyrics(const char *name)
+{
+	const char *dot = strrchr(name, '.');
+
+	return dot && !strcasecmp(dot, ".lrc");
+}
+
+static bool same_stem(const char *a, const char *b)
+{
+	const char *x = strrchr(a, '.'), *y = strrchr(b, '.');
+
+	return x && y && x - a == y - b && !strncasecmp(a, b, (size_t)(x - a));
+}
+
+static int tidy_by_from(const void *a, const void *b)
+{
+	const tidy_item *x = a, *y = b;
+	int c = strcasecmp(x->from, y->from);
+
+	return c ? c : strcmp(x->from, y->from);
+}
+
+/* What Tidy names would do to the folder at `abs`; free(p->it) after. False
+ * with a status and a reason. */
+static bool tidy_look(const char *abs, tidy_plan *p, int *status, const char **why)
+{
+	const xfer_root *rt = muse_root(abs);
+	const char *base = strrchr(abs, '/') + 1;
+	size_t plen = (size_t)(base - 1 - abs);
+	char path[XFER_PATH_MAX], artist[XFER_NAME_MAX + 1] = "";
+	unsigned long long h = 14695981039346656037ull;
+	int i, k, files = 0, songs = 0;
+	struct dirent *e;
+	struct stat st;
+	DIR *d;
+
+	memset(p, 0, sizeof *p);
+	*status = 500;
+	*why = "out of memory";
+	if (!(p->it = malloc((HARE_TIDY_MAX + 1) * sizeof *p->it))) return false;
+	if (!(d = opendir(abs))) { *why = strerror(errno); return false; }
+	while ((e = readdir(d))) {
+		tidy_item *t = &p->it[p->n];
+
+		if (e->d_name[0] == '.' || (!ml_is_audio(e->d_name) && !is_lyrics(e->d_name))) continue;
+		if (++files > HARE_TIDY_MAX) {
+			closedir(d);
+			*status = 413;
+			*why = "too many files in this folder to tidy";
+			return false;
+		}
+		songs += ml_is_audio(e->d_name);
+		if (snprintf(t->from, sizeof t->from, "%s", e->d_name) >= (int)sizeof t->from ||
+		    !ml_tidy_file(e->d_name, t->to, sizeof t->to) || !xfer_name_ok(t->to))
+			continue;
+		if (snprintf(path, sizeof path, "%s/%s", abs, e->d_name) >= (int)sizeof path ||
+		    stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+			continue;
+		t->folder = false;
+		t->skip = NULL;
+		p->n++;
+	}
+	closedir(d);
+	/* The folder, by its artist when it sits in one: Music/<artist>/<album>.
+	 * One with no tracks in it is an artist's. */
+	if (plen > strlen(rt->path)) {
+		const char *pb = abs + plen;
+
+		while (pb[-1] != '/') pb--;
+		snprintf(artist, sizeof artist, "%.*s", (int)(abs + plen - pb), pb);
+	}
+	{
+		tidy_item *t = &p->it[p->n];
+
+		if (ml_tidy_folder(base, songs > 0, artist[0] ? artist : NULL, t->to, sizeof t->to) &&
+		    xfer_name_ok(t->to) && (artist[0] || !launchers_own(t->to, strlen(t->to)))) {
+			snprintf(t->from, sizeof t->from, "%s", base);
+			t->folder = true;
+			t->skip = NULL;
+			p->n++;
+		}
+	}
+	for (i = 0; i < p->n; i++) {
+		tidy_item *t = &p->it[i];
+
+		if (snprintf(path, sizeof path, "%.*s/%s", t->folder ? (int)plen : (int)strlen(abs), abs,
+		             t->to) >= (int)sizeof path)
+			t->skip = "the name is too long";
+		else if (lstat(path, &st) == 0)
+			t->skip = "already there";
+		for (k = 0; k < i; k++)
+			if (!p->it[k].folder && !t->folder && !strcasecmp(p->it[k].to, t->to))
+				p->it[k].skip = t->skip = "two files would get this name";
+	}
+	/* Lyrics go with their track or not at all. */
+	for (i = 0; i < p->n; i++) {
+		if (p->it[i].folder || !is_lyrics(p->it[i].from) || p->it[i].skip) continue;
+		for (k = 0; k < p->n; k++)
+			if (!p->it[k].folder && !p->it[k].skip && ml_is_audio(p->it[k].from) &&
+			    same_stem(p->it[k].from, p->it[i].from)) break;
+		if (k == p->n) p->it[i].skip = "its track keeps its name";
+	}
+	/* By name, the folder last: readdir's order can change between the two
+	 * times this is asked. */
+	qsort(p->it, (size_t)(p->n - (p->n && p->it[p->n - 1].folder)), sizeof *p->it, tidy_by_from);
+	for (i = 0; i < p->n; i++) {
+		const char *part[] = { p->it[i].from, p->it[i].to, p->it[i].skip ? p->it[i].skip : "" };
+
+		p->doing += !p->it[i].skip;
+		for (k = 0; k < 3; k++)
+			for (const char *c = part[k]; ; c++) {
+				h = (h ^ (unsigned char)*c) * 1099511628211ull;
+				if (!*c) break;
+			}
+	}
+	snprintf(p->id, sizeof p->id, "%016llx", h);
+	return true;
+}
+
+/* The list made real, `abs` following the folder. How many were renamed; what
+ * stopped it in `failed`, "" for nothing. */
+static int tidy_do(char *abs, size_t an, const tidy_plan *p, char *failed, size_t fn)
+{
+	hare_move *mv = calloc((size_t)p->n + 1, sizeof *mv);
+	char was[XFER_PATH_MAX], from[XFER_PATH_MAX], to[XFER_PATH_MAX];
+	int i, n = 0;
+
+	failed[0] = '\0';
+	snprintf(was, sizeof was, "%s", abs);
+	for (i = 0; i < p->n; i++) {
+		const tidy_item *t = &p->it[i];
+		int dl = t->folder ? (int)(strrchr(abs, '/') - abs) : (int)strlen(abs);
+		char *a, *b;
+
+		if (t->skip) continue;
+		/* Both fitted when the list was made. */
+		snprintf(from, sizeof from, "%.*s/%s", dl, abs, t->from);
+		snprintf(to, sizeof to, "%.*s/%s", dl, abs, t->to);
+		a = strdup(from);
+		b = strdup(to);
+		if (!mv || !a || !b || xfer_rename(from, to) != 0) {
+			snprintf(failed, fn, "%s: %s", t->from, !mv || !a || !b ? "out of memory" : strerror(errno));
+			free(a);
+			free(b);
+			break;
+		}
+		mv[n++] = (hare_move){ a, b };
+		if (t->folder) snprintf(abs, an, "%s", to);
+	}
+	if (n) {
+		note_write(was);
+		if (g_after_rename) g_after_rename(mv, n);
+	}
+	for (i = 0; i < n; i++) { free((char *)mv[i].from); free((char *)mv[i].to); }
+	free(mv);
+	return n;
+}
+
+static void route_tidy(httpd_req *r, bool apply)
+{
+	char req[XFER_PATH_MAX], abs[XFER_PATH_MAX], id[20], failed[XFER_NAME_MAX + 80];
+	const char *why;
+	tidy_plan p;
+	struct stat st;
+	jbuf j = { 0 };
+	int i, status, renamed;
+
+	httpd_query(r, "p", req, sizeof req);
+	if (!xfer_resolve(req, abs, sizeof abs)) {
+		httpd_reply_status(r, 403, "not somewhere you can write");
+		return;
+	}
+	if (stat(abs, &st) != 0 || !S_ISDIR(st.st_mode)) {
+		httpd_reply_status(r, 404, "not a folder");
+		return;
+	}
+	if (!tidy_for(abs)) {
+		httpd_reply_status(r, 403, "the names in this folder stay as they are");
+		return;
+	}
+	if (!tidy_look(abs, &p, &status, &why)) {
+		httpd_reply_status(r, status, why);
+		free(p.it);
+		return;
+	}
+	if (!(j.p = malloc(JSON_MIN))) {
+		httpd_reply_status(r, 500, "out of memory");
+		free(p.it);
+		return;
+	}
+	j.cap = JSON_MIN; j.max = JSON_MAX;
+	if (apply) {
+		httpd_query(r, "plan", id, sizeof id);
+		if (strcmp(id, p.id) != 0) {
+			httpd_reply_status(r, 409, "this folder has changed; look at the names again");
+			goto out;
+		}
+		if (g_uploads > 0) {
+			httpd_reply_status(r, 409, "wait for the upload to finish");
+			goto out;
+		}
+		/* Muse stopped first if it plays from in here. */
+		if (p.doing && g_before_change) g_before_change(abs);
+		renamed = tidy_do(abs, sizeof abs, &p, failed, sizeof failed);
+		note("tidied %d names in %s", renamed, base_of(abs));
+		jfmt(&j, "{\"renamed\":%d,\"of\":%d,\"failed\":", renamed, p.doing);
+		jstr(&j, failed);
+		JLIT(&j, ",\"folder\":");
+		jstr(&j, base_of(abs));
+		JLIT(&j, "}");
+	} else {
+		jfmt(&j, "{\"plan\":\"%s\",\"doing\":%d,\"items\":[", p.id, p.doing);
+		for (i = 0; i < p.n; i++) {
+			if (i) JLIT(&j, ",");
+			JLIT(&j, "{\"from\":");
+			jstr(&j, p.it[i].from);
+			JLIT(&j, ",\"to\":");
+			jstr(&j, p.it[i].to);
+			jfmt(&j, ",\"folder\":%s,\"skip\":\"%s\"}", p.it[i].folder ? "true" : "false",
+			     p.it[i].skip ? p.it[i].skip : "");
+		}
+		JLIT(&j, "]}");
+	}
+	if (j.over) httpd_reply_status(r, 500, "that folder has more in it than fits");
+	else        httpd_reply(r, 200, "application/json", j.p, j.used, NULL);
+out:
+	free(j.p);
+	free(p.it);
+}
+
 static void route_list(httpd_req *r)
 {
 	/* Two forms of the same path, and the difference matters.
@@ -337,7 +659,7 @@ static void route_list(httpd_req *r)
 	 * form back put "roms%2FNES" in the breadcrumb and then encoded it again
 	 * on the next click. */
 	char  raw[XFER_PATH_MAX], req[XFER_PATH_MAX], abs[XFER_PATH_MAX];
-	jbuf  j;
+	jbuf  j = { 0 };
 	DIR  *d;
 	struct dirent *e;
 	bool  first = true;
@@ -356,7 +678,7 @@ static void route_list(httpd_req *r)
 
 		j.p = malloc(4096);
 		if (!j.p) { httpd_reply_status(r, 500, "out of memory"); return; }
-		j.used = 0; j.cap = 4096; j.over = false;
+		j.cap = 4096;
 		JLIT(&j, "{\"path\":\"\",\"entries\":[");
 		for (i = 0; i < xfer_root_count(); i++) {
 			const xfer_root *rt = xfer_root_at(i);
@@ -383,9 +705,9 @@ static void route_list(httpd_req *r)
 	d = opendir(abs);
 	if (!d) { httpd_reply_status(r, 404, "no such folder"); return; }
 
-	j.p = malloc(JSON_MAX);
+	j.p = malloc(JSON_MIN);
 	if (!j.p) { closedir(d); httpd_reply_status(r, 500, "out of memory"); return; }
-	j.used = 0; j.cap = JSON_MAX; j.over = false;
+	j.cap = JSON_MIN; j.max = JSON_MAX;
 	JLIT(&j, "{\"path\":");
 	jstr(&j, req);
 	JLIT(&j, ",\"entries\":[");
@@ -424,7 +746,8 @@ static void route_list(httpd_req *r)
 		     S_ISDIR(st.st_mode) ? "true" : "false", (long long)st.st_size);
 	}
 	closedir(d);
-	JLIT(&j, "]}");
+	/* Whether the page offers Tidy names here. */
+	jfmt(&j, "],\"tidy\":%s}", tidy_for(abs) ? "true" : "false");
 
 	if (j.over) httpd_reply_status(r, 500, "that folder has more in it than fits");
 	else httpd_reply(r, 200, "application/json", j.p, j.used, NULL);
@@ -614,7 +937,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 	}
 
 	if (!strcmp(path, "/api/file") && !strcmp(m, "PUT")) {
-		char req[XFER_PATH_MAX], abs[XFER_PATH_MAX];
+		char req[XFER_PATH_MAX], abs[XFER_PATH_MAX], pad[4];
 
 		httpd_query(r, "p", req, sizeof req);
 		if (!xfer_resolve(req, abs, sizeof abs)) {
@@ -624,7 +947,18 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 		}
 		if (!done) {
 			char part[XFER_PATH_MAX];
+			long len = httpd_content_len(r);
 
+			/* pad=1: the page put one byte on the end that is not the
+			 * file's. See next() in app.js. */
+			httpd_query(r, "pad", pad, sizeof pad);
+			if (!strcmp(pad, "1")) {
+				if (len-- == 0) {
+					httpd_reply_status(r, 400, "that upload is a byte short");
+					return;
+				}
+				httpd_drop_last(r);
+			}
 			/* Before room_for, because a name the card cannot store is not a
 			 * space problem and must not be reported as one. xfer_resolve
 			 * checks where a path goes, not whether its last component is a
@@ -634,7 +968,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 				httpd_reply_status(r, 400, "that is not a usable name");
 				return;
 			}
-			if (!room_for(abs, httpd_content_len(r))) {
+			if (!room_for(abs, len)) {
 				httpd_want_body(r, HTTPD_BODY_NONE, NULL);
 				httpd_reply_status(r, 507, "not enough room on the card");
 				return;
@@ -688,6 +1022,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 		char req[XFER_PATH_MAX], to[XFER_NAME_MAX];
 		char abs[XFER_PATH_MAX], dst[XFER_PATH_MAX];
 		char *slash;
+		bool muse;
 
 		if (!done) { httpd_want_body(r, HTTPD_BODY_NONE, NULL); return; }
 		httpd_query(r, "p", req, sizeof req);
@@ -715,14 +1050,31 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 			}
 			strcpy(slash + 1, dec);
 		}
-		if (rename(abs, dst) != 0) {
+		if (xfer_name_taken(abs, dst)) {
+			httpd_reply_status(r, 409, "there is already something with that name");
+			return;
+		}
+		/* In Music or Audiobooks, Muse stopped first if it plays this or from
+		 * in here, and told after. */
+		muse = muse_root(abs) != NULL && strcmp(abs, dst) != 0;
+		if (muse && g_before_change) g_before_change(abs);
+		if (xfer_rename(abs, dst) != 0) {
 			httpd_reply_status(r, 500, strerror(errno));
 			return;
 		}
+		if (muse && g_after_rename) g_after_rename(&(hare_move){ abs, dst }, 1);
 		note_write(dst);
 		note_write(abs);   /* it left one name and arrived at another */
 		note("renamed %s", base_of(dst));
 		httpd_reply(r, 200, "text/plain", "ok", 2, NULL);
+		return;
+	}
+
+	if (!strcmp(path, "/api/tidy") && (!strcmp(m, "GET") || !strcmp(m, "POST"))) {
+		bool apply = !strcmp(m, "POST");
+
+		if (!done) { httpd_want_body(r, HTTPD_BODY_NONE, NULL); if (apply) return; }
+		route_tidy(r, apply);
 		return;
 	}
 
@@ -764,7 +1116,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 					httpd_reply_status(r, 413, "too much in one go; delete it in parts");
 					return;
 				}
-				if (g_before_delete) g_before_delete(abs);
+				if (g_before_change) g_before_change(abs);
 				if (!tree_delete(abs, 0)) {
 					httpd_reply_status(r, 500, "some of it could not be deleted");
 					note_write(abs);

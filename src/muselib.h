@@ -16,6 +16,8 @@
  * daemon does, and asking it about every file on the card would be a request
  * per track on the way into a screen. Folder and file names are what the card
  * is organized by anyway, and they are what the person who filled it chose.
+ * The one exception is the order an album plays in, which reads track numbers,
+ * only when that album is opened or played (ml_play_order).
  *
  * Two shapes are understood:
  *
@@ -24,9 +26,10 @@
  *                                      it - a podcast, a compilation - which is
  *                                      its own artist with one album
  *
- * Tracks sort by file name, which puts "01 ..." before "02 ..."; the number
- * is then taken off the name that is shown. Pure: directory reads and nothing
- * else, so tools/muselib-check.c can hand it a folder and look. */
+ * The scan sorts tracks by file name, which puts "01 ..." before "02 ..."; the
+ * number is then taken off the name that is shown. Pure: directory and file
+ * reads and nothing else, so tools/muselib-check.c can hand it a folder and
+ * look. */
 
 typedef struct { char name[128]; char path[LIB_PATH]; } ml_track;
 /* `singles`: Music/Singles, the songs the launcher moved there from the top of
@@ -67,9 +70,39 @@ void ml_free(ml_lib *lib);
 /* Whether a file name is audio Muse plays, by extension. */
 bool ml_is_audio(const char *name);
 
+/* The disc and track number in a file's tags: ID3v2 (TRCK, TPOS), MP4 (trkn,
+ * disk), Vorbis comments in FLAC and Ogg, WAV's. False with no track number;
+ * no disc number is disc 1. */
+bool ml_track_number(const char *path, int *disc, int *track);
+
+/* The order album `al` plays in: out[k] is the offset from its first track of
+ * the k-th to be heard, for each of its n. By disc and track when every file
+ * has a track number and no two the same; otherwise, and for Singles, by
+ * name, as scanned. Reads the files' tags, so ask when the album is opened, not for
+ * the shelf. */
+void ml_play_order(const char *root, const ml_lib *l, int al, int *out);
+
 /* The name a track is shown by: no extension, and no leading track number -
  * "03 High And Dry.mp3" is "High And Dry". */
 void ml_track_name(const char *file, char *out, int n);
+
+/* Names made plain, to rename to (Tidy names, on the transfer page): words
+ * joined by dots or underscores get spaces. A file keeps its track number and
+ * its extension: "01..American.Music.mp3" is "01 American Music.mp3". An
+ * `album`'s folder also loses its `artist` in front (NULL for none), a release
+ * year and what follows it, and words like FLAC and 320kbps; an artist's only
+ * gets its spaces. False when there is nothing to change. */
+bool ml_tidy_file(const char *name, char *out, size_t n);
+bool ml_tidy_folder(const char *name, bool album, const char *artist, char *out, size_t n);
+
+/* What names the SONG at card-relative `rel` ("Music/<artist>/<album>/<file>",
+ * or "Music/Plex/..." for a download) in the play counts: artist/album/title,
+ * lower case, no track number. False for anything else. */
+bool ml_song_key(const char *rel, char *out, size_t n);
+
+/* The audio files in one folder, in the scan's order, for ml_list_free. */
+int  ml_list_files(const char *dir, char ***out);
+void ml_list_free(char **v, int n);
 
 /* The album `track` - a path relative to the root - is in, or -1. By folder,
  * not by name: two artists can each have a "Greatest Hits", and the folder is

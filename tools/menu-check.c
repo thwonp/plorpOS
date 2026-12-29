@@ -299,19 +299,20 @@ static void tortos_menu_offline(void)
 	 * on a Brick, each its own percentage. */
 	ck(ST_VOLLIM == ST_AUDIO + 1 && !strcmp(rows[ST_VOLLIM].label, "Volume Limiter")
 	   && rows[ST_VOLLIM].live && !rows[ST_VOLLIM].value, "Volume Limiter is a door under Audio Output");
-	/* Select Shortcut (plorpos-bn9.12): after the sleep rows, before the
-	 * side switch; Muse+ until set. */
-	ck(ST_SELECT > ST_SLEEP && ST_SELECT < ST_MUTESW && !strcmp(rows[ST_SELECT].label, "Select Shortcut")
-	   && !strcmp(val(&rows[ST_SELECT]), "Muse+"), "Select Shortcut reads Muse+, under the sleep rows");
-	ck(!strcmp(sys_menu_sc_label(SC_SWITCHER), "Switcher") && !strcmp(sys_menu_sc_label(SC_OFF), "off"),
-	   "and Switcher, off");
-	/* Menu Hold (plorpos-bn9.13) right under it. */
-	ck(ST_HOLD == ST_SELECT + 1 && !strcmp(rows[ST_HOLD].label, "Menu Hold"), "Menu Hold follows it");
-	u.sc_hold = SC_SWITCHER;
-	sys_menu_system_build(&u, rows, &b, &heading);
-	ck(!strcmp(val(&rows[ST_HOLD]), "Switcher"), "Menu Hold reads Switcher");
+	/* Shortcuts (plorpos-b94k.64): one door after the sleep rows, before the
+	 * side switch, and the four buttons behind it. */
+	ck(ST_SHORTCUTS > ST_SLEEP && ST_SHORTCUTS < ST_MUTESW && !strcmp(rows[ST_SHORTCUTS].label, "Shortcuts")
+	   && rows[ST_SHORTCUTS].live && !rows[ST_SHORTCUTS].value, "Shortcuts is a door under the sleep rows");
+	memcpy(u.sc, SC_DEFAULT, sizeof u.sc);
+	n = sys_menu_shortcuts_build(&u, rows, &heading);
+	ck(n == SH_ROWS && !strcmp(heading, "Shortcuts"), "Shortcuts: its rows");
+	ck(!strcmp(rows[0].label, "Start") && !strcmp(val(&rows[0]), "Off"), "Start, Off");
+	ck(!strcmp(rows[1].label, "Menu Press") && !strcmp(val(&rows[1]), "Menu"), "Menu Press, Menu");
+	ck(!strcmp(rows[2].label, "Menu Hold") && !strcmp(val(&rows[2]), "Switcher"), "Menu Hold, Switcher");
+	ck(!strcmp(rows[3].label, "Select") && !strcmp(val(&rows[3]), "Muse+"), "Select, Muse+");
+	n = sys_menu_system_build(&u, rows, &b, &heading);
 	/* Swap A and B in Menus (plorpos-ip8t) under that, off until set. */
-	ck(ST_ABSWAP == ST_HOLD + 1 && !strcmp(rows[ST_ABSWAP].label, "Swap A and B in Menus")
+	ck(ST_ABSWAP == ST_SHORTCUTS + 1 && !strcmp(rows[ST_ABSWAP].label, "Swap A and B in Menus")
 	   && !strcmp(val(&rows[ST_ABSWAP]), "off"), "Swap A and B in Menus follows, off");
 	u.ab_swap = true;
 	sys_menu_system_build(&u, rows, &b, &heading);
@@ -535,12 +536,15 @@ static void system_menu(void)
 	/* plorpos-bn9.3: system options only, the shelf's defaults and every
 	 * game's own a level down. */
 	printf("system menu:\n");
-	ck(n == SM_ROWS, "Sort By, Defaults, Reset Overrides, Scrape Shelf, Rescan Folder");
+	ck(n == SM_ROWS, "Sort By, Defaults, Layout, Reset Overrides, Scrape Shelf, Rescan Folder");
 	ck(!strcmp(rows[SM_SORT].label, "Sort By"), "Sort By leads");
 	ck(!strcmp(rows[SM_DEFAULTS].label, "Game Boy Defaults") && rows[SM_DEFAULTS].live,
 	   "the defaults row is named for the shelf");
 	ck(!strcmp(rows[SM_RESET].label, "Reset Overrides") && rows[SM_RESET].live,
 	   "Reset Overrides under it, and live");
+	ck(SM_LAYOUT == SM_RESET - 1 && !strcmp(rows[SM_LAYOUT].label, "Layout") && rows[SM_LAYOUT].live &&
+	   !strcmp(rows[SM_LAYOUT].value, "Default"),
+	   "Layout directly above Reset Overrides, Default until chosen (plorpos-b94k.65)");
 	ck(!strcmp(rows[SM_BOXART].label, "Scrape Shelf") && rows[SM_BOXART].live,
 	   "Scrape Shelf is live on a network");
 	ck(!strcmp(rows[SM_RESCAN].label, "Rescan Folder") && rows[SM_RESCAN].live, "Rescan last");
@@ -554,7 +558,9 @@ static void system_menu(void)
 	ck(sys_menu_build(&u, rows, &b, &heading) == SM_ROWS - 1 &&
 	   !strcmp(rows[sm_index(false, SM_BOXART)].label, "Scrape Shelf") &&
 	   !strcmp(rows[sm_index(false, SM_RESCAN)].label, "Rescan Folder") &&
-	   sm_row_at(false, SM_RESET) == SM_BOXART,
+	   sm_row_at(false, SM_RESET) == SM_BOXART &&
+	   !strcmp(rows[sm_index(false, SM_LAYOUT)].label, "Layout") &&
+	   sm_row_at(false, SM_LAYOUT) == SM_LAYOUT,
 	   "a shelf diatom does not play (Ports) has no Reset row");
 	u.governor = "performance";
 	ck(sys_menu_build(&u, rows, &b, &heading) == SM_ROWS && !strcmp(rows[SM_RESET].label, "Reset Overrides"),
@@ -848,8 +854,10 @@ static void system_menu(void)
 		f.sys_core = "";
 		fn = sys_menu_build(&f, frows, &fb, &fhead);
 		printf("the Favorites shelf's menu:\n");
-		ck(fn == SM_FAV_ROWS, "one row, not six");
+		ck(fn == SM_FAV_ROWS, "two rows, not six");
 		ck(!strcmp(frows[0].label, "Sort By"), "what order they are in");
+		ck(!strcmp(frows[1].label, "Layout") && frows[1].live &&
+		   !strcmp(frows[1].value, "Default"), "Layout under Sort By");
 		for (k = 0; k < fn; k++) {
 			ck(strcmp(frows[k].label, "Core") != 0, "no Core: it has none");
 			ck(strcmp(frows[k].label, "Display Mode") != 0,
@@ -1049,7 +1057,8 @@ static void cursor_reaches(void)
 
 	printf("system menu, what the cursor can reach:\n");
 	ck(k == SM_ROWS, "every row: nothing here only reports");
-	ck(holds(got, k, SM_SORT) && holds(got, k, SM_DEFAULTS) && holds(got, k, SM_RESET) &&
+	ck(holds(got, k, SM_SORT) && holds(got, k, SM_DEFAULTS) && holds(got, k, SM_LAYOUT) &&
+	   holds(got, k, SM_RESET) &&
 	   holds(got, k, SM_BOXART) && holds(got, k, SM_RESCAN), "each of them");
 
 	memset(&u, 0, sizeof u);
@@ -1742,6 +1751,29 @@ static void card_sets(void)
 	ck(ok, "a step always lands on a different, real set");
 }
 
+/* A shelf's Layout row: its values, and what each draws (plorpos-b94k.65). */
+static void shelf_layouts(void)
+{
+	static const char *const want[] = { "Default", "Detailed List", "Art List", "Coverflow" };
+	int own = 0, i, global;
+
+	printf("a shelf's own Gamelist Layout:\n");
+	ck(SHELF_GL_COUNT == 4, "four values");
+	for (i = 0; i < SHELF_GL_COUNT; i++, own = shelf_gl_step(own, 1)) {
+		ck(!strcmp(shelf_gl_name(own), want[i]), "Default, Detailed List, Art List, Coverflow");
+		for (global = 0; global < GAMELIST_COUNT; global++) {
+			int k = shelf_gl_index(own, global);
+
+			ck(own ? !strcmp(GAMELISTS[k].name, want[i]) : k == global,
+			   "Default follows UI Settings, the others override it");
+		}
+		if (own) ck(shelf_gl_find(GAMELISTS[shelf_gl_index(own, 0)].id) == own, "its id reads back");
+	}
+	ck(own == 0 && shelf_gl_step(0, -1) == SHELF_GL_COUNT - 1, "steps wrap both ways");
+	ck(shelf_gl_find("vertical") == 0 && shelf_gl_find("") == 0 && shelf_gl_find(NULL) == 0,
+	   "an unknown id is Default");
+}
+
 int main(void)
 {
 	off_state();
@@ -1760,6 +1792,7 @@ int main(void)
 	save_slot();
 	load_slot();
 	card_sets();
+	shelf_layouts();
 	step_terminates();
 	window_returns();
 	what_scrolls();

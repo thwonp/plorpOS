@@ -216,7 +216,8 @@ header {
 	border-bottom: 1px solid var(--line);
 }
 
-.crumbs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.crumbs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline;
+          overflow-wrap: anywhere; }
 .crumbs button {
 	background: none; border: none; padding: 2px 4px;
 	color: var(--accent); font: inherit; font-size: 16px;
@@ -273,6 +274,21 @@ header {
 }
 .row .acts button:hover, .row .acts a:hover { color: var(--text); border-color: var(--line); }
 .row .acts .danger:hover { color: var(--bad); border-color: var(--bad); }
+
+/* Tidy names' preview: every rename, old above new, before any is made */
+.tidy { max-width: var(--wrap); box-sizing: border-box; margin: 12px auto; padding: 14px 16px;
+        border: 1px solid var(--accent); border-radius: 10px; }
+.tidy h2 { margin: 0 0 10px; font-size: 17px; font-weight: 500; }
+.tidy ul { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+.tidy li { padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px;
+           display: flex; flex-direction: column; gap: 2px; }
+.tidy li span { overflow-wrap: anywhere; }
+.tidy .from, .tidy p { color: var(--dim); }
+.tidy .skip .to { color: var(--bad); }
+.tidy p { font-size: 15px; margin: 12px 0; }
+.tidyacts { display: flex; justify-content: flex-end; gap: 8px; }
+#tidygo { border-color: var(--accent); color: var(--accent); }
+#tidygo:disabled { opacity: .4; }
 
 .empty { color: var(--dim); text-align: center; padding: 48px 16px;
          margin: 0 auto; max-width: var(--wrap); }

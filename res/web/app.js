@@ -96,7 +96,7 @@ function crumbs() {
 		}
 		const b = document.createElement('button');
 		b.textContent = label;
-		b.onclick = () => go(path);
+		b.onclick = () => visit(path);
 		nav.append(b);
 		const sep = document.createElement('span');
 		sep.className = 'sep';
@@ -139,10 +139,19 @@ async function go(path, hist) {
 			(b.dir - a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true }));
 	}
 	draw();
+	$('tidy').hidden = !data.tidy;
+	tidyPlan = null;
+	$('tidypanel').hidden = true;
 
 	const url = '#' + enc(cwd);
 	if (hist === 'replace') history.replaceState({ path: cwd }, '', url);
 	else if (hist !== 'none') history.pushState({ path: cwd }, '', url);
+}
+
+/* go() for a click, where nobody is waiting for the promise: a folder that
+ * does not open says why, instead of nothing happening. */
+function visit(path, hist) {
+	return go(path, hist).catch((err) => toast(err.message, true));
 }
 
 /* Back and forward. Always 'none': the browser has already moved its own
@@ -156,7 +165,7 @@ async function go(path, hist) {
  * routine one. */
 addEventListener('popstate', (e) => {
 	const path = e.state && typeof e.state.path === 'string' ? e.state.path : '';
-	go(path, 'none').catch(() => {});
+	visit(path, 'none');
 });
 
 /* The first listing: whatever the fragment names, else the roots. Always
@@ -174,6 +183,7 @@ async function start() {
 		await go(want, 'replace');
 	} catch (err) {
 		if (err.message === 'unauthorized') throw err;
+		toast(err.message, true);
 		await go('', 'replace');
 	}
 }
@@ -239,7 +249,7 @@ function draw() {
 			const b = document.createElement('button');
 			b.className = 'name';
 			b.textContent = e.name;
-			b.onclick = () => go(e.path);
+			b.onclick = () => visit(e.path);
 			li.append(b);
 		} else {
 			const s = document.createElement('span');
@@ -326,6 +336,70 @@ async function removeEntry(e, all) {
 	} catch (err) { toast(err.message, true); }
 }
 
+/* ---- Tidy names --------------------------------------------------------
+ *
+ * The device works the new names out and every one is shown here before any
+ * is made: "01..American.Music.mp3" to "01 American Music.mp3", and the folder
+ * to its album's name. `plan` names the list that was shown. The device does
+ * that list or, when the folder has changed since, nothing. */
+let tidyPlan = null;          /* { path, plan } of the list on screen */
+
+async function tidyShow() {
+	const path = cwd;
+	let t;
+	try {
+		t = await (await api('GET', '/api/tidy?p=' + enc(path))).json();
+	} catch (err) { toast(err.message, true); return; }
+	if (path !== cwd) return;                     /* moved on meanwhile */
+	if (!t.items.length) {
+		tidyPlan = null;
+		$('tidypanel').hidden = true;
+		toast('The names here are tidy already');
+		return;
+	}
+	const left = t.items.length - t.doing;
+	$('tidyhead').textContent = t.doing + (t.doing === 1 ? ' name to change' : ' names to change') +
+		(left ? ', ' + left + ' skipped' : '');
+	$('tidylist').textContent = '';
+	/* The folder first, though it is renamed last. */
+	for (const i of t.items.slice().sort((a, b) => b.folder - a.folder)) {
+		const li = document.createElement('li');
+		if (i.skip) li.className = 'skip';
+		const from = document.createElement('span');
+		from.className = 'from';
+		from.textContent = (i.folder ? 'This folder: ' : '') + i.from;
+		const to = document.createElement('span');
+		to.className = 'to';
+		to.textContent = i.to + (i.skip ? ' (skipped: ' + i.skip + ')' : '');
+		li.append(from, to);
+		$('tidylist').append(li);
+	}
+	tidyPlan = { path, plan: t.plan };
+	$('tidygo').disabled = t.doing === 0;
+	$('tidypanel').hidden = false;
+	$('tidypanel').scrollIntoView({ block: 'nearest' });
+}
+
+async function tidyGo() {
+	if (!tidyPlan) return;
+	const { path, plan } = tidyPlan;
+	$('tidygo').disabled = true;
+	try {
+		const t = await (await api('POST', '/api/tidy?p=' + enc(path) + '&plan=' + plan)).json();
+		/* The folder may have a new name: go to it. */
+		if (path === cwd) await go(path.slice(0, path.lastIndexOf('/') + 1) + t.folder, 'replace');
+		if (t.failed) toast('Renamed ' + t.renamed + ' of ' + t.of + ', then stopped at ' + t.failed, true);
+		else toast('Renamed ' + t.renamed);
+	} catch (err) {
+		toast(err.message, true);
+		await tidyShow();                     /* the names as they are now */
+	}
+}
+
+$('tidy').onclick = tidyShow;
+$('tidygo').onclick = tidyGo;
+$('tidycancel').onclick = () => { tidyPlan = null; $('tidypanel').hidden = true; };
+
 $('newfolder').onclick = async () => {
 	if (!cwd) { toast('Pick a folder first', true); return; }
 	const name = prompt('New folder name');
@@ -366,7 +440,9 @@ function enqueue(files, dest) {
  * entries API walks it instead: every folder in it is made on the device, in
  * order, parents first, and every file queued into its own folder. Dot files
  * and folders are skipped - a Mac puts .DS_Store in every folder it has shown,
- * and ._ files beside every file it copied. */
+ * and ._ files beside every file it copied - except .media, which is where a
+ * console's covers are. */
+const skipped = (name) => name.startsWith('.') && name !== '.media';
 
 /* A tree from a drop: { dirs, files }, dirs in the order they must be made
  * and each file with the folder it belongs in, both relative to the drop.
@@ -383,7 +459,7 @@ function walkDrop(dt) {
 	return (async () => {
 		const dirs = [], files = [];
 		const walk = async (en, rel) => {
-			if (en.name.startsWith('.')) return;
+			if (skipped(en.name)) return;
 			if (en.isFile) {
 				files.push({ file: await new Promise((ok, no) => en.file(ok, no)), rel });
 			} else if (en.isDirectory) {
@@ -410,7 +486,7 @@ function picked(list) {
 	const dirs = [], files = [], seen = new Set();
 	for (const f of list) {
 		const parts = (f.webkitRelativePath || f.name).split('/');
-		if (parts.some((p) => p.startsWith('.'))) continue;
+		if (parts.some(skipped)) continue;
 		for (let i = 1; i < parts.length; i++) {
 			const d = parts.slice(0, i).join('/');
 			if (!seen.has(d)) { seen.add(d); dirs.push(d); }
@@ -445,7 +521,7 @@ async function enqueueTree(tree, dest) {
 	} catch (err) { toast(err.message, true); return; }
 	for (const { file, rel } of tree.files)
 		queue.push({ file, dir: rel ? dir + '/' + rel : dir, pct: 0, state: 'waiting' });
-	if (!tree.files.length) { toast('Folder made'); go(cwd, 'none').catch(() => {}); return; }
+	if (!tree.files.length) { toast('Folder made'); visit(cwd, 'none'); return; }
 	drawQueue();
 	if (!sending) next();
 }
@@ -459,15 +535,19 @@ function next() {
 		setTimeout(() => { if (!queue.some((j) => j.state === 'sending')) {
 			queue.length = 0; drawQueue();
 		} }, 2500);
-		go(cwd, 'none').catch(() => {});
+		visit(cwd, 'none');
 		return;
 	}
 	sending = true;
 	job.state = 'sending';
 	drawQueue();
 
+	/* Safari never hands over the answer to an upload that is an exact multiple
+	 * of 128 KiB: the file lands and the page sits at 100%. So one of those goes
+	 * with a byte on the end, and pad=1 has the device leave it off. */
+	const pad = job.file.size > 0 && job.file.size % 131072 === 0;
 	const xhr = new XMLHttpRequest();
-	xhr.open('PUT', '/api/file?p=' + enc(job.dir + '/' + job.file.name));
+	xhr.open('PUT', '/api/file?p=' + enc(job.dir + '/' + job.file.name) + (pad ? '&pad=1' : ''));
 	xhr.upload.onprogress = (ev) => {
 		if (!ev.lengthComputable) return;
 		job.pct = Math.round(ev.loaded / ev.total * 100);
@@ -488,7 +568,7 @@ function next() {
 		drawQueue();
 		next();
 	};
-	xhr.send(job.file);
+	xhr.send(pad ? new Blob([job.file, '\0']) : job.file);
 }
 
 function drawQueue() {

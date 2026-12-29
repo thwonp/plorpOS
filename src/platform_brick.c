@@ -701,6 +701,7 @@ void plat_input_flush(void)
 	memset(stick_dir, 0, sizeof stick_dir);
 	memset(rstick_dir, 0, sizeof rstick_dir);
 	SDL_JoystickUpdate();
+	start_flushed();
 	menu_filter_reset(joy && !raw_pad && SDL_JoystickGetButton(joy, joy_sdl(JOY_MENU)));
 #ifdef PLATFORM_ZERO40
 	touch_reset();
