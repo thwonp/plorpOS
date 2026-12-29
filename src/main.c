@@ -254,6 +254,8 @@ static int font_size_default(void)
 {
 #if defined(PLATFORM_RGDS)
 	return 90;                                /* plorpos-rgds.26 */
+#elif defined(PLATFORM_ANDROID)
+	return 70;                                /* pdroid-edv.4 */
 #else
 	if (plat_is_brick_pro()) return 80;       /* pky.21 */
 #if defined(PLATFORM_H700) || defined(PLATFORM_ZERO28)
