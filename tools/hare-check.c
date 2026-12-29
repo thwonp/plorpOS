@@ -94,7 +94,8 @@ static int req(const char *method, const char *path, const char *cookie,
 {
 	struct sockaddr_in a;
 	struct timeval tv = { 3, 0 };
-	char head[1024], resp[65536];
+	static char resp[2 << 20];     /* a big folder's listing, whole */
+	char head[1024];
 	size_t got = 0, sent = 0;
 	int fd, n, status = 0;
 
@@ -378,6 +379,69 @@ int main(void)
 		      "rename failed");
 		CHECK(post("/api/delete?p=roms/NES/Renamed.nes", g_cookie) == 200,
 		      "delete failed");
+	}
+
+	printf("  a console's whole set opens, covers and all:\n");
+	{
+		size_t n = 2 << 20;
+		char *big = malloc(n), p[512];
+		const char *s;
+		int i, seen;
+
+		snprintf(p, sizeof p, "%s/SNES", g_roms);        mkdir(p, 0777);
+		CHECK(post("/api/mkdir?p=roms/SNES/.media", g_cookie) == 200,
+		      "a covers folder could not be made");
+		for (i = 0; i < 4000; i++) {
+			static const char *const fmt[] = {
+				"%s/SNES/A Game With An Ordinary Long Name %04d (USA) (Rev 1).sfc",
+				"%s/SNES/.media/A Game With An Ordinary Long Name %04d (USA) (Rev 1).png",
+			};
+			snprintf(p, sizeof p, fmt[0], g_roms, i); mkfile(p, "");
+			snprintf(p, sizeof p, fmt[1], g_roms, i); mkfile(p, "");
+		}
+		for (i = 0; i < 2; i++) {
+			CHECK(req("GET", i ? "/api/list?p=roms/SNES/.media" : "/api/list?p=roms/SNES",
+			          g_cookie, NULL, 0, big, n) == 200, "4000 files did not list: %.80s", big);
+			CHECK(json_ok(big), "the big listing is not valid JSON");
+			for (seen = 0, s = big; (s = strstr(s, "\"name\":")); s++) seen++;
+			/* The games' folder lists .media too. */
+			CHECK(seen == (i ? 4000 : 4001), "%d entries came back", seen);
+		}
+		CHECK(req("PUT", "/api/file?p=roms/SNES/.media/New.png", g_cookie,
+		          "PNG", 3, NULL, 0) == 200, "a cover could not be uploaded");
+		snprintf(p, sizeof p, "%s/SNES/.media/New.png", g_roms);
+		{
+			struct stat st;
+			CHECK(stat(p, &st) == 0 && st.st_size == 3, "the cover did not land");
+		}
+		free(big);
+	}
+
+	/* The page's extra byte for Safari, the same upload from a page that does
+	 * not send one, and an empty file. */
+	printf("  an upload of exactly 128 KiB, with the page's extra byte and without:\n");
+	{
+		static const struct { const char *q; size_t send; long land; } up[] = {
+			{ "&pad=1", 131073, 131072 }, { "", 131072, 131072 },
+			{ "", 131073, 131073 }, { "", 0, 0 },
+		};
+		char *big = calloc(1, 131073), p[256], q[128];
+		struct stat st;
+		size_t i;
+
+		for (i = 0; i < sizeof up / sizeof up[0]; i++) {
+			snprintf(p, sizeof p, "%s/NES/Pad.nes", g_roms);
+			remove(p);
+			snprintf(q, sizeof q, "/api/file?p=roms/NES/Pad.nes%s", up[i].q);
+			CHECK(req("PUT", q, g_cookie, big, up[i].send, NULL, 0) == 200,
+			      "%zu bytes%s were refused", up[i].send, up[i].q);
+			CHECK(stat(p, &st) == 0 && st.st_size == up[i].land,
+			      "%zu bytes%s did not land as %ld", up[i].send, up[i].q, up[i].land);
+		}
+		remove(p);
+		CHECK(req("PUT", "/api/file?p=roms/NES/Pad.nes&pad=1", g_cookie, NULL, 0,
+		          NULL, 0) == 400, "an extra byte that never came was accepted");
+		free(big);
 	}
 
 	printf("  and a session does not let a path climb out:\n");

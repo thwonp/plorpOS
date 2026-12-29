@@ -85,7 +85,14 @@ const char *httpd_body(const httpd_req *r, size_t *len);  /* HTTPD_BODY_MEM */
 /* Deciding what to do with the body. Call at most once, on the first call. */
 void httpd_want_body(httpd_req *r, httpd_body_mode mode, const char *sink_path);
 
-/* Setting the response. Exactly one of these, on the last call.
+/* The body's last byte is not part of the file: read, and never written, so it
+ * takes no room on the card. With HTTPD_BODY_FILE, on the first call. */
+void httpd_drop_last(httpd_req *r);
+
+/* Setting the response. Exactly one of these, on the last call - or on the
+ * first, to refuse a body before it comes. That body is still read to its end
+ * and discarded before the answer goes out, because a browser that is answered
+ * while it is sending reports a lost connection and never shows the reason.
  *
  * httpd_reply copies `body`, so the caller keeps ownership of whatever it
  * passed. httpd_reply_file streams from the card and never reads the file into

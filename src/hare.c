@@ -22,9 +22,12 @@
 #define MAX_TRIES      5
 #define LOCKOUT_MS 30000u
 
-/* One page of listing. A ROM folder of 500 entries is ordinary and the whole
- * thing has to fit in one reply, because there is no paging in the client. */
-#define JSON_MAX (256 * 1024)
+/* One page of listing. The whole folder has to fit in one reply, because there
+ * is no paging in the client. It starts at JSON_MIN and grows as it needs to;
+ * JSON_MAX is some 20,000 games at 200 bytes each, and a bound on what a
+ * browser can have a 1 GB device allocate. */
+#define JSON_MIN  (64 * 1024)
+#define JSON_MAX  (4 * 1024 * 1024)
 
 /* Its own clock, for the same reason httpd.c has one: the lockout is about
  * wall time and has nothing to do with frames. */
@@ -135,7 +138,9 @@ static bool session_valid(const httpd_req *r)
 
 /* ---- small writers ---------------------------------------------------- */
 
-typedef struct { char *p; size_t used, cap; bool over; } jbuf;
+/* `max` is how far `cap` may grow, for a buffer that may; 0 for one that is
+ * the size it was made. */
+typedef struct { char *p; size_t used, cap, max; bool over; } jbuf;
 
 /* Literals go through this, so the LENGTH IS THE COMPILER'S PROBLEM.
  *
@@ -152,7 +157,13 @@ typedef struct { char *p; size_t used, cap; bool over; } jbuf;
 
 static void jput(jbuf *j, const char *s, size_t n)
 {
-	if (j->over || j->used + n >= j->cap) { j->over = true; return; }
+	while (!j->over && j->used + n >= j->cap) {
+		char *p = j->cap < j->max ? realloc(j->p, j->cap * 2) : NULL;
+
+		if (p) { j->p = p; j->cap *= 2; }
+		else j->over = true;
+	}
+	if (j->over) return;
 	memcpy(j->p + j->used, s, n);
 	j->used += n;
 }
@@ -337,7 +348,7 @@ static void route_list(httpd_req *r)
 	 * form back put "roms%2FNES" in the breadcrumb and then encoded it again
 	 * on the next click. */
 	char  raw[XFER_PATH_MAX], req[XFER_PATH_MAX], abs[XFER_PATH_MAX];
-	jbuf  j;
+	jbuf  j = { 0 };
 	DIR  *d;
 	struct dirent *e;
 	bool  first = true;
@@ -356,7 +367,7 @@ static void route_list(httpd_req *r)
 
 		j.p = malloc(4096);
 		if (!j.p) { httpd_reply_status(r, 500, "out of memory"); return; }
-		j.used = 0; j.cap = 4096; j.over = false;
+		j.cap = 4096;
 		JLIT(&j, "{\"path\":\"\",\"entries\":[");
 		for (i = 0; i < xfer_root_count(); i++) {
 			const xfer_root *rt = xfer_root_at(i);
@@ -383,9 +394,9 @@ static void route_list(httpd_req *r)
 	d = opendir(abs);
 	if (!d) { httpd_reply_status(r, 404, "no such folder"); return; }
 
-	j.p = malloc(JSON_MAX);
+	j.p = malloc(JSON_MIN);
 	if (!j.p) { closedir(d); httpd_reply_status(r, 500, "out of memory"); return; }
-	j.used = 0; j.cap = JSON_MAX; j.over = false;
+	j.cap = JSON_MIN; j.max = JSON_MAX;
 	JLIT(&j, "{\"path\":");
 	jstr(&j, req);
 	JLIT(&j, ",\"entries\":[");
@@ -614,7 +625,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 	}
 
 	if (!strcmp(path, "/api/file") && !strcmp(m, "PUT")) {
-		char req[XFER_PATH_MAX], abs[XFER_PATH_MAX];
+		char req[XFER_PATH_MAX], abs[XFER_PATH_MAX], pad[4];
 
 		httpd_query(r, "p", req, sizeof req);
 		if (!xfer_resolve(req, abs, sizeof abs)) {
@@ -624,7 +635,18 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 		}
 		if (!done) {
 			char part[XFER_PATH_MAX];
+			long len = httpd_content_len(r);
 
+			/* pad=1: the page put one byte on the end that is not the
+			 * file's. See next() in app.js. */
+			httpd_query(r, "pad", pad, sizeof pad);
+			if (!strcmp(pad, "1")) {
+				if (len-- == 0) {
+					httpd_reply_status(r, 400, "that upload is a byte short");
+					return;
+				}
+				httpd_drop_last(r);
+			}
 			/* Before room_for, because a name the card cannot store is not a
 			 * space problem and must not be reported as one. xfer_resolve
 			 * checks where a path goes, not whether its last component is a
@@ -634,7 +656,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 				httpd_reply_status(r, 400, "that is not a usable name");
 				return;
 			}
-			if (!room_for(abs, httpd_content_len(r))) {
+			if (!room_for(abs, len)) {
 				httpd_want_body(r, HTTPD_BODY_NONE, NULL);
 				httpd_reply_status(r, 507, "not enough room on the card");
 				return;

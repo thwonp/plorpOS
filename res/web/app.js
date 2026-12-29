@@ -96,7 +96,7 @@ function crumbs() {
 		}
 		const b = document.createElement('button');
 		b.textContent = label;
-		b.onclick = () => go(path);
+		b.onclick = () => visit(path);
 		nav.append(b);
 		const sep = document.createElement('span');
 		sep.className = 'sep';
@@ -145,6 +145,12 @@ async function go(path, hist) {
 	else if (hist !== 'none') history.pushState({ path: cwd }, '', url);
 }
 
+/* go() for a click, where nobody is waiting for the promise: a folder that
+ * does not open says why, instead of nothing happening. */
+function visit(path, hist) {
+	return go(path, hist).catch((err) => toast(err.message, true));
+}
+
 /* Back and forward. Always 'none': the browser has already moved its own
  * pointer through the stack, and pushing here would append a duplicate entry
  * and make forward unreachable.
@@ -156,7 +162,7 @@ async function go(path, hist) {
  * routine one. */
 addEventListener('popstate', (e) => {
 	const path = e.state && typeof e.state.path === 'string' ? e.state.path : '';
-	go(path, 'none').catch(() => {});
+	visit(path, 'none');
 });
 
 /* The first listing: whatever the fragment names, else the roots. Always
@@ -174,6 +180,7 @@ async function start() {
 		await go(want, 'replace');
 	} catch (err) {
 		if (err.message === 'unauthorized') throw err;
+		toast(err.message, true);
 		await go('', 'replace');
 	}
 }
@@ -239,7 +246,7 @@ function draw() {
 			const b = document.createElement('button');
 			b.className = 'name';
 			b.textContent = e.name;
-			b.onclick = () => go(e.path);
+			b.onclick = () => visit(e.path);
 			li.append(b);
 		} else {
 			const s = document.createElement('span');
@@ -366,7 +373,9 @@ function enqueue(files, dest) {
  * entries API walks it instead: every folder in it is made on the device, in
  * order, parents first, and every file queued into its own folder. Dot files
  * and folders are skipped - a Mac puts .DS_Store in every folder it has shown,
- * and ._ files beside every file it copied. */
+ * and ._ files beside every file it copied - except .media, which is where a
+ * console's covers are. */
+const skipped = (name) => name.startsWith('.') && name !== '.media';
 
 /* A tree from a drop: { dirs, files }, dirs in the order they must be made
  * and each file with the folder it belongs in, both relative to the drop.
@@ -383,7 +392,7 @@ function walkDrop(dt) {
 	return (async () => {
 		const dirs = [], files = [];
 		const walk = async (en, rel) => {
-			if (en.name.startsWith('.')) return;
+			if (skipped(en.name)) return;
 			if (en.isFile) {
 				files.push({ file: await new Promise((ok, no) => en.file(ok, no)), rel });
 			} else if (en.isDirectory) {
@@ -410,7 +419,7 @@ function picked(list) {
 	const dirs = [], files = [], seen = new Set();
 	for (const f of list) {
 		const parts = (f.webkitRelativePath || f.name).split('/');
-		if (parts.some((p) => p.startsWith('.'))) continue;
+		if (parts.some(skipped)) continue;
 		for (let i = 1; i < parts.length; i++) {
 			const d = parts.slice(0, i).join('/');
 			if (!seen.has(d)) { seen.add(d); dirs.push(d); }
@@ -445,7 +454,7 @@ async function enqueueTree(tree, dest) {
 	} catch (err) { toast(err.message, true); return; }
 	for (const { file, rel } of tree.files)
 		queue.push({ file, dir: rel ? dir + '/' + rel : dir, pct: 0, state: 'waiting' });
-	if (!tree.files.length) { toast('Folder made'); go(cwd, 'none').catch(() => {}); return; }
+	if (!tree.files.length) { toast('Folder made'); visit(cwd, 'none'); return; }
 	drawQueue();
 	if (!sending) next();
 }
@@ -459,15 +468,19 @@ function next() {
 		setTimeout(() => { if (!queue.some((j) => j.state === 'sending')) {
 			queue.length = 0; drawQueue();
 		} }, 2500);
-		go(cwd, 'none').catch(() => {});
+		visit(cwd, 'none');
 		return;
 	}
 	sending = true;
 	job.state = 'sending';
 	drawQueue();
 
+	/* Safari never hands over the answer to an upload that is an exact multiple
+	 * of 128 KiB: the file lands and the page sits at 100%. So one of those goes
+	 * with a byte on the end, and pad=1 has the device leave it off. */
+	const pad = job.file.size > 0 && job.file.size % 131072 === 0;
 	const xhr = new XMLHttpRequest();
-	xhr.open('PUT', '/api/file?p=' + enc(job.dir + '/' + job.file.name));
+	xhr.open('PUT', '/api/file?p=' + enc(job.dir + '/' + job.file.name) + (pad ? '&pad=1' : ''));
 	xhr.upload.onprogress = (ev) => {
 		if (!ev.lengthComputable) return;
 		job.pct = Math.round(ev.loaded / ev.total * 100);
@@ -488,7 +501,7 @@ function next() {
 		drawQueue();
 		next();
 	};
-	xhr.send(job.file);
+	xhr.send(pad ? new Blob([job.file, '\0']) : job.file);
 }
 
 function drawQueue() {
