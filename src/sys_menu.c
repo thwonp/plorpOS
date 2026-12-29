@@ -264,6 +264,7 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	out[ST_ANDROID]  = (menu_row){ "Android Settings", NULL, true };
 	out[ST_HOMEAPP]  = (menu_row){ "Use as Home Screen", u->home_app ? "yes" : "no", true };
 	snprintf(b->a, sizeof b->a, "%d", u->hidden_apps);
+	out[ST_FOLDER]   = (menu_row){ "plorp Folder", u->folder, true };
 	out[ST_HIDDEN]   = (menu_row){ "Hidden Apps", b->a, true };
 #else
 	/* Date & Time leads: setup, where the timers are settings (upstream

@@ -121,9 +121,9 @@ typedef enum {
 typedef enum {
 #if defined(PLATFORM_ANDROID)
 	/* Doors: Android's settings, always there whatever is hidden on the Apps
-	 * shelf; the choice of home app; and the apps hidden. The clock, the
+	 * shelf; the choice of home app; the plorp folder; and the apps hidden. The clock, the
 	 * sound's output and the timers are Android's. */
-	ST_ANDROID, ST_HOMEAPP, ST_HIDDEN,
+	ST_ANDROID, ST_HOMEAPP, ST_FOLDER, ST_HIDDEN,
 #else
 	ST_CLOCK,
 	ST_AUDIO,                   /* Audio Output, from the top menu (plorpos-eiz) */
@@ -362,6 +362,7 @@ typedef struct {
 	int         sc_start, sc_press, sc_hold, sc_select;   /* Shortcuts, each an sc_action */
 #if defined(PLATFORM_ANDROID)
 	bool        face_swap;   /* Swap A/B and X/Y */
+	const char *folder;      /* plorp Folder, as plorp_folder says it */
 #endif
 	bool        right_videos; /* RG DS: Right Swipe opens Videos (b94k.40) */
 	bool        ab_swap;     /* Swap A and B in Menus (ip8t) */

@@ -487,7 +487,10 @@ static void cores_screen(app *a);
 static bool core_ensure(app *a);
 static void apps_fill_view(sysview *v);
 static void android_home_tick(app *a);
-static bool g_droid_files;      /* files access, as last seen */
+static bool g_droid_files;      /* files access and the plorp folder, as last seen */
+static const char *plorp_folder(void);
+static bool folder_there(void);
+static void folder_screen(app *a, bool first);
 static unsigned g_home_at;      /* the Home button: android_home_tick */
 #endif
 static void refresh_favorites_shelf(app *a);
@@ -10109,7 +10112,8 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		for (int d = AOUT_SPK; d <= AOUT_USB; d++) u.vlim[d] = aout_limit_pct((aout_dest)d);
 #if defined(PLATFORM_ANDROID)
 		u.home_app = pd_is_home();
-		u.no_files = !g_droid_files;
+		u.no_files = !g_droid_files && !pd_has_files_access();
+		u.folder = plorp_folder();
 		u.hidden_apps = apps_hidden_count();
 #endif
 		u.sc_start = g_sc_start;
@@ -16645,6 +16649,7 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		if (key != IN_ACCEPT) return MENU_STAY;
 		if (sel == ST_ANDROID) pd_open_settings(PD_SET_MAIN);
 		if (sel == ST_HOMEAPP) pd_open_settings(PD_SET_HOME);
+		if (sel == ST_FOLDER)  folder_screen(a, false);
 		if (sel == ST_HIDDEN)  hidden_apps_screen(a);
 		return MENU_STAY;
 	}
@@ -17543,7 +17548,7 @@ static menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 #if defined(PLATFORM_ANDROID)
 	/* sys_menu.c puts this row first while access is missing. Closed with it:
 	 * the shelf's tick reads the card once access is there. */
-	if (!g_droid_files && sel-- == 0) {
+	if (!g_droid_files && !pd_has_files_access() && sel-- == 0) {
 		pd_open_settings(PD_SET_FILES_ACCESS);
 		return MENU_DONE;
 	}
@@ -32431,6 +32436,216 @@ static void android_home_tick(app *a)
 	else g_menu_closing = true;
 }
 
+/* ---------- Android: the plorp folder --------------------------------------- */
+
+#define FOLDER_VOLS 6
+#define FOLDER_WAIT_MS 15000u
+#define FOLDER_DIRS 90
+
+typedef struct { char path[256], name[96]; } folder_vol;
+
+static int folder_vols(folder_vol *v)
+{
+	char p[CFG_STR], line[400];
+	FILE *f;
+	int n = 0;
+
+	pd_volumes();
+	snprintf(p, sizeof p, "%s/volumes.tsv", PLAT_TMP);
+	if (!(f = fopen(p, "r"))) return 0;
+	while (n < FOLDER_VOLS && fgets(line, sizeof line, f))
+		if (sscanf(line, "%255[^\t]\t%95[^\n]", v[n].path, v[n].name) == 2) n++;
+	fclose(f);
+	return n;
+}
+
+/* "Internal/plorp", "SD card": what the player calls it. */
+static void folder_label(const char *path, const folder_vol *v, int n, char *out, size_t size)
+{
+	for (int i = 0; i < n; i++) {
+		size_t len = strlen(v[i].path);
+
+		if (strncmp(path, v[i].path, len) || (path[len] && path[len] != '/')) continue;
+		snprintf(out, size, "%s%s", v[i].name, path + len);
+		return;
+	}
+	snprintf(out, size, "not found");
+}
+
+static bool is_dir(const char *p)
+{
+	struct stat st;
+
+	return stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* Internal storage is always there, and the folder made; a card may be out. */
+static bool folder_there(void)
+{
+	return !strncmp(P_CARD, "/storage/emulated/", 18) || is_dir(P_CARD);
+}
+
+static const char *plorp_folder(void)
+{
+	static char name[LIB_PATH];
+	static bool there;
+
+	/* A card comes and goes; what it is called does not. */
+	if (!name[0] || there != folder_there()) {
+		folder_vol v[FOLDER_VOLS];
+
+		there = folder_there();
+		folder_label(P_CARD, v, folder_vols(v), name, sizeof name);
+	}
+	return name;
+}
+
+/* The choices, or with `at` set the folders in there. */
+typedef struct {
+	folder_vol vol[FOLDER_VOLS];
+	int  nvol, npre, n, prefer;
+	char pre[FOLDER_VOLS * 2][LIB_PATH], prel[FOLDER_VOLS * 2][LIB_PATH];
+	char dir[FOLDER_DIRS][256];
+	char at[LIB_PATH], head[LIB_PATH], picked[LIB_PATH];
+} folder_ctx;
+
+static int folder_by_name(const void *x, const void *y) { return strcasecmp(x, y); }
+
+static void folder_add(folder_ctx *c, const char *vol, const char *sub)
+{
+	snprintf(c->pre[c->npre], sizeof c->pre[0], "%s%s", vol, sub);
+	folder_label(c->pre[c->npre], c->vol, c->nvol, c->prel[c->npre], sizeof c->prel[0]);
+	c->npre++;
+}
+
+/* A plorpOS card as it is, or a plorp folder; the first already in use is the
+ * one to offer. */
+static void folder_presets(folder_ctx *c)
+{
+	char p[LIB_PATH];
+
+	c->nvol = folder_vols(c->vol);
+	c->npre = c->prefer = 0;
+	for (int i = 0; i < c->nvol; i++) {
+		if (i) {
+			snprintf(p, sizeof p, "%s/Roms", c->vol[i].path);
+			if (is_dir(p)) {
+				snprintf(p, sizeof p, "%s/Saves", c->vol[i].path);
+				if (!c->prefer && is_dir(p)) c->prefer = c->npre;
+				folder_add(c, c->vol[i].path, "");
+			}
+			snprintf(p, sizeof p, "%s/plorp/Roms", c->vol[i].path);
+			if (!c->prefer && is_dir(p)) c->prefer = c->npre;
+		}
+		folder_add(c, c->vol[i].path, "/plorp");
+	}
+}
+
+static void folder_read(folder_ctx *c)
+{
+	char p[LIB_PATH + 256];
+	struct dirent *e;
+	DIR *d = opendir(c->at);
+
+	c->n = 0;
+	while (d && c->n < FOLDER_DIRS && (e = readdir(d))) {
+		if (e->d_name[0] == '.' || !strcmp(e->d_name, "Android")) continue;
+		snprintf(p, sizeof p, "%s/%s", c->at, e->d_name);
+		if (is_dir(p)) snprintf(c->dir[c->n++], sizeof c->dir[0], "%s", e->d_name);
+	}
+	if (d) closedir(d);
+	qsort(c->dir, (size_t)c->n, sizeof c->dir[0], folder_by_name);
+	folder_label(c->at, c->vol, c->nvol, c->head, sizeof c->head);
+}
+
+static int folder_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	folder_ctx *c = ctx;
+	int n = 0;
+
+	if (c->at[0]) {
+		*heading = c->head;
+		rows[n++] = (menu_row){ "Use This Folder", NULL, true };
+		for (int i = 0; i < c->n && n < max; i++) rows[n++] = (menu_row){ c->dir[i], NULL, true };
+		return n;
+	}
+	*heading = "plorp Folder";
+	for (int i = 0; i < c->npre; i++)
+		rows[n++] = (menu_row){ c->prel[i], strcmp(c->pre[i], P_CARD) ? NULL : "in use", true };
+	for (int i = 0; i < c->nvol; i++) rows[n++] = (menu_row){ "Browse", c->vol[i].name, true };
+	return n;
+}
+
+static menu_result folder_key(app *a, void *ctx, in_button key, int sel)
+{
+	folder_ctx *c = ctx;
+
+	(void)a;
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (!c->at[0]) {
+		if (sel < c->npre) snprintf(c->picked, sizeof c->picked, "%s", c->pre[sel]);
+		else snprintf(c->at, sizeof c->at, "%s", c->vol[sel - c->npre].path);
+	} else if (!sel) {
+		snprintf(c->picked, sizeof c->picked, "%s", c->at);
+	} else {
+		size_t len = strlen(c->at);
+
+		if (len + strlen(c->dir[sel - 1]) + 32 > sizeof c->at) return MENU_STAY;
+		snprintf(c->at + len, sizeof c->at - len, "/%s", c->dir[sel - 1]);
+	}
+	return MENU_DONE;
+}
+
+static bool folder_writable(const char *dir)
+{
+	char p[LIB_PATH + 16];
+	int fd;
+
+	mkdir(dir, 0755);
+	snprintf(p, sizeof p, "%s/.plorp-test", dir);
+	if ((fd = open(p, O_CREAT | O_WRONLY | O_CLOEXEC, 0644)) < 0) return false;
+	close(fd);
+	unlink(p);
+	return true;
+}
+
+/* Only another folder than now restarts plorp; `first`: nothing to lose yet. */
+static void folder_screen(app *a, bool first)
+{
+	static folder_ctx c;
+
+	memset(&c, 0, sizeof c);
+	folder_presets(&c);
+	while (a->running && !want_quit) {
+		if (c.at[0]) folder_read(&c);
+		if (menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .fixed_w = menu_std_width(a),
+		                               .start = first && !c.at[0] ? c.prefer : 0 },
+		             folder_build, folder_key, &c) == MENU_LEFT_BACK) {
+			char *up = strrchr(c.at, '/');
+
+			if (g_menu_closing || !c.at[0]) return;
+			for (int i = 0; i < c.nvol; i++) if (!strcmp(c.at, c.vol[i].path)) up = c.at;
+			*up = '\0';                    /* B: one folder up, then the choices */
+			continue;
+		}
+		if (!c.picked[0]) continue;
+		if (!strcmp(c.picked, P_CARD)) return;
+		if (!first && !confirm_panel(a, "plorp Folder", "Games and saves stay where\nthey are. plorp restarts.", "Use It")) {
+			c.picked[0] = '\0';
+			continue;
+		}
+		if (folder_writable(c.picked)) break;
+		wait_panel(a, "plorp Folder", "plorp can't write there");
+		SDL_Delay(1500);
+		c.picked[0] = '\0';
+	}
+	if (!a->running || want_quit) return;
+	fprintf(stderr, "folder: %s\n", c.picked);
+	wait_panel(a, "plorp Folder", "Restarting...");
+	if (!pd_folder_set(c.picked)) return;
+	for (int i = 0; i < 100 && a->running; i++) { plat_input_poll(&a->in); SDL_Delay(50); }
+}
+
 /* Once, on an install that had to ask for files access. */
 static void android_ask_home(app *a)
 {
@@ -32474,13 +32689,15 @@ static void android_shelf_tick(app *a)
 		apps_refill(a);
 	}
 	if (!g_droid_files) {
-		static unsigned looked;
+		static unsigned looked, out_since;
+		bool allowed = pd_has_files_access();
 
-		if (!asked) {
+		if (!asked && !allowed) {
 			static const char *const allow[] = { "Allow in Settings" };
 
 			asked = g_pick_first = true;
 			db_set_int(db_dev(), "homeask", 1);
+			db_set_int(db_dev(), "folderask", 1);
 			/* Away in Settings, plat_input_poll does not return until the
 			 * app is back; the look below then finds the answer. */
 			if (pick_panel(a, "Files", "Games and music need\naccess to your files", allow, 1) == 0)
@@ -32491,8 +32708,30 @@ static void android_shelf_tick(app *a)
 		/* Allowed there and then, or any time later. */
 		if (plat_now_ms() - looked >= 1000) {
 			looked = plat_now_ms();
-			if ((g_droid_files = pd_has_files_access())) {
-				fprintf(stderr, "files: access allowed\n");
+			if (allowed && db_get_int(db_dev(), "folderask", 0) == 1) {
+				db_set_int(db_dev(), "folderask", 0);
+				folder_screen(a, true);
+				g_menu_closing = false;
+				plat_input_flush();
+				memset(&a->in, 0, sizeof a->in);
+			}
+			/* A card is there some time after Android is. */
+			if (allowed && !folder_there()) {
+				static const char *const other[] = { "Choose Folder" };
+				static bool told;
+
+				if (!out_since) { out_since = looked | 1; return; }
+				if (told || looked - out_since < FOLDER_WAIT_MS) return;
+				told = true;
+				if (pick_panel_ex(a, "plorp Folder", "Its card is not in.\nInsert it, or choose another", other, 1, "Not Now") == 0)
+					folder_screen(a, false);
+				g_menu_closing = false;
+				plat_input_flush();
+				memset(&a->in, 0, sizeof a->in);
+				return;
+			}
+			if ((g_droid_files = allowed)) {
+				fprintf(stderr, "files: %s\n", P_CARD);
 				wait_panel(a, "Files", "Reading your games...");
 				save_dirs_ensure(a);
 				rescan_all(a);
@@ -33136,10 +33375,13 @@ int main(int argc, char *argv[])
 		char cdir[CFG_STR];
 
 #if defined(PLATFORM_ANDROID)
-		g_droid_files = pd_has_files_access();
+		g_droid_files = pd_has_files_access() && folder_there();
 #endif
 		snprintf(cdir, sizeof cdir, "%s/libcache", P_USERDATA);
 #if defined(PLATFORM_ANDROID)
+		/* One for each plorp folder: the cache goes by a folder's time alone. */
+		if (strncmp(P_CARD, "/storage/emulated/", 18))
+			snprintf(cdir, sizeof cdir, "%s/libcache-%08x", P_USERDATA, (unsigned)fnv_str(2166136261u, P_CARD));
 		/* Without access every folder reads as empty, and the cache would keep that. */
 		if (g_droid_files)
 #endif
