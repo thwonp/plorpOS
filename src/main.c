@@ -25298,11 +25298,12 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 
 /* Main menu > Game Settings (plorpos-pyz): how games start, stop and rewind,
  * for every system. Defaults are what plorpOS always did, Confirm off. */
-enum { GS_RESUME, GS_REWIND, GS_FF, GS_CONFIRM, GS_OVERRIDES, GS_RUMBLE, GS_RA_MENU,
-       GS_SCRAPE,
+enum {
 #if defined(PLATFORM_ANDROID)
        GS_CORES,
 #endif
+       GS_RESUME, GS_REWIND, GS_FF, GS_CONFIRM, GS_OVERRIDES, GS_RUMBLE, GS_RA_MENU,
+       GS_SCRAPE,
        GS_ROWS };
 /* Game Settings > RetroAchievements (plorpos-bn9.1): the three rows that were
  * on Game Settings itself, unchanged. */
@@ -25356,7 +25357,7 @@ static int game_settings_build(void *ctx, menu_row *rows, int max,
 	 * import needs no network - see sys_menu_scraping_build. */
 	rows[GS_SCRAPE]   = (menu_row){ "Scraping", NULL, true };
 #if defined(PLATFORM_ANDROID)
-	rows[GS_CORES]    = (menu_row){ "Cores", cores_label(), true };
+	rows[GS_CORES]    = (menu_row){ "Core Downloader", cores_label(), true };
 #endif
 	return GS_ROWS;
 }
@@ -31657,9 +31658,9 @@ static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
 	{ "arq_snes",          "SNES",              "arqSNES" },
 	{ "arq_n64",           "Nintendo 64",       "arqN64" },
 	{ "dsperate",          "Nintendo DS",       "DSperate" },
-	{ "pokedaisy_gbc",     "Pokemon GB",       "PokeDaisy" },
-	{ "pokedaisy_gba",     "Pokemon GBA",       "PokeDaisy" },
-	{ "pokedaisy_ds",      "Pokemon DS",        "PokeDaisy" },
+	{ "pokedaisy_gbc",     "PokeDaisy GB",      "PokeDaisy GB" },
+	{ "pokedaisy_gba",     "PokeDaisy GBA",     "PokeDaisy GBA" },
+	{ "pokedaisy_ds",      "PokeDaisy DS",      "PokeDaisy DS" },
 	{ "picodrive",         "Sega 8/16-bit",     "PicoDrive" },
 	{ "yabanjin",          "Saturn",            "Yabanjin" },
 	{ "flycastrophe",      "Dreamcast",         "Flycastrophe" },
@@ -31813,7 +31814,7 @@ static bool core_ensure(app *a)
 	return confirm_panel(a, g->title, msg, "Download") && core_get(a, g->title, &c, 1);
 }
 
-/* Game Settings > Cores: what the shelves with games lack, in one go, then
+/* Game Settings > Core Downloader: what the shelves with games lack, in one go, then
  * every core there is. */
 enum { CO_ALL, CO_FIRST };
 typedef struct {
@@ -31847,7 +31848,7 @@ static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
 	char sz[24];
 	int n = 0;
 
-	*heading = "Cores";
+	*heading = "Core Downloader";
 	cores_want(c);
 	for (int i = 0; i < c->nwant; i++) sum += core_bytes(c->want[i]);
 	if (c->nwant) snprintf(c->all, sizeof c->all, "%d, %s", c->nwant, mb_label(sum, sz, sizeof sz));
@@ -31863,10 +31864,14 @@ static int cores_build(void *ctx, menu_row *rows, int max, const char **heading)
 
 		const core_row *x = coredl_assets(r);
 
+		/* Named once where the name is what it plays too. */
+		const char *sep = strcmp(name, plays) ? ", " : "";
+
+		if (!*sep) name = "";
 		/* Before "update", which a core put there by hand always says. */
-		if (st != CORE_NONE && x && coredl_state(x) == CORE_NONE) snprintf(c->val[i], sizeof c->val[i], "%s, files missing", name);
-		else if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "%s, installed", name);
-		else snprintf(c->val[i], sizeof c->val[i], "%s, %s", name,
+		if (st != CORE_NONE && x && coredl_state(x) == CORE_NONE) snprintf(c->val[i], sizeof c->val[i], "%s%sfiles missing", name, sep);
+		else if (st == CORE_OK) snprintf(c->val[i], sizeof c->val[i], "%s%sinstalled", name, sep);
+		else snprintf(c->val[i], sizeof c->val[i], "%s%s%s", name, sep,
 		              st == CORE_OLD ? "update" : mb_label(core_bytes(r), sz, sizeof sz));
 		rows[n++] = (menu_row){ plays, c->val[i], true };
 	}
@@ -31884,12 +31889,12 @@ static menu_result cores_key(app *a, void *ctx, in_button key, int sel)
 		int n = c->nwant;
 
 		memcpy(list, c->want, sizeof list);
-		core_get(a, "Cores", list, n);
+		core_get(a, "Core Downloader", list, n);
 		return MENU_STAY;
 	}
 	if (sel - CO_FIRST >= c->nrow) return MENU_STAY;
 	r = c->row[sel - CO_FIRST];
-	if (core_bytes(r) > 0) { core_get(a, "Cores", &r, 1); return MENU_STAY; }
+	if (core_bytes(r) > 0) { core_get(a, "Core Downloader", &r, 1); return MENU_STAY; }
 	if (confirm_panel(a, core_name(r->id, NULL), "Its games need it to play. Saves stay.", "Remove")) coredl_remove(r);
 	return MENU_STAY;
 }
@@ -32252,10 +32257,22 @@ static void android_home_tick(app *a)
 	else g_menu_closing = true;
 }
 
+/* Once, on an install that had to ask for files access. */
+static void android_ask_home(app *a)
+{
+	static const char *const go[] = { "Open Settings" };
+
+	g_pick_first = true;
+	if (pick_panel_ex(a, "Home Screen", "Use plorp as this\ndevice's home screen?", go, 1, "Not Now") == 0)
+		pd_open_settings(PD_SET_HOME);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
 /* Once a pass of the shelf's loop, where nothing else is open. */
 static void android_shelf_tick(app *a)
 {
-	static bool asked, first = true;
+	static bool asked, home_asked, first = true;
 	static unsigned size_seen;
 
 	if (first) {
@@ -32289,6 +32306,7 @@ static void android_shelf_tick(app *a)
 			static const char *const allow[] = { "Allow in Settings" };
 
 			asked = g_pick_first = true;
+			db_set_int(db_dev(), "homeask", 1);
 			/* Away in Settings, plat_input_poll does not return until the
 			 * app is back; the look below then finds the answer. */
 			if (pick_panel(a, "Files", "Games and music need\naccess to your files", allow, 1) == 0)
@@ -32307,6 +32325,12 @@ static void android_shelf_tick(app *a)
 				vid_local_rescan();
 			}
 		}
+	} else if (!home_asked) {
+		home_asked = true;
+		if (db_get_int(db_dev(), "homeask", 0) != 1) return;
+		/* Before Settings: as the home app Android starts plorp anew. */
+		db_set_int(db_dev(), "homeask", 0);
+		if (!pd_is_home()) android_ask_home(a);
 	}
 }
 #endif
