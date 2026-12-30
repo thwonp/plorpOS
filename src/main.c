@@ -26860,22 +26860,28 @@ static bool p8_diatom(app *a, int sys, const char *file)
 /* The owner's PICO-8, and where it keeps what it writes (-home). The Flip runs
  * the Raspberry Pi build, pico8_dyn (plorpos-f1p.78), and its card is vfat
  * mounted iocharset=utf8 (so is the MagicX boards'): lookups there are case-sensitive, yet a mkdir of
- * Saves/pico-8 collides with fake08's Saves/Pico-8 on the short name - so
- * native's home there is that folder, spelled as fake08 has it, and the two
- * share cdata/ as they do on exFAT. */
+ * Saves/pico-8 collides with fake08's Saves/Pico-8 on the short name - and
+ * PICO-8 then starts with "no permanent storage" (plorpos-lop,
+ * plorpos-prsg.4). So p8_home() is Saves/pico-8 only where that is already a
+ * directory, else Saves/Pico-8, spelled as fake08 has it; the two share cdata/
+ * as they do on exFAT. The Flip and oakMOSS always take Saves/Pico-8. */
 #if defined(PLATFORM_MIYOO)
 #define P8_BIN  "pico8_dyn"
 #else
 #define P8_BIN  "pico8_64"
 #endif
-/* The MagicX boards under oakMOSS mount the card the same way (vfat,
- * iocharset=utf8), and native PICO-8 there started with "no permanent
- * storage": its -home was a Saves/pico-8 it could not open (plorpos-lop). */
-#if defined(PLATFORM_MIYOO) || defined(PLATFORM_OAKMOSS)
-#define P8_HOME "Saves/Pico-8"
-#else
-#define P8_HOME "Saves/pico-8"
+
+static const char *p8_home(void)
+{
+#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_OAKMOSS)
+	char dir[CFG_STR * 2];
+	struct stat st;
+
+	snprintf(dir, sizeof dir, "%s/Saves/pico-8", P_CARD);
+	if (!stat(dir, &st) && S_ISDIR(st.st_mode)) return "Saves/pico-8";
 #endif
+	return "Saves/Pico-8";
+}
 
 /* Carts played in Splore, onto the shelf (plorpos-gkd.50.18). Splore keeps
  * every cart it shows in bbs/carts, browsing included, but writes a
@@ -26896,7 +26902,7 @@ static int splore_keep(const char *folder)
 	DIR *d;
 	int n = 0;
 
-	snprintf(dir, sizeof dir, "%s/" P8_HOME "/bbs/carts", P_CARD);
+	snprintf(dir, sizeof dir, "%s/%s/bbs/carts", P_CARD, p8_home());
 	if (!(d = opendir(dir))) return 0;
 	while ((e = readdir(d))) {
 		size_t len = strlen(e->d_name), k = 0;
@@ -27413,7 +27419,7 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 /* -home is where PICO-8 keeps everything it writes - config, log, cart data,
  * Splore's downloads - and -desktop its screenshots, which by default would
  * land beside the carts and show on the shelf as .png carts. Both under
- * Saves/pico-8, made here because PICO-8 makes neither.
+ * p8_home(), made here because PICO-8 makes neither.
  *
  * -root_path is the shelf's folder for a cart, where a multi-cart game
  * load()s its siblings from. Not for Splore: it writes a scratch Splore.png
@@ -27447,7 +27453,7 @@ static int run_pico8(app *a, const char *bin, const char *folder,
 #endif
 	int n = 0, ow = 0, oh = 0, flags;
 
-	snprintf(home, sizeof home, "%s/" P8_HOME, P_CARD);
+	snprintf(home, sizeof home, "%s/%s", P_CARD, p8_home());
 	snprintf(desk, sizeof desk, "%s/desktop", home);
 	mkdir(home, 0755);
 	mkdir(desk, 0755);
