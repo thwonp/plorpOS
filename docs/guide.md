@@ -436,8 +436,9 @@ time you start the game. The Brick, Zero 40 and Zero 28 start Dreamcast at 320x2
 - SELECT in this menu opens Muse+; the game waits paused.
 - Native PICO-8 and Splore have this menu too, with display modes, shaders and
   hotkeys like any other game. **Splore** ends the cart and opens Splore.
-  There are no save states, so no Save, Load or rewind, and a cart starts from
-  its title: it keeps only what it saves itself.
+  Save states work, but only on the device they were made on, and an update can
+  end them: the cart then starts from its title. fake-08 and native PICO-8 each
+  have their own. Splore has none, and there is no rewind.
 - Native PICO-8 on the Mini Flip: Continue, Display Mode, Reset, Splore, Quit.
   Its Display Mode applies at the next Reset ("Reset game to apply").
 - Over a port: Continue, Reset, Quit.
