@@ -102,7 +102,10 @@ case $WHAT in vendor)
 	put "$ROOT/vendor/cores-brick/dsperate_libretro.so" "$ROOT/vendor/cores-brick/gambatte_libretro.so" "$ROOT/vendor/cores-brick/armgba_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_gba_libretro.so" "$ROOT/vendor/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_ds_libretro.so" "$ROOT/vendor/cores-brick/arq_snes_libretro.so" \
-	    "$ROOT/vendor/cores-brick/yabanjin_libretro.so" "$ROOT/vendor/cores-brick/arq_atr_libretro.so" "$GKD:$P/cores/"
+	    "$ROOT/vendor/cores-brick/yabanjin_libretro.so" "$ROOT/vendor/cores-brick/arq_atr_libretro.so" \
+	    "$ROOT/vendor/cores-brick/pico8_native_libretro.so" "$ROOT/vendor/cores-brick/pico8_native_shim64.so" "$GKD:$P/cores/"
+	$S "mkdir -p $P/pico8"
+	put "$ROOT/vendor/pico8-sdl2/"* "$GKD:$P/pico8/"   # native PICO-8's SDL2 (mk/build-pico8-sdl2.sh)
 	echo "  + cores"
 esac
 $S sync

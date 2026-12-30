@@ -29,6 +29,19 @@ plorpos_syncthing() {
 	chmod +x "$1/syncthing.sh" "$1/syncthing"
 }
 
+# plorpos_pico8 P - native PICO-8 in Diatom (plorpos-prsg.3), on every aarch64 port: the core with its shim beside it,
+# and the SDL2 PICO-8 runs on (P8N_LIBS in the launch scripts). PICO-8 itself is the owner's, in Bios/. A card without
+# them runs PICO-8 the old way (main.c p8_diatom), so a missing one stops the build here.
+plorpos_pico8() {
+	for _f in cores-brick/pico8_native_libretro.so cores-brick/pico8_native_shim64.so pico8-sdl2/libSDL2-2.0.so.0; do
+		[ -f "$ROOT/vendor/$_f" ] ||
+			{ echo "no vendor/$_f; run mk/build-pico8-native-core.sh and mk/build-pico8-sdl2.sh" >&2; return 1; }
+	done
+	mkdir -p "$1/cores" "$1/pico8"
+	cp "$ROOT/vendor/cores-brick/pico8_native_libretro.so" "$ROOT/vendor/cores-brick/pico8_native_shim64.so" "$1/cores/"
+	cp "$ROOT/vendor/pico8-sdl2/"* "$1/pico8/"
+}
+
 # unzip, where the system has none (the Brick and Rotate; plorpos-koo): the
 # update check unpacks the release zip with it. mk/build-unzip.sh.
 plorpos_unzip() {

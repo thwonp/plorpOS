@@ -80,6 +80,7 @@ stage() {
 	plorpos_files "$S" "$ROOT/vendor/cores-rotate $ROOT/vendor/cores $ROOT/vendor/cores-brick" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
 	plorpos_tailscale "$S" "$B"
 	plorpos_syncthing "$S"
+	plorpos_pico8 "$S" || exit 1
 	plorpos_unzip "$S"    # the update check's (plorpos-koo): Debian's image has none
 }
 if [ "$MODE" = stage ]; then
