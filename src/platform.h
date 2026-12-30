@@ -366,6 +366,8 @@ int  plat_musickey_take(void);
 unsigned plat_resident_generation(void);
 /* Path from the most recent PREVIEW message, or "" - the menu's backdrop. */
 const char *plat_resident_last_preview(void);
+/* What Diatom said right before the last PAUSED or EXIT (STATES on=0): the core has no save states, or wrote none. */
+bool plat_resident_no_states(void);
 /* Core options the launcher wants applied to every game, read once from
  * the coreopt. namespace. Diatom keeps no per-core knowledge (its ADR-0019
  * and register section 12), so the per-core opinions live here. Each entry is
