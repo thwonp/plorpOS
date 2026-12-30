@@ -546,6 +546,7 @@ static bool over_game_heard(void) { return musec_playing() || vid2_heard(); }
 static const char *muse_dlq_label(void);
 static bool is_pico8(const system_cfg *s);
 static bool is_splore(const system_cfg *s, const char *file);
+static bool p8_diatom(app *a, int sys, const char *file);
 static bool is_portmaster(const system_cfg *s, const char *file);
 static bool is_ports(const system_cfg *s);
 static void pm_here(char *out, size_t n, const char *leaf);
@@ -1284,6 +1285,7 @@ static const char *shelf_core(app *a, int sys, const char *file)
 	const system_cfg *s = &a->sys.systems[sys];
 	int k = alt_core(s);
 
+	if (p8_diatom(a, sys, file)) return "pico8_native";
 #if defined(PLATFORM_MIYOO)
 	/* The Flip's FBNeo is three cores (plorpos-f1p.95.13): the whole of it is 50 MB to load, and the CPS-1/CPS-2 and
 	 * Neo Geo builds are 8 MB each - Marvel vs. Capcom starts in 3.6 s, not 4.8. res/maps/fbneo-family.txt names each
@@ -3226,6 +3228,15 @@ static const game_entry *playing(app *a, int *sys)
 
 	*sys = shelf_owner(a, a->sys_cursor, v->cursor);
 	return &v->list.items[v->cursor];
+}
+
+/* The slots on the card are fake-08's, for the same cart: with native PICO-8 none is read or written. */
+static bool playing_p8(app *a)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+
+	return p8_diatom(a, sys, g->file);
 }
 
 /* Where a game's box art lives.
@@ -5905,7 +5916,7 @@ static bool playing_restore(app *a)
 			if (strcmp(a->view[i].list.items[k].file, file) != 0) continue;
 
 			state_path(a, i, &a->view[i].list.items[k], st, sizeof st);
-			if (access(st, R_OK) != 0) {
+			if (p8_diatom(a, i, file) || access(st, R_OK) != 0) {
 				/* The game is gone from under the state, or the autosave
 				 * never landed. Clear the marker rather than trying every
 				 * boot from here on. */
@@ -9655,7 +9666,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.core_game  = alt_core(sc) >= 0;
 		u.engine     = engine_label(a, sys);
 		u.shader     = a->shaders.e[a->view[sys].shader].name;
-		u.shader_live = a->shaders.count > 1 && !(is_pico8(sc) && a->view[sys].native);
+		u.shader_live = a->shaders.count > 1 && (!(is_pico8(sc) && a->view[sys].native) || p8_diatom(a, sys, NULL));
 		u.governor   = u.muse || u.fav ? NULL : GOV_NAME[sys_gov(a, sys)];
 		u.muse_books = u.muse && muse_books_shown();
 		u.muse_list = u.muse && muse_tab() == MT_ARTISTS && muse_artist_filter() < 0;
@@ -12096,7 +12107,8 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.governors = true;
 	u.governor = c->gov >= 0 ? GOV_NAME[c->gov] : NULL;
 	/* Not played in diatom (Ports, Splore, native PICO-8): the governor is all there is. */
-	u.gov_only = is_ports(s) || is_splore(s, c->g->file) || (is_pico8(s) && a->view[c->owner].native);
+	u.gov_only = !p8_diatom(a, c->owner, c->g->file) &&
+	             (is_ports(s) || is_splore(s, c->g->file) || (is_pico8(s) && a->view[c->owner].native));
 	u.palette_shown = c->pal_shown;
 	u.palette = c->pal >= 0 ? pal_label(s->tag, c->pal) : NULL;
 	u.color_shown = c->color_shown;
@@ -17982,6 +17994,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 {
 	gm_ui u;
 
+	u.no_states = playing_p8(a);
 	/* The owner's, the mode gm_cycle_display changes: on Favorites the
 	 * shelf's own is never set, so the label read Stretch whatever the
 	 * game was playing at (plorpos-gkd.64). */
@@ -25187,7 +25200,7 @@ static void checkpoint_game(app *a)
 	int o;
 	char sp[LIB_PATH * 2], pp[LIB_PATH * 2];
 
-	if (!a->game_on || !plat_resident_ready()) return;
+	if (!a->game_on || !plat_resident_ready() || playing_p8(a)) return;
 	o = shelf_owner(a, a->sys_cursor, sv->cursor);
 	slot_state_path(a, o, &sv->list.items[sv->cursor], SLOT_AUTO,
 	                sp, sizeof sp);
@@ -26105,7 +26118,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	case GM_QUIT:
 		/* The wait loop carries on until EXIT arrives; quitting is asking,
 		 * not tearing down. */
-		if (!gm_confirm(a, c->bg, "Save and Quit")) break;
+		if (!gm_confirm(a, c->bg, playing_p8(a) ? "Quit" : "Save and Quit")) break;
 		/* The one stop that may leave the exit state to a thread behind the
 		 * shelf (plorpos-2wl.12). Power and sleep stops stay in line. */
 		plat_resident_line("STOP\tlazy=1");
@@ -26801,6 +26814,20 @@ static bool is_splore(const system_cfg *s, const char *file)
 	return is_pico8(s) && !strcmp(file, SPLORE);
 }
 
+/* Native PICO-8 run by Diatom, as a core without save states (pico8_native): Splore, and every cart of a shelf set to
+ * native. `file` NULL = the shelf. False where run_pico8 does it. */
+static bool p8_diatom(app *a, int sys, const char *file)
+{
+#if defined(PLATFORM_ANDROID)
+	const system_cfg *s = &a->sys.systems[sys];
+
+	return is_pico8(s) && (a->view[sys].native || (file && is_splore(s, file)));
+#else
+	(void)a; (void)sys; (void)file;
+	return false;
+#endif
+}
+
 /* The owner's PICO-8, and where it keeps what it writes (-home). The Flip runs
  * the Raspberry Pi build, pico8_dyn (plorpos-f1p.78), and its card is vfat
  * mounted iocharset=utf8 (so is the MagicX boards'): lookups there are case-sensitive, yet a mkdir of
@@ -26907,6 +26934,24 @@ static int splore_keep(const char *folder)
 	}
 	closedir(d);
 	return n;
+}
+
+/* Splore is left on the shelf it was opened from, now with the carts played
+ * in it. The rescan rebuilds the views, hence the return, and puts every
+ * cursor first - on Splore, where a Splore opened from the shelf comes back
+ * to. One opened from a cart's menu comes back to that cart (`from`). */
+static sysview *splore_back(app *a, const char *folder, const char *from)
+{
+	sysview *v = &a->view[a->sys_cursor];
+
+	if (splore_keep(folder) > 0) {
+		rescan_all(a);
+		v = &a->view[a->sys_cursor];
+		for (int i = 0; i < v->list.count; i++)
+			if (!strcmp(v->list.items[i].file, from)) { v->cursor = i; break; }
+		cf_reset(&v->cf, v->cursor);
+	}
+	return v;
 }
 
 static void pico8_bin(char *out, size_t n)
@@ -27647,6 +27692,7 @@ static void launch_one(app *a)
 	bool resident = false, ended = false, gave_up = false, want_menu, native;
 	char pico8[CFG_STR * 2];
 	int n = 0;
+	bool p8;   /* native PICO-8 in Diatom: no states, and the card's are fake-08's (playing_p8) */
 
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
@@ -27753,9 +27799,10 @@ static void launch_one(app *a)
 	 * quietly run on fake08: the player asked for the real one. */
 	/* The owner's choice, not the shelf's: a favorite runs the way it
 	 * would from PICO-8's own shelf. */
-	native = is_splore(s, romfile) || (is_pico8(s) && a->view[o].native);
+	p8 = p8_diatom(a, o, romfile);
+	native = !p8 && (is_splore(s, romfile) || (is_pico8(s) && a->view[o].native));
 	pico8_bin(pico8, sizeof pico8);
-	if (native && access(pico8, X_OK) != 0) {
+	if ((native || p8) && access(pico8, X_OK) != 0) {
 		wait_panel(a, v->list.items[v->cursor].title, "needs Bios/" P8_BIN);
 		SDL_Delay(2200);
 		plat_input_flush();
@@ -27909,8 +27956,8 @@ static void launch_one(app *a)
 			.tag = s->tag, .core = core, .rom = rom,
 			/* Games Auto-Resume Off (plorpos-pyz.1): the Auto state is not
 			 * loaded, but still written on the way out, as always. */
-			.resume = gs_auto_resume() ? st : NULL, .older = older, .exit_state = st,
-			.preview = pv, .exit_preview = apv, .save = save,
+			.resume = gs_auto_resume() && !p8 ? st : NULL, .older = p8 ? NULL : older, .exit_state = p8 ? NULL : st,
+			.preview = pv, .exit_preview = p8 ? NULL : apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
 			.cheats = cheats_active(chts, sizeof chts) ? chts : NULL,
 			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL, ccp },
@@ -28055,7 +28102,7 @@ static void launch_one(app *a)
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
 			 * Between exits the card keeps the previous session's frame, which
 			 * is exactly what resuming would give you. */
-			if (resident) {
+			if (resident && !p8) {
 				char ap[LIB_PATH * 2];
 
 				preview_path(a, o, &v->list.items[v->cursor],
@@ -28177,18 +28224,7 @@ static void launch_one(app *a)
 			fprintf(stderr, "pico8_64: %s -> Splore\n", from);
 			splore = true;
 		}
-		/* Splore is left on the shelf it was opened from, now with the
-		 * carts played in it. The rescan rebuilds the views, so v again,
-		 * and puts every cursor first - on Splore, where a Splore opened
-		 * from the shelf comes back to. One opened from a cart's menu
-		 * comes back to that cart. */
-		if (splore && splore_keep(s->folder) > 0) {
-			rescan_all(a);
-			v = &a->view[a->sys_cursor];
-			for (int i = 0; i < v->list.count; i++)
-				if (!strcmp(v->list.items[i].file, from)) { v->cursor = i; break; }
-			cf_reset(&v->cf, v->cursor);
-		}
+		if (splore) v = splore_back(a, s->folder, from);
 	} else if (!resident && !want_quit && !plat_resident_cleared()) {
 		/* Gave up above: the old emulator is still there. Start nothing;
 		 * the shelf is already back (plorpos-0spp.29). */
@@ -28252,6 +28288,7 @@ static void launch_one(app *a)
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));
 		if (!a->running) return;
 	}
+	if (p8 && is_splore(s, romfile)) v = splore_back(a, s->folder, SPLORE);
 
 	t_back0 = plat_now_ms();
 	/* Not on the Rotate: under sway the launcher's window is a surface of
