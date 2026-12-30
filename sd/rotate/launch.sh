@@ -28,6 +28,9 @@ echo "plorpOS on the RG Rotate, $(uname -r), uptime $(cut -d' ' -f1 /proc/uptime
 # stalled for good (2026-10-17). pactl still lists its streams (child_quiet).
 export SDL_VIDEODRIVER=wayland SDL_AUDIODRIVER=pipewire
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
+# Native PICO-8 in Diatom (pico8_native_libretro.so reads these at each start; plorpos-prsg.3): its own folder, the
+# carts' root, an SDL2 without a screen. Before Diatom and the launcher start: both need them.
+export P8N_HOME="$SD/Saves/pico-8" P8N_ROOT="$SD/Roms/Pico-8" P8N_LIBS="$DIR/pico8"
 
 # The first PCM open after PipeWire starts never runs: the sc2730's DMA
 # stalls at hw_ptr 360 with the stream "RUNNING", every time (2026-10-17,

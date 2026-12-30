@@ -129,6 +129,9 @@ fi
 # The resident emulator. A child of this script, so it lives through launcher
 # restarts.
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
+# Native PICO-8 in Diatom (pico8_native_libretro.so reads these at each start; plorpos-prsg.3): its own folder, the
+# carts' root, wget, an SDL2 without a screen. Before Diatom and the launcher start: both need them.
+export P8N_HOME="$SD/Saves/pico-8" P8N_ROOT="$SD/Roms/Pico-8" P8N_PATH="$DIR/pico8" P8N_LIBS="$DIR/pico8"
 start_resident() {
 	pidof diatom > /dev/null && return
 	[ -x "$DIR/diatom" ] || return
