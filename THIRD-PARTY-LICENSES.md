@@ -107,14 +107,13 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 ## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
-release v1.11 (commit 4ca3198e4b00b84b5d15a6025c842a2675d545f0) with its Arqulators submodule
-(https://github.com/Arqulation/Arqulators, commit b617d8100ea7ad6113ec232e21874c277905497b), built by
-`mk/build-arqn64-core.sh` with six changes of ours, applied as the patches
+release v1.12 (commit 5752f7e1e8cc6cbcaf61f3f708eefe2a9f2c5eeb) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit 5c2fd727e48c9dae8c269ca5d0fcf24a515a4ab9), built by
+`mk/build-arqn64-core.sh` with five changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-powervr-first-link.patch` (PowerVR fixes),
 `mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
-`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU),
-`mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise) and
-`mk/patches/arqulators-gl-mali-g52-samplers.patch` (no lost picture blocks on Arm's Mali-G52 driver);
+`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU) and
+`mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise);
 all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
 `LICENSE-arqn64.txt`. Bundled code keeps its own licence, as its README's Credits list: mupen64plus-rsp-hle
@@ -185,13 +184,14 @@ JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later).
 A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
 https://github.com/Helaas/Flycastrophe, main of 2026-12-20 (commit 9ad3d78639d608779a94e90aae7d337e375525c1, after 0.4.0, no tag), Flycast's libretro
 core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Built from that commit by
-`mk/build-flycastrophe-core.sh` with two patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
+`mk/build-flycastrophe-core.sh` with four patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
 frontend sets only the first controller port; `mk/patches/flycastrophe-cache-userdata.patch`: the code cache goes to the
-device's `.userdata/`, not `Saves/`) (`-O2 -mcpu=cortex-a53`, GLES, no Vulkan; the version string set from the commit, since the
+device's `.userdata/`, not `Saves/`; `mk/patches/flycastrophe-powervr-uploads.patch`: new textures no longer make a frame
+late on PowerVR; `mk/patches/flycastrophe-flat-as-smooth.patch`: flat polygons use the smooth ones' shader) (`-O2 -mcpu=cortex-a53`, GLES, no Vulkan; the version string set from the commit, since the
 build image has no git). **GPL-2.0.** Its README (section "Credits and licence"): "Flycastrophe is GPL-2.0, like Flycast:
 see LICENSE." Every card with the Dreamcast shelf ships that LICENSE as `LICENSE-flycastrophe.txt`. Bundled code keeps
 its own licence (libchdr with zlib and Zstandard, xxHash, glm, nowide and the rest of Flycast's `core/deps`).
-The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at that commit plus those two patches.
+The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at that commit plus those four patches.
 
 ## PPSSPP (`ppsspp_libretro.so`, `vendor/cores-brick/`; its assets as `Bios/PPSSPP`; H700, Brick family, Rotate, GKD, RG DS)
 

@@ -4,7 +4,7 @@
 # tortos-toolchain image (GCC 10, glibc 2.31) plus cmake 3.27 (mk/toolchain-gles.Dockerfile), tuned for the A53.
 # One build for every device with Diatom's GLES hardware render: the H700s, the Brick family (Brick, Zero 40/28) and the
 # Rotate. On the RG34XXSP it held full speed in Sonic Adventure 2's City Escape (99.4 %). GPL-2.0 (THIRD-PARTY-LICENSES.md).
-# Installed to vendor/cores-brick. Two patches (below).
+# Installed to vendor/cores-brick. Four patches (below).
 #
 # Needs: docker (podman), the tortos-toolchain image (make toolchain), network for the first clone (~900 MB with its
 # submodules). ~4 minutes.
@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-flycastrophe}
 REPO=${FLYCASTROPHE_REPO:-https://github.com/Helaas/Flycastrophe.git}
 PIN=9ad3d78639d608779a94e90aae7d337e375525c1 # main of 2026-12-20: 0.4.0 plus 51 commits, no tag
-SHA=${FC_SHA:-033bb2d7fd331c805357c3f6cfcd3a8d149cedf7b5547bb8f3ad752b1ed41b0f} # FC_SHA=- builds unpinned
+SHA=${FC_SHA:-f025747f765efe665ec54aba71d93374d771f514dee83d3de3437daff48da825} # FC_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # pthread_cond_clockwait; the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -32,6 +32,11 @@ git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-one-port.patch"
 # device's own $USERDATA_PATH/flycastrophe/ when the resident has one (every plorpOS launch script exports it), not into
 # Saves/, which Syncthing shares between devices.
 git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-cache-userdata.patch"
+# Two against late frames on PowerVR (the A133s; pdroid-40n.30): flycastrophe-powervr-uploads.patch sends a new texture's
+# full size at once and its smaller ones over the next frames; flycastrophe-flat-as-smooth.patch draws flat polygons with
+# the smooth ones' program (every GPU), so there are fewer changes of program.
+git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-powervr-uploads.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-flat-as-smooth.patch"
 # The image has no git: the version string the core reports comes from here.
 GV=$(git -C "$SRC" rev-parse --short=7 HEAD)
 sed -i "s/v0.0.0-0-g000000000/v0.4.0-g$GV/; s/\"000000000\"/\"$GV\"/" "$SRC/CMakeLists.txt"
