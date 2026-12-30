@@ -297,7 +297,7 @@ makers|Arcade|Nintendo|Sega|...
 - **Core per game:** GB, GBC, GBA and DS shelves (and the Flip's SNES and Neo
   Geo Pocket) have several: Gambatte (GB/GBC) or arqGBA (GBA) by default,
   PokeDaisy, mGBA, and arqGBA on GB/GBC too (`ALT_CORES`; its states are in
-  `<shelf>/arqgba`). `.srm` and a cartridge clock's `.rtc` are shared by every core; states are per core (load on the old
+  `<shelf>/arqgba`). Native PICO-8's states are in `<shelf>/pico8_native`, fake-08's in `<shelf>`. `.srm` and a cartridge clock's `.rtc` are shared by every core; states are per core (load on the old
   core, save in-game, switch back).
 - **Multi-disc:** a folder with the discs and an `.m3u` (one name per line)
   shows as one game. A **Disc** row appears under Palette when the core reports
