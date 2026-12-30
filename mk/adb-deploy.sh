@@ -142,6 +142,8 @@ esac
 case $WHAT in vendor)
 	$A push "$ROOT/vendor/cores/."  "$P/cores/" > /dev/null
 	$A push "$ROOT/vendor/cores-brick/." "$P/cores/" > /dev/null   # the DS (plorpos-reo.21)
+	$A shell "mkdir -p $P/pico8" > /dev/null
+	$A push "$ROOT/vendor/pico8-sdl2/." "$P/pico8/" > /dev/null    # native PICO-8's SDL2 (mk/build-pico8-sdl2.sh)
 	echo "  + cores and runtime"
 esac
 $A shell sync

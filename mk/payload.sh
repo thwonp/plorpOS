@@ -367,6 +367,7 @@ fi
 plorpos_bios "$P" "$CARD" || exit 1     # Bios/PPSSPP with the PSP shelf (plorpos-0spp.20)
 plorpos_tailscale "$P" "${OB:-$B}" || exit 1
 plorpos_syncthing "$P" || exit 1
+plorpos_pico8 "$P" || exit 1
 cp "$DIATOM_ELF" "$P/diatom"
 
 
