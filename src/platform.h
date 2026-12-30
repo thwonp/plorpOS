@@ -181,6 +181,10 @@ void plat_resident_on_hung(bool (*fn)(bool first));
 void plat_resident_on_saving(bool (*fn)(bool first));
 /* The last game did not answer STOP, and was ended (as plorpos-0spp.58). */
 bool plat_resident_gave_up(void);
+/* PICO-8's core, which is in the app and not among the downloaded ones. */
+void plat_pico8_core(char *out, size_t n);
+/* The player's PICO-8 made ready to start: NULL, or what is wrong with it. */
+const char *plat_pico8_stage(void);
 #endif
 #if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_GKD) && !defined(PLATFORM_MIYOO) && !defined(PLATFORM_ANDROID)
 /* Where the launcher's window goes for a child and is made again after it,

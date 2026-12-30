@@ -27506,6 +27506,11 @@ static bool p8_diatom(app *a, int sys, const char *file)
 #else
 #define P8_BIN  "pico8_64"
 #endif
+#if defined(PLATFORM_ANDROID)
+#define P8_OK R_OK      /* shared storage has no execute bit, and a copy is started */
+#else
+#define P8_OK X_OK
+#endif
 
 static const char *p8_home(void)
 {
@@ -27643,7 +27648,7 @@ static void splore_add(const system_cfg *s, game_list *l)
 
 	if (!is_pico8(s)) return;
 	pico8_bin(bin, sizeof bin);
-	if (access(bin, X_OK) != 0) return;
+	if (access(bin, P8_OK) != 0) return;
 	items = realloc(l->items, (size_t)(l->count + 1) * sizeof *items);
 	if (!items) return;
 	memmove(items + 1, items, (size_t)l->count * sizeof *items);
@@ -28516,7 +28521,7 @@ static void launch_one(app *a)
 	p8 = p8_diatom(a, o, romfile);
 	native = !p8 && (is_splore(s, romfile) || (is_pico8(s) && a->view[o].native));
 	pico8_bin(pico8, sizeof pico8);
-	if ((native || p8) && access(pico8, X_OK) != 0) {
+	if ((native || p8) && access(pico8, P8_OK) != 0) {
 		wait_panel(a, v->list.items[v->cursor].title, "needs Bios/" P8_BIN);
 		SDL_Delay(2200);
 		plat_input_flush();

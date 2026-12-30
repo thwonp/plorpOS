@@ -11,6 +11,7 @@
  * surface over ours, raised and lowered by screen_yield and plat_present. */
 #include "platform.h"
 #include "platform_dev.h"
+#include "p8stage.h"
 #include "touch.h"
 #include "ui.h"
 
@@ -37,6 +38,26 @@ const char *const plat_child_env[] = { "PLATFORM=android", "DEVICE=android", NUL
 const char plat_child_libpath[] = "";
 const char *const plat_pico8_preload = NULL;
 const char *const plat_pico8_path = NULL;
+
+/* Both places are Pico8.java's too, which tells the core about them. */
+void plat_pico8_core(char *out, size_t n)
+{
+	const char *curl = getenv("PD_CURL"), *end = curl ? strrchr(curl, '/') : NULL;
+
+	snprintf(out, n, "%.*s/libpico8_native_libretro.so", end ? (int)(end - curl) : 0, curl ? curl : "");
+}
+
+const char *plat_pico8_stage(void)
+{
+	const char *files = getenv("PD_FILES"), *why;
+	char bios[512], dir[512];
+
+	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
+	snprintf(dir, sizeof dir, "%s/pico8", files ? files : PD_FILES);
+	why = p8_stage(bios, dir);
+	if (why) fprintf(stderr, "pico8: %s\n", why);
+	return why;
+}
 
 bool plat_is_brick_pro(void) { return false; }
 const char *plat_bright_keys(void) { return "Android"; }
