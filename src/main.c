@@ -26166,7 +26166,7 @@ static bool type_screen(app *a, gm_ctx *c, bool box)
 	const game_entry *g = playing(a, &sys);
 	bool splore = is_splore(&a->sys.systems[sys], g->file);
 	char text[63] = "";   /* the core takes 64 keys at once; Splore's box holds 22 */
-	kb_result kr = kb_prompt_back(a->r, &a->in, splore ? "Search" : "Type", text, splore ? 23 : (int)sizeof text,
+	kb_result kr = kb_prompt_back(a->r, &a->in, splore ? "Search" : "Keyboard", text, splore ? 23 : (int)sizeof text,
 	                              MENU_ACCENT, type_backdrop, type_power, c);
 
 	plat_input_flush();

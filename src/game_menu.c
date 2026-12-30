@@ -243,7 +243,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
-		"Continue", "Save", "Load", "Type", "Display Mode", "Display", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
+		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
 		"Achievements", "Hotkeys", "Stylus Stick", "Reset", "Splore", "Save and Quit"
 	};
 	int i;

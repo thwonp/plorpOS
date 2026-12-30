@@ -1552,7 +1552,7 @@ static void ingame_rows(void)
 /* Native PICO-8 in Diatom (plorpos-prsg.3): the in-game menu of any game, on a core without save states. */
 static void p8_rows(void)
 {
-	static const char *want[] = { "Continue", "Type", "Display Mode", "Shader", "Achievements", "Hotkeys", "Reset", "Splore", "Quit" };
+	static const char *want[] = { "Continue", "Keyboard", "Display Mode", "Shader", "Achievements", "Hotkeys", "Reset", "Splore", "Quit" };
 	gm_ui u = { .dmode = "Aspect", .shader = "None", .shaders = true, .no_states = true, .splore = true, .type = true };
 	menu_row rows[GM_ROWS];
 	gm_bufs b;
