@@ -65,6 +65,8 @@ export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
 # Native PICO-8 in Diatom (pico8_native_libretro.so reads these at each start; plorpos-prsg.3): its own folder, the
 # carts' root, an SDL2 without a screen. Before Diatom and the launcher start: both need them.
 export P8N_HOME="$CARD/Saves/pico-8" P8N_ROOT="$CARD/Roms/Pico-8" P8N_LIBS="$DIR/pico8"
+# Saves/pico-8 where it is a directory, else Saves/Pico-8: on FAT32 a mkdir of the first collides with fake08's (plorpos-prsg.4).
+[ -d "$P8N_HOME" ] || P8N_HOME="$CARD/Saves/Pico-8"
 start_resident() {
 	pgrep -f "plorpOS/diatom --socket" > /dev/null && return
 	rm -f "$TORTOS_DIATOM_SOCKET"
