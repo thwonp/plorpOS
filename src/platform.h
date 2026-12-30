@@ -368,6 +368,9 @@ unsigned plat_resident_generation(void);
 const char *plat_resident_last_preview(void);
 /* What Diatom said right before the last PAUSED or EXIT (STATES on=0): the core has no save states, or wrote none. */
 bool plat_resident_no_states(void);
+/* The last PAUSED: the game's text box opened (for=text), and whether the core cannot tell of one (TEXTBOX on=0). */
+bool plat_resident_text(void);
+bool plat_resident_no_textbox(void);
 /* Core options the launcher wants applied to every game, read once from
  * the coreopt. namespace. Diatom keeps no per-core knowledge (its ADR-0019
  * and register section 12), so the per-core opinions live here. Each entry is

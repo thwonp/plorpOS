@@ -22,7 +22,7 @@
  */
 
 typedef enum {
-	KB_CANCEL,   /* MENU, or B held on an empty field */
+	KB_CANCEL,   /* MENU; kb_prompt_back: B in an empty field too */
 	KB_ACCEPT,   /* START */
 	KB_POWER     /* the power button, handed back for the caller to act on */
 } kb_result;
@@ -54,6 +54,11 @@ kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
 /* The same, with `hint` greyed in the field while it is empty: an example
  * of what to type (plorpos-ps8.6). */
 kb_result kb_prompt_hint(SDL_Renderer *r, in_state *in, const char *title, const char *hint,
+                         char *buf, int cap, unsigned accent,
+                         kb_backdrop backdrop, kb_power power, void *ctx);
+
+/* The same, and B in the empty field closes it, as MENU does (plorpos-prsg.8). */
+kb_result kb_prompt_back(SDL_Renderer *r, in_state *in, const char *title,
                          char *buf, int cap, unsigned accent,
                          kb_backdrop backdrop, kb_power power, void *ctx);
 

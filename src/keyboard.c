@@ -72,6 +72,7 @@ typedef struct {
 	int  len, cur;      /* cursor sits BEFORE buf[cur] */
 	int  layer;         /* 0 lower, 1 upper, 2 symbols */
 	int  row, col;
+	bool back;          /* B in an empty field closes (kb_prompt_back) */
 	const char *hint;   /* greyed in an empty field, or NULL (plorpos-ps8.6) */
 } kb_state;
 
@@ -216,7 +217,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 		int y0 = panel.y + PANEL_H - 20 - fl - lh;
 		int split = 4, total, hx, n;
 
-		lbl[0] = "type";  lbl[1] = "delete";
+		lbl[0] = "type";  lbl[1] = k->back && !k->len ? "close" : "delete";
 		lbl[2] = k->layer == 1 ? "unshift" : "shift";
 		lbl[3] = k->layer == 2 ? "letters" : "symbols";
 		lbl[4] = "cursor"; lbl[5] = "done";   lbl[6] = "cancel";
@@ -267,22 +268,41 @@ void kb_preview(SDL_Renderer *r, const char *title, const char *text, const char
 
 /* ---------- the loop ------------------------------------------------------ */
 
+static kb_result kb_run(SDL_Renderer *r, in_state *in, const char *title, const char *hint, bool back,
+                        char *buf, int cap, unsigned accent,
+                        kb_backdrop backdrop, kb_power power, void *ctx);
+
 kb_result kb_prompt(SDL_Renderer *r, in_state *in, const char *title,
                     char *buf, int cap, unsigned accent,
                     kb_backdrop backdrop, kb_power power, void *ctx)
 {
-	return kb_prompt_hint(r, in, title, NULL, buf, cap, accent, backdrop, power, ctx);
+	return kb_run(r, in, title, NULL, false, buf, cap, accent, backdrop, power, ctx);
+}
+
+kb_result kb_prompt_back(SDL_Renderer *r, in_state *in, const char *title,
+                         char *buf, int cap, unsigned accent,
+                         kb_backdrop backdrop, kb_power power, void *ctx)
+{
+	return kb_run(r, in, title, NULL, true, buf, cap, accent, backdrop, power, ctx);
 }
 
 kb_result kb_prompt_hint(SDL_Renderer *r, in_state *in, const char *title, const char *hint,
                          char *buf, int cap, unsigned accent,
                          kb_backdrop backdrop, kb_power power, void *ctx)
 {
+	return kb_run(r, in, title, hint, false, buf, cap, accent, backdrop, power, ctx);
+}
+
+static kb_result kb_run(SDL_Renderer *r, in_state *in, const char *title, const char *hint, bool back,
+                        char *buf, int cap, unsigned accent,
+                        kb_backdrop backdrop, kb_power power, void *ctx)
+{
 	kb_state k;
 	int cols;
 
 	memset(&k, 0, sizeof k);
 	k.hint = hint;
+	k.back = back;
 	snprintf(k.buf, sizeof k.buf, "%s", buf ? buf : "");
 	k.len = (int)strlen(k.buf);
 	k.cur = k.len;
@@ -331,6 +351,7 @@ kb_result kb_prompt_hint(SDL_Renderer *r, in_state *in, const char *title, const
 		}
 		/* Repeating, so holding it clears a field instead of asking for
 		 * thirty presses. */
+		if (back && !k.len && in->pressed[IN_BACK]) return KB_CANCEL;
 		if (in_repeat(in, IN_BACK)) del_left(&k);
 
 		/* Sticky, not held: you cannot comfortably hold a face button and

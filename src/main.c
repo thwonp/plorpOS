@@ -18022,6 +18022,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		const game_entry *g = playing(a, &sys);
 
 		u.splore = playing_p8(a) && !is_splore(&a->sys.systems[sys], g->file);
+		u.type   = playing_p8(a) && (u.splore || plat_resident_no_textbox());
 		u.dmode  = DMODES[gm_dmode_now(a)].label;
 		u.nds    = is_nds_tag(a->sys.systems[sys].tag);
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
@@ -26017,6 +26018,29 @@ static void cheats_screen(app *a, gm_ctx *gm)
 	free(c.order);
 }
 
+static void type_backdrop(void *ctx) { gm_backdrop(((gm_ctx *)ctx)->a, ctx); }
+static bool type_power(void *ctx) { return power_due_ctx(((gm_ctx *)ctx)->a); }
+
+/* The keyboard over the paused game, for native PICO-8 (plorpos-prsg.8): what is typed, and Return, go to the core.
+ * `box`: Splore's search opened, so closing the keyboard closes that too. True to go back to the game. */
+static bool type_screen(app *a, gm_ctx *c, bool box)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+	bool splore = is_splore(&a->sys.systems[sys], g->file);
+	char text[63] = "";   /* the core takes 64 keys at once; Splore's box holds 22 */
+	kb_result kr = kb_prompt_back(a->r, &a->in, splore ? "Search" : "Type", text, splore ? 23 : (int)sizeof text,
+	                              MENU_ACCENT, type_backdrop, type_power, c);
+
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	if (want_quit) return false;
+	if (kr == KB_POWER) { gm_power(a, c); return false; }
+	if (kr == KB_ACCEPT) plat_resident_line("TYPE\ttext=%s\tend=return", text);
+	else if (box) plat_resident_line("TYPE\tend=escape");
+	return box || kr == KB_ACCEPT;
+}
+
 static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 {
 	gm_ctx *c = ctx;
@@ -26101,6 +26125,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		memset(&a->in, 0, sizeof a->in);
 		break;
 	}
+	case GM_TYPE:
+		if (!type_screen(a, c, false)) break;
+		c->resume = true;
+		return MENU_DONE;
 	/* A cycles it forward as well as left and right. Every other row in this
 	 * menu is something A does, so a row that only answered to left and right
 	 * was a row that looked broken. */
@@ -26233,10 +26261,12 @@ static void gm_resume(app *a, SDL_Texture *bg)
 	plat_resident_line("RESUME");
 }
 
-/* muse_only: an edge swipe over the game (plorpos-3yv.46) - Muse straight
+/* GMO_MUSE: an edge swipe over the game (plorpos-3yv.46) - Muse straight
  * over the paused frame, and closing it (B, Select, the swipe again) is
- * back to the game, not to this menu. */
-static void game_menu(app *a, bool muse_only)
+ * back to the game, not to this menu. GMO_TYPE: the keyboard the same way. */
+typedef enum { GMO_MENU, GMO_MUSE, GMO_TYPE } gm_open;
+
+static void game_menu(app *a, gm_open what)
 {
 	gm_ctx c = { 0 };
 	const char *pv = plat_resident_last_preview();
@@ -26278,7 +26308,8 @@ static void game_menu(app *a, bool muse_only)
 #endif
 	g_go_switcher = false;
 	g_game_under = true;
-	if (muse_only) {
+	if (what == GMO_TYPE) c.resume = type_screen(a, &c, true);
+	else if (what == GMO_MUSE) {
 		bool held = g_hold_game;
 
 		g_hold_game = false;
@@ -28136,7 +28167,7 @@ static void launch_one(app *a)
 					}
 					if (g == GESTURE_SWITCHER && g_sc_hold == SC_MUSE) {
 						g_hold_game = true;
-						game_menu(a, true);
+						game_menu(a, GMO_MUSE);
 						continue;
 					}
 					if (g == GESTURE_SWITCHER || g == GESTURE_RECENTS) { game_switch(a); continue; }
@@ -28149,7 +28180,7 @@ static void launch_one(app *a)
 						continue;
 					}
 #endif
-					game_menu(a, g == GESTURE_MUSE);
+					game_menu(a, g == GESTURE_MUSE ? GMO_MUSE : plat_resident_text() ? GMO_TYPE : GMO_MENU);
 					continue;
 				}
 				break;
@@ -30911,9 +30942,9 @@ static int qs_build(void *ctx, menu_row *rows, int max, const char **heading)
 	*heading = NULL;       /* as the in-game menu: every row fits without one */
 	n = gm_compact(all, gm_build(c->a, all, &c->bufs), ids);
 	for (int i = 0; i < n; i++) {
-		/* No Hotkeys here: its capture is the pad's, which is the game's
+		/* No Hotkeys or Type here: they take the pad, which is the game's
 		 * beside it (plorpos-rgds.43). */
-		if (ids[i] == GM_CONTINUE || ids[i] == GM_HOTKEYS) continue;
+		if (ids[i] == GM_CONTINUE || ids[i] == GM_HOTKEYS || ids[i] == GM_TYPE) continue;
 		rows[k] = all[i];
 		if (ids[i] == GM_SAVE) rows[k].label = "Quick Save";
 		if (ids[i] == GM_LOAD) {
