@@ -1,0 +1,392 @@
+diff --git a/platform/libretro/libretro.cpp b/platform/libretro/libretro.cpp
+index 130b510..509bde7 100644
+--- a/platform/libretro/libretro.cpp
++++ b/platform/libretro/libretro.cpp
+@@ -614,6 +614,13 @@ EXPORT bool retro_serialize(void *data, size_t size)
+     memcpy(((char*)data + offset), &_audio->getAudioState()->_musicChannel, sizeof(musicChannel));
+     offset += sizeof(musicChannel);
+ 
++    // In room the size has always had, so it is the same as before; an older core does not look here.
++    static_assert(sizeof(audioState_t) - sizeof(musicChannel) >= sizeof(cartdataNote), "no room for the note");
++    cartdataNote note;
++    _vm->noteCartdata(&note);
++    memcpy(((char*)data + offset), &note, sizeof(note));
++    offset += sizeof(note);
++
+     if (log_cb) {
+         log_cb(RETRO_LOG_INFO, "returning true\n");
+     }
+@@ -650,6 +657,9 @@ bool deserialize_legacy(const void *data, size_t size) {
+         size - offset < luaStateSize + sizeof(PicoRam) + sizeof(audioState_t)) {
+         return false;
+     }
++    if (!_vm->cartdataBeforeRestore(nullptr, (const uint8_t*)data + offset + luaStateSize)) {
++        return false;
++    }
+ 
+     if (log_cb) {
+         log_cb(RETRO_LOG_INFO, "LEGACY copying lua state\n");
+@@ -733,6 +743,20 @@ EXPORT bool retro_unserialize(const void *data, size_t size)
+         return false;
+     }
+ 
++    size_t noteOffset = offset + luaStateSize + 2*sizeof(size_t) + sizeof(PicoRam) + sizeof(musicChannel);
++    cartdataNote note;
++    bool noted = size - noteOffset >= sizeof(note);
++    if (noted) {
++        memcpy(&note, (const char*)data + noteOffset, sizeof(note));
++    }
++    if (!_vm->cartdataBeforeRestore(noted ? &note : nullptr,
++                                    (const uint8_t*)data + offset + luaStateSize + sizeof(size_t))) {
++        if (log_cb) {
++            log_cb(RETRO_LOG_WARN, "state not restored: the cart's saved data is newer, or no copy of it could be kept\n");
++        }
++        return false;
++    }
++
+     if (log_cb) {
+         log_cb(RETRO_LOG_INFO, "copying lua state\n");
+     }
+@@ -789,6 +813,7 @@ EXPORT void retro_cheat_set(unsigned index, bool enabled, const char *code)
+ EXPORT bool retro_load_game(struct retro_game_info const *info)
+ {
+     check_variables(true);
++    _vm->keptCartdataKeys.clear();
+ 
+     if (!info) {
+         _vm->QueueCartChange("__FAKE08-BIOS.p8");
+diff --git a/source/host.h b/source/host.h
+index 6aceffb..f3fce3f 100644
+--- a/source/host.h
++++ b/source/host.h
+@@ -137,6 +137,7 @@ class Host {
+     std::string getCartDataFileContents(std::string cartDataKey);
+ 
+     void saveCartData(std::string cartDataKey, std::string contents);
++    bool keepCartData(std::string cartDataKey);
+ 
+     size_t getFileContents(std::string fileName, char* buffer);
+     void writeBufferToFile(std::string cartDataKey, char* buffer, size_t length);
+diff --git a/source/hostCommonFunctions.cpp b/source/hostCommonFunctions.cpp
+index 6ca10cf..5cc6193 100644
+--- a/source/hostCommonFunctions.cpp
++++ b/source/hostCommonFunctions.cpp
+@@ -217,6 +217,20 @@ void Host::saveCartData(std::string cartDataKey, std::string contents) {
+ 	}
+ }
+ 
++// Copies a cart's saved data to FILE.kept. The last copy stays until the new one is whole.
++bool Host::keepCartData(std::string cartDataKey) {
++    std::string path = getCartDataFile(cartDataKey);
++    std::string contents = get_file_contents(path);
++    std::string temp = path + ".new";
++    FILE * file = fopen(temp.c_str(), "wb");
++    if (file == NULL) {
++        return false;
++    }
++    bool ok = fwrite(contents.data(), 1, contents.size(), file) == contents.size();
++    ok = fclose(file) == 0 && ok;
++    return ok && rename(temp.c_str(), (path + ".kept").c_str()) == 0;
++}
++
+ size_t Host::getFileContents(std::string fileName, char* buffer) {
+ 	std::string absPath = _logFilePrefix + "cdata/" + fileName;
+     //get_file_bin_contents(absPath, buffer, length);
+diff --git a/source/vm.cpp b/source/vm.cpp
+index f01df8b..2421445 100644
+--- a/source/vm.cpp
++++ b/source/vm.cpp
+@@ -245,7 +245,9 @@ Vm::Vm(
+         _nextCartKey(""),
+         _cartLoadError(""),
+         _cartdataKeyCount(0),
+-        _currentCartdataKey("")
++        _currentCartdataKey(""),
++        _cartdataKeyGuessed(false),
++        _cardData{0}
+ {
+     _host = host;
+ 
+@@ -348,6 +350,7 @@ bool Vm::loadCart(Cart* cart) {
+ 
+     _cartdataKeyCount = 0;
+     _currentCartdataKey = "";
++    _cartdataKeyGuessed = false;
+ 
+     //reset memory (may have to be more selective about zeroing out to be accurate?)
+     _memory->Reset();
+@@ -593,7 +596,7 @@ std::string Vm::getSerializedCartData() {
+     return outputstr;
+ }
+ 
+-void Vm::deserializeCartDataToMemory(std::string cartDataStr) {
++static void parseCartData(std::string cartDataStr, uint8_t* dest) {
+     //populate from string (assume correct length? TODO: validation)
+     std::vector<uint8_t> bytesVector = HexToBytes(cartDataStr);
+ 
+@@ -603,14 +606,161 @@ void Vm::deserializeCartDataToMemory(std::string cartDataStr) {
+         size_t idxStart = (i*4);
+         size_t idxEnd = idxStart + 3;
+         if (idxEnd < bytesVector.size()){
+-            _memory->data[0x5e00 + idxStart + 0] = bytesVector[idxEnd];
+-            _memory->data[0x5e00 + idxStart + 1] = bytesVector[idxEnd - 1];
+-            _memory->data[0x5e00 + idxStart + 2] = bytesVector[idxEnd - 2];
+-            _memory->data[0x5e00 + idxStart + 3] = bytesVector[idxEnd - 3];
++            dest[idxStart + 0] = bytesVector[idxEnd];
++            dest[idxStart + 1] = bytesVector[idxEnd - 1];
++            dest[idxStart + 2] = bytesVector[idxEnd - 2];
++            dest[idxStart + 3] = bytesVector[idxEnd - 3];
+         }
+     }
+ }
+ 
++void Vm::deserializeCartDataToMemory(std::string cartDataStr) {
++    parseCartData(cartDataStr, &_memory->data[0x5e00]);
++}
++
++// No file reads as all zeros, which is what the cart sees then.
++void Vm::readCardData(std::string key, uint8_t* dest) {
++    memset(dest, 0, sizeof(_cardData));
++    parseCartData(_host->getCartDataFileContents(key), dest);
++}
++
++void Vm::saveCartData() {
++    if (_currentCartdataKey.length() > 0) {
++        _host->saveCartData(_currentCartdataKey, getSerializedCartData());
++        memcpy(_cardData, &_memory->data[0x5e00], sizeof(_cardData));
++    }
++}
++
++// What cartdata() accepts. It becomes a file name.
++static bool validCartdataKey(const std::string& key) {
++    return key.length() > 0 && key.length() <= 64 &&
++        key.find_first_not_of("-abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
++}
++
++static const char CartdataNoteMagic[8] = {'f', '8', 'c', 'd', 'a', 't', 'a', '1'};
++
++void Vm::noteCartdata(cartdataNote* note) {
++    memset(note, 0, sizeof(*note));
++    memcpy(note->magic, CartdataNoteMagic, sizeof(note->magic));
++    if (validCartdataKey(_currentCartdataKey)) {
++        memcpy(note->key, _currentCartdataKey.c_str(), _currentCartdataKey.length());
++        note->guessed = _cartdataKeyGuessed;
++        memcpy(note->card, _cardData, sizeof(note->card));
++    }
++}
++
++// The name in the cart's cartdata("name"), for states from before they held it. None if that is not
++// certain: a name that is not written out, several of them, or a cart that loads others, as the state
++// may be of one of those.
++static std::string cartdataKeyInSource(const std::string& lua) {
++    const std::string ident = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
++    const std::string space = " \t\r\n";
++    std::string found;
++
++    for (std::string word : {"load", "cartdata"}) {
++        for (size_t at = lua.find(word); at != std::string::npos; at = lua.find(word, at + 1)) {
++            if (at > 0 && ident.find(lua[at - 1]) != std::string::npos) {
++                continue;
++            }
++            size_t open = lua.find_first_not_of(space, at + word.length());
++            if (open == std::string::npos || std::string("(\"'[").find(lua[open]) == std::string::npos) {
++                continue;
++            }
++            if (word == "load") {
++                return "";
++            }
++            bool paren = lua[open] == '(';
++            if (paren) {
++                open = lua.find_first_not_of(space, open + 1);
++            }
++            if (open == std::string::npos || (lua[open] != '"' && lua[open] != '\'')) {
++                return "";
++            }
++            size_t close = lua.find(lua[open], open + 1);
++            if (close == std::string::npos) {
++                return "";
++            }
++            std::string key = lua.substr(open + 1, close - open - 1);
++            size_t after = lua.find_first_not_of(space, close + 1);
++            if (paren && (after == std::string::npos || lua[after] != ')')) {
++                return "";      // only the start of a name
++            }
++            if (!validCartdataKey(key) || (found.length() > 0 && found != key)) {
++                return "";
++            }
++            found = key;
++        }
++    }
++    return found;
++}
++
++// A state brings its own cartdata, and closing the cart writes that to the card. Safe if the card holds
++// what it held when the state was made, or what is in the state, as after save and quit. Anything else is
++// newer than the state. Then a resume (a restore before the first frame) is refused, and the cart starts
++// from the card; a state the player picks is restored, and the card's file kept as FILE.kept, once until
++// the frontend loads a game again. A state without a note cannot tell, so it is restored with a copy kept.
++//
++// Called before anything is restored. Rewind comes here every frame: no file is touched unless the card
++// is newer or the name changes.
++bool Vm::cartdataBeforeRestore(const cartdataNote* note, const uint8_t* stateRam) {
++    static const uint8_t nothing[sizeof(_cardData)] = {0};
++    const uint8_t* saved = stateRam + 0x5e00;
++    bool resume = _picoFrameCount == 0;
++    std::string key = _currentCartdataKey;
++    bool guessed = _cartdataKeyGuessed;
++    uint8_t card[sizeof(_cardData)];
++
++    if (note != nullptr && (memcmp(note->magic, CartdataNoteMagic, sizeof(note->magic)) != 0 ||
++        memchr(note->key, 0, sizeof(note->key)) == nullptr ||
++        (note->key[0] != 0 && !validCartdataKey(note->key)))) {
++        note = nullptr;
++    }
++    if (note != nullptr) {
++        key = note->key;
++        guessed = note->guessed != 0;
++    }
++    else if (key.length() == 0 && _loadedCart) {
++        key = cartdataKeyInSource(_loadedCart->LuaString);
++        guessed = true;
++    }
++
++    if (key != _currentCartdataKey) {
++        saveCartData();
++        if (key.length() > 0) {
++            readCardData(key, card);
++        }
++    }
++    else {
++        memcpy(card, _cardData, sizeof(card));
++    }
++
++    if (key.length() > 0) {
++        bool newer = memcmp(card, nothing, sizeof(card)) != 0 && memcmp(card, saved, sizeof(card)) != 0 &&
++            (note == nullptr || memcmp(card, note->card, sizeof(card)) != 0);
++
++        if (newer && resume && note != nullptr) {
++            return false;
++        }
++        if (newer && _currentCartdataKey.length() == 0 && note == nullptr && memcmp(saved, nothing, sizeof(card)) == 0) {
++            return true;    // made before the cart asked for its data: it will, and gets the card's
++        }
++        if (newer && keptCartdataKeys.count(key) == 0) {
++            if (key == _currentCartdataKey) {
++                saveCartData();     // with what the player has done since
++                memcpy(card, _cardData, sizeof(card));
++            }
++            if (!_host->keepCartData(key)) {
++                return false;
++            }
++            keptCartdataKeys.insert(key);
++        }
++        memcpy(_cardData, card, sizeof(card));
++    }
++    _currentCartdataKey = key;
++    _cartdataKeyGuessed = guessed;
++    return true;
++}
++
+ bool Vm::Step(){
+     _picoFrameCount++;
+     bool ret = false;
+@@ -760,9 +910,9 @@ void Vm::CloseCart() {
+     // }
+ 
+     Logger_Write("writing cart data\n");
+-    if (_currentCartdataKey.length() > 0) {
+-        _host->saveCartData(_currentCartdataKey, getSerializedCartData());
+-    }
++    saveCartData();
++    // Written, and not this cart's any more: a core that stays loaded closes again before the next game.
++    _currentCartdataKey = "";
+ 
+     Logger_Write("resetting state\n");
+     _targetFps = 60;
+@@ -1028,11 +1178,15 @@ bool Vm::vm_cartdata(string key) {
+     }
+     //todo: validate chars
+ 
+-    // If we have a current key, save its data before switching
+-    if (_currentCartdataKey.length() > 0) {
+-        _host->saveCartData(_currentCartdataKey, getSerializedCartData());
++    // It had not asked yet when the state was made: what is in memory is not its data
++    if (_cartdataKeyGuessed) {
++        _currentCartdataKey = "";
++        _cartdataKeyGuessed = false;
+     }
+ 
++    // If we have a current key, save its data before switching
++    saveCartData();
++
+     // Check if this key is already in our list
+     bool keyExists = false;
+     for (int i = 0; i < _cartdataKeyCount; i++) {
+@@ -1064,6 +1218,7 @@ bool Vm::vm_cartdata(string key) {
+ 
+     // Try to load data from file for this key
+     auto cartDataStr = _host->getCartDataFileContents(_currentCartdataKey);
++    readCardData(_currentCartdataKey, _cardData);
+ 
+     //todo: validate hex format
+     if (cartDataStr.length() > 0) {
+@@ -1333,9 +1488,7 @@ bool Vm::vm_load(std::string filename, std::string breadcrumb, std::string param
+         _cartParam = param;
+     }
+ 
+-    if (_currentCartdataKey.length() > 0) {
+-        _host->saveCartData(_currentCartdataKey, getSerializedCartData());
+-    }
++    saveCartData();
+     
+     _prevCartKey = CurrentCartFilename();
+     
+diff --git a/source/vm.h b/source/vm.h
+index c221d5e..f5b43d5 100644
+--- a/source/vm.h
++++ b/source/vm.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <vector>
++#include <set>
+ #include <string>
+ using namespace std;
+ 
+@@ -18,6 +19,14 @@ using namespace std;
+ 
+ using namespace z8;
+ 
++// A state's note on cartdata, after everything else in it. Bytes only, so the same on every platform.
++struct cartdataNote {
++    char magic[8];
++    char key[65];       // the cart's name for its data, "" if it has not asked for any
++    uint8_t guessed;    // the name is from the cart's source: it may not have asked yet
++    uint8_t card[256];  // what its file held when the state was made
++};
++
+ class Vm {
+     Host* _host;
+     PicoRam* _memory;
+@@ -51,6 +60,11 @@ class Vm {
+     string _cartdataKeys[4];
+     int _cartdataKeyCount;
+     string _currentCartdataKey;
++    bool _cartdataKeyGuessed;   // see cartdataNote
++    uint8_t _cardData[256];     // what the key's file holds, as last read or written
++
++    void readCardData(string key, uint8_t* dest);
++    void saveCartData();
+ 
+     string _cartBreadcrumb;
+     string _cartParam;
+@@ -175,5 +189,9 @@ class Vm {
+ 
+     size_t serializeLuaState(char* dest, size_t cap);
+     void deserializeLuaState(const char* src, size_t len);
++
++    std::set<string> keptCartdataKeys;  // whose files were kept since the frontend loaded the game
++    void noteCartdata(cartdataNote* note);
++    bool cartdataBeforeRestore(const cartdataNote* note, const uint8_t* stateRam);
+ };
+ 
