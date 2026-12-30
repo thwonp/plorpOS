@@ -185,13 +185,14 @@ JUnzip, libretro-common; the ST-V support follows Mednafen's (GPL-2.0-or-later).
 A Sega Dreamcast libretro core, loaded by Diatom and never linked into the launcher: Flycastrophe,
 https://github.com/Helaas/Flycastrophe, main of 2026-12-20 (commit 9ad3d78639d608779a94e90aae7d337e375525c1, after 0.4.0, no tag), Flycast's libretro
 core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Built from that commit by
-`mk/build-flycastrophe-core.sh` with two patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
+`mk/build-flycastrophe-core.sh` with four patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
 frontend sets only the first controller port; `mk/patches/flycastrophe-cache-userdata.patch`: the code cache goes to the
-device's `.userdata/`, not `Saves/`) (`-O2 -mcpu=cortex-a53`, GLES, no Vulkan; the version string set from the commit, since the
+device's `.userdata/`, not `Saves/`; `mk/patches/flycastrophe-powervr-uploads.patch`: new textures no longer make a frame
+late on PowerVR; `mk/patches/flycastrophe-flat-as-smooth.patch`: flat polygons use the smooth ones' shader) (`-O2 -mcpu=cortex-a53`, GLES, no Vulkan; the version string set from the commit, since the
 build image has no git). **GPL-2.0.** Its README (section "Credits and licence"): "Flycastrophe is GPL-2.0, like Flycast:
 see LICENSE." Every card with the Dreamcast shelf ships that LICENSE as `LICENSE-flycastrophe.txt`. Bundled code keeps
 its own licence (libchdr with zlib and Zstandard, xxHash, glm, nowide and the rest of Flycast's `core/deps`).
-The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at that commit plus those two patches.
+The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at that commit plus those four patches.
 
 ## PPSSPP (`ppsspp_libretro.so`, `vendor/cores-brick/`; its assets as `Bios/PPSSPP`; H700, Brick family, Rotate, GKD, RG DS)
 

@@ -1,0 +1,246 @@
+diff --git a/core/rend/gles/gldraw.cpp b/core/rend/gles/gldraw.cpp
+index 5134f2196..ab910c011 100644
+--- a/core/rend/gles/gldraw.cpp
++++ b/core/rend/gles/gldraw.cpp
+@@ -211,7 +211,7 @@ void SetGPState(const PolyParam* gp,u32 cflip=0)
+ 		else
+ 			nearest_filter = false;
+ 
+-		bool mipmapped = texture->IsMipmapped();
++		bool mipmapped = texture->IsMipmapped() && !texture->mipsPending();
+ 
+ 		//set texture filter mode
+ 		if (nearest_filter)
+diff --git a/core/rend/gles/gles.cpp b/core/rend/gles/gles.cpp
+index ff1f0a8c3..83d272b32 100644
+--- a/core/rend/gles/gles.cpp
++++ b/core/rend/gles/gles.cpp
+@@ -609,6 +609,7 @@ void findGLVersion()
+ 	gl.mesa_nouveau = !stricmp(vendor, "nouveau")
+ 			|| (!stricmp(vendor, "Mesa") && !strncmp(renderer, "NV", 2));
+ 	gl.mali = !stricmp(vendor, "arm");
++	gl.powervr = !strncmp(vendor, "Imagination", 11);
+ 	NOTICE_LOG(RENDERER, "OpenGL%s version %d.%d", gl.is_gles ? " ES" : "", gl.gl_major, gl.gl_minor);
+ 	NOTICE_LOG(RENDERER, "Vendor '%s' Renderer '%s' Version '%s'", vendor, renderer, glGetString(GL_VERSION));
+ 	while (glGetError() != GL_NO_ERROR)
+@@ -1114,6 +1115,7 @@ void OpenGLRenderer::Process(TA_context* ctx)
+ 		ta_fetch_textures(ctx);
+ 	else
+ 		ta_parse(ctx, gl.prim_restart_fixed_supported || gl.prim_restart_supported);
++	TexCache.uploadPendingMips();
+ }
+ 
+ void OpenGLRenderer::Parse(TA_context* ctx)
+diff --git a/core/rend/gles/gles.h b/core/rend/gles/gles.h
+index 51888bc97..a15572463 100755
+--- a/core/rend/gles/gles.h
++++ b/core/rend/gles/gles.h
+@@ -11,6 +11,10 @@
+ #include "ui/imgui_driver.h"
+ #endif
+ 
++#include <vector>
++#include <memory>
++#include <deque>
++#include <algorithm>
+ #include <unordered_map>
+ #include <glm/glm.hpp>
+ 
+@@ -325,6 +329,7 @@ struct gl_ctx
+ 	float max_anisotropy;
+ 	bool mesa_nouveau;
+ 	bool mali;
++	bool powervr;
+ 	bool border_clamp_supported;
+ 	bool prim_restart_supported;
+ 	bool prim_restart_fixed_supported;
+@@ -472,6 +477,7 @@ public:
+ 	TextureCacheData(TextureCacheData&& other) : BaseTextureCacheData(std::move(other)) {
+ 		std::swap(texID, other.texID);
+ 		std::swap(storage, other.storage);
++		std::swap(pendingMips, other.pendingMips);
+ 	}
+ 
+ 	GLuint texID = 0;   //gl texture
+@@ -483,11 +489,28 @@ public:
+ 
+ 	static void setUploadToGPUFlavor();
+ 
++	// PowerVR: only the full-size level is in texID yet, so it can't be drawn with a mipmap filter
++	bool mipsPending() const { return pendingMips != nullptr; }
++	// Uploads the next of the smaller levels; the last one puts the whole texture in texID. True when done.
++	bool uploadNextMip();
++	void dropPendingMips();
++
+ private:
+ 	void UploadToGPUGl2(int width, int height, const u8 *temp_tex_buffer, bool mipmapped, bool mipmapsIncluded);
+ 	void UploadToGPUGl4(int width, int height, const u8 *temp_tex_buffer, bool mipmapped, bool mipmapsIncluded);
+ 
++	void UploadToGPUPowerVR(int width, int height, const u8 *temp_tex_buffer, bool mipmapped, bool mipmapsIncluded);
++
+ 	static void (TextureCacheData::*uploadToGpu)(int, int, const u8 *, bool, bool);
++
++	struct PendingMips
++	{
++		GLuint texID;
++		int levels;
++		int next;				// counted from the 1x1 level, as in data
++		std::vector<u8> data;
++	};
++	std::unique_ptr<PendingMips> pendingMips;
+ };
+ 
+ class GlTextureCache final : public BaseTextureCache<TextureCacheData>
+@@ -503,9 +526,15 @@ public:
+ 		CollectCleanup();
+ 	}
+ 	void DeleteLater(GLuint texId) { texturesToDelete.push_back(texId); }
++	void uploadPendingMips();
++	void addPendingMips(TextureCacheData *texture) { mipQueue.push_back(texture); }
++	void removePendingMips(TextureCacheData *texture) {
++		mipQueue.erase(std::remove(mipQueue.begin(), mipQueue.end(), texture), mipQueue.end());
++	}
+ 
+ private:
+ 	std::vector<GLuint> texturesToDelete;
++	std::deque<TextureCacheData *> mipQueue;
+ };
+ extern GlTextureCache TexCache;
+ 
+diff --git a/core/rend/gles/gltex.cpp b/core/rend/gles/gltex.cpp
+index 075b8ebeb..92c2e9cc6 100644
+--- a/core/rend/gles/gltex.cpp
++++ b/core/rend/gles/gltex.cpp
+@@ -2,6 +2,7 @@
+ #include "gles.h"
+ #include "hw/pvr/pvr_mem.h"
+ 
++#include <chrono>
+ #include <memory>
+ 
+ GlTextureCache TexCache;
+@@ -128,6 +129,98 @@ void TextureCacheData::UploadToGPUGl4(int width, int height, const u8 *temp_tex_
+ #endif
+ }
+ 
++// Flycastrophe: PowerVR's driver takes 0.2 ms or more for each level put in a texture's storage, so 1.5 ms for
++// a small mipmapped texture, and a few new ones in a frame made it late. One level with glTexImage2D takes a
++// tenth of that: the full-size level goes up like this at once, and the smaller ones over the next frames in a
++// texture of their own, which then replaces the first.
++void TextureCacheData::UploadToGPUPowerVR(int width, int height, const u8 *temp_tex_buffer, bool mipmapped, bool mipmapsIncluded)
++{
++	dropPendingMips();
++	if (mipmapped && !mipmapsIncluded)
++	{
++		UploadToGPUGl4(width, height, temp_tex_buffer, mipmapped, mipmapsIncluded);
++		return;
++	}
++	GLuint comps;
++	GLuint gltype;
++	GLuint internalFormat;
++	u32 bytes_per_pixel;
++	getOpenGLTexParams(tex_type, bytes_per_pixel, gltype, comps, internalFormat);
++
++	const u8 *level0 = temp_tex_buffer;
++	if (mipmapped && width > 1)
++	{
++		int levels = 1;
++		for (; (1 << levels) <= width; levels++)
++			level0 += (1 << (2 * (levels - 1))) * bytes_per_pixel;
++		pendingMips = std::make_unique<PendingMips>();
++		pendingMips->texID = 0;
++		pendingMips->levels = levels;
++		pendingMips->next = 0;
++		pendingMips->data.assign(temp_tex_buffer, level0 + width * height * bytes_per_pixel);
++		TexCache.addPendingMips(this);
++	}
++	if (texID != 0)
++		TexCache.DeleteLater(texID);
++	texID = glcache.GenTexture();
++	storage = {};
++	glcache.BindTexture(GL_TEXTURE_2D, texID);
++	glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, width, height, 0, comps, gltype, level0);
++}
++
++bool TextureCacheData::uploadNextMip()
++{
++	GLuint comps;
++	GLuint gltype;
++	GLuint internalFormat;
++	u32 bytes_per_pixel;
++	getOpenGLTexParams(tex_type, bytes_per_pixel, gltype, comps, internalFormat);
++
++	PendingMips& mips = *pendingMips;
++	const int size = 1 << (mips.levels - 1);
++	if (mips.texID == 0)
++	{
++		mips.texID = glcache.GenTexture();
++		glcache.BindTexture(GL_TEXTURE_2D, mips.texID);
++		glTexStorage2D(GL_TEXTURE_2D, mips.levels, internalFormat, size, size);
++	}
++	else {
++		glcache.BindTexture(GL_TEXTURE_2D, mips.texID);
++	}
++	const int dim = 1 << mips.next;
++	const u32 offset = ((1u << (2 * mips.next)) - 1) / 3 * bytes_per_pixel;
++	glTexSubImage2D(GL_TEXTURE_2D, mips.levels - mips.next - 1, 0, 0, dim, dim, comps, gltype, &mips.data[offset]);
++	if (++mips.next < mips.levels)
++		return false;
++	TexCache.DeleteLater(texID);
++	texID = mips.texID;
++	storage = { size, size, mips.levels, (int)internalFormat };
++	pendingMips.reset();
++	return true;
++}
++
++void TextureCacheData::dropPendingMips()
++{
++	if (pendingMips == nullptr)
++		return;
++	if (pendingMips->texID != 0)
++		TexCache.DeleteLater(pendingMips->texID);
++	pendingMips.reset();
++	TexCache.removePendingMips(this);
++}
++
++void GlTextureCache::uploadPendingMips()
++{
++	const auto start = std::chrono::steady_clock::now();
++	while (!mipQueue.empty())
++	{
++		if (mipQueue.front()->uploadNextMip())
++			mipQueue.pop_front();
++		if (std::chrono::steady_clock::now() - start > std::chrono::microseconds(500))
++			break;
++	}
++}
++
+ void TextureCacheData::UploadToGPU(int width, int height, const u8 *temp_tex_buffer, bool mipmapped, bool mipmapsIncluded)
+ {
+ 	((*this).*uploadToGpu)(width, height, temp_tex_buffer, mipmapped, mipmapsIncluded);
+@@ -140,7 +233,7 @@ void TextureCacheData::setUploadToGPUFlavor()
+ 	// OpenGL 4.2 or GLES 3.0 min
+ 	if (gl.gl_major > 4 || (gl.gl_major == 4 && gl.gl_minor >= 2)
+ 			|| (gl.is_gles && gl.gl_major >= 3))
+-		uploadToGpu = &TextureCacheData::UploadToGPUGl4;
++		uploadToGpu = gl.powervr && gl.is_gles ? &TextureCacheData::UploadToGPUPowerVR : &TextureCacheData::UploadToGPUGl4;
+ #endif
+ }
+ 
+@@ -149,6 +242,8 @@ bool TextureCacheData::Delete()
+ 	if (!BaseTextureCacheData::Delete())
+ 		return false;
+ 
++	dropPendingMips();
++
+ 	if (texID != 0) {
+ 		glcache.DeleteTextures(1, &texID);
+ 		texID = 0;
+@@ -276,6 +371,7 @@ void ReadRTTBuffer()
+ 		if (wpo2 <= 1024 && hpo2 <= 1024)
+ 		{
+ 			TextureCacheData *texture_data = TexCache.getRTTexture(tex_addr, fb_packmode, wpo2, hpo2);
++			texture_data->dropPendingMips();
+ 			glcache.DeleteTextures(1, &texture_data->texID);
+ 			texture_data->texID = gl.rtt.framebuffer->detachTexture();
+ 			// not allocated by glTexStorage2D
