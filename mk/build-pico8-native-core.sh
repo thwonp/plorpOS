@@ -8,7 +8,7 @@
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${P8N_SRC:-$ROOT/../pico8-native-libretro}
-PIN=${P8N_PIN:-a8c03ff1529d452dc58238bf03467e70a9d30fc2}
+PIN=${P8N_PIN:-42e6946fadbbb6fb52c671cbe5f9953c48f502bc}
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 W=$ROOT/build/pico8-native
 
