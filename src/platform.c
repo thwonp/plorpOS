@@ -1934,7 +1934,7 @@ void plat_resident_on_tick(void (*fn)(void)) { d_on_tick = fn; }
  * to 0 on each re-entry made a running game look like one that never started.
  * The cost was not cosmetic - see the ERROR arm in diatom_wait. */
 static volatile int d_got_running;
-static bool d_no_states;   /* STATES on=0: for the pause or the exit it came with, so gone at the next RUNNING */
+static bool d_no_states;   /* STATES on=0: for the pause or the exit it came with, so gone at the next RUNNING or STOPPING */
 
 /* True once Diatom has said RUNNING for the game last sent; any thread. */
 bool plat_resident_running(void) { return d_got_running != 0; }
@@ -2991,7 +2991,7 @@ static int diatom_wait(void)
 			if      (strncmp(l, "RUNNING", 7) == 0) { d_got_running = 1; d_no_states = false; }
 			else if (strcmp(l, "STATES\ton=0") == 0) d_no_states = true;
 			else if (strncmp(l, "CHEATS\t", 7) == 0) snprintf(d_cheats_line, sizeof d_cheats_line, "%s", l);
-			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_owe(); }
+			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_no_states = false; d_owe(); }
 			else if (strncmp(l, "SPEED\t", 6) == 0) d_owed = stopping || d_stopping;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
 				d_owed = false;
