@@ -36,6 +36,7 @@
 #include <string.h>
 #include <poll.h>
 #include <stdarg.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -1843,6 +1844,20 @@ bool plat_resident_ready(void)
 bool plat_resident_ready_wait(void)
 {
 	return dconnect_within(6000, 8000);
+}
+
+/* Diatom's EXIT comes before the game's state is on the card. It holds this lock
+ * (its save.c) from before the EXIT until the state is written and, where it
+ * starts itself again (N64, PSP, Dreamcast), its old socket is gone. */
+bool plat_resident_saving(void)
+{
+	bool held;
+	int fd;
+
+	if ((fd = open("/tmp/diatom.saving", O_RDWR | O_CLOEXEC)) < 0) return false;
+	held = flock(fd, LOCK_EX | LOCK_NB) != 0;
+	close(fd);
+	return held;
 }
 
 
