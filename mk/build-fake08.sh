@@ -2,8 +2,8 @@
 # Build the PICO-8 core, fake08, from jtothebell's tree.
 #
 # Built from source for the glibc reason build-pcsx-rearmed.sh gives (ROCKNIX's
-# fake08 demands GLIBC_2.38, the Brick has 2.33) and for two patches, without
-# which save states, rewind and resume do not work:
+# fake08 demands GLIBC_2.38, the Brick has 2.33) and for the patches below;
+# without the first two, save states, rewind and resume do not work:
 #
 #   fake08-load.patch - upstream's retro_load_game only queues the cart
 #   and loads it on the first retro_run, but diatom restores the autosave
@@ -41,17 +41,24 @@
 #   /dev/fb0, so the text was written into the framebuffer). fopen instead
 #   (TortOS plorpos-f1p.69).
 #
+#   fake08-cartdata.patch - a restore skips the cart's cartdata() call, so after
+#   a resume the core no longer wrote the cart's saved data to the card, and
+#   Reset lost everything saved since. A state now notes the name and what the
+#   file held: a resume over a newer save is refused, and a state picked by
+#   hand keeps the file as NAME.p8d.txt.kept (plorpos-gj6q).
+#
 # The pin is the commit ROCKNIX ships (fake08-lr package.mk), which is also
 # upstream master as of 2026-10-01 (still master on 2026-12-17). Pinned sha
-# c7214400 is the build WITH all four patches; the earlier 0d3f7077 predated
-# fake08-stderr.patch (06f50e3e added it without re-pinning). z8lua is a submodule.
+# ecc95df3 is the build WITH all five patches (c7214400: without
+# fake08-cartdata; 0d3f7077 also predated fake08-stderr, which 06f50e3e added
+# without re-pinning). z8lua is a submodule.
 #
 # Needs: docker, and the tortos-toolchain image (mk/toolchain.Dockerfile).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-/tmp/tortos-fake08}
 PIN=814991a2571ad3970e386cef48f3b148aa1c27b9   # jtothebell/fake-08 master, 2026-06-13
-SHA=c7214400348ff7d117db946257479d76c8d337a251e70acdafff3c06ee772994
+SHA=ecc95df39d25b3a446d0ad7f0554e983f90334acc0d5427edd7dea4ceeaafcef
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 
@@ -66,6 +73,7 @@ git apply "$ROOT/mk/patches/fake08-load.patch"
 git apply "$ROOT/mk/patches/fake08-states.patch"
 git apply "$ROOT/mk/patches/fake08-bound-lua.patch"
 git apply "$ROOT/mk/patches/fake08-stderr.patch"
+git apply "$ROOT/mk/patches/fake08-cartdata.patch"
 EPOCH=$(git log -1 --format=%ct)
 
 # Flags through the environment: the Makefile appends to CFLAGS and CXXFLAGS.
