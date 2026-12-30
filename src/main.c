@@ -28118,7 +28118,11 @@ static bool n64_cache_empty(void)
 	bool empty = true;
 	DIR *d;
 
+#if defined(PLATFORM_ANDROID)
+	snprintf(p, sizeof p, "%s/../arqn64", P_USERDATA); /* GameService gives the cores the folder above */
+#else
 	snprintf(p, sizeof p, "%s/arqn64", P_USERDATA);
+#endif
 	if (!(d = opendir(p))) return true;
 	while (empty && (e = readdir(d))) empty = strncmp(e->d_name, "gl-program-", 11) != 0;
 	closedir(d);
