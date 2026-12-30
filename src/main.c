@@ -547,6 +547,7 @@ static inline bool vid2_heard(void) { return false; }
 static bool over_game_heard(void) { return musec_playing() || vid2_heard(); }
 static const char *muse_dlq_label(void);
 static bool is_pico8(const system_cfg *s);
+#define SPLORE "Splore"
 static bool is_splore(const system_cfg *s, const char *file);
 static bool p8_diatom(app *a, int sys, const char *file);
 static bool is_portmaster(const system_cfg *s, const char *file);
@@ -17982,6 +17983,9 @@ typedef struct { int sys, item; } sw_pick;
  * game, for telling "this one again" from a switch. */
 static char g_switch_tag[RECENT_TAG_MAX], g_switch_file[RECENT_FILE_MAX];
 static bool g_switch_fav;
+/* The cart whose menu asked for Splore, and the shelf it was on: where the cursor goes back to (splore_back). */
+static char g_splore_from[RECENT_FILE_MAX];
+static int  g_splore_from_sys;
 static char g_cur_tag[RECENT_TAG_MAX], g_cur_file[RECENT_FILE_MAX];
 
 /* The switcher over a running game. True when another game was picked (now
@@ -18349,6 +18353,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		int sys;
 		const game_entry *g = playing(a, &sys);
 
+		u.splore = u.no_states && !is_splore(&a->sys.systems[sys], g->file);
 		u.dmode  = DMODES[gm_dmode_now(a)].label;
 		u.nds    = is_nds_tag(a->sys.systems[sys].tag);
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
@@ -26249,6 +26254,17 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		plat_resident_line("RESET");
 		c->resume = true;
 		return MENU_DONE;
+	case GM_SPLORE: {
+		/* As a game picked in the switcher: this one ends and launch() goes on to Splore. */
+		int sys;
+
+		snprintf(g_splore_from, sizeof g_splore_from, "%s", playing(a, &sys)->file);
+		g_splore_from_sys = a->sys_cursor;
+		snprintf(g_switch_tag, sizeof g_switch_tag, "%s", a->sys.systems[sys].tag);
+		snprintf(g_switch_file, sizeof g_switch_file, "%s", SPLORE);
+		plat_resident_line("STOP");
+		return MENU_DONE;
+	}
 	case GM_QUIT:
 		/* The wait loop carries on until EXIT arrives; quitting is asking,
 		 * not tearing down. */
@@ -26963,7 +26979,6 @@ static int run_alone(app *a, char *const argv[], run_menu_fn on_menu,
  * runtime - at the cost of most of what diatom gives a game: no states, no
  * rewind, and an in-game menu of only Continue, Reset and Quit (native_menu;
  * on the Brick since plorpos-reo.8). */
-#define SPLORE "Splore"
 
 static bool is_pico8(const system_cfg *s) { return !strcmp(s->core, "fake08"); }
 
@@ -26979,13 +26994,27 @@ static bool is_splore(const system_cfg *s, const char *file)
 static bool p8_diatom(app *a, int sys, const char *file)
 {
 #if defined(PLATFORM_ANDROID)
+	static const int here = 1;
+#else
+	/* Where the card has the core, its shim and the SDL2 PICO-8 runs on. P8N_LIBS is the launch script's, like the
+	 * rest of what the core reads and Diatom got at boot: without it (the Flip, a script from before) the core would
+	 * not find PICO-8's own folder. */
+	static int here = -1;
+
+	if (here < 0) {
+		const char *libs = getenv("P8N_LIBS");
+		char p[3][CFG_STR * 2];
+
+		snprintf(p[0], sizeof p[0], "%s/cores/pico8_native_libretro.so", P_ROOT);
+		snprintf(p[1], sizeof p[1], "%s/cores/pico8_native_shim64.so", P_ROOT);
+		snprintf(p[2], sizeof p[2], "%s/libSDL2-2.0.so.0", libs ? libs : "");
+		here = libs && !access(p[0], R_OK) && !access(p[1], R_OK) && !access(p[2], R_OK);
+		fprintf(stderr, "pico8_64: runs %s\n", here ? "in Diatom" : "by itself");
+	}
+#endif
 	const system_cfg *s = &a->sys.systems[sys];
 
-	return is_pico8(s) && (a->view[sys].native || (file && is_splore(s, file)));
-#else
-	(void)a; (void)sys; (void)file;
-	return false;
-#endif
+	return here && is_pico8(s) && (a->view[sys].native || (file && is_splore(s, file)));
 }
 
 /* The owner's PICO-8, and where it keeps what it writes (-home). The Flip runs
@@ -27108,15 +27137,18 @@ static int splore_keep(const char *folder)
  * to. One opened from a cart's menu comes back to that cart (`from`). */
 static sysview *splore_back(app *a, const char *folder, const char *from)
 {
-	sysview *v = &a->view[a->sys_cursor];
+	sysview *v;
 
-	if (splore_keep(folder) > 0) {
-		rescan_all(a);
-		v = &a->view[a->sys_cursor];
-		for (int i = 0; i < v->list.count; i++)
-			if (!strcmp(v->list.items[i].file, from)) { v->cursor = i; break; }
-		cf_reset(&v->cf, v->cursor);
+	if (splore_keep(folder) > 0) rescan_all(a);
+	if (g_splore_from[0]) {
+		a->sys_cursor = g_splore_from_sys;
+		from = g_splore_from;
 	}
+	v = &a->view[a->sys_cursor];
+	for (int i = 0; i < v->list.count; i++)
+		if (!strcmp(v->list.items[i].file, from)) { v->cursor = i; break; }
+	cf_reset(&v->cf, v->cursor);
+	g_splore_from[0] = '\0';
 	return v;
 }
 
@@ -28320,6 +28352,9 @@ static void launch_one(app *a)
 		}
 	}
 
+	/* PICO-8 the way it ran before, not the one-shot Diatom: that has no in-game menu, and it would write the
+	 * card's states, which are fake-08's. */
+	if (p8 && !resident && !ended && !want_quit && plat_resident_cleared()) native = true;
 	if (is_ports(s)) {
 		char from[LIB_PATH];
 
@@ -28418,7 +28453,7 @@ static void launch_one(app *a)
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));
 		if (!a->running) return;
 	}
-	if (p8 && is_splore(s, romfile)) v = splore_back(a, s->folder, SPLORE);
+	if (p8 && !native && is_splore(s, romfile)) v = splore_back(a, s->folder, SPLORE);
 
 	t_back0 = plat_now_ms();
 	/* Not on the Rotate: under sway the launcher's window is a surface of

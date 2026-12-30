@@ -1462,7 +1462,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[GM_HOTKEYS].label, "Hotkeys"), "Hotkeys is there");
 	ck(rows[GM_HOTKEYS].live, "and is reachable");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 3, "every row but Stylus Stick, the DS's Display (not a DS game) and Frame Skip is a stop");
+	ck(k == GM_ROWS - 4, "every row but Stylus Stick, the DS's Display (not a DS game), Frame Skip and Splore is a stop");
 
 	u.earned = 0; u.total = 0;
 	n = gm_rows(&u, rows, &b);
@@ -1470,7 +1470,7 @@ static void ingame_rows(void)
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "none"), "Achievements says none");
 	ck(!rows[GM_CHEEVOS].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 4, "so the cursor steps over it");
+	ck(k == GM_ROWS - 5, "so the cursor steps over it");
 	ck(!holds(got, k, GM_CHEEVOS), "and never rests on it");
 	ck(holds(got, k, GM_QUIT) && holds(got, k, GM_CONTINUE),
 	   "the rows either side of it still work");
@@ -1503,7 +1503,7 @@ static void ingame_rows(void)
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 7, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Stylus Stick are not drawn at all");
+		ck(m == GM_ROWS - 8, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Stylus Stick, Splore are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1520,21 +1520,21 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_PALETTE &&
+		ck(m == GM_ROWS - 6 && ids[GM_PALETTE - 1] == GM_PALETTE &&
 		   ids[GM_PALETTE] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Color Correction, Frame Skip and Disc");
 
 		u.palette = NULL; u.color = "On";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_COLOR && ids[GM_PALETTE] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 6 && ids[GM_PALETTE - 1] == GM_COLOR && ids[GM_PALETTE] == GM_CHEEVOS,
 		   "a Color game draws Color Correction where Palette would be");
 		u.color = NULL;
 
 		u.skip = "2";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_SKIP && ids[GM_PALETTE] == GM_CHEEVOS &&
+		ck(m == GM_ROWS - 6 && ids[GM_PALETTE - 1] == GM_SKIP && ids[GM_PALETTE] == GM_CHEEVOS &&
 		   !strcmp(rows[GM_PALETTE - 1].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 1]), "2"),
 		   "a PSP game draws Frame Skip there (plorpos-5usn)");
 		u.skip = NULL;
@@ -1542,10 +1542,27 @@ static void ingame_rows(void)
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_DISC &&
+		ck(m == GM_ROWS - 6 && ids[GM_PALETTE - 1] == GM_DISC &&
 		   !strcmp(rows[GM_PALETTE - 1].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
 	}
+}
+
+/* Native PICO-8 in Diatom (plorpos-prsg.3): the in-game menu of any game, on a core without save states. */
+static void p8_rows(void)
+{
+	static const char *want[] = { "Continue", "Display Mode", "Shader", "Achievements", "Hotkeys", "Reset", "Splore", "Quit" };
+	gm_ui u = { .dmode = "Aspect", .shader = "None", .shaders = true, .no_states = true, .splore = true };
+	menu_row rows[GM_ROWS];
+	gm_bufs b;
+	int ids[GM_ROWS], n = gm_compact(rows, gm_rows(&u, rows, &b), ids), same = n == 8;
+
+	printf("in-game menu, native PICO-8 in Diatom:\n");
+	for (int i = 0; same && i < n; i++) same = !strcmp(rows[i].label, want[i]);
+	ck(same, "no Save or Load, Splore above Quit, and Quit does not say it saves");
+	u.splore = false;
+	n = gm_compact(rows, gm_rows(&u, rows, &b), ids);
+	ck(n == 7 && ids[n - 1] == GM_QUIT && ids[n - 2] == GM_RESET, "in Splore itself no Splore row");
 }
 
 /* Native PICO-8's: the in-game menu's order, less what a frozen process
@@ -1799,6 +1816,7 @@ int main(void)
 	info_rows();
 	game_overrides();
 	ingame_rows();
+	p8_rows();
 	native_rows();
 	audio_row();
 	if (fails) { printf("\n%d menu check(s) failed\n", fails); return 1; }
