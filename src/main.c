@@ -25023,6 +25023,14 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 
 static int gs_rewind(void);
 
+/* Where Diatom never rewinds: some shelves, and native PICO-8 (its shelf also plays fake-08, which does). */
+static bool rewind_never(app *a, const char *tag, const char *file)
+{
+	for (int i = 0; tag && i < a->sys.count; i++)
+		if (!strcmp(a->sys.systems[i].tag, tag) && p8_diatom(a, i, file)) return true;
+	return plat_rewind_never(tag);
+}
+
 static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char *file, int mode,
                            unsigned accent)
 {
@@ -25067,7 +25075,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 		if (i == 2 /* Rewind */ && tag && !strcmp(tag, "PS")) continue;
 #endif
 		/* Nor where the shelf never rewinds (plorpos-5tm.8). */
-		if (i == 2 /* Rewind */ && plat_rewind_never(tag)) continue;
+		if (i == 2 /* Rewind */ && rewind_never(a, tag, file)) continue;
 		if (is_nds_tag(tag) && !shown) {
 #if defined(PLATFORM_ROTATE)
 			shown = i == R_SWAP || i == R_SWAPSCREENS || i == R_BLOW;
