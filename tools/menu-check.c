@@ -1400,7 +1400,7 @@ static void game_overrides(void)
  * Everything else is always something A does. */
 static void ingame_rows(void)
 {
-	gm_ui u;
+	gm_ui u = { 0 };
 	gm_bufs b;
 	menu_row rows[GM_ROWS];
 	int got[GM_ROWS], n, k;
