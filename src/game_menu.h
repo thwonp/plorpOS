@@ -211,6 +211,7 @@ typedef enum {
 
 /* What the in-game menu needs to know, gathered by the caller. */
 typedef struct {
+	bool        no_states;   /* a core without save states: no Save or Load, and Quit saves nothing */
 	const char *dmode;    /* the display mode's label */
 	bool        nds;      /* a DS game: the mode row is Layout (plorpos-6ei.13) */
 	const char *fill;     /* the DS's Display, "Aspect"|"Stretch"|"Integer"; NULL: no row (not a DS, or a panel where they all draw the same) */
@@ -243,7 +244,8 @@ typedef enum { GMN_CONTINUE, GMN_DISPLAY, GMN_RESET, GMN_SPLORE, GMN_QUIT, GMN_R
  * Shader with no list (every Brick), Palette, Color Correction and Frame Skip on a game
  * that has none, and Disc on a game that was not launched from an .m3u. Compacted in place; ids[i] is the gm_row that row i now shows, which
  * is how a selection is read back. Cheevos stays when dead: its "none" answers
- * the question the menu was opened to ask. Returns the new count. */
+ * the question the menu was opened to ask. Save and Load go with
+ * no_states. Returns the new count. */
 int gm_compact(menu_row *rows, int n, int *ids);
 
 int gm_native_rows(bool in_splore, const char *display, menu_row *out);

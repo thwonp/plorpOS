@@ -249,6 +249,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	int i;
 
 	for (i = 0; i < GM_ROWS; i++) out[i] = (menu_row){ label[i], NULL, true };
+	out[GM_SAVE].live = out[GM_LOAD].live = !u->no_states;
+	if (u->no_states) out[GM_QUIT].label = "Quit";
 	out[GM_DISPLAY].value = u->dmode;
 	/* A DS's layouts are Layout, and its Display is how the one big screen
 	 * fills the panel - the row beneath, only where that changes anything
@@ -305,6 +307,7 @@ int gm_compact(menu_row *rows, int n, int *ids)
 	for (i = 0; i < n; i++) {
 		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_STYLUS) && !rows[i].live)
 			continue;
+		if ((i == GM_SAVE || i == GM_LOAD) && !rows[i].live) continue;   /* no_states */
 		rows[k] = rows[i];
 		ids[k++] = i;
 	}
