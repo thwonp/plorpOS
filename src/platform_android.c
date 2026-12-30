@@ -15,6 +15,7 @@
 #include "touch.h"
 #include "ui.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,21 @@ void plat_pico8_core(char *out, size_t n)
 	snprintf(out, n, "%.*s/libpico8_native_libretro.so", end ? (int)(end - curl) : 0, curl ? curl : "");
 }
 
+/* PICO-8 says "no permanent storage" when it sees no folder in its carts folder.
+ * Elsewhere "." is one, but Android's shared storage does not list that. Splore and
+ * file managers hide this one (pdroid-0v3.12). */
+static void p8_carts(void)
+{
+	static const char *const sub[] = { "Saves", "Pico-8", "carts", ".keep-this-folder" };
+	char dir[512];
+	int n = snprintf(dir, sizeof dir, "%s", P_CARD);
+
+	for (int i = 0; i < 4 && n < (int)sizeof dir; i++) {
+		n += snprintf(dir + n, sizeof dir - (size_t)n, "/%s", sub[i]);
+		if (mkdir(dir, 0755) != 0 && errno != EEXIST) fprintf(stderr, "pico8: %s: %s\n", dir, strerror(errno));
+	}
+}
+
 const char *plat_pico8_stage(void)
 {
 	const char *files = getenv("PD_FILES"), *why;
@@ -56,6 +72,7 @@ const char *plat_pico8_stage(void)
 	snprintf(dir, sizeof dir, "%s/pico8", files ? files : PD_FILES);
 	why = p8_stage(bios, dir);
 	if (why) fprintf(stderr, "pico8: %s\n", why);
+	else p8_carts();
 	return why;
 }
 
