@@ -3,7 +3,9 @@
 # (18a1c8a) + its z8lua submodule. The libretro Makefile has no armv7 stanza
 # (its "miyoomini" one names the output _miyoomini.so), so platform=unix with
 # the cortex-a7/neon flags from the CC wrapper.
-XFLAGS=${XFLAGS-"-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -Ofast -mtune=cortex-a7 -flto=4 -fuse-linker-plugin"}
+# The profile is from before fake08-cartdata: the functions it changed go without one (a warning, not an
+# error), the rest keep theirs.
+XFLAGS=${XFLAGS-"-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -Ofast -mtune=cortex-a7 -flto=4 -fuse-linker-plugin -Wno-error=coverage-mismatch"}
 PGO_SUB=x/y   # objects are built as ../../source/*.o
 . "$(dirname "$0")/common.sh"
 fetch fake08 jtothebell/fake-08 814991a2571ad3970e386cef48f3b148aa1c27b9 c3ac9b0b93c0e4caa473128a48585e16c4304f8a1aa1b170f8622985202a852c
