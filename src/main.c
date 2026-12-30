@@ -26533,7 +26533,13 @@ static void disc_screen(app *a, gm_ctx *gm)
 }
 
 static void type_backdrop(void *ctx) { gm_backdrop(((gm_ctx *)ctx)->a, ctx); }
-static bool type_power(void *ctx) { return power_due_ctx(((gm_ctx *)ctx)->a); }
+static bool type_power(void *ctx)
+{
+#if defined(PLATFORM_ANDROID)
+	if (plat_resident_lost()) return true;   /* ended in the background: launch_one goes on */
+#endif
+	return power_due_ctx(((gm_ctx *)ctx)->a);
+}
 
 /* The keyboard over the paused game, for native PICO-8 (plorpos-prsg.8): what is typed, and Return, go to the core.
  * `box`: Splore's search opened, so closing the keyboard closes that too. True to go back to the game. */
@@ -26549,6 +26555,9 @@ static bool type_screen(app *a, gm_ctx *c, bool box)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	if (want_quit) return false;
+#if defined(PLATFORM_ANDROID)
+	if (plat_resident_lost()) return true;
+#endif
 	if (kr == KB_POWER) { gm_power(a, c); return false; }
 	if (kr == KB_ACCEPT) plat_resident_line("TYPE\ttext=%s\tend=return", text);
 	else if (box) plat_resident_line("TYPE\tend=escape");
@@ -27515,7 +27524,7 @@ static void core_file(char *out, size_t n, const char *core)
  * PICO-8 then starts with "no permanent storage" (plorpos-lop,
  * plorpos-prsg.4). So p8_home() is Saves/pico-8 only where that is already a
  * directory, else Saves/Pico-8, spelled as fake08 has it; the two share cdata/
- * as they do on exFAT. The Flip and oakMOSS always take Saves/Pico-8. */
+ * as they do on exFAT. The Flip, oakMOSS and Android always take Saves/Pico-8. */
 #if defined(PLATFORM_MIYOO)
 #define P8_BIN  "pico8_dyn"
 #else

@@ -82,6 +82,10 @@ extern const char *const plat_pico8_path;
 bool plat_two_sticks(void);
 #if defined(PLATFORM_ANDROID)
 bool plat_has_pad(void);
+/* While the on-screen keyboard is up, a real one types: its letters come from
+ * plat_typed (0: no more) and are no buttons, and its Enter is START. */
+void plat_typing(bool on);
+int  plat_typed(void);
 #endif
 
 /* The codec's own name, for aout_state.codec. The Bricks' alsa-lib settles

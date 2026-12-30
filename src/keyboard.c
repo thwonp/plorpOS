@@ -293,9 +293,9 @@ kb_result kb_prompt_hint(SDL_Renderer *r, in_state *in, const char *title, const
 	return kb_run(r, in, title, hint, false, buf, cap, accent, backdrop, power, ctx);
 }
 
-static kb_result kb_run(SDL_Renderer *r, in_state *in, const char *title, const char *hint, bool back,
-                        char *buf, int cap, unsigned accent,
-                        kb_backdrop backdrop, kb_power power, void *ctx)
+static kb_result kb_loop(SDL_Renderer *r, in_state *in, const char *title, const char *hint, bool back,
+                         char *buf, int cap, unsigned accent,
+                         kb_backdrop backdrop, kb_power power, void *ctx)
 {
 	kb_state k;
 	int cols;
@@ -329,6 +329,10 @@ static kb_result kb_run(SDL_Renderer *r, in_state *in, const char *title, const 
 		 * without pressing anything, and it was the one screen where that
 		 * could go on forever. */
 		if (power ? power(ctx) : in->pressed[IN_POWER]) return KB_POWER;
+
+#if defined(PLATFORM_ANDROID)
+		for (int c; (c = plat_typed()); ui_redraw_now()) ins(&k, (char)c, cap);
+#endif
 
 		cols = (k.row == ROW_SPACE) ? 1 : KB_COLS;
 
@@ -391,4 +395,20 @@ static kb_result kb_run(SDL_Renderer *r, in_state *in, const char *title, const 
 		plat_draw_osd(r);
 		plat_present(r);
 	}
+}
+
+static kb_result kb_run(SDL_Renderer *r, in_state *in, const char *title, const char *hint, bool back,
+                        char *buf, int cap, unsigned accent,
+                        kb_backdrop backdrop, kb_power power, void *ctx)
+{
+	kb_result kr;
+
+#if defined(PLATFORM_ANDROID)
+	plat_typing(true);
+#endif
+	kr = kb_loop(r, in, title, hint, back, buf, cap, accent, backdrop, power, ctx);
+#if defined(PLATFORM_ANDROID)
+	plat_typing(false);
+#endif
+	return kr;
 }

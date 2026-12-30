@@ -287,6 +287,10 @@ static const struct { SDL_Keycode k; in_button b; } keymap[] = {
 	{ SDLK_q, IN_L1 }, { SDLK_w, IN_R1 }, { SDLK_TAB, IN_SELECT }, { SDLK_SPACE, IN_START },
 };
 
+static bool typing;
+void plat_typing(bool on) { while (pd_text_take()) ; typing = on; }
+int  plat_typed(void)     { return pd_text_take(); }
+
 /* Order: left, right, up, down. */
 static bool hat_dir[4], key_dir[4], stick_dir[4], rstick_dir[4];
 /* Start is held and Select came with it: the pair is Menu, for a pad with
@@ -470,6 +474,10 @@ static void event(const SDL_Event *e, in_state *st)
 			key_dir[d] = down;
 			if (down) set_btn(st, (in_button)(IN_LEFT + d), true);
 			break;
+		}
+		if (typing && down) {
+			if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { st->pressed[IN_START] = true; break; }
+			if (k >= SDLK_SPACE && k < SDLK_DELETE) break;
 		}
 		for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; i++)
 			if (keymap[i].k == k) set_btn_as(st, keymap[i].b, down);   /* a keyboard's, and Android's Back: no printed A or B */
