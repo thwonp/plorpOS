@@ -204,7 +204,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids);
  * without opening a menu to get there. */
 
 typedef enum {
-	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_COLOR, GM_SKIP, GM_DISC,
+	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_TYPE, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_COLOR, GM_SKIP, GM_DISC,
 	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_SPLORE, GM_QUIT,
 	GM_ROWS
 } gm_row;
@@ -213,6 +213,7 @@ typedef enum {
 typedef struct {
 	bool        no_states;   /* a core without save states: no Save or Load, and Quit saves nothing */
 	bool        splore;   /* a cart in native PICO-8: Splore ends it and opens Splore */
+	bool        type;     /* native PICO-8: Type opens the keyboard, where it does not come by itself (plorpos-prsg.8) */
 	const char *dmode;    /* the display mode's label */
 	bool        nds;      /* a DS game: the mode row is Layout (plorpos-6ei.13) */
 	const char *fill;     /* the DS's Display, "Aspect"|"Stretch"|"Integer"; NULL: no row (not a DS, or a panel where they all draw the same) */

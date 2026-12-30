@@ -1937,6 +1937,7 @@ void plat_resident_on_tick(void (*fn)(void)) { d_on_tick = fn; }
  * to 0 on each re-entry made a running game look like one that never started.
  * The cost was not cosmetic - see the ERROR arm in diatom_wait. */
 static volatile int d_got_running;
+static bool d_text, d_no_textbox;   /* PAUSED for=text; TEXTBOX on=0, for the pause it came with (plorpos-prsg.8) */
 static bool d_no_states;   /* STATES on=0: for the pause or the exit it came with, so gone at the next RUNNING or STOPPING */
 
 /* True once Diatom has said RUNNING for the game last sent; any thread. */
@@ -2315,6 +2316,8 @@ bool plat_resident_volume_set(int index)
 
 const char *plat_resident_last_preview(void) { return d_preview; }
 bool plat_resident_no_states(void) { return d_no_states; }
+bool plat_resident_text(void) { return d_text; }
+bool plat_resident_no_textbox(void) { return d_no_textbox; }
 
 /* Block until the game is over, watching the power button throughout -- the
  * same job plat_run does for the one-shot binary, except the signal ends the
@@ -2909,14 +2912,17 @@ static int diatom_wait(void)
 		plat_mute_poll(false);
 		if (d_peer_pid <= 0) d_peer_pid = diatom_pid();
 		while ((l = dline(100))) {
-			if      (strncmp(l, "RUNNING", 7) == 0) { d_got_running = 1; d_no_states = false; }
+			if      (strncmp(l, "RUNNING", 7) == 0) { d_got_running = 1; d_no_states = d_no_textbox = false; }
 			else if (strcmp(l, "STATES\ton=0") == 0) d_no_states = true;
+			else if (strcmp(l, "TEXTBOX\ton=0") == 0) d_no_textbox = true;
 			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_no_states = false; }
 			else if (strncmp(l, "PAUSED", 6) == 0) {
 				/* A sleep's PAUSE overtaken by a hold's STOP: the game is
 				 * ending, and its EXIT is what to wait for. */
 				if (d_sleep_asked && sent_stop) { d_sleep_asked = false; continue; }
 				if (d_gesture_asked && sent_stop) { d_gesture_asked = GESTURE_NONE; continue; }
+				d_text = strstr(l, "\tfor=text") != NULL;
+				if (d_text && sent_stop) continue;
 				/* Menu held 700 ms in the game: Diatom's word for the
 				 * switcher, read the way a swipe's PAUSE is (plorpos-gl5.3). */
 				if (strstr(l, "\tfor=switcher") && d_gesture_asked == GESTURE_NONE)
