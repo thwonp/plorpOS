@@ -28126,6 +28126,9 @@ static bool n64_cache_empty(void)
 }
 
 static void launch_one(app *a);
+#if defined(PLATFORM_ANDROID)
+static bool g_again;             /* launch_one: the same game once more, its process ended while we were away */
+#endif
 
 /* A game, and then each game the switcher picked from inside it, in turn
  * (plorpos-gl5.3): the pick is looked up again after the shelves' rescan. */
@@ -28151,6 +28154,10 @@ static void launch(app *a)
 #endif
 	launch_one(a);
 	for (;;) {
+#if defined(PLATFORM_ANDROID)
+		/* First: the line below may move the cursor off the game. */
+		if (g_again) { g_again = false; launch_one(a); continue; }
+#endif
 		if (g_switch_fav) { g_switch_fav = false; refresh_favorites_shelf(a); }
 		if (!g_switch_tag[0] || !a->running || want_quit) break;
 		bool found = sw_find(a, g_switch_tag, g_switch_file, &sys, &item);
@@ -28250,6 +28257,9 @@ static void launch_one(app *a)
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
 	bool resident = false, ended = false, want_menu, native;
+#if defined(PLATFORM_ANDROID)
+	bool sent = false;
+#endif
 	char pico8[CFG_STR * 2];
 	int n = 0;
 
@@ -28541,6 +28551,9 @@ static void launch_one(app *a)
 		if (plat_resident_send(&g)) {
 			int r;
 
+#if defined(PLATFORM_ANDROID)
+			sent = true;
+#endif
 			fprintf(stderr, "launch: pre %u, paths %u, cheevos %u, place %u, rest %u, ready %u, send %u ms\n",
 			        t_a - t_in, t_b - t_a, t_c - t_b, t_d - t_c, t_prep - t_d,
 			        t_ready - t_prep, plat_now_ms() - t_ready);
@@ -28756,6 +28769,20 @@ static void launch_one(app *a)
 					}
 				}
 				replace_restore(P_USERDATA);   /* what it was saving when it was killed */
+#if defined(PLATFORM_ANDROID)
+				/* Android ended it while plorp was in the background, where it
+				 * had written its Auto state: up again from that, under its
+				 * menu, as after a kill of the whole app (playing_restore).
+				 * With none it is the shelf, below. (pdroid-e3k.66) */
+				if (!ended && !g_gave_up && !want_quit && !a->in.quit_requested &&
+				    plat_resident_gone_away() && plat_resident_cleared() &&
+				    gs_auto_resume() && access(st, R_OK) == 0) {
+					fprintf(stderr, "launch: the game's process ended in the background, starting it again\n");
+					a->resume_menu = g_again = true;
+					render(a);           /* the shelf until its first frame, as at any start */
+					return;
+				}
+#endif
 			}
 		} else {
 			fprintf(stderr, "resident emulator did not answer, falling back\n");
@@ -28819,6 +28846,8 @@ static void launch_one(app *a)
 			plat_input_flush();
 			memset(&a->in, 0, sizeof a->in);
 		}
+	} else if (sent && !resident && plat_resident_running()) {
+		/* It was up, and its process is gone: the shelf, as after a crash. */
 	} else if (!resident && !want_quit) {
 		/* No emulator can run in this process: the service is asked for again
 		 * and the player told. */
@@ -28829,7 +28858,7 @@ static void launch_one(app *a)
 		} else if (g_gave_up) {
 			wait_panel(a, v->list.items[v->cursor].title, "Stopped: the game did not start");
 			SDL_Delay(1800);
-		} else if (!pd_game_service_up()) {
+		} else if (!sent && !pd_game_service_up()) {
 			/* Its process never came: seen on an Android 12 handheld, for
 			 * every game, until the app was installed again. */
 			menu_row why[4] = { MENU_NOTE("Android did not start the emulator."),
@@ -32574,6 +32603,8 @@ static void android_home_tick(app *a)
 {
 	unsigned now = plat_now_ms() | 1;    /* not 0; both sides of the 'since' below, or it wraps */
 
+	/* The game under these menus is gone: they close, and launch_one goes on. */
+	if (a->game_on && !g_muse_up && plat_resident_lost()) g_menu_closing = true;
 	if (pd_home_event() && !a->game_on && !a->in_video) g_home_at = now;
 	if (!g_home_at) return;
 	if (now - g_home_at > HOME_GO_MS) g_home_at = 0;

@@ -162,6 +162,7 @@ void plat_resident_restart(void);
 /* SDL's events while a game runs, from diatom_wait. True: the app is in the
  * background, where nothing may be drawn. */
 bool plat_android_pump(void);
+extern bool app_left;   /* the app has been in the background; cleared when a game plays on */
 /* The video player's surface up, with the pad, or down again with our next
  * frame. dim: it is up, and the screen may go dark by itself. */
 void plat_video_yield(bool to_video);
@@ -328,6 +329,12 @@ bool plat_resident_cleared(void);
  * reason to start it again (plorpos-d4g6). */
 bool plat_resident_told_stop(void);
 bool plat_resident_running(void);
+#if defined(PLATFORM_ANDROID)
+/* The game last sent has lost its process, and nobody has read that yet. */
+bool plat_resident_lost(void);
+/* After a RES_DEAD: it did so after the app was left, not while it was played. */
+bool plat_resident_gone_away(void);
+#endif
 /* Diatom has said EXIT or PAUSED, unread (or is gone): see platform.c. */
 bool plat_resident_ending(void);
 /* Diatom's LEVEL lines that have arrived, applied; the rest left unread. */

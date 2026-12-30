@@ -147,6 +147,7 @@ float plat_density(void)
 /* ---- the app in the background ---------------------------------------- */
 
 static bool in_bg;
+bool app_left;
 static void (*bg_fn)(bool entering);
 void plat_on_background(void (*fn)(bool entering)) { bg_fn = fn; }
 
@@ -310,7 +311,7 @@ static void event(const SDL_Event *e, in_state *st)
 		return;
 	case SDL_APP_WILLENTERBACKGROUND:
 	case SDL_APP_DIDENTERBACKGROUND:
-		in_bg = true;
+		in_bg = app_left = true;
 		return;
 	case SDL_APP_DIDENTERFOREGROUND:
 		in_bg = false;

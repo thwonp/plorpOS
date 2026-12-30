@@ -1813,6 +1813,22 @@ static unsigned d_generation;
 unsigned plat_resident_generation(void) { return d_generation; }
 
 #if defined(PLATFORM_ANDROID)
+/* RUN is sent and its end not read yet. The connection is that game's: Android
+ * may end :game at any time, and a new one knows nothing of it, so until then
+ * a lost connection is never made again (pdroid-e3k.66). */
+static bool d_game;
+static bool d_gone_away;
+
+bool plat_resident_lost(void)
+{
+	struct pollfd p = { dsock, 0, 0 };
+
+	/* Not by reading: its last lines may still be there. */
+	return d_game && (dsock < 0 || (poll(&p, 1, 0) > 0 && (p.revents & (POLLHUP | POLLERR))));
+}
+
+bool plat_resident_gone_away(void) { return d_gone_away; }
+
 /* The last connect's peer when it never said READY; 0: it closed the socket
  * instead; -1: there was none, or it is fine. */
 static pid_t d_silent;
@@ -1952,6 +1968,9 @@ static bool dconnect_within(unsigned connect_ms, unsigned ready_ms)
 			return true;
 		dclose();
 	}
+#if defined(PLATFORM_ANDROID)
+	if (d_game) return false;
+#endif
 	if (!path) return false;
 
 	/* A new socket may be a new Diatom, which starts on its default output.
@@ -2255,7 +2274,7 @@ bool plat_resident_send(const plat_game *g)
 	d_stopping = false;
 	d_told_stop = false;
 #if defined(PLATFORM_ANDROID)
-	d_gave_up = d_owed = false;
+	d_gave_up = d_owed = app_left = false;
 #endif
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
 	 * diatom_wait, because the launcher re-enters that after every in-game
@@ -2485,6 +2504,7 @@ bool plat_resident_send(const plat_game *g)
 #if defined(PLATFORM_ANDROID)
 		/* Answered from the first turn of the game's loop: see diatom_wait. */
 		if (dsend("SPEED")) d_owe();
+		d_game = true;
 #endif
 		return true;
 	}
@@ -2580,6 +2600,9 @@ bool plat_resident_line(const char *fmt, ...)
 	 *
 	 * Cheap when it fails: connecting to a unix socket that is not there
 	 * returns immediately. */
+#if defined(PLATFORM_ANDROID)
+	if (!strncmp(fmt, "STOP", 4)) d_told_stop = true;   /* wanted, also when the game is gone already */
+#endif
 	if (!dconnect()) return false;
 
 	va_start(ap, fmt);
@@ -3525,7 +3548,14 @@ int plat_resident_wait(void)
 	screen_yield(true);
 	d_wake_fd = gesture_fd();
 	gesture_read();                  /* touches from before the game */
+#if defined(PLATFORM_ANDROID)
+	if (!plat_resident_lost()) app_left = false;   /* it plays from here */
+#endif
 	r = diatom_wait();
+#if defined(PLATFORM_ANDROID)
+	d_gone_away = r == RES_DEAD && dsock < 0 && app_left;
+	if (r != RES_PAUSED) d_game = false;
+#endif
 	d_wake_fd = -1;
 	d_stopping = false;
 	/* RES_DEAD sends the launcher to the one-shot fallback, which must not
