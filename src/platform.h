@@ -343,6 +343,7 @@ bool plat_resident_running(void);
 bool plat_resident_lost(void);
 /* After a RES_DEAD: it did so after the app was left, not while it was played. */
 bool plat_resident_gone_away(void);
+void plat_resident_end(void);
 #endif
 /* Diatom has said EXIT or PAUSED, unread (or is gone): see platform.c. */
 bool plat_resident_ending(void);

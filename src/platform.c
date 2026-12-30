@@ -1829,6 +1829,15 @@ bool plat_resident_lost(void)
 
 bool plat_resident_gone_away(void) { return d_gone_away; }
 
+/* The game ends with nothing written: the next plat_resident_wait reads RES_DEAD. */
+void plat_resident_end(void)
+{
+	pid_t pid = diatom_pid();
+
+	if (pid > 0) kill(pid, SIGKILL);
+	else dclose();
+}
+
 /* The last connect's peer when it never said READY; 0: it closed the socket
  * instead; -1: there was none, or it is fine. */
 static pid_t d_silent;

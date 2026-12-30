@@ -6178,6 +6178,9 @@ static void on_cheevo_unlocked(int id)
 	}
 }
 
+#if defined(PLATFORM_ANDROID)
+static bool g_refused;           /* the state of the game last sent did not load */
+#endif
 /* Body kept to 20 characters: the overlay is 5/6 of the panel wide and ui_fit_text cuts with an ellipsis; the 47-character
  * sentence was cut at 34 on the Zero 28's 640 px, and the 480 px portraits fit fewer. Diatom's NOTICE: a word for the player that is not an error. state_compat_failed: a state from another
  * version of the core did not load and was rolled back; the game goes on from its start. state_kept: the core refused the
@@ -6204,6 +6207,9 @@ static void on_notice(const char *code)
 	}
 
 	if (!kept && strcmp(code, "state_compat_failed")) return;
+#if defined(PLATFORM_ANDROID)
+	g_refused = true;
+#endif
 	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
 	if (notice_render("Save state", kept ? "Not loaded, but kept" : "Old state not loaded", p))
 		plat_resident_line("OVERLAY\tpath=%s\tms=3500", p);
@@ -28282,6 +28288,7 @@ static bool n64_cache_empty(void)
 static void launch_one(app *a);
 #if defined(PLATFORM_ANDROID)
 static bool g_again;             /* launch_one: the same game once more, its process ended while we were away */
+static bool g_back;              /* this start is that one */
 #endif
 
 /* A game, and then each game the switcher picked from inside it, in turn
@@ -28310,7 +28317,7 @@ static void launch(app *a)
 	for (;;) {
 #if defined(PLATFORM_ANDROID)
 		/* First: the line below may move the cursor off the game. */
-		if (g_again) { g_again = false; launch_one(a); continue; }
+		if (g_again) { g_again = false; g_back = true; launch_one(a); continue; }
 #endif
 		if (g_switch_fav) { g_switch_fav = false; refresh_favorites_shelf(a); }
 		if (!g_switch_tag[0] || !a->running || want_quit) break;
@@ -28412,7 +28419,9 @@ static void launch_one(app *a)
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
 	bool resident = false, ended = false, want_menu, native;
 #if defined(PLATFORM_ANDROID)
-	bool sent = false;
+	bool sent = false, back = g_back, refused = false;
+
+	g_back = false;
 #endif
 	char pico8[CFG_STR * 2];
 	int n = 0;
@@ -28715,6 +28724,7 @@ static void launch_one(app *a)
 
 #if defined(PLATFORM_ANDROID)
 			sent = true;
+			g_refused = false;
 #endif
 			fprintf(stderr, "launch: pre %u, paths %u, cheevos %u, place %u, rest %u, ready %u, send %u ms\n",
 			        t_a - t_in, t_b - t_a, t_c - t_b, t_d - t_c, t_prep - t_d,
@@ -28774,6 +28784,16 @@ static void launch_one(app *a)
 			sleep_timer_game(true);
 			for (;;) {
 				r = plat_resident_wait();
+#if defined(PLATFORM_ANDROID)
+				/* Native PICO-8's state was refused, and nobody asked for the
+				 * cart from its title: the shelf, and no exit state over the
+				 * refused one (pdroid-0v3.10). */
+				if (r == RES_PAUSED && back && p8 && g_refused && !refused) {
+					refused = true;
+					plat_resident_end();
+					continue;
+				}
+#endif
 				/* A tap mid-game: Diatom paused for it (platform.c), and
 				 * nothing was drawn over its pages, so it can simply be
 				 * resumed - or, if there was no suspend to escalate into,
@@ -28937,7 +28957,7 @@ static void launch_one(app *a)
 				 * had written its Auto state: up again from that, under its
 				 * menu, as after a kill of the whole app (playing_restore).
 				 * With none it is the shelf, below. (pdroid-e3k.66) */
-				if (!ended && !g_gave_up && !want_quit && !a->in.quit_requested &&
+				if (!ended && !refused && !g_gave_up && !want_quit && !a->in.quit_requested &&
 				    plat_resident_gone_away() && plat_resident_cleared() &&
 				    gs_auto_resume() && access(st, R_OK) == 0) {
 					fprintf(stderr, "launch: the game's process ended in the background, starting it again\n");
@@ -29004,6 +29024,12 @@ static void launch_one(app *a)
 		}
 	} else if (sent && !resident && plat_resident_running()) {
 		/* It was up, and its process is gone: the shelf, as after a crash. */
+		if (refused) {
+			wait_panel(a, v->list.items[v->cursor].title, "Save state not loaded, but kept");
+			SDL_Delay(1800);
+			plat_input_flush();
+			memset(&a->in, 0, sizeof a->in);
+		}
 	} else if (!resident && !want_quit) {
 		/* No emulator can run in this process: the service is asked for again
 		 * and the player told. */
