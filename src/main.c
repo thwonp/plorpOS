@@ -29053,8 +29053,8 @@ static void launch_one(app *a)
 			memset(&a->in, 0, sizeof a->in);
 			note_panel(a, v->list.items[v->cursor].title, why, 4);
 		} else {
-			wait_panel(a, v->list.items[v->cursor].title, "The game could not start");
-			SDL_Delay(1800);
+			wait_panel(a, v->list.items[v->cursor].title, p8 ? plat_pico8_blame() : "The game could not start");
+			SDL_Delay(p8 ? 2200 : 1800);
 		}
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);

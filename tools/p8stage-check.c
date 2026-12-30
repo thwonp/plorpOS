@@ -27,6 +27,13 @@ static void one(const char *what, const char *want)
 	}
 }
 
+static void blame(const char *what, const char *want)
+{
+	const char *got = p8_blame(bios);
+
+	if (strcmp(got, want)) { printf("FAIL: %s: %s\n", what, got); bad = 1; }
+}
+
 static void same(const char *what)
 {
 	char cmd[1000];
@@ -92,6 +99,36 @@ int main(void)
 	stat(copy, &b);
 	if (b.st_size != 300000) { printf("FAIL: the old copy is gone\n"); bad = 1; }
 	rmdir(cmd);
+
+	/* Which file is named after a start that failed. */
+	{
+		static const char *const bin = "Bios/pico8_64 is damaged: copy it again";
+		static const char *const pod = "Bios/pico8.dat is damaged: copy it again";
+		static const char *const both = "Bios/pico8_64 or pico8.dat may be damaged";
+		unsigned char e[64] = "\177ELF\2\1\1", c[76 + 76 + 300 + 76 + 5] = "CPOD";
+
+		e[41] = 0x10; e[58] = 64; e[60] = 2;                  /* 2 sections of 64 bytes at 4096 */
+		memcpy(c + 76, "CFIL", 4); c[84] = 300 & 255; c[85] = 1;
+		memcpy(c + 452, "CFIL", 4); c[460] = 5;
+		put(src, e, sizeof e, 4096 + 128, 1000);
+		put(dat, c, sizeof c, sizeof c, 1000);
+		blame("both whole", both);
+		put(dat, c, sizeof c - 1, sizeof c - 1, 1000);
+		blame("pico8.dat cut in a file", pod);
+		put(dat, c, 452, 452, 1000);
+		blame("pico8.dat cut between two files", both);
+		put(dat, c, 0, 0, 1000);
+		blame("pico8.dat empty", pod);
+		put(dat, e, sizeof e, 5000, 1000);
+		blame("another file as pico8.dat", pod);
+		put(src, e, sizeof e, 4096 + 127, 1000);
+		blame("pico8_64 cut by a byte", bin);
+		put(src, e, sizeof e, 2000, 1000);
+		blame("pico8_64 cut", bin);
+		e[47] = 255;
+		put(src, e, sizeof e, 5000, 1000);
+		blame("a wild section table", bin);
+	}
 
 	snprintf(cmd, sizeof cmd, "rm -r %s", d);
 	if (system(cmd) != 0) bad = 1;

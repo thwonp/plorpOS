@@ -76,6 +76,14 @@ const char *plat_pico8_stage(void)
 	return why;
 }
 
+const char *plat_pico8_blame(void)
+{
+	char bios[512];
+
+	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
+	return p8_blame(bios);
+}
+
 bool plat_is_brick_pro(void) { return false; }
 const char *plat_bright_keys(void) { return "Android"; }
 
