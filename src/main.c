@@ -27493,6 +27493,15 @@ static bool p8_diatom(app *a, int sys, const char *file)
 	return here && is_pico8(s) && (a->view[sys].native || (file && is_splore(s, file)));
 }
 
+/* The file of the core shelf_core() names. */
+static void core_file(char *out, size_t n, const char *core)
+{
+#if defined(PLATFORM_ANDROID)
+	if (!strcmp(core, "pico8_native")) { plat_pico8_core(out, n); return; }
+#endif
+	snprintf(out, n, "%s/%s_libretro.so", P_CORES, core);
+}
+
 /* The owner's PICO-8, and where it keeps what it writes (-home). The Flip runs
  * the Raspberry Pi build, pico8_dyn (plorpos-f1p.78), and its card is vfat
  * mounted iocharset=utf8 (so is the MagicX boards'): lookups there are case-sensitive, yet a mkdir of
@@ -27506,15 +27515,10 @@ static bool p8_diatom(app *a, int sys, const char *file)
 #else
 #define P8_BIN  "pico8_64"
 #endif
-#if defined(PLATFORM_ANDROID)
-#define P8_OK R_OK      /* shared storage has no execute bit, and a copy is started */
-#else
-#define P8_OK X_OK
-#endif
 
 static const char *p8_home(void)
 {
-#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_OAKMOSS)
+#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_OAKMOSS) && !defined(PLATFORM_ANDROID)
 	char dir[CFG_STR * 2];
 	struct stat st;
 
@@ -27648,7 +27652,11 @@ static void splore_add(const system_cfg *s, game_list *l)
 
 	if (!is_pico8(s)) return;
 	pico8_bin(bin, sizeof bin);
-	if (access(bin, P8_OK) != 0) return;
+#if defined(PLATFORM_ANDROID)
+	if (access(bin, R_OK) != 0) return;   /* shared storage has no execute bit: a copy is started */
+#else
+	if (access(bin, X_OK) != 0) return;
+#endif
 	items = realloc(l->items, (size_t)(l->count + 1) * sizeof *items);
 	if (!items) return;
 	memmove(items + 1, items, (size_t)l->count * sizeof *items);
@@ -28408,6 +28416,7 @@ static void launch_one(app *a)
 #endif
 	char pico8[CFG_STR * 2];
 	int n = 0;
+	const char *why;
 	bool p8;   /* native PICO-8 in Diatom */
 
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
@@ -28421,7 +28430,7 @@ static void launch_one(app *a)
 	g_still_up = false;                  /* a video's, long drawn over */
 #endif
 
-	snprintf(core, sizeof core, "%s/%s_libretro.so", P_CORES, shelf_core(a, o, v->list.items[v->cursor].file));
+	core_file(core, sizeof core, shelf_core(a, o, v->list.items[v->cursor].file));
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
 	/* Captured once, beside the path it goes into: play time is keyed on the
 	 * launch path the same way favorites are, and reading the cursor again
@@ -28521,8 +28530,13 @@ static void launch_one(app *a)
 	p8 = p8_diatom(a, o, romfile);
 	native = !p8 && (is_splore(s, romfile) || (is_pico8(s) && a->view[o].native));
 	pico8_bin(pico8, sizeof pico8);
-	if ((native || p8) && access(pico8, P8_OK) != 0) {
-		wait_panel(a, v->list.items[v->cursor].title, "needs Bios/" P8_BIN);
+#if defined(PLATFORM_ANDROID)
+	why = p8 ? plat_pico8_stage() : NULL;
+#else
+	why = (native || p8) && access(pico8, X_OK) != 0 ? "needs Bios/" P8_BIN : NULL;
+#endif
+	if (why) {
+		wait_panel(a, v->list.items[v->cursor].title, why);
 		SDL_Delay(2200);
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
@@ -32282,7 +32296,7 @@ static bool core_ensure(app *a)
 	o = shelf_owner(a, a->sys_cursor, v->cursor);
 	g = &v->list.items[v->cursor];
 	core = shelf_core(a, o, g->file);
-	snprintf(p, sizeof p, "%s/%s_libretro.so", P_CORES, core);
+	core_file(p, sizeof p, core);
 	if (access(p, R_OK) == 0) {
 		/* The core alone, put there by hand or its files gone from the card.
 		 * It plays without them, so playing on is one of the answers. */
