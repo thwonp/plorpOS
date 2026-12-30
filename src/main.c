@@ -28288,7 +28288,6 @@ static bool n64_cache_empty(void)
 static void launch_one(app *a);
 #if defined(PLATFORM_ANDROID)
 static bool g_again;             /* launch_one: the same game once more, its process ended while we were away */
-static bool g_back;              /* this start is that one */
 #endif
 
 /* A game, and then each game the switcher picked from inside it, in turn
@@ -28317,7 +28316,7 @@ static void launch(app *a)
 	for (;;) {
 #if defined(PLATFORM_ANDROID)
 		/* First: the line below may move the cursor off the game. */
-		if (g_again) { g_again = false; g_back = true; launch_one(a); continue; }
+		if (g_again) { g_again = false; launch_one(a); continue; }
 #endif
 		if (g_switch_fav) { g_switch_fav = false; refresh_favorites_shelf(a); }
 		if (!g_switch_tag[0] || !a->running || want_quit) break;
@@ -28419,9 +28418,7 @@ static void launch_one(app *a)
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
 	bool resident = false, ended = false, want_menu, native;
 #if defined(PLATFORM_ANDROID)
-	bool sent = false, back = g_back, refused = false;
-
-	g_back = false;
+	bool sent = false, refused = false;
 #endif
 	char pico8[CFG_STR * 2];
 	int n = 0;
@@ -28785,13 +28782,17 @@ static void launch_one(app *a)
 			for (;;) {
 				r = plat_resident_wait();
 #if defined(PLATFORM_ANDROID)
-				/* Native PICO-8's state was refused, and nobody asked for the
-				 * cart from its title: the shelf, and no exit state over the
-				 * refused one (pdroid-0v3.10). */
-				if (r == RES_PAUSED && back && p8 && g_refused && !refused) {
-					refused = true;
-					plat_resident_end();
-					continue;
+				/* Up again by itself (g_again, playing_restore) and native
+				 * PICO-8's state was refused, by an update for example:
+				 * nobody asked for the cart from its title. The shelf, and
+				 * no exit state over the refused one (pdroid-0v3.10). */
+				if (r == RES_PAUSED && want_menu) {
+					want_menu = false;   /* that first pause only: a slot may be refused later */
+					if (p8 && g_refused) {
+						refused = true;
+						plat_resident_end();
+						continue;
+					}
 				}
 #endif
 				/* A tap mid-game: Diatom paused for it (platform.c), and
