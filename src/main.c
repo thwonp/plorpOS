@@ -3089,7 +3089,8 @@ static const char *slot_name(int slot)
  * handed a DSperate state (or the other way round) can only refuse it, then
  * write over it. Tied to the core, not to which one is the default, so
  * changing the default moves nobody's states. Battery saves are a raw chip
- * image either core reads, and stay shared in Saves/. */
+ * image either core reads, and stay shared in Saves/. Native PICO-8's are in
+ * pico8_native: the shelf's own folder holds fake-08's, for the same carts. */
 static const char *persist_folder(app *a, int s, const char *file)
 {
 	static char buf[CFG_STR * 2 + 2];
@@ -3097,6 +3098,10 @@ static const char *persist_folder(app *a, int s, const char *file)
 	const char *core = shelf_core(a, s, file), *f = core;
 	int k = alt_core(sc);
 
+	if (p8_diatom(a, s, file)) {
+		snprintf(buf, sizeof buf, "%s/%s", sc->folder, core);
+		return buf;
+	}
 	if (k < 0 || !strcmp(core, ALT_CORES[k].bare)) return sc->folder;
 	if (!strcmp(core, ALT_CORES[k].alt) && ALT_CORES[k].folder) f = ALT_CORES[k].folder;
 	/* arqGBA has armGBA's file name, armgba, but armGBA v1.6's states are in armgba: arqGBA's go in a folder of its
@@ -3259,13 +3264,23 @@ static const game_entry *playing(app *a, int *sys)
 	return &v->list.items[v->cursor];
 }
 
-/* The slots on the card are fake-08's, for the same cart: with native PICO-8 none is read or written. */
+/* Native PICO-8 plays, in Diatom. */
 static bool playing_p8(app *a)
 {
 	int sys;
 	const game_entry *g = playing(a, &sys);
 
 	return p8_diatom(a, sys, g->file);
+}
+
+/* The game playing has no save states: its core says so at each pause, and Splore never has any (the RG DS's Quick
+ * Settings has rows before the first pause). */
+static bool playing_no_states(app *a)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+
+	return plat_resident_no_states() || is_splore(&a->sys.systems[sys], g->file);
 }
 
 /* Where a game's box art lives.
@@ -6173,7 +6188,7 @@ static bool playing_restore(app *a)
 			if (strcmp(a->view[i].list.items[k].file, file) != 0) continue;
 
 			state_path(a, i, &a->view[i].list.items[k], st, sizeof st);
-			if (p8_diatom(a, i, file) || access(st, R_OK) != 0) {
+			if (access(st, R_OK) != 0) {
 				/* The game is gone from under the state, or the autosave
 				 * never landed. Clear the marker rather than trying every
 				 * boot from here on. */
@@ -18345,7 +18360,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 {
 	gm_ui u;
 
-	u.no_states = playing_p8(a);
+	u.no_states = playing_no_states(a);
 	/* The owner's, the mode gm_cycle_display changes: on Favorites the
 	 * shelf's own is never set, so the label read Stretch whatever the
 	 * game was playing at (plorpos-gkd.64). */
@@ -18353,7 +18368,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		int sys;
 		const game_entry *g = playing(a, &sys);
 
-		u.splore = u.no_states && !is_splore(&a->sys.systems[sys], g->file);
+		u.splore = playing_p8(a) && !is_splore(&a->sys.systems[sys], g->file);
 		u.dmode  = DMODES[gm_dmode_now(a)].label;
 		u.nds    = is_nds_tag(a->sys.systems[sys].tag);
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
@@ -25553,7 +25568,7 @@ static void checkpoint_game(app *a)
 	int o;
 	char sp[LIB_PATH * 2], pp[LIB_PATH * 2];
 
-	if (!a->game_on || !plat_resident_ready() || playing_p8(a)) return;
+	if (!a->game_on || !plat_resident_ready() || playing_no_states(a)) return;
 	o = shelf_owner(a, a->sys_cursor, sv->cursor);
 	slot_state_path(a, o, &sv->list.items[sv->cursor], SLOT_AUTO,
 	                sp, sizeof sp);
@@ -26268,7 +26283,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	case GM_QUIT:
 		/* The wait loop carries on until EXIT arrives; quitting is asking,
 		 * not tearing down. */
-		if (!gm_confirm(a, c->bg, playing_p8(a) ? "Quit" : "Save and Quit")) break;
+		if (!gm_confirm(a, c->bg, playing_no_states(a) ? "Quit" : "Save and Quit")) break;
 		/* The one stop that may leave the exit state to a thread behind the
 		 * shelf (plorpos-2wl.12). Power and sleep stops stay in line. */
 		plat_resident_line("STOP\tlazy=1");
@@ -26989,7 +27004,7 @@ static bool is_splore(const system_cfg *s, const char *file)
 	return is_pico8(s) && !strcmp(file, SPLORE);
 }
 
-/* Native PICO-8 run by Diatom, as a core without save states (pico8_native): Splore, and every cart of a shelf set to
+/* Native PICO-8 run by Diatom, as a core (pico8_native): Splore, and every cart of a shelf set to
  * native. `file` NULL = the shelf. False where run_pico8 does it. */
 static bool p8_diatom(app *a, int sys, const char *file)
 {
@@ -27852,7 +27867,7 @@ static void launch_one(app *a)
 	bool resident = false, ended = false, want_menu, native;
 	char pico8[CFG_STR * 2];
 	int n = 0;
-	bool p8;   /* native PICO-8 in Diatom: no states, and the card's are fake-08's (playing_p8) */
+	bool p8;   /* native PICO-8 in Diatom */
 
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
@@ -28109,8 +28124,8 @@ static void launch_one(app *a)
 			.tag = s->tag, .core = core, .rom = rom,
 			/* Games Auto-Resume Off (plorpos-pyz.1): the Auto state is not
 			 * loaded, but still written on the way out, as always. */
-			.resume = gs_auto_resume() && !p8 ? st : NULL, .older = p8 ? NULL : older, .exit_state = p8 ? NULL : st,
-			.preview = pv, .exit_preview = p8 ? NULL : apv, .save = save,
+			.resume = gs_auto_resume() ? st : NULL, .older = older, .exit_state = st,
+			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
 			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL, ccp },
 			.disc = disc + 1,
@@ -28252,8 +28267,9 @@ static void launch_one(app *a)
 			/* The Auto card's picture, written ONLY here - at the same moment
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
 			 * Between exits the card keeps the previous session's frame, which
-			 * is exactly what resuming would give you. */
-			if (resident && !p8) {
+			 * is exactly what resuming would give you. So too when no state
+			 * was written now and an older one stays (plorpos-prsg.5). */
+			if (resident && !(plat_resident_no_states() && access(st, F_OK) == 0)) {
 				char ap[LIB_PATH * 2];
 
 				preview_path(a, o, &v->list.items[v->cursor],
@@ -28352,8 +28368,7 @@ static void launch_one(app *a)
 		}
 	}
 
-	/* PICO-8 the way it ran before, not the one-shot Diatom: that has no in-game menu, and it would write the
-	 * card's states, which are fake-08's. */
+	/* PICO-8 the way it ran before, not the one-shot Diatom: that has no in-game menu. */
 	if (p8 && !resident && !ended && !want_quit && plat_resident_cleared()) native = true;
 	if (is_ports(s)) {
 		char from[LIB_PATH];
