@@ -369,6 +369,8 @@ export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
 # Native PICO-8 in Diatom (pico8_native_libretro.so reads these at each start; plorpos-prsg.3): its own folder, the
 # carts' root, wget, an SDL2 without a screen. Before Diatom and the launcher start: both need them.
 export P8N_HOME="$SDCARD/Saves/pico-8" P8N_ROOT="$SDCARD/Roms/Pico-8" P8N_PATH="$TORTOS_DIR/pico8" P8N_LIBS="$TORTOS_DIR/pico8"
+# Saves/pico-8 where it is a directory, else Saves/Pico-8: on FAT32 a mkdir of the first collides with fake08's (plorpos-prsg.4).
+[ -d "$P8N_HOME" ] || P8N_HOME="$SDCARD/Saves/Pico-8"
 # Lost once, in 1258dd7's move of the radio functions to radio.sh, with both
 # calls left behind: sh fails a missing function quietly, so every boot ran its
 # first game the old way, where a POWER tap powers off (TortOS-5bu).
