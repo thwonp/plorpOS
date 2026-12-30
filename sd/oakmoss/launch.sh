@@ -210,6 +210,9 @@ if ! grep -q '^\[diatom\]' "$PVR_INI" 2> /dev/null; then
 fi
 
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
+# Native PICO-8 in Diatom (pico8_native_libretro.so reads these at each start; plorpos-prsg.3): its own folder, the
+# carts' root, an SDL2 without a screen. Before Diatom and the launcher start: both need them.
+export P8N_HOME="$SDCARD/Saves/Pico-8" P8N_ROOT="$SDCARD/Roms/Pico-8" P8N_LIBS="$TORTOS_DIR/pico8"
 start_resident() {
 	pgrep -f "plorpOS/diatom --socket" > /dev/null && return
 	rm -f "$TORTOS_DIATOM_SOCKET"

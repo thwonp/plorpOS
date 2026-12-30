@@ -49,6 +49,9 @@ sh "$DIR/folder-move.sh" "$CARD" launch.sh >> "$LOG" 2>&1
 # The resident emulator, as on the Brick. A child of this script, so it lives
 # through launcher restarts; respawn_resident starts it again if it dies.
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
+# Native PICO-8 in Diatom (pico8_native_libretro.so reads these at each start; plorpos-prsg.3): its own folder, the
+# carts' root, an SDL2 without a screen. Before Diatom and the launcher start: both need them.
+export P8N_HOME="$CARD/Saves/pico-8" P8N_ROOT="$CARD/Roms/Pico-8" P8N_LIBS="$DIR/pico8"
 start_resident() {
 	pgrep -f "plorpOS/diatom --socket" > /dev/null && return
 	rm -f "$TORTOS_DIATOM_SOCKET"
