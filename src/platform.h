@@ -288,6 +288,11 @@ bool plat_resident_ready(void);
 /* The same, for a launch: a Diatom that is up but still starting gets up to
  * 8 s to say READY rather than 400 ms (plorpos-7ny.34). */
 bool plat_resident_ready_wait(void);
+#if !defined(PLATFORM_ANDROID)
+/* The last game's state is still on its way to the card: no power off before it
+ * is there (plorpos-0spp.60). */
+bool plat_resident_saving(void);
+#endif
 /* A child's sound device, followed by native PICO-8's pico8sdl.so and by the
  * video player: NULL nothing, "" the default, else a PCM name with the
  * headset's link id (plorpos-7ny.35, the Brick's plorpos-cdd). */
@@ -416,6 +421,11 @@ int  plat_musickey_take(void);
 unsigned plat_resident_generation(void);
 /* Path from the most recent PREVIEW message, or "" - the menu's backdrop. */
 const char *plat_resident_last_preview(void);
+/* What Diatom said right before the last PAUSED or EXIT (STATES on=0): the core has no save states, or wrote none. */
+bool plat_resident_no_states(void);
+/* The last PAUSED: the game's text box opened (for=text), and whether the core cannot tell of one (TEXTBOX on=0). */
+bool plat_resident_text(void);
+bool plat_resident_no_textbox(void);
 /* Core options the launcher wants applied to every game, read once from
  * the coreopt. namespace. Diatom keeps no per-core knowledge (its ADR-0019
  * and register section 12), so the per-core opinions live here. Each entry is

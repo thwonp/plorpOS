@@ -79,6 +79,10 @@ if [ "$MODE" = all ]; then
 	adb shell "mkdir -p $CARD/plorpOS/pico8"
 	adb push "$ROOT/sd/tortos/pico8/wget" "$CARD/plorpOS/pico8/wget" > /dev/null
 	adb shell "chmod +x $CARD/plorpOS/pico8/wget"
+	# Native PICO-8 in Diatom: core, shim and SDL2 (plorpos_pico8)
+	for f in cores-brick/pico8_native_libretro.so:cores cores-brick/pico8_native_shim64.so:cores pico8-sdl2/libSDL2-2.0.so.0:pico8; do
+		[ -f "$ROOT/vendor/${f%:*}" ] && adb push "$ROOT/vendor/${f%:*}" "$CARD/plorpOS/${f#*:}/" > /dev/null
+	done
 	# PortMaster's runner and what it runs on (plorpos-2wl.10)
 	adb shell "mkdir -p $CARD/plorpOS/h700/portmaster"
 	for f in "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so"; do

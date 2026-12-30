@@ -1400,7 +1400,7 @@ static void game_overrides(void)
  * Everything else is always something A does. */
 static void ingame_rows(void)
 {
-	gm_ui u;
+	gm_ui u = { 0 };
 	gm_bufs b;
 	menu_row rows[GM_ROWS];
 	int got[GM_ROWS], n, k;
@@ -1438,7 +1438,7 @@ static void ingame_rows(void)
 	{
 		int ids[GM_ROWS], m = gm_compact(rows, gm_rows(&u, rows, &b), ids), hit = 0;
 		for (int i = 0; i < m; i++) hit |= ids[i] == GM_FILL;
-		ck(!hit && !strcmp(rows[GM_DISPLAY].label, "Layout"), "a DS on a 4:3 panel: no Display row");
+		ck(!hit && !strcmp(rows[GM_DISPLAY - 1].label, "Layout"), "a DS on a 4:3 panel: no Display row");
 	}
 	u.nds = false;
 	n = gm_rows(&u, rows, &b);
@@ -1462,7 +1462,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[GM_HOTKEYS].label, "Hotkeys"), "Hotkeys is there");
 	ck(rows[GM_HOTKEYS].live, "and is reachable");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 3, "every row but Stylus Stick, the DS's Display (not a DS game) and Frame Skip is a stop");
+	ck(k == GM_ROWS - 5, "every row but Stylus Stick, the DS's Display (not a DS game), Frame Skip, Type and Splore is a stop");
 
 	u.earned = 0; u.total = 0;
 	n = gm_rows(&u, rows, &b);
@@ -1470,7 +1470,7 @@ static void ingame_rows(void)
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "none"), "Achievements says none");
 	ck(!rows[GM_CHEEVOS].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 4, "so the cursor steps over it");
+	ck(k == GM_ROWS - 6, "so the cursor steps over it");
 	ck(!holds(got, k, GM_CHEEVOS), "and never rests on it");
 	ck(holds(got, k, GM_QUIT) && holds(got, k, GM_CONTINUE),
 	   "the rows either side of it still work");
@@ -1502,50 +1502,68 @@ static void ingame_rows(void)
 		ck(!strcmp(val(&rows[GM_DISC]), "None") && !rows[GM_DISC].live,
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
+		/* Type, not drawn, is above all of these: a row stands one place before its number. */
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 7, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Stylus Stick are not drawn at all");
+		ck(m == GM_ROWS - 9, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Stylus Stick, Type, Splore are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
 			if (!strcmp(rows[i].label, "Disc")) disc = 1;
 		}
 		ck(!shader && !palette && !disc, "no such label is anywhere");
-		ck(ids[GM_DISPLAY + 1] == GM_CHEEVOS && !strcmp(rows[GM_DISPLAY + 1].label, "Achievements"),
+		ck(ids[GM_DISPLAY] == GM_CHEEVOS && !strcmp(rows[GM_DISPLAY].label, "Achievements"),
 		   "the row under Display reads back as Achievements");
 		ck(ids[m - 1] == GM_QUIT && !strcmp(rows[m - 1].label, "Save and Quit"),
 		   "and the last as Save and Quit");
-		ck(!rows[GM_DISPLAY + 1].live,
+		ck(!rows[GM_DISPLAY].live,
 		   "a dead Cheevos stays drawn (its none is an answer)");
 
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_PALETTE &&
-		   ids[GM_PALETTE] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_PALETTE &&
+		   ids[GM_PALETTE - 1] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Color Correction, Frame Skip and Disc");
 
 		u.palette = NULL; u.color = "On";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_COLOR && ids[GM_PALETTE] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_COLOR && ids[GM_PALETTE - 1] == GM_CHEEVOS,
 		   "a Color game draws Color Correction where Palette would be");
 		u.color = NULL;
 
 		u.skip = "2";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_SKIP && ids[GM_PALETTE] == GM_CHEEVOS &&
-		   !strcmp(rows[GM_PALETTE - 1].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 1]), "2"),
+		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_SKIP && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE - 2].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 2]), "2"),
 		   "a PSP game draws Frame Skip there (plorpos-5usn)");
 		u.skip = NULL;
 
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 5 && ids[GM_PALETTE - 1] == GM_DISC &&
-		   !strcmp(rows[GM_PALETTE - 1].label, "Disc"),
+		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_DISC &&
+		   !strcmp(rows[GM_PALETTE - 2].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
 	}
+}
+
+/* Native PICO-8 in Diatom (plorpos-prsg.3): the in-game menu of any game, on a core without save states. */
+static void p8_rows(void)
+{
+	static const char *want[] = { "Continue", "Keyboard", "Display Mode", "Shader", "Achievements", "Hotkeys", "Reset", "Splore", "Quit" };
+	gm_ui u = { .dmode = "Aspect", .shader = "None", .shaders = true, .no_states = true, .splore = true, .type = true };
+	menu_row rows[GM_ROWS];
+	gm_bufs b;
+	int ids[GM_ROWS], n = gm_compact(rows, gm_rows(&u, rows, &b), ids), same = n == 9;
+
+	printf("in-game menu, native PICO-8 in Diatom:\n");
+	for (int i = 0; same && i < n; i++) same = !strcmp(rows[i].label, want[i]);
+	ck(same, "no Save or Load, Splore above Quit, and Quit does not say it saves");
+	u.splore = u.type = false;
+	n = gm_compact(rows, gm_rows(&u, rows, &b), ids);
+	ck(n == 7 && ids[n - 1] == GM_QUIT && ids[n - 2] == GM_RESET, "in Splore itself no Splore row, and no Type where the keyboard comes by itself");
 }
 
 /* Native PICO-8's: the in-game menu's order, less what a frozen process
@@ -1799,6 +1817,7 @@ int main(void)
 	info_rows();
 	game_overrides();
 	ingame_rows();
+	p8_rows();
 	native_rows();
 	audio_row();
 	if (fails) { printf("\n%d menu check(s) failed\n", fails); return 1; }

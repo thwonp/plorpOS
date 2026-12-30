@@ -3521,7 +3521,9 @@ bool plat_sleep_supported(void) { return true; }
 bool plat_sleep(void)
 {
 	extern char **environ;
-	char *argv[] = { "/usr/sbin/basedos-suspend", NULL };
+	/* Without our ALSA default (PipeWire): the script stops PipeWire over the
+	 * sleep, and its amixer then waited on it for ever (plorpos-b94k). */
+	char *argv[] = { "env", "-u", "ALSA_CONFIG_PATH", "/usr/sbin/basedos-suspend", NULL };
 	pid_t pid;
 	int st = -1;
 

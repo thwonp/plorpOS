@@ -2128,6 +2128,22 @@ bool plat_resident_ready_wait(void)
 #endif
 }
 
+#if !defined(PLATFORM_ANDROID)   /* there: d_save_wait, and Android does sleep and power */
+/* Diatom's EXIT comes before the game's state is on the card. It holds this lock
+ * (its save.c) from before the EXIT until the state is written and, where it
+ * starts itself again (N64, PSP, Dreamcast), its old socket is gone. */
+bool plat_resident_saving(void)
+{
+	bool held;
+	int fd;
+
+	if ((fd = open("/tmp/diatom.saving", O_RDWR | O_CLOEXEC)) < 0) return false;
+	held = flock(fd, LOCK_EX | LOCK_NB) != 0;
+	close(fd);
+	return held;
+}
+#endif
+
 
 
 static void (*d_on_unlock)(int id);
@@ -2220,6 +2236,8 @@ void plat_resident_on_tick(void (*fn)(void)) { d_on_tick = fn; }
  * to 0 on each re-entry made a running game look like one that never started.
  * The cost was not cosmetic - see the ERROR arm in diatom_wait. */
 static volatile int d_got_running;
+static bool d_text, d_no_textbox;   /* PAUSED for=text; TEXTBOX on=0, for the pause it came with (plorpos-prsg.8) */
+static bool d_no_states;   /* STATES on=0: for the pause or the exit it came with, so gone at the next RUNNING or STOPPING */
 
 /* True once Diatom has said RUNNING for the game last sent; any thread. */
 bool plat_resident_running(void) { return d_got_running != 0; }
@@ -2632,6 +2650,9 @@ bool plat_resident_volume_set(int index)
 }
 
 const char *plat_resident_last_preview(void) { return d_preview; }
+bool plat_resident_no_states(void) { return d_no_states; }
+bool plat_resident_text(void) { return d_text; }
+bool plat_resident_no_textbox(void) { return d_no_textbox; }
 
 /* Block until the game is over, watching the power button throughout -- the
  * same job plat_run does for the one-shot binary, except the signal ends the
@@ -3254,18 +3275,21 @@ static int diatom_wait(void)
 			if      (strncmp(l, "RUNNING", 7) == 0) {
 #if defined(PLATFORM_ANDROID)
 				bool first = !d_got_running;
+#endif
 
 				d_got_running = 1;
+				d_no_states = d_no_textbox = false;
+#if defined(PLATFORM_ANDROID)
 				if (first) {
 					screen_yield(true);   /* its first frame is there: over ours */
 					fprintf(stderr, "game: up %u ms after RUN\n", plat_now_ms() - d_run_at);
 					if (d_owed) d_owed_at = plat_now_ms();   /* the load was no silence */
 				}
-#else
-				d_got_running = 1;
 #endif
 			}
-			else if (strncmp(l, "STOPPING", 8) == 0) stopping = true;
+			else if (strcmp(l, "STATES\ton=0") == 0) d_no_states = true;
+			else if (strcmp(l, "TEXTBOX\ton=0") == 0) d_no_textbox = true;
+			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_no_states = false; }
 #if defined(PLATFORM_ANDROID)
 			else if (strncmp(l, "SPEED\t", 6) == 0) { d_owed = false; menu_at = 0; }
 #endif
@@ -3280,6 +3304,8 @@ static int diatom_wait(void)
 #if defined(PLATFORM_ANDROID)
 				if (sent_stop) continue;   /* the Menu taps of a game that woke up after the STOP */
 #endif
+				d_text = strstr(l, "\tfor=text") != NULL;
+				if (d_text && sent_stop) continue;
 				/* Menu held 700 ms in the game: Diatom's word for the
 				 * switcher, read the way a swipe's PAUSE is (plorpos-gl5.3). */
 				if (strstr(l, "\tfor=switcher") && d_gesture_asked == GESTURE_NONE)
@@ -3896,6 +3922,9 @@ bool plat_light_sleep(unsigned waited_ms)
 	int timeout_ms = PLAT_SUSPEND_AFTER_S * 1000;
 #endif
 	unsigned since;
+#if !defined(PLATFORM_ANDROID)
+	int saving = 0;
+#endif
 
 	plat_input_flush();                   /* PAD_reset */
 	backlight_off();
@@ -3938,6 +3967,10 @@ bool plat_light_sleep(unsigned waited_ms)
 			since += 60000;               /* check again in a minute */
 			continue;
 		}
+#endif
+#if !defined(PLATFORM_ANDROID)
+		/* Not in the middle of a state, for up to 30 s more: a round is 200 ms, and a tap still wakes (plorpos-prsg.5). */
+		if (saving++ < 150 && plat_resident_saving()) continue;
 #endif
 		awake = plat_sleep();
 		break;

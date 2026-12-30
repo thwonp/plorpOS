@@ -579,7 +579,9 @@ static inline bool vid2_heard(void) { return false; }
 static bool over_game_heard(void) { return musec_playing() || vid2_heard(); }
 static const char *muse_dlq_label(void);
 static bool is_pico8(const system_cfg *s);
+#define SPLORE "Splore"
 static bool is_splore(const system_cfg *s, const char *file);
+static bool p8_diatom(app *a, int sys, const char *file);
 static bool is_portmaster(const system_cfg *s, const char *file);
 static bool is_ports(const system_cfg *s);
 static void pm_here(char *out, size_t n, const char *leaf);
@@ -1373,6 +1375,7 @@ static const char *shelf_core(app *a, int sys, const char *file)
 	const system_cfg *s = &a->sys.systems[sys];
 	int k = alt_core(s);
 
+	if (p8_diatom(a, sys, file)) return "pico8_native";
 #if defined(PLATFORM_MIYOO)
 	/* The Flip's FBNeo is three cores (plorpos-f1p.95.13): the whole of it is 50 MB to load, and the CPS-1/CPS-2 and
 	 * Neo Geo builds are 8 MB each - Marvel vs. Capcom starts in 3.6 s, not 4.8. res/maps/fbneo-family.txt names each
@@ -3246,7 +3249,8 @@ static const char *slot_name(int slot)
  * handed a DSperate state (or the other way round) can only refuse it, then
  * write over it. Tied to the core, not to which one is the default, so
  * changing the default moves nobody's states. Battery saves are a raw chip
- * image either core reads, and stay shared in Saves/. */
+ * image either core reads, and stay shared in Saves/. Native PICO-8's are in
+ * pico8_native: the shelf's own folder holds fake-08's, for the same carts. */
 static const char *persist_folder(app *a, int s, const char *file)
 {
 	static char buf[CFG_STR * 2 + 2];
@@ -3261,6 +3265,10 @@ static const char *persist_folder(app *a, int s, const char *file)
 		return buf;
 	}
 #endif
+	if (p8_diatom(a, s, file)) {
+		snprintf(buf, sizeof buf, "%s/%s", sc->folder, core);
+		return buf;
+	}
 	if (k < 0 || !strcmp(core, ALT_CORES[k].bare)) return sc->folder;
 	if (!strcmp(core, ALT_CORES[k].alt) && ALT_CORES[k].folder) f = ALT_CORES[k].folder;
 	/* arqGBA has armGBA's file name, armgba, but armGBA v1.6's states are in armgba: arqGBA's go in a folder of its
@@ -3420,6 +3428,25 @@ static const game_entry *playing(app *a, int *sys)
 
 	*sys = shelf_owner(a, a->sys_cursor, v->cursor);
 	return &v->list.items[v->cursor];
+}
+
+/* Native PICO-8 plays, in Diatom. */
+static bool playing_p8(app *a)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+
+	return p8_diatom(a, sys, g->file);
+}
+
+/* The game playing has no save states: its core says so at each pause, and Splore never has any (the RG DS's Quick
+ * Settings has rows before the first pause). */
+static bool playing_no_states(app *a)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+
+	return plat_resident_no_states() || is_splore(&a->sys.systems[sys], g->file);
 }
 
 /* Where a game's box art lives.
@@ -10139,7 +10166,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.core_game  = alt_core(sc) >= 0;
 		u.engine     = engine_label(a, sys);
 		u.shader     = a->shaders.e[a->view[sys].shader].name;
-		u.shader_live = a->shaders.count > 1 && !(is_pico8(sc) && a->view[sys].native);
+		u.shader_live = a->shaders.count > 1 && (!(is_pico8(sc) && a->view[sys].native) || p8_diatom(a, sys, NULL));
 #if !defined(PLATFORM_ANDROID)
 		u.governor   = u.muse || u.fav ? NULL : GOV_NAME[sys_gov(a, sys)];
 #endif
@@ -12675,7 +12702,8 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 #endif
 	u.governor = c->gov >= 0 ? GOV_NAME[c->gov] : NULL;
 	/* Not played in diatom (Ports, Splore, native PICO-8): the governor is all there is. */
-	u.gov_only = is_ports(s) || is_splore(s, c->g->file) || (is_pico8(s) && a->view[c->owner].native);
+	u.gov_only = !p8_diatom(a, c->owner, c->g->file) &&
+	             (is_ports(s) || is_splore(s, c->g->file) || (is_pico8(s) && a->view[c->owner].native));
 	u.palette_shown = c->pal_shown;
 	u.palette = c->pal >= 0 ? pal_label(s->tag, c->pal) : NULL;
 	u.color_shown = c->color_shown;
@@ -18320,6 +18348,9 @@ typedef struct { int sys, item; } sw_pick;
  * game, for telling "this one again" from a switch. */
 static char g_switch_tag[RECENT_TAG_MAX], g_switch_file[RECENT_FILE_MAX];
 static bool g_switch_fav;
+/* The cart whose menu asked for Splore, and the shelf it was on: where the cursor goes back to (splore_back). */
+static char g_splore_from[RECENT_FILE_MAX];
+static int  g_splore_from_sys;
 static char g_cur_tag[RECENT_TAG_MAX], g_cur_file[RECENT_FILE_MAX];
 
 /* The switcher over a running game. True when another game was picked (now
@@ -18681,6 +18712,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 {
 	gm_ui u;
 
+	u.no_states = playing_no_states(a);
 	/* The owner's, the mode gm_cycle_display changes: on Favorites the
 	 * shelf's own is never set, so the label read Stretch whatever the
 	 * game was playing at (plorpos-gkd.64). */
@@ -18688,6 +18720,8 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		int sys;
 		const game_entry *g = playing(a, &sys);
 
+		u.splore = playing_p8(a) && !is_splore(&a->sys.systems[sys], g->file);
+		u.type   = playing_p8(a) && (u.splore || plat_resident_no_textbox());
 		u.dmode  = DMODES[gm_dmode_now(a)].label;
 		u.nds    = is_nds_tag(a->sys.systems[sys].tag);
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
@@ -25344,6 +25378,14 @@ static void button_map_screen(app *a, SDL_Texture *bg, hk_edit *e)
 
 static int gs_rewind(void);
 
+/* Where Diatom never rewinds: some shelves, and native PICO-8 (its shelf also plays fake-08, which does). */
+static bool rewind_never(app *a, const char *tag, const char *file)
+{
+	for (int i = 0; tag && i < a->sys.count; i++)
+		if (!strcmp(a->sys.systems[i].tag, tag) && p8_diatom(a, i, file)) return true;
+	return plat_rewind_never(tag);
+}
+
 static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char *file, int mode,
                            unsigned accent)
 {
@@ -25388,7 +25430,7 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 		if (i == 2 /* Rewind */ && tag && !strcmp(tag, "PS")) continue;
 #endif
 		/* Nor where the shelf never rewinds (plorpos-5tm.8). */
-		if (i == 2 /* Rewind */ && plat_rewind_never(tag)) continue;
+		if (i == 2 /* Rewind */ && rewind_never(a, tag, file)) continue;
 		if (is_nds_tag(tag) && !shown) {
 #if defined(PLATFORM_ROTATE)
 			shown = i == R_SWAP || i == R_SWAPSCREENS || i == R_BLOW;
@@ -25900,7 +25942,7 @@ static void checkpoint_game(app *a)
 	int o;
 	char sp[LIB_PATH * 2], pp[LIB_PATH * 2];
 
-	if (!a->game_on || !plat_resident_ready()) return;
+	if (!a->game_on || !plat_resident_ready() || playing_no_states(a)) return;
 	o = shelf_owner(a, a->sys_cursor, sv->cursor);
 	slot_state_path(a, o, &sv->list.items[sv->cursor], SLOT_AUTO,
 	                sp, sizeof sp);
@@ -26484,6 +26526,29 @@ static void disc_screen(app *a, gm_ctx *gm)
 	menu_run(a, &st, disc_build, disc_key_cb, &c);
 }
 
+static void type_backdrop(void *ctx) { gm_backdrop(((gm_ctx *)ctx)->a, ctx); }
+static bool type_power(void *ctx) { return power_due_ctx(((gm_ctx *)ctx)->a); }
+
+/* The keyboard over the paused game, for native PICO-8 (plorpos-prsg.8): what is typed, and Return, go to the core.
+ * `box`: Splore's search opened, so closing the keyboard closes that too. True to go back to the game. */
+static bool type_screen(app *a, gm_ctx *c, bool box)
+{
+	int sys;
+	const game_entry *g = playing(a, &sys);
+	bool splore = is_splore(&a->sys.systems[sys], g->file);
+	char text[63] = "";   /* the core takes 64 keys at once; Splore's box holds 22 */
+	kb_result kr = kb_prompt_back(a->r, &a->in, splore ? "Search" : "Keyboard", text, splore ? 23 : (int)sizeof text,
+	                              MENU_ACCENT, type_backdrop, type_power, c);
+
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	if (want_quit) return false;
+	if (kr == KB_POWER) { gm_power(a, c); return false; }
+	if (kr == KB_ACCEPT) plat_resident_line("TYPE\ttext=%s\tend=return", text);
+	else if (box) plat_resident_line("TYPE\tend=escape");
+	return box || kr == KB_ACCEPT;
+}
+
 static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 {
 	gm_ctx *c = ctx;
@@ -26568,6 +26633,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		memset(&a->in, 0, sizeof a->in);
 		break;
 	}
+	case GM_TYPE:
+		if (!type_screen(a, c, false)) break;
+		c->resume = true;
+		return MENU_DONE;
 	/* A cycles it forward as well as left and right. Every other row in this
 	 * menu is something A does, so a row that only answered to left and right
 	 * was a row that looked broken. */
@@ -26607,10 +26676,21 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		plat_resident_line("RESET");
 		c->resume = true;
 		return MENU_DONE;
+	case GM_SPLORE: {
+		/* As a game picked in the switcher: this one ends and launch() goes on to Splore. */
+		int sys;
+
+		snprintf(g_splore_from, sizeof g_splore_from, "%s", playing(a, &sys)->file);
+		g_splore_from_sys = a->sys_cursor;
+		snprintf(g_switch_tag, sizeof g_switch_tag, "%s", a->sys.systems[sys].tag);
+		snprintf(g_switch_file, sizeof g_switch_file, "%s", SPLORE);
+		plat_resident_line("STOP");
+		return MENU_DONE;
+	}
 	case GM_QUIT:
 		/* The wait loop carries on until EXIT arrives; quitting is asking,
 		 * not tearing down. */
-		if (!gm_confirm(a, c->bg, "Save and Quit")) break;
+		if (!gm_confirm(a, c->bg, playing_no_states(a) ? "Quit" : "Save and Quit")) break;
 		/* The one stop that may leave the exit state to a thread behind the
 		 * shelf (plorpos-2wl.12). Power and sleep stops stay in line. */
 		plat_resident_line("STOP\tlazy=1");
@@ -26686,10 +26766,12 @@ static void gm_resume(app *a, SDL_Texture *bg)
 	plat_resident_line("RESUME");
 }
 
-/* muse_only: an edge swipe over the game (plorpos-3yv.46) - Muse straight
+/* GMO_MUSE: an edge swipe over the game (plorpos-3yv.46) - Muse straight
  * over the paused frame, and closing it (B, Select, the swipe again) is
- * back to the game, not to this menu. */
-static void game_menu(app *a, bool muse_only)
+ * back to the game, not to this menu. GMO_TYPE: the keyboard the same way. */
+typedef enum { GMO_MENU, GMO_MUSE, GMO_TYPE } gm_open;
+
+static void game_menu(app *a, gm_open what)
 {
 	gm_ctx c = { 0 };
 	const char *pv = plat_resident_last_preview();
@@ -26730,7 +26812,8 @@ static void game_menu(app *a, bool muse_only)
 #endif
 	g_go_switcher = g_go_apps = false;
 	g_game_under = true;
-	if (muse_only) {
+	if (what == GMO_TYPE) c.resume = type_screen(a, &c, true);
+	else if (what == GMO_MUSE) {
 		bool held = g_hold_game;
 
 		g_hold_game = false;
@@ -27372,7 +27455,6 @@ static int run_alone(app *a, char *const argv[], run_menu_fn on_menu,
  * runtime - at the cost of most of what diatom gives a game: no states, no
  * rewind, and an in-game menu of only Continue, Reset and Quit (native_menu;
  * on the Brick since plorpos-reo.8). */
-#define SPLORE "Splore"
 
 static bool is_pico8(const system_cfg *s) { return !strcmp(s->core, "fake08"); }
 
@@ -27383,25 +27465,59 @@ static bool is_splore(const system_cfg *s, const char *file)
 	return is_pico8(s) && !strcmp(file, SPLORE);
 }
 
+/* Native PICO-8 run by Diatom, as a core (pico8_native): Splore, and every cart of a shelf set to
+ * native. `file` NULL = the shelf. False where run_pico8 does it. */
+static bool p8_diatom(app *a, int sys, const char *file)
+{
+#if defined(PLATFORM_ANDROID)
+	static const int here = 1;
+#else
+	/* Where the card has the core, its shim and the SDL2 PICO-8 runs on. P8N_LIBS is the launch script's, like the
+	 * rest of what the core reads and Diatom got at boot: without it (the Flip, a script from before) the core would
+	 * not find PICO-8's own folder. */
+	static int here = -1;
+
+	if (here < 0) {
+		const char *libs = getenv("P8N_LIBS");
+		char p[3][CFG_STR * 2];
+
+		snprintf(p[0], sizeof p[0], "%s/cores/pico8_native_libretro.so", P_ROOT);
+		snprintf(p[1], sizeof p[1], "%s/cores/pico8_native_shim64.so", P_ROOT);
+		snprintf(p[2], sizeof p[2], "%s/libSDL2-2.0.so.0", libs ? libs : "");
+		here = libs && !access(p[0], R_OK) && !access(p[1], R_OK) && !access(p[2], R_OK);
+		fprintf(stderr, "pico8_64: runs %s\n", here ? "in Diatom" : "by itself");
+	}
+#endif
+	const system_cfg *s = &a->sys.systems[sys];
+
+	return here && is_pico8(s) && (a->view[sys].native || (file && is_splore(s, file)));
+}
+
 /* The owner's PICO-8, and where it keeps what it writes (-home). The Flip runs
  * the Raspberry Pi build, pico8_dyn (plorpos-f1p.78), and its card is vfat
  * mounted iocharset=utf8 (so is the MagicX boards'): lookups there are case-sensitive, yet a mkdir of
- * Saves/pico-8 collides with fake08's Saves/Pico-8 on the short name - so
- * native's home there is that folder, spelled as fake08 has it, and the two
- * share cdata/ as they do on exFAT. */
+ * Saves/pico-8 collides with fake08's Saves/Pico-8 on the short name - and
+ * PICO-8 then starts with "no permanent storage" (plorpos-lop,
+ * plorpos-prsg.4). So p8_home() is Saves/pico-8 only where that is already a
+ * directory, else Saves/Pico-8, spelled as fake08 has it; the two share cdata/
+ * as they do on exFAT. The Flip and oakMOSS always take Saves/Pico-8. */
 #if defined(PLATFORM_MIYOO)
 #define P8_BIN  "pico8_dyn"
 #else
 #define P8_BIN  "pico8_64"
 #endif
-/* The MagicX boards under oakMOSS mount the card the same way (vfat,
- * iocharset=utf8), and native PICO-8 there started with "no permanent
- * storage": its -home was a Saves/pico-8 it could not open (plorpos-lop). */
-#if defined(PLATFORM_MIYOO) || defined(PLATFORM_OAKMOSS)
-#define P8_HOME "Saves/Pico-8"
-#else
-#define P8_HOME "Saves/pico-8"
+
+static const char *p8_home(void)
+{
+#if !defined(PLATFORM_MIYOO) && !defined(PLATFORM_OAKMOSS)
+	char dir[CFG_STR * 2];
+	struct stat st;
+
+	snprintf(dir, sizeof dir, "%s/Saves/pico-8", P_CARD);
+	if (!stat(dir, &st) && S_ISDIR(st.st_mode)) return "Saves/pico-8";
 #endif
+	return "Saves/Pico-8";
+}
 
 /* Carts played in Splore, onto the shelf (plorpos-gkd.50.18). Splore keeps
  * every cart it shows in bbs/carts, browsing included, but writes a
@@ -27422,7 +27538,7 @@ static int splore_keep(const char *folder)
 	DIR *d;
 	int n = 0;
 
-	snprintf(dir, sizeof dir, "%s/" P8_HOME "/bbs/carts", P_CARD);
+	snprintf(dir, sizeof dir, "%s/%s/bbs/carts", P_CARD, p8_home());
 	if (!(d = opendir(dir))) return 0;
 	while ((e = readdir(d))) {
 		size_t len = strlen(e->d_name), k = 0;
@@ -27489,6 +27605,27 @@ static int splore_keep(const char *folder)
 	}
 	closedir(d);
 	return n;
+}
+
+/* Splore is left on the shelf it was opened from, now with the carts played
+ * in it. The rescan rebuilds the views, hence the return, and puts every
+ * cursor first - on Splore, where a Splore opened from the shelf comes back
+ * to. One opened from a cart's menu comes back to that cart (`from`). */
+static sysview *splore_back(app *a, const char *folder, const char *from)
+{
+	sysview *v;
+
+	if (splore_keep(folder) > 0) rescan_all(a);
+	if (g_splore_from[0]) {
+		a->sys_cursor = g_splore_from_sys;
+		from = g_splore_from;
+	}
+	v = &a->view[a->sys_cursor];
+	for (int i = 0; i < v->list.count; i++)
+		if (!strcmp(v->list.items[i].file, from)) { v->cursor = i; break; }
+	cf_reset(&v->cf, v->cursor);
+	g_splore_from[0] = '\0';
+	return v;
 }
 
 static void pico8_bin(char *out, size_t n)
@@ -27953,7 +28090,7 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 /* -home is where PICO-8 keeps everything it writes - config, log, cart data,
  * Splore's downloads - and -desktop its screenshots, which by default would
  * land beside the carts and show on the shelf as .png carts. Both under
- * Saves/pico-8, made here because PICO-8 makes neither.
+ * p8_home(), made here because PICO-8 makes neither.
  *
  * -root_path is the shelf's folder for a cart, where a multi-cart game
  * load()s its siblings from. Not for Splore: it writes a scratch Splore.png
@@ -27986,7 +28123,7 @@ static int run_pico8(app *a, const char *bin, const char *folder,
 #endif
 	int n = 0, ow = 0, oh = 0, flags;
 
-	snprintf(home, sizeof home, "%s/" P8_HOME, P_CARD);
+	snprintf(home, sizeof home, "%s/%s", P_CARD, p8_home());
 	snprintf(desk, sizeof desk, "%s/desktop", home);
 	mkdir(home, 0755);
 	mkdir(desk, 0755);
@@ -28266,6 +28403,7 @@ static void launch_one(app *a)
 #endif
 	char pico8[CFG_STR * 2];
 	int n = 0;
+	bool p8;   /* native PICO-8 in Diatom */
 
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
@@ -28375,9 +28513,10 @@ static void launch_one(app *a)
 	 * quietly run on fake08: the player asked for the real one. */
 	/* The owner's choice, not the shelf's: a favorite runs the way it
 	 * would from PICO-8's own shelf. */
-	native = is_splore(s, romfile) || (is_pico8(s) && a->view[o].native);
+	p8 = p8_diatom(a, o, romfile);
+	native = !p8 && (is_splore(s, romfile) || (is_pico8(s) && a->view[o].native));
 	pico8_bin(pico8, sizeof pico8);
-	if (native && access(pico8, X_OK) != 0) {
+	if ((native || p8) && access(pico8, X_OK) != 0) {
 		wait_panel(a, v->list.items[v->cursor].title, "needs Bios/" P8_BIN);
 		SDL_Delay(2200);
 		plat_input_flush();
@@ -28654,7 +28793,7 @@ static void launch_one(app *a)
 					}
 					if (g == GESTURE_SWITCHER && g_sc[SCB_HOLD] == SC_MUSE) {
 						g_hold_game = true;
-						game_menu(a, true);
+						game_menu(a, GMO_MUSE);
 						continue;
 					}
 					if (g == GESTURE_SWITCHER || g == GESTURE_RECENTS) { game_switch(a); continue; }
@@ -28667,7 +28806,7 @@ static void launch_one(app *a)
 						continue;
 					}
 #endif
-					game_menu(a, g == GESTURE_MUSE);
+					game_menu(a, g == GESTURE_MUSE ? GMO_MUSE : plat_resident_text() ? GMO_TYPE : GMO_MENU);
 					continue;
 				}
 				break;
@@ -28679,8 +28818,9 @@ static void launch_one(app *a)
 			/* The Auto card's picture, written ONLY here - at the same moment
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
 			 * Between exits the card keeps the previous session's frame, which
-			 * is exactly what resuming would give you. */
-			if (resident) {
+			 * is exactly what resuming would give you. So too when no state
+			 * was written now and an older one stays (plorpos-prsg.5). */
+			if (resident && !(plat_resident_no_states() && access(st, F_OK) == 0)) {
 				char ap[LIB_PATH * 2];
 
 				preview_path(a, o, &v->list.items[v->cursor],
@@ -28793,6 +28933,10 @@ static void launch_one(app *a)
 		}
 	}
 
+#if !defined(PLATFORM_ANDROID)
+	/* PICO-8 the way it ran before, not the one-shot Diatom: that has no in-game menu. */
+	if (p8 && !resident && !ended && !want_quit && plat_resident_cleared()) native = true;
+#endif
 	if (is_ports(s)) {
 		char from[LIB_PATH];
 
@@ -28824,18 +28968,7 @@ static void launch_one(app *a)
 			fprintf(stderr, "pico8_64: %s -> Splore\n", from);
 			splore = true;
 		}
-		/* Splore is left on the shelf it was opened from, now with the
-		 * carts played in it. The rescan rebuilds the views, so v again,
-		 * and puts every cursor first - on Splore, where a Splore opened
-		 * from the shelf comes back to. One opened from a cart's menu
-		 * comes back to that cart. */
-		if (splore && splore_keep(s->folder) > 0) {
-			rescan_all(a);
-			v = &a->view[a->sys_cursor];
-			for (int i = 0; i < v->list.count; i++)
-				if (!strcmp(v->list.items[i].file, from)) { v->cursor = i; break; }
-			cf_reset(&v->cf, v->cursor);
-		}
+		if (splore) v = splore_back(a, s->folder, from);
 	} else if (!resident && !want_quit && !plat_resident_cleared()) {
 		/* Gave up above: the old emulator is still there. Start nothing;
 		 * the shelf is already back (plorpos-0spp.29). */
@@ -28940,6 +29073,7 @@ static void launch_one(app *a)
 		if (!a->running) return;
 #endif
 	}
+	if (p8 && !native && is_splore(s, romfile)) v = splore_back(a, s->folder, SPLORE);
 
 	t_back0 = plat_now_ms();
 	/* Not on the Rotate: under sway the launcher's window is a surface of
@@ -31487,9 +31621,9 @@ static int qs_build(void *ctx, menu_row *rows, int max, const char **heading)
 	*heading = NULL;       /* as the in-game menu: every row fits without one */
 	n = gm_compact(all, gm_build(c->a, all, &c->bufs), ids);
 	for (int i = 0; i < n; i++) {
-		/* No Hotkeys here: its capture is the pad's, which is the game's
+		/* No Hotkeys or Type here: they take the pad, which is the game's
 		 * beside it (plorpos-rgds.43). */
-		if (ids[i] == GM_CONTINUE || ids[i] == GM_HOTKEYS) continue;
+		if (ids[i] == GM_CONTINUE || ids[i] == GM_HOTKEYS || ids[i] == GM_TYPE) continue;
 		rows[k] = all[i];
 		if (ids[i] == GM_SAVE) rows[k].label = "Quick Save";
 		if (ids[i] == GM_LOAD) {
@@ -34210,6 +34344,16 @@ done:
 #if defined(PLATFORM_ANDROID)
 	if (g_leave != LEAVE_NOT && pd_leave(g_leave == LEAVE_RESTART)) sleep(5);   /* it ends us */
 	_exit(0);   /* this process keeps the statics: a second main() would find them used */
+#else
+	/* The launch scripts cut the power, or restart, as soon as this returns:
+	 * not before the last game's state is on the card, 30 s at most. The
+	 * screen is dark by now (plorpos-0spp.60). */
+	if (access(TORTOS_POWEROFF_FLAG, F_OK) == 0 || access(TORTOS_REBOOT_FLAG, F_OK) == 0) {
+		int i;
+
+		for (i = 0; i < 300 && plat_resident_saving(); i++) usleep(100 * 1000);
+		if (i) fprintf(stderr, "power: waited %d ms for the last game's state\n", i * 100);
+	}
 #endif
 	return 0;
 }
