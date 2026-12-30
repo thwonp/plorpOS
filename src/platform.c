@@ -3567,6 +3567,7 @@ bool plat_light_sleep(unsigned waited_ms)
 	int timeout_ms = PLAT_SUSPEND_AFTER_S * 1000;
 #endif
 	unsigned since;
+	int saving = 0;
 
 	plat_input_flush();                   /* PAD_reset */
 	backlight_off();
@@ -3610,6 +3611,8 @@ bool plat_light_sleep(unsigned waited_ms)
 			continue;
 		}
 #endif
+		/* Not in the middle of a state, for up to 30 s more: a round is 200 ms, and a tap still wakes (plorpos-prsg.5). */
+		if (saving++ < 150 && plat_resident_saving()) continue;
 		awake = plat_sleep();
 		break;
 	}
