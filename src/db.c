@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#if defined(PLATFORM_ANDROID)
+#include <sys/system_properties.h>
+#endif
 
 #include "cards.h"
 #include "clock.h"
@@ -248,6 +251,14 @@ static const db_default library_defaults[] = {
 	 * button alone (plorpos-3yv.47). */
 	{ "hotkey.NDS",                                    "x:swap" },
 #endif
+#if defined(PLATFORM_ANDROID)
+	/* The last A133_DEFAULTS rows are for the A133 only (Mini Zero 28), whose PowerVR GE8300 is the limit; db_defaults
+	 * leaves them out elsewhere. Dreamcast as on plorpOS's A133P above. arqN64's simpler shaders: F-Zero X's first race
+	 * runs at 56 fps with them, 40 without (pdroid-40n.31). */
+#define A133_DEFAULTS 2
+	{ "coreopt.DC.reicast_internal_resolution",        "320x240" },
+	{ "coreopt..arq_n64_gl_shaders",                   "fast" },
+#endif
 };
 
 const db_default *db_defaults(db_scope scope, size_t *count)
@@ -257,6 +268,12 @@ const db_default *db_defaults(db_scope scope, size_t *count)
 		return device_defaults;
 	}
 	*count = sizeof library_defaults / sizeof *library_defaults;
+#if defined(PLATFORM_ANDROID)
+	char hw[PROP_VALUE_MAX] = "";
+
+	__system_property_get("ro.hardware", hw);
+	if (strncmp(hw, "sun50iw10", 9)) *count -= A133_DEFAULTS;
+#endif
 	return library_defaults;
 }
 
