@@ -18,7 +18,11 @@
 
 #include "net.h"
 #include "otawarn.h"
+#if defined(PLATFORM_ANDROID)
+#include "coredl.h"                    /* its SHA-256 */
+#else
 #include "platform.h"
+#endif
 #include "rajson.h"
 #include "replace.h"
 
@@ -26,22 +30,34 @@
 #define TORTOS_VERSION "0.0"
 #endif
 
+#if !defined(PLATFORM_ANDROID)
 /* Ten is plenty: a port's newest zip is never further back than that. A card
  * can point the check at a test mirror: one URL in <card>/.ota-url. */
 #define OTA_API   "https://api.github.com/repos/thwonp/plorpOS/releases?per_page=10"
+#define OTA_PRE   "plorpOS-v"
+#define OTA_SUF   "-" OTA_PORT ".zip"
+#else
+/* The release marked Latest, never a draft or a pre-release: plorp's cores are
+ * releases of the same repository, and any page of the list may be all theirs.
+ * A test server's address is built in (PD_OTA_URL, docs/building.md) and
+ * never read from the device: any app with files access can write to the card,
+ * and must not say where updates come from. Without one only https will do. */
+#ifdef OTA_TEST_URL
+#define OTA_API   OTA_TEST_URL
+#define OTA_WEB   ""
+#else
+#define OTA_API   "https://api.github.com/repos/thwonp/plorp-android/releases/latest"
+#define OTA_WEB   "https://"
+#endif
+#define OTA_PRE   "plorp-v"
+#define OTA_SUF   ".apk"
+#define OTA_KEPT  PLAT_TMP "/plorp-update.kept"
+#endif
 #define REL_JSON  PLAT_TMP "/plorpos-ota-releases.json"
 #define SUMS_TMP  PLAT_TMP "/plorpos-ota-SHA256SUMS"
 #define STATE     PLAT_TMP "/plorpos-ota.state"
 #define CFG       PLAT_TMP "/plorpos-ota.curl"
 #define MARGIN_MB 64
-
-static unsigned now_ms(void)
-{
-	struct timespec t;
-
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (unsigned)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
-}
 
 /* Dotted numbers, compared as numbers: 1.10 is newer than 1.9, 1.9.1 than 1.9. */
 static int ver_cmp(const char *a, const char *b)
@@ -57,17 +73,45 @@ static int ver_cmp(const char *a, const char *b)
 	}
 }
 
+#if defined(PLATFORM_ANDROID)
+typedef struct { FILE *f; sha256_ctx s; } hashing;
+
+/* The download and all that belongs to it. */
+static void drop(ota_job *j)
+{
+	hashing *h = j->hash;
+
+	if (h) { fclose(h->f); free(h); j->hash = NULL; }
+	unlink(OTA_APK ".part");
+	unlink(OTA_APK);
+	unlink(OTA_KEPT);
+}
+#endif
+
 static void fail(ota_job *j, const char *why)
 {
+#if defined(PLATFORM_ANDROID)
+	drop(j);
+#endif
 	snprintf(j->err, sizeof j->err, "%s", why);
 	j->phase = OTA_ERROR;
 	fprintf(stderr, "ota: %s\n", why);
+}
+
+#if !defined(PLATFORM_ANDROID)
+static unsigned now_ms(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (unsigned)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
 }
 
 static void dir_path(char *out, size_t n, const char *leaf)
 {
 	snprintf(out, n, "%s/.ota%s%s", P_CARD, leaf[0] ? "/" : "", leaf);
 }
+#endif
 
 static bool get(ota_job *j, const char *url, const char *out, int timeout_s)
 {
@@ -89,6 +133,7 @@ static int reap(ota_job *j)
 	return (r > 0 && WIFEXITED(st)) ? WEXITSTATUS(st) : 1;
 }
 
+#if !defined(PLATFORM_ANDROID)
 /* plorpOS/ota.sh in the background, never waited for: the menu stays live
  * and the script reports through STATE. */
 static void script(const char *a1, const char *a2, const char *a3)
@@ -111,21 +156,26 @@ static void script(const char *a1, const char *a2, const char *a3)
 	}
 	if (p > 0) waitpid(p, NULL, 0);
 }
+#endif
 
 void ota_check(ota_job *j)
 {
-	char url[512], over[600];
-	FILE *f;
+	char url[512];
 
 	ota_cancel(j);
 	memset(j, 0, sizeof *j);
 	snprintf(url, sizeof url, "%s", OTA_API);
+#if !defined(PLATFORM_ANDROID)
+	char over[600];
+	FILE *f;
+
 	snprintf(over, sizeof over, "%s/.ota-url", P_CARD);
 	if ((f = fopen(over, "r"))) {
 		if (fgets(url, sizeof url, f)) url[strcspn(url, "\r\n")] = '\0';
 		fclose(f);
 		fprintf(stderr, "ota: checking the test mirror %s\n", url);
 	}
+#endif
 	unlink(REL_JSON);
 	if (!get(j, url, REL_JSON, 30)) { fail(j, "fetch"); return; }
 	j->phase = OTA_CHECKING;
@@ -140,16 +190,19 @@ void ota_check(ota_job *j)
 
 static void pick(ota_job *j)
 {
-	static const char pre[] = "plorpOS-v", suf[] = "-" OTA_PORT ".zip";
-	char *text = NULL, name[96], ver[24], path[600], *body = NULL;
+	static const char pre[] = OTA_PRE, suf[] = OTA_SUF;
+	char *text = NULL, name[96], ver[24], *body = NULL;
 	long len;
 	jsv root, it = {0}, rel, v, assets, ai, as;
 	FILE *f = fopen(REL_JSON, "rb");
 
 	if (f && fseek(f, 0, SEEK_END) == 0 && (len = ftell(f)) > 0 && len < (4 << 20)
-	    && fseek(f, 0, SEEK_SET) == 0 && (text = malloc((size_t)len + 1))
-	    && fread(text, 1, (size_t)len, f) == (size_t)len) {
-		text[len] = '\0';
+	    && fseek(f, 0, SEEK_SET) == 0 && (text = malloc((size_t)len + 3))
+	    && fread(text + 1, 1, (size_t)len, f) == (size_t)len) {
+		/* One release alone (releases/latest) is a list of one. */
+		text[0] = text[1] == '{' ? '[' : ' ';
+		text[++len] = text[1] == '{' ? ']' : ' ';
+		text[++len] = '\0';
 	} else {
 		free(text);
 		text = NULL;
@@ -163,6 +216,7 @@ static void pick(ota_job *j)
 	while (js_next(root, &it, &rel)) {
 		bool zip = false;
 		char sums[sizeof j->sums_url] = "", url[sizeof j->url] = "", cname[sizeof j->name] = "";
+		char sum[72] = "";
 		long long size = 0;
 
 		if (js_member(rel, "draft", &v) && js_is_true(v)) continue;
@@ -190,6 +244,7 @@ static void pick(ota_job *j)
 				continue;
 			snprintf(cname, sizeof cname, "%s", name);
 			size = js_member(as, "size", &v) ? js_int(v) : 0;
+			if (js_member(as, "digest", &v)) js_str(v, sum, sizeof sum);
 			zip = true;
 		}
 		if (!zip) continue;
@@ -199,6 +254,9 @@ static void pick(ota_job *j)
 			snprintf(j->url, sizeof j->url, "%s", url);
 			snprintf(j->sums_url, sizeof j->sums_url, "%s", sums);
 			j->size = size;
+			/* Android's; the others have SHA256SUMS. */
+			if (!strncmp(sum, "sha256:", 7) && strspn(sum + 7, "0123456789abcdef") == 64)
+				snprintf(j->sum, sizeof j->sum, "%.64s", sum + 7);
 		}
 		/* Only what this build would be updating past; older ones end the scan. */
 		if (ver_cmp(ver, TORTOS_VERSION) <= 0 || j->warn[0]) break;
@@ -208,13 +266,20 @@ static void pick(ota_job *j)
 	free(body);
 	free(text);
 	if (!j->name[0] || ver_cmp(j->ver, TORTOS_VERSION) <= 0) {
-		fprintf(stderr, "ota: up to date (v%s; newest with a %s zip: %s)\n",
+		fprintf(stderr, "ota: up to date (v%s; newest with a %s file: %s)\n",
 		        TORTOS_VERSION, OTA_PORT, j->name[0] ? j->ver : "none");
 		j->phase = OTA_UPTODATE;
 		return;
 	}
+#if defined(PLATFORM_ANDROID)
+	if (!j->sum[0] || j->size <= 0 || strncmp(j->url, OTA_WEB, sizeof OTA_WEB - 1)) { fail(j, "fetch"); return; }
+#else
 	if (!j->sums_url[0] || j->size <= 0) { fail(j, "fetch"); return; }
+#endif
 	fprintf(stderr, "ota: v%s available (%lld bytes)%s\n", j->ver, j->size, j->warn[0] ? ", with a warning" : "");
+#if !defined(PLATFORM_ANDROID)
+	char path[600];
+
 	/* Downloaded and unpacked already, then left for later: ready as it is. */
 	dir_path(path, sizeof path, "ready");
 	if ((f = fopen(path, "r"))) {
@@ -226,13 +291,137 @@ static void pick(ota_job *j)
 		}
 		fclose(f);
 	}
+#endif
 	j->phase = OTA_FOUND;
 }
 
+/* Android: the download, the installer's copy of it, and what it unpacks. */
 int ota_need_mb(const ota_job *j)
 {
 	return (int)(j->size * 4 / 1048576) + MARGIN_MB;
 }
+
+#if defined(PLATFORM_ANDROID)
+
+void ota_download(ota_job *j)
+{
+	struct statvfs s;
+
+	if (j->phase != OTA_FOUND) return;
+	if (statvfs(PLAT_TMP, &s) != 0
+	    || (long long)s.f_bavail * (long long)s.f_frsize / 1048576 < ota_need_mb(j)) {
+		fail(j, "space");
+		return;
+	}
+	drop(j);
+	/* An hour at most: a slow network is slow, and B stops it. */
+	if (!get(j, j->url, OTA_APK ".part", 3600)) { fail(j, "fetch"); return; }
+	j->got = 0;
+	j->phase = OTA_FETCHING;
+}
+
+static void stage(ota_job *j)
+{
+	hashing *h = calloc(1, sizeof *h);
+
+	if (!h || !(h->f = fopen(OTA_APK, "rb"))) { free(h); fail(j, "failed"); return; }
+	sha256_init(&h->s);
+	j->hash = h;
+	j->verifying = true;
+	j->phase = OTA_STAGING;
+}
+
+void ota_poll(ota_job *j)
+{
+	static unsigned char buf[256 * 1024];
+	hashing *h = j->hash;
+	struct stat st;
+	char hex[65];
+	size_t n = 0;
+	int rc;
+
+	if (j->phase == OTA_CHECKING) {
+		if ((rc = reap(j)) < 0) return;
+		if (rc != 0) { fail(j, "fetch"); return; }
+		pick(j);
+	} else if (j->phase == OTA_FETCHING) {
+		if (stat(OTA_APK ".part", &st) == 0) j->got = st.st_size;
+		/* More than was promised is not our file. */
+		if (j->got > j->size) { ota_cancel(j); fail(j, "checksum"); return; }
+		if ((rc = reap(j)) < 0) return;
+		if (rc != 0) { fail(j, rc == 23 ? "space" : "fetch"); return; }      /* 23: curl could not write */
+		if (stat(OTA_APK ".part", &st) != 0 || st.st_size != j->size) { fail(j, "checksum"); return; }
+		if (replace_file(OTA_APK ".part", OTA_APK) != 0) { fail(j, "failed"); return; }
+		stage(j);
+	} else if (j->phase == OTA_STAGING) {
+		/* A few MB a call, so the screen keeps drawing. */
+		for (int i = 0; i < 12 && (n = fread(buf, 1, sizeof buf, h->f)); i++) sha256_add(&h->s, buf, n);
+		if (n) return;
+		if (ferror(h->f)) { fail(j, "failed"); return; }
+		sha256_hex(&h->s, hex);
+		if (strcmp(hex, j->sum)) { fail(j, "checksum"); return; }
+		fclose(h->f);
+		free(h);
+		j->hash = NULL;
+		j->phase = OTA_READY;
+	}
+}
+
+void ota_cancel(ota_job *j)
+{
+	if (j->pid > 0) {
+		kill(j->pid, SIGKILL);
+		waitpid(j->pid, NULL, 0);
+		j->pid = 0;
+		unlink(CFG);
+	}
+	unlink(REL_JSON);
+	drop(j);
+	j->phase = OTA_IDLE;
+}
+
+void ota_keep(const ota_job *j)
+{
+	FILE *f = fopen(OTA_KEPT, "w");
+
+	if (!f) return;
+	fprintf(f, "%s %s\n", j->ver, j->sum);
+	fclose(f);
+}
+
+/* What ota_keep wrote, if it is of use to this build. */
+static bool kept(ota_job *j)
+{
+	FILE *f = fopen(OTA_KEPT, "r");
+	bool ok;
+
+	memset(j, 0, sizeof *j);
+	if (!f) return false;
+	ok = fscanf(f, "%23s %64s", j->ver, j->sum) == 2 && ver_cmp(j->ver, TORTOS_VERSION) > 0;
+	fclose(f);
+	return ok && access(OTA_APK, R_OK) == 0;
+}
+
+bool ota_kept(bool allowed)
+{
+	ota_job j;
+
+	if (kept(&j) && allowed) return true;
+	drop(&j);
+	return false;
+}
+
+bool ota_resume(ota_job *j)
+{
+	if (!kept(j)) return false;
+	unlink(OTA_KEPT);
+	stage(j);
+	return true;
+}
+
+void ota_boot(void) {}
+
+#else
 
 void ota_download(ota_job *j)
 {
@@ -383,6 +572,12 @@ void ota_boot(void)
 	script("ok", NULL, NULL);
 }
 
+void ota_keep(const ota_job *j) { (void)j; }
+bool ota_kept(bool allowed)     { (void)allowed; return false; }
+bool ota_resume(ota_job *j)     { (void)j; return false; }
+
+#endif
+
 #else
 
 void ota_check(ota_job *j)    { j->phase = OTA_ERROR; }
@@ -390,6 +585,9 @@ void ota_download(ota_job *j) { (void)j; }
 void ota_poll(ota_job *j)     { (void)j; }
 void ota_cancel(ota_job *j)   { j->phase = OTA_IDLE; }
 int  ota_need_mb(const ota_job *j) { (void)j; return 0; }
+void ota_keep(const ota_job *j) { (void)j; }
+bool ota_kept(bool allowed)     { (void)allowed; return false; }
+bool ota_resume(ota_job *j)     { (void)j; return false; }
 void ota_boot(void) {}
 
 #endif
