@@ -12,7 +12,7 @@ index 5134f2196..ab910c011 100644
  		//set texture filter mode
  		if (nearest_filter)
 diff --git a/core/rend/gles/gles.cpp b/core/rend/gles/gles.cpp
-index ff1f0a8c3..83d272b32 100644
+index ff1f0a8c3..05f13cb1d 100644
 --- a/core/rend/gles/gles.cpp
 +++ b/core/rend/gles/gles.cpp
 @@ -609,6 +609,7 @@ void findGLVersion()
@@ -31,6 +31,15 @@ index ff1f0a8c3..83d272b32 100644
  }
  
  void OpenGLRenderer::Parse(TA_context* ctx)
+@@ -1495,6 +1497,8 @@ void OpenGLRenderer::initVideoRoutingFrameBuffer()
+ void OpenGLRenderer::Term()
+ {
+ 	TexCache.Clear();
++	// and those put off for later: their names mean nothing, or something else, in the next context
++	TexCache.Cleanup();
+ 	gles_term();
+ }
+ 
 diff --git a/core/rend/gles/gles.h b/core/rend/gles/gles.h
 index 51888bc97..a15572463 100755
 --- a/core/rend/gles/gles.h
@@ -108,7 +117,7 @@ index 51888bc97..a15572463 100755
  extern GlTextureCache TexCache;
  
 diff --git a/core/rend/gles/gltex.cpp b/core/rend/gles/gltex.cpp
-index 075b8ebeb..92c2e9cc6 100644
+index 075b8ebeb..925e382a5 100644
 --- a/core/rend/gles/gltex.cpp
 +++ b/core/rend/gles/gltex.cpp
 @@ -2,6 +2,7 @@
@@ -119,7 +128,7 @@ index 075b8ebeb..92c2e9cc6 100644
  #include <memory>
  
  GlTextureCache TexCache;
-@@ -128,6 +129,98 @@ void TextureCacheData::UploadToGPUGl4(int width, int height, const u8 *temp_tex_
+@@ -128,6 +129,101 @@ void TextureCacheData::UploadToGPUGl4(int width, int height, const u8 *temp_tex_
  #endif
  }
  
@@ -205,12 +214,15 @@ index 075b8ebeb..92c2e9cc6 100644
 +
 +void GlTextureCache::uploadPendingMips()
 +{
++	// More time a frame while the queue is long, as after loading a state: until its smaller levels are up a texture is
++	// drawn without them, so distant ones are speckled. While driving there are seldom more than a few.
++	const std::chrono::microseconds budget(std::max<int>(500, 100 * mipQueue.size()));
 +	const auto start = std::chrono::steady_clock::now();
 +	while (!mipQueue.empty())
 +	{
 +		if (mipQueue.front()->uploadNextMip())
 +			mipQueue.pop_front();
-+		if (std::chrono::steady_clock::now() - start > std::chrono::microseconds(500))
++		if (std::chrono::steady_clock::now() - start > budget)
 +			break;
 +	}
 +}
@@ -218,7 +230,7 @@ index 075b8ebeb..92c2e9cc6 100644
  void TextureCacheData::UploadToGPU(int width, int height, const u8 *temp_tex_buffer, bool mipmapped, bool mipmapsIncluded)
  {
  	((*this).*uploadToGpu)(width, height, temp_tex_buffer, mipmapped, mipmapsIncluded);
-@@ -140,7 +233,7 @@ void TextureCacheData::setUploadToGPUFlavor()
+@@ -140,7 +236,7 @@ void TextureCacheData::setUploadToGPUFlavor()
  	// OpenGL 4.2 or GLES 3.0 min
  	if (gl.gl_major > 4 || (gl.gl_major == 4 && gl.gl_minor >= 2)
  			|| (gl.is_gles && gl.gl_major >= 3))
@@ -227,7 +239,7 @@ index 075b8ebeb..92c2e9cc6 100644
  #endif
  }
  
-@@ -149,6 +242,8 @@ bool TextureCacheData::Delete()
+@@ -149,6 +245,8 @@ bool TextureCacheData::Delete()
  	if (!BaseTextureCacheData::Delete())
  		return false;
  
@@ -236,7 +248,7 @@ index 075b8ebeb..92c2e9cc6 100644
  	if (texID != 0) {
  		glcache.DeleteTextures(1, &texID);
  		texID = 0;
-@@ -276,6 +371,7 @@ void ReadRTTBuffer()
+@@ -276,6 +374,7 @@ void ReadRTTBuffer()
  		if (wpo2 <= 1024 && hpo2 <= 1024)
  		{
  			TextureCacheData *texture_data = TexCache.getRTTexture(tex_addr, fb_packmode, wpo2, hpo2);
