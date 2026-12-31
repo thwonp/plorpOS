@@ -26952,13 +26952,67 @@ static void muse_open_shelf(app *a, bool card)
 	if (g_muse_sw && a->running) { g_muse_sw = false; switcher_launch(a, &g_muse_pick); }
 }
 
-static void apps_open(app *a)
+/* Where Apps was opened from by its shortcut, for the same shortcut to go back
+ * to; no tag, nowhere. By tag and file as `.last`, with the places beside them
+ * for what is gone by then. The shelf's loop forgets it on any other shelf. */
+static struct {
+	char tag[sizeof ((system_cfg *)0)->tag], file[LIB_PATH];
+	int  screen, row, item;
+	bool hidden;
+} g_back;
+
+static void apps_back(app *a)
+{
+	int i;
+
+	for (i = 0; i < a->sys.count && strcmp(a->sys.systems[i].tag, g_back.tag); i++) ;
+	a->screen = SCREEN_SYSTEMS;
+	if (i == a->sys.count) a->sys_cursor = sys_shown_real(a, g_back.row);
+	else {
+		sysview *v = &a->view[i];
+		int n = v->list.count, k = g_back.item < n ? g_back.item : n - 1;
+
+		a->sys_cursor = i;
+		if (k >= 0) {
+			/* Its old place first: Favorites can hold one file name twice. */
+			if (strcmp(v->list.items[k].file, g_back.file))
+				for (int j = 0; j < n; j++)
+					if (!strcmp(v->list.items[j].file, g_back.file)) { k = j; break; }
+			v->cursor = k;
+		}
+		/* Hidden since: the row, which goes on to the next shown shelf. */
+		if (g_back.screen == SCREEN_GAMES && (g_back.hidden || !a->sys.systems[i].hidden))
+			enter_system(a);
+	}
+	g_back.tag[0] = '\0';
+	cf_reset(&a->cf_sys, sys_shown_at(a, a->sys_cursor));
+	ui_redraw_now();
+}
+
+/* `again`: pressed on a shelf, where on Apps it goes back. From a menu or Muse+
+ * over Apps it only closes them. */
+static void apps_open(app *a, bool again)
 {
 	int i;
 
 	for (i = 0; i < a->sys.count && strcmp(a->sys.systems[i].tag, "APPS"); i++) ;
 	if (i == a->sys.count) { tortos_menu(a); return; }   /* every app is hidden */
-	if (a->screen == SCREEN_GAMES && a->sys_cursor == i) return;
+	if (a->screen == SCREEN_GAMES && a->sys_cursor == i) {
+		if (again && g_back.tag[0]) apps_back(a);
+		return;
+	}
+	/* On Apps' own card with a place kept - Home out of an app - it stays. */
+	if (a->sys_cursor != i || !g_back.tag[0]) {
+		const system_cfg *s = &a->sys.systems[a->sys_cursor];
+		const sysview *v = &a->view[a->sys_cursor];
+
+		snprintf(g_back.tag, sizeof g_back.tag, "%s", s->tag);
+		snprintf(g_back.file, sizeof g_back.file, "%s", v->list.count ? v->list.items[v->cursor].file : "");
+		g_back.screen = a->screen;
+		g_back.row = sys_shown_at(a, a->sys_cursor);
+		g_back.item = v->cursor;
+		g_back.hidden = s->hidden;
+	}
 	a->sys_cursor = i;
 	cf_reset(&a->cf_sys, sys_shown_at(a, i));
 	enter_system(a);
@@ -34300,7 +34354,7 @@ int main(int argc, char *argv[])
 #endif
 		if (g_sw_shelf) {
 			g_sw_shelf = false;
-			a.screen = SCREEN_SYSTEMS;
+			if (!g_go_apps) a.screen = SCREEN_SYSTEMS;   /* Apps goes back to the game's list */
 			ui_redraw_now();
 		}
 #if defined(PLATFORM_ROTATE)
@@ -34325,9 +34379,10 @@ int main(int argc, char *argv[])
 		 * which use none of them, so every layout gets them from these lines.
 		 * A switcher or Apps asked for from a menu or screen opens here once they
 		 * have all closed. */
+		if (g_back.tag[0] && strcmp(a.sys.systems[a.sys_cursor].tag, "APPS")) g_back.tag[0] = '\0';
 		if (g_go_switcher) { g_go_switcher = false; switcher_shelf(&a); continue; }
-		if (g_go_apps) { g_go_apps = false; apps_open(&a); continue; }
-		if (sc_asked(&a, SC_APPS) || menu_press_apps(&a)) { apps_open(&a); continue; }
+		if (g_go_apps) { g_go_apps = false; apps_open(&a, false); continue; }
+		if (sc_asked(&a, SC_APPS) || menu_press_apps(&a)) { apps_open(&a, true); continue; }
 		if (sc_asked(&a, SC_MUSE)) { muse_open_shelf(&a, false); continue; }
 		if (sc_asked(&a, SC_SWITCHER)) { switcher_shelf(&a); continue; }
 		if (sc_asked(&a, SC_MENU)) { tortos_menu(&a); continue; }
