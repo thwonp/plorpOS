@@ -9860,6 +9860,29 @@ static void menu_draw(app *a, const char *heading, const menu_row *rows, int n,
 
 /* Build whichever menu the current screen calls for. Returns the row count, so
  * the input loop never needs to know which of the two it is driving. */
+#if defined(PLATFORM_RGDS)
+/* The RG DS asks nmcli, twice: 400 ms of a menu that did not move, every two
+ * seconds, at the clock Muse plays at. So a thread asks, and the row changes
+ * when it answers (plorpos-b94k.72). */
+static pthread_mutex_t g_mw_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { wifi_state st; char name[WIFI_SSID_MAX]; bool busy, have; } g_mw;   /* under g_mw_mu */
+
+static void *menu_wifi_ask(void *arg)
+{
+	char name[WIFI_SSID_MAX];
+	wifi_state st = wifi_status(name, sizeof name, NULL, 0);
+
+	(void)arg;
+	pthread_mutex_lock(&g_mw_mu);
+	g_mw.st = st;
+	snprintf(g_mw.name, sizeof g_mw.name, "%s", name);
+	g_mw.have = true;
+	g_mw.busy = false;
+	pthread_mutex_unlock(&g_mw_mu);
+	return NULL;
+}
+#endif
+
 /* One answer per two seconds, for every row that needs it.
  *
  * wifi_status forks wpa_cli, and this launcher is a 119 MB process - forking it
@@ -9884,6 +9907,27 @@ static wifi_state menu_wifi(char *ssid, int cap)
 #ifdef UI_VSCROLL
 	/* The fork takes 110-150 ms on the RG DS: a list under a finger stood still. */
 	if (g_lv_busy && next) due = false;
+#endif
+#if defined(PLATFORM_RGDS)
+	if (next) {                        /* the first answer is waited for, below */
+		pthread_t t;
+
+		pthread_mutex_lock(&g_mw_mu);
+		if (g_mw.have) {
+			st = g_mw.st;
+			snprintf(name, sizeof name, "%s", g_mw.name);
+			g_mw.have = false;
+		}
+		if (due && !g_mw.busy) {
+			next = now + 2000;
+			if (pthread_create(&t, NULL, menu_wifi_ask, NULL) == 0) {
+				pthread_detach(t);
+				g_mw.busy = true;
+			}
+		}
+		pthread_mutex_unlock(&g_mw_mu);
+		due = false;
+	}
 #endif
 	if (due) {
 		st = wifi_status(name, sizeof name, NULL, 0);
