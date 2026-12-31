@@ -481,17 +481,18 @@ Every port goes through `pm-run.sh SCRIPT [ARGS]`; Delete Game is
 
 ### GKD (BasedOS)
 
-- BasedOS = the fork's userland on the GKD's own kernel, drivers and firmware;
+- BasedOS = its own userland on the GKD's own kernel, drivers and firmware;
   no compositor, starts faster than ROCKNIX did.
-- The zip is the card root: `System/launch_frontend.sh`, `plorpOS/`, empty
-  folders, `INSTALL.md`.
+- The zip is the card root: `System/launch_frontend.sh`, `plorpOS/`,
+  `boot-logo.bmp.gz`, empty folders, `INSTALL.md`.
 - No system curl: `plorpOS/curl` (Zero 40's static build) does all HTTP.
   Tailscale runs userspace; plorpOS HTTP goes via tailscaled's proxy
   `127.0.0.1:1055` (`src/tailscale.h`).
 - Launcher gives up after 5 starts that exit in under 5 s; the first runs OTA
   rollback if an update was just installed; then BasedOS's own screen.
 - Boot logos: U-Boot's replaced by `plorpOS/gkdb/bootlogo.bmp.gz` (stock kept
-  as `.stock`); BasedOS's keys logo is `bootlogo-keys.bmp.gz`.
+  as `.stock`); BasedOS reads its own, with the boot keys labelled, from
+  `boot-logo.bmp.gz` at the card's root.
 
 ### RG DS
 

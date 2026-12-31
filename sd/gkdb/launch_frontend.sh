@@ -1,5 +1,5 @@
 #!/bin/sh
-# plorpOS on the GKD 350H Ultra under the BasedOS fork (plorpos-gkd.94). Copied
+# plorpOS on the GKD 350H Ultra under BasedOS (plorpos-gkd.94). Copied
 # to the card as System/launch_frontend.sh, which BasedOS's frontend-session
 # runs through /bin/sh, with every /etc/basedos-release key in the environment
 # (/etc/baseos-release, BASEOS_*, on a BasedOS before 0.0.4).
@@ -49,8 +49,8 @@ WIFI=0 BLUETOOTH=0 SSH=0 TZRULE=
 # started here. The launcher sets its own.
 [ -n "$TZRULE" ] && export TZ="$TZRULE"
 
-# Sound is PipeWire's, as on ROCKNIX, but nothing starts it at boot here: the
-# fork's basedos-pipewire does, system-wide. Clients find it through
+# Sound is PipeWire's, as on ROCKNIX, but nothing starts it at boot here:
+# basedos-pipewire does, system-wide. Clients find it through
 # XDG_RUNTIME_DIR, and ALSA's "default" reaches it through gkdb/asound.conf
 # (BasedOS leaves the default on the bare card). Before anything opens sound.
 export XDG_RUNTIME_DIR=/run/user/0
@@ -136,19 +136,17 @@ grep -q '^root::' /etc/shadow && echo root:plorpos | chpasswd -c sha512 >> "$LOG
 # The boot logos are plorpOS's (plorpos-gkd.94.26): U-Boot's from power-on,
 # gkdb/bootlogo.bmp.gz in place of stock's GameKiddy logo, which is kept beside
 # it as .stock (the device's copy, never the card's: a fresh card must not take
-# our logo for stock's, the Brick's lesson); and BasedOS's, drawn once the
-# kernel has blanked the screen until the launcher's first frame, with the boot
-# keys labelled (gkdb/bootlogo-keys.bmp.gz). Asks the files themselves each
-# boot; in the background, so the shelf never waits on it.
-LOGO=/boot/.backup/logo_mini_plus.bmp.gz KEYS_LOGO=/boot/basedos/boot-logo.bmp.gz
-if [ -f "$DIR/gkdb/bootlogo.bmp.gz" ] && [ -f "$DIR/gkdb/bootlogo-keys.bmp.gz" ] && [ -f $LOGO ] &&
-	! { cmp -s $LOGO "$DIR/gkdb/bootlogo.bmp.gz" && cmp -s $KEYS_LOGO "$DIR/gkdb/bootlogo-keys.bmp.gz"; }; then
+# our logo for stock's, the Brick's lesson); and BasedOS's until the launcher's
+# first frame, which it reads from the card itself: boot-logo.bmp.gz at the
+# root, with the boot keys labelled. Compares the files each boot; in the
+# background, so the shelf never waits on it.
+LOGO=/boot/.backup/logo_mini_plus.bmp.gz
+if [ -f "$DIR/gkdb/bootlogo.bmp.gz" ] && [ -f $LOGO ] && ! cmp -s $LOGO "$DIR/gkdb/bootlogo.bmp.gz"; then
 	(
 		mount -o remount,rw /boot || exit
 		{ [ -f $LOGO.stock ] || cp $LOGO $LOGO.stock; } &&
-			cp "$DIR/gkdb/bootlogo.bmp.gz" $LOGO.new && cp "$DIR/gkdb/bootlogo-keys.bmp.gz" $KEYS_LOGO.new &&
-			sync && mv $LOGO.new $LOGO && mv $KEYS_LOGO.new $KEYS_LOGO && sync &&
-			echo "boot logos: plorpOS's in place (stock's kept as $LOGO.stock)"
+			cp "$DIR/gkdb/bootlogo.bmp.gz" $LOGO.new && sync && mv $LOGO.new $LOGO && sync &&
+			echo "boot logo: plorpOS's in place (stock's kept as $LOGO.stock)"
 		mount -o remount,ro /boot
 	) >> "$LOG" 2>&1 &
 fi

@@ -3,9 +3,9 @@
 gkdb-bootlogo.py <wordmark.png> <menu font> <out.bmp.gz> [--keys]
 
 U-Boot shows /.backup/logo_mini_plus.bmp.gz from the eMMC's boot partition from
-power-on; once the kernel has blanked the screen, BasedOS draws
-/boot/basedos/boot-logo.bmp.gz until the launcher's first frame (the launch
-script puts both there). The same format as stock's: a 24-bit bottom-up BMP,
+power-on (the launch script puts it there); BasedOS then draws
+boot-logo.bmp.gz from the card's root until the launcher's first frame. The
+same format as stock's: a 24-bit bottom-up BMP,
 1440x1600 as the panel is built (portrait), gzipped. Drawn as the device is
 held (1600x1440): the wordmark centred on black; with --keys (BasedOS's, shown
 while it watches for them), the boot keys' labels on the right edge at their

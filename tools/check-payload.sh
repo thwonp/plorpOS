@@ -244,6 +244,12 @@ for arg in "$@"; do
 		[ "$g" = /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0 ] && ok "pmtools.squashfs: libSDL2.so -> $g" || bad "pmtools.squashfs: libSDL2.so -> ${g:-missing}, want /mnt/SDCARD/plorpOS/lib/libSDL2-2.0.so.0 (a stale build/h700/pmtools.squashfs? run mk/build-pmtools-h700.sh)";;
 	esac
 
+	# ---- GKD: the logo BasedOS reads from the card's root, as it draws it ------------------------------
+	case $PORT in gkd350based|gkdb)
+		g=$(zcat "$CARD/boot-logo.bmp.gz" 2>/dev/null | od -An -tu4 -j18 -N8 | tr -s ' ')
+		[ "$g" = " 1440 1600" ] && ok "boot-logo.bmp.gz at the card's root, 1440x1600" || bad "boot-logo.bmp.gz at the card's root:${g:- missing}, want 1440 1600";;
+	esac
+
 	# ---- Zero 40 / 28: the v2.0.1 PortMaster runtimes, not a late apt rebuild --------------------------
 	if [ "$PORT" = zero40 ] || [ "$PORT" = zero28 ]; then
 		for pair in "lib32:$SHA_ZERO_LIB32" "pmtools:$SHA_ZERO_PMTOOLS"; do
