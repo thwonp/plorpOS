@@ -11196,6 +11196,7 @@ static void ota_install(app *a, ota_job *j)
 		if (pick_panel(a, OTA_HEAD, msg, go, 1) != 0) { muse_toast("Update cancelled"); return; }
 		if (!allowed) ota_keep(j);
 		remember_place(a);
+		muse_poll();                    /* the panel did not: Muse's line may be made anew first */
 		if ((music = musec_playing())) musec_pause();
 		book_keep(true);
 		if (g_queue_file[0]) musec_queue_save(g_queue_file);
@@ -11205,6 +11206,7 @@ static void ota_install(app *a, ota_job *j)
 		memset(&a->in, 0, sizeof a->in);
 		while (a->running && !want_quit && pd_update_is_open()) {
 			plat_input_poll(&a->in);
+			muse_poll();
 			if (a->in.quit_requested) a->running = false;
 			if (menu_leaving(a)) break;
 			if (!screen_draw_due(a, &pace, menu_fingerprint(OTA_HEAD, &row, 1, -1))) { SDL_Delay(IDLE_POLL_MS); continue; }
@@ -11214,7 +11216,7 @@ static void ota_install(app *a, ota_job *j)
 			draw_chrome(a->r);
 			plat_present(a->r);
 		}
-		if (music) musec_toggle();
+		if (music && !musec_playing()) musec_toggle();
 		/* Allowed just now, but Android did not go on with it by itself. */
 		if (allowed || !pd_update_allowed()) { muse_toast("Update cancelled"); return; }
 		allowed = true;
@@ -11271,6 +11273,9 @@ static void ota_screen(app *a)
 #endif
 
 		plat_input_poll(&a->in);
+#if defined(PLATFORM_ANDROID)
+		muse_poll();
+#endif
 		if (a->in.quit_requested) { ota_cancel(&j); a->running = false; break; }
 		if (power_check(a) == PWR_POWEROFF) {
 			if (j.phase != OTA_STAGING) ota_cancel(&j);
