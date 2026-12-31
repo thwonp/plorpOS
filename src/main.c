@@ -3299,10 +3299,18 @@ static void preview_path(app *a, int s, const game_entry *g, char *out, size_t n
  *
  * One scratch file for the whole device rather than one per game: nothing
  * reads it after the launch that wrote it, and a per-game copy would leave
- * litter beside every save. */
+ * litter beside every save.
+ *
+ * In RAM: at a raised resolution it is 2 MB, which took the Brick's card
+ * 1.4-5 s with the menu not up yet and its keys dropped, so Save and Quit
+ * became Continue (plorpos-ogp2). Android has no /tmp. */
 static void pause_preview_path(char *out, size_t n)
 {
+#if defined(PLATFORM_ANDROID)
 	snprintf(out, n, "%s/pause.bmp", P_USERDATA);
+#else
+	snprintf(out, n, "/tmp/pause.bmp");
+#endif
 }
 
 /* The Diatom transport takes explicit paths rather than a slot number, so the

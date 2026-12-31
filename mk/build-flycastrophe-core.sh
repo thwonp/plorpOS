@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-flycastrophe}
 REPO=${FLYCASTROPHE_REPO:-https://github.com/Helaas/Flycastrophe.git}
 PIN=9ad3d78639d608779a94e90aae7d337e375525c1 # main of 2026-12-20: 0.4.0 plus 51 commits, no tag
-SHA=${FC_SHA:-f025747f765efe665ec54aba71d93374d771f514dee83d3de3437daff48da825} # FC_SHA=- builds unpinned
+SHA=${FC_SHA:-746caabe9ae201cd3ef7b42ffe4d721d477a3294c531651e5f675a907ea3aeda} # FC_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # pthread_cond_clockwait; the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
