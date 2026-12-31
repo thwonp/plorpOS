@@ -40,13 +40,6 @@ mkdir -p "$TOOLS" "$RABIN"
 mount -t squashfs -o loop,ro "$HERE/pmtools.squashfs" "$TOOLS" || exit 1
 cp "$HERE/retroarch" "$RABIN/retroarch" && chmod +x "$RABIN/retroarch" &&
 	mount -t overlay overlay -o "lowerdir=$RABIN:/usr/bin" /usr/bin
-# 32-bit OpenAL that reaches PipeWire: BasedOS 0.1.0-rc.1's was built without its PulseAudio
-# backend, so ports were silent (plorpos-b94k.69, mk/build-openal32-gkdb.sh). Over the system's
-# file, not on LD_LIBRARY_PATH: a port's own OpenAL still comes first. A system whose OpenAL has
-# the backend (the old fork, a fixed BasedOS) keeps it.
-OPENAL=/usr/lib32/libopenal.so.1
-[ -f "$OPENAL" ] && ! grep -q 'libpulse\.so\.0' "$OPENAL" &&
-	mount --bind "$HERE/openal32/libopenal.so.1" "$OPENAL"
 export PATH=$TOOLS/bin:$TOOLS/python/bin:$PATH
 # The system's SDL2 after the tools' (SDL2_mixer for PortMaster's GUI); the
 # GUI's pysdl2 looks only on this path (launch_hooks.txt).

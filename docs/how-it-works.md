@@ -447,7 +447,7 @@ Nano).
 | ports | `Roms/Ports/` |
 | runner | `plorpOS/<device>/portmaster/pm-run.sh` (RG DS: the old ROCKNIX GKD runner) |
 | tools PortMaster needs (python, bash) | `pmtools.squashfs` beside the runner, read-only, loop-mounted only while a port runs (Brick, H700, GKD, Zero 28/40) |
-| 32-bit userland | H700: SDL2 in `plorpOS/lib32/`; Zero 28/40: `lib32.squashfs` (armhf + software GL), mounted per run; GKD: the system's, with our OpenAL over it when the system's has no PulseAudio backend |
+| 32-bit userland | H700: SDL2 in `plorpOS/lib32/`; Zero 28/40: `lib32.squashfs` (armhf + software GL), mounted per run; GKD: the system's |
 
 Every port goes through `pm-run.sh SCRIPT [ARGS]`; Delete Game is
 `pm-run.sh --uninstall ZIP` (PortMaster's own uninstall, per `port.json`).

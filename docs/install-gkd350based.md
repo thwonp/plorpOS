@@ -17,7 +17,7 @@ You need:
 Download:
 
 - **BasedOS**,
-  [v0.1.0-rc.1](https://github.com/theycallmeboxy/BasedOS/releases/tag/v0.1.0-rc.1).
+  [v0.1.0-rc.2](https://github.com/theycallmeboxy/BasedOS/releases/tag/v0.1.0-rc.2) or newer (rc.1 has no sound in some 32-bit ports).
   "The BasedOS release" below is this page.
 - **`plorpOS-v<version>-gkd350based.zip`** from
   [plorpOS releases](https://github.com/thwonp/plorpOS/releases/latest).

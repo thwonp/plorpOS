@@ -250,14 +250,6 @@ for arg in "$@"; do
 		[ "$g" = " 1440 1600" ] && ok "boot-logo.bmp.gz at the card's root, 1440x1600" || bad "boot-logo.bmp.gz at the card's root:${g:- missing}, want 1440 1600";;
 	esac
 
-	# ---- GKD: the 32-bit OpenAL ports get when the system's cannot reach PipeWire (plorpos-b94k.69) ----
-	case $PORT in gkd350based|gkdb)
-		f=$P/gkdb/portmaster/openal32/libopenal.so.1
-		g=$(od -An -tx1 -N20 "$f" 2>/dev/null | tr -d ' \n')   # ELF, 32-bit, for ARM
-		case $g in 7f454c4601*2800) grep -q 'libpulse\.so\.0' "$f" && [ -s "${f%/*}/COPYING" ];; *) false;; esac &&
-			ok "openal32/libopenal.so.1: 32-bit ARM, PulseAudio backend, licence" || bad "openal32/libopenal.so.1 missing, not 32-bit ARM, without its PulseAudio backend or COPYING (mk/build-openal32-gkdb.sh)";;
-	esac
-
 	# ---- Zero 40 / 28: the v2.0.1 PortMaster runtimes, not a late apt rebuild --------------------------
 	if [ "$PORT" = zero40 ] || [ "$PORT" = zero28 ]; then
 		for pair in "lib32:$SHA_ZERO_LIB32" "pmtools:$SHA_ZERO_PMTOOLS"; do
