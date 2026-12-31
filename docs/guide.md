@@ -688,13 +688,19 @@ MENU anywhere in Muse+:
 | **Sort By** | artist (or author), album title, or year (newest first) |
 | **Playback Settings** | screen-off, lock and rewind settings (below) |
 | **Audio Settings** | **Equalizer**, **ReplayGain**, **Gapless Playback**, **Bluetooth Quality** (below). Not on the Flip |
-| **UI Settings** | **Tab Settings**, **Now-Playing Layout**, **Ignore Leading Articles**, **Visible Sources** |
+| **UI Settings** | **Tab Settings**, **Now-Playing Layout**, **Ignore Leading Articles**, **Visible Sources**, **Hidden Playlists** (while one is hidden) |
 | **Local Music Settings** | **Album Art**, **Rescan Folder** |
 | **Local Books Settings** | **Rescan Folder** |
 | **<Source> Settings** | for a server Source |
 | **Download Queue** | while downloads run; X on one cancels it |
 | **Hotkeys** | below |
+| **Search** | finds music, books or podcasts in the Source in use |
 
+- **Search**: type part of a name, in any order or case. Music finds artists,
+  albums and songs; books, authors and titles; Podcasts, your shows and their
+  episodes. **A** opens the result: a song opens its album with the song
+  selected, an episode plays. New podcasts are under
+  [Search Podcasts](#podcasts).
 - Muse+ opens on the Source you left it on. SELECT with a book playing opens
   the books.
 - **Ignore Leading Articles**: `Yes` sorts names as if a leading "The", "A" or "An" were not there, so The Strokes sits under S. Names show as they are. Artists, album order, playlists and the letter jump follow it, for every Source. `No` by default.
@@ -714,6 +720,12 @@ Books: **Authors**, **Books**, **Favorites**, **Playlists**, **Coverflow**.
 - **Playlists**: A opens one. **X** on a playlist: Delete (asked first),
   Rename. In a playlist, X on a track: Remove from Playlist; L2/R2 move it.
   RG Rotate: a long press does what X does here.
+- **Shuffle All** and **Most Played** lead the Playlists tab of Local Music,
+  Plex and Jellyfin. Shuffle All plays the whole library in random order; Most
+  Played is the 50 songs you play most in that Source.
+- X on a playlist > **Move**: Up/Down carry it, A places it, B puts it back.
+- X on Shuffle All, Most Played or a server's smart playlist > **Hide**. **UI
+  Settings > Hidden Playlists** lists what is hidden; A shows one again.
 - **Coverflow**: album covers in a row. Up/Down jump by initial, L1/R1 a
   window.
 - Books' Playlists tab: **Recent Books** (last ten unfinished), **Finished

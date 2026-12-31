@@ -42,16 +42,16 @@ has grown into its own project.
   <tr>
     <td align="center"><img src="res/readme/shelf-rgds.png" height="180" alt="The main shelf on the RG DS, PICO-8 in focus"><br><sub>Main Shelf</sub></td>
     <td align="center"><img src="res/readme/switcher.png" height="180" alt="The game switcher, recent games in a row"><br><sub>Game switcher</sub></td>
-    <td align="center" rowspan="2"><img src="res/readme/cheevos-rgds.png" width="305" alt="An achievements list on the RG DS top screen, the game on the bottom screen"><br><sub>RG DS - Offline RetroAchievements over CRT Shader</sub></td>
+    <td align="center" rowspan="2"><img src="res/release/2.1/rgds-film-and-game.png" width="305" alt="RG DS: a film on the top screen, a game on the bottom screen"><br><sub>RG DS - Watch and play at the same time</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="res/readme/rotate-ds.png" height="180" alt="A Nintendo DS game on the RG Rotate, top screen large, bottom screen small"><br><sub>DSperate with custom layouts</sub></td>
-    <td align="center"><img src="res/readme/pico8-list.png" height="180" alt="The PICO-8 shelf: Splore first, then downloaded carts with their cartridge art"><br><sub>PICO-8 downloads carts to the shelf</sub></td>
+    <td align="center"><img src="res/release/2.1/pico8-menu.png" height="180" alt="Native PICO-8 with the game menu open: Save, Load, Keyboard, Display Mode, Shader"><br><sub>Native PICO-8 with save states and shaders</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="res/readme/muse-coverflow.png" height="180" alt="Muse+ Coverflow, album covers in a row"><br><sub>Muse+ Coverflow</sub></td>
     <td align="center"><img src="res/readme/muse-sources.png" height="180" alt="Muse+ Visible Sources: Local Music, Local Audiobooks, Plex Music, Jellyfin Music, Audiobookshelf, Podcasts"><br><sub>Muse+ streaming sources</sub></td>
-    <td align="center"><img src="res/readme/jellyfin-settings.png" height="180" alt="Jellyfin Settings: offline mode, account, server, library, streaming and download quality"><br><sub>Downloads and configurations on each streaming source</sub></td>
+    <td align="center"><img src="res/release/2.1/video-tv.png" height="180" alt="Video: the seasons of a TV show, with tabs for Continue, Watchlist, Movies, TV and Downloads"><br><sub>Video from the card, Plex and Jellyfin</sub></td>
   </tr>
 </table>
 
@@ -62,6 +62,9 @@ has grown into its own project.
 - **Muse+**: music, audiobooks and podcasts one or two buttons (or a swipe) away
   from anywhere, playing over your game. Local files, **Plex**, **Jellyfin**
   and **Audiobookshelf**, with downloads for offline play.
+- **Video** (not on the Mini Flip or RG Nano): movies and TV from the card,
+  **Plex** or **Jellyfin**, with downloads for offline viewing. On the RG DS,
+  watch on one screen while you play on the other.
 - **Games load fast**: the libretro emulator stays resident in memory.
 - **Game switcher** for recent games from any screen.
 - **Auto-save and resume**, **rewind**, **fast-forward**, **turbo**, hotkeys and
@@ -79,8 +82,8 @@ has grown into its own project.
 - **Nintendo 64, Dreamcast and PSP** on every device but the Mini Flip and RG
   Nano. Resolution setting per system; a D-pad as Stick hotkey on units
   without sticks.
-- **Native PICO-8** with your own Raspberry Pi files in `Bios/`. Splore carts
-  land on the shelf with their art.
+- **Native PICO-8** with your own Raspberry Pi files in `Bios/`, with save
+  states, shaders and hotkeys. Splore carts land on the shelf with their art.
 - **Network**: Wi-Fi file transfer (Over The Hare), **Tailscale**, **Syncthing**
   for saves, and **updates over Wi-Fi**.
 - **Bluetooth** headphones and **USB DACs**, with per-output volume limits.
