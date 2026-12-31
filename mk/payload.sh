@@ -213,9 +213,12 @@ elif [ "$PLATFORM" = gkdb ]; then
 		[ -f "$ROOT/build/h700/$f" ] ||
 			{ echo "no build/h700/$f; run mk/build-pmtools-h700.sh (and make PLATFORM=h700)" >&2; exit 1; }
 	done
+	[ -f "$B/openal32/libopenal.so.1" ] ||
+		{ echo "no $B/openal32/libopenal.so.1; run mk/build-openal32-gkdb.sh" >&2; exit 1; }
 	mkdir -p "$P/gkdb/portmaster"
 	cp "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/gkdb/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" \
 	   "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so" "$B/portscale.so" "$P/gkdb/portmaster/"
+	cp -r "$B/openal32" "$P/gkdb/portmaster/"   # 32-bit OpenAL and its licence texts (pm-run.sh)
 	# Its libgl_ROCKNIX.txt is PortMaster's own (sd/gkdb/portmaster): gl4es on
 	# GBM (LIBGL_FB=4), as the GKD's libmali needs; the H700's drops it for fbdev.
 	cp "$ROOT/sd/h700/portmaster/launch_hooks.txt" "$ROOT/sd/h700/portmaster/retroarch" "$P/gkdb/portmaster/"

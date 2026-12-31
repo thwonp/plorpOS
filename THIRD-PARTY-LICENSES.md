@@ -328,6 +328,24 @@ Debian source packages named in it and in `lib/VERSIONS`. The squashfs is
 loop-mounted read-only while a port runs, so any of the files can be replaced
 by rebuilding it.
 
+### Ports on the GKD 350H Ultra (`plorpOS/gkdb/portmaster/`)
+
+PortMaster (MIT) runs the ports on BasedOS with the H700's `pmtools.squashfs`
+(above) and one library more:
+
+| What | Version | License |
+|---|---|---|
+| OpenAL Soft for 32-bit ARM (`openal32/libopenal.so.1`), `mk/build-openal32-gkdb.sh` | 1.22.0, unmodified | LGPL 2 or later; parts BSD 3-Clause; bs2b (headphone crossfeed) MIT |
+
+Its built-in HRTF data comes from the KEMAR measurements by Bill Gardner and
+Keith Martin, MIT Media Lab. The LGPL applies to this library only; plorpOS
+stays MIT. Ports load it dynamically, so it can be replaced with another build
+of the same soname. The corresponding source is the unmodified release,
+https://github.com/kcat/openal-soft/archive/1.22.0/openal-soft-1.22.0.tar.gz
+(SHA-256 `814831a8013d7365dfd1917b27f1fb6e723f3be3fe1c6a7ff4516425d8392f68`),
+and the script rebuilds the shipped library from it. The licence texts are
+beside it on the card: `COPYING`, `BSD-3Clause` and `LICENSE.bs2b`.
+
 ### Ports on the Zero 40 and Zero 28 (`plorpOS/zero40/portmaster/`, `plorpOS/zero28/portmaster/`)
 
 PortMaster (MIT) runs the ports on the MagicX boards with these, none of them
