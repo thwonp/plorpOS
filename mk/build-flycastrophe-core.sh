@@ -4,7 +4,7 @@
 # tortos-toolchain image (GCC 10, glibc 2.31) plus cmake 3.27 (mk/toolchain-gles.Dockerfile), tuned for the A53.
 # One build for every device with Diatom's GLES hardware render: the H700s, the Brick family (Brick, Zero 40/28) and the
 # Rotate. On the RG34XXSP it held full speed in Sonic Adventure 2's City Escape (99.4 %). GPL-2.0 (THIRD-PARTY-LICENSES.md).
-# Installed to vendor/cores-brick. Four patches (below).
+# Installed to vendor/cores-brick. Five patches (below).
 #
 # Needs: docker (podman), the tortos-toolchain image (make toolchain), network for the first clone (~900 MB with its
 # submodules). ~4 minutes.
@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-flycastrophe}
 REPO=${FLYCASTROPHE_REPO:-https://github.com/Helaas/Flycastrophe.git}
 PIN=9ad3d78639d608779a94e90aae7d337e375525c1 # main of 2026-12-20: 0.4.0 plus 51 commits, no tag
-SHA=${FC_SHA:-746caabe9ae201cd3ef7b42ffe4d721d477a3294c531651e5f675a907ea3aeda} # FC_SHA=- builds unpinned
+SHA=${FC_SHA:-ba1db8e812c72245075a766be8ee81ff6a6f1eb4524c382a40007b146a8f1b8f} # FC_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # pthread_cond_clockwait; the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -37,6 +37,9 @@ git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-cache-userdata.patch"
 # the smooth ones' program (every GPU), so there are fewer changes of program.
 git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-powervr-uploads.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-flat-as-smooth.patch"
+# flycastrophe-vmu-flush.patch: every write to a memory card reaches its file at once. Without it, a save made in the game
+# could be damaged on the card when the app was killed or crashed soon after (plorpos-b94k.70).
+git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-vmu-flush.patch"
 # The image has no git: the version string the core reports comes from here.
 GV=$(git -C "$SRC" rev-parse --short=7 HEAD)
 sed -i "s/v0.0.0-0-g000000000/v0.4.0-g$GV/; s/\"000000000\"/\"$GV\"/" "$SRC/CMakeLists.txt"

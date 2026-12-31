@@ -1,0 +1,17 @@
+diff --git a/core/hw/maple/maple_devs.cpp b/core/hw/maple/maple_devs.cpp
+index ecb89c744..0b7d5e412 100755
+--- a/core/hw/maple/maple_devs.cpp
++++ b/core/hw/maple/maple_devs.cpp
+@@ -709,6 +709,12 @@ struct maple_sega_vmu: maple_base
+ 								ERROR_LOG(MAPLE, "Failed to save VMU %s: I/O error", logical_port);
+ 								return MDRE_FileError; // I/O error
+ 							}
++							// else the last block stays in the process until the next write: a crash leaves a damaged save
++							if (std::fflush(file) != 0)
++							{
++								ERROR_LOG(MAPLE, "Failed to save VMU %s: I/O error", logical_port);
++								return MDRE_FileError;
++							}
+ 						}
+ 						return MDRS_DeviceReply;
+ 					}
