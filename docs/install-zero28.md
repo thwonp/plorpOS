@@ -180,5 +180,5 @@ else is left alone.
 
 ### Charging slowed to a trickle after I used a DAC
 
-It should recover by itself within 40 s. Before plorpOS 2.0.3, on an older
+It should recover by itself within 40 s. Before plorpOS 2.1, on an older
 oakMOSS (the zip route), it did not: update, or re-plug the charger.

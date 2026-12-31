@@ -46,7 +46,9 @@ static int run(char *const argv[], char *out, size_t cap)
 	size_t used = 0;
 
 	if (out && cap) out[0] = '\0';
-	if (pipe(fd) < 0) return -1;
+	/* CLOEXEC: another thread's child must not hold the write end, or the read
+	 * below ends only when that child does. */
+	if (pipe2(fd, O_CLOEXEC) < 0) return -1;
 
 	pid = fork();
 	if (pid < 0) { close(fd[0]); close(fd[1]); return -1; }

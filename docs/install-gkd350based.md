@@ -11,14 +11,14 @@ You need:
 - the GKD with its stock ROCKNIX, or with plorpOS 1.9.x on ROCKNIX
 - a computer with SSH on the same Wi-Fi network, or a spare card (step 1)
 - a microSD card for plorpOS, FAT32 or exFAT
-- a second card you can erase, for the recovery card (recommended)
+- a second card of 8 GB or more that you can erase, for the recovery card
+  (recommended)
 
 Download:
 
-- **BasedOS for plorpOS**,
-  [v0.0.4-pre.3.plorpos.1](https://github.com/thwonp/BasedOS/releases/tag/v0.0.4-pre.3.plorpos.1).
-  Not upstream BasedOS: plorpOS needs this fork's sound, Bluetooth and 32-bit
-  sound.
+- **BasedOS**,
+  [v0.1.0-rc.2](https://github.com/theycallmeboxy/BasedOS/releases/tag/v0.1.0-rc.2) or newer (rc.1 has no sound in some 32-bit ports).
+  "The BasedOS release" below is this page.
 - **`plorpOS-v<version>-gkd350based.zip`** from
   [plorpOS releases](https://github.com/thwonp/plorpOS/releases/latest).
 
@@ -34,21 +34,19 @@ games, saves and settings; step 2 says what to change on it.
 2. Start setup, either way:
    - **From a computer:** START > **Network Settings**: turn Wi-Fi on, join
      your network and note the **IP address** (say `192.168.0.55`). On the
-     computer, run:
-
-     ```sh
-     ssh -t root@192.168.0.55 "curl -fsSL -o /tmp/basedos-setup.sh https://github.com/thwonp/BasedOS/releases/download/v0.0.4-pre.3.plorpos.1/basedos-setup.sh && sh /tmp/basedos-setup.sh"
-     ```
-
-     At the password prompt press Enter (stock ROCKNIX's root has none). If
-     it doesn't take an empty password, try `rocknix`.
-   - **Without a computer:** unzip the release's
-     `basedos-setup-card-v0.0.4-pre.3.plorpos.1.zip` onto a spare card, put it in and run
-     **BasedOS** from Ports. Confirmations are A, B, X, Y in that order.
-3. Choose **Install**. Make the **recovery card** it offers: a backup of the
-   GKD's built-in storage with a small system that puts it back.
-4. Type `INSTALL` at the summary. If setup stops part-way (the connection
-   drops), run it again. Until it finishes, ROCKNIX still starts.
+     computer, run `ssh root@192.168.0.55`. At the password prompt press Enter
+     (stock ROCKNIX's root has none). If it doesn't take an empty password,
+     try `rocknix`. Then paste the command under **Install** on the BasedOS
+     release.
+   - **Without a computer on the network:** unzip the release's
+     `basedos-setup-card-<version>.zip` onto a spare card, put it in and run
+     **BasedOS Setup** from Ports. Confirmations are A, B, X, Y in that order.
+3. Choose **Install BasedOS on the eMMC**. Make the **recovery card** it
+   offers: a backup of the GKD's built-in storage with a small system that puts
+   it back. It takes 5 to 25 minutes. Take it out afterwards: the GKD starts
+   from it while it is in.
+4. Over SSH, type `INSTALL` at the summary. If setup stops part-way (the
+   connection drops), run it again. Until it finishes, ROCKNIX still starts.
 
 ### 2. Prepare the card
 
@@ -69,27 +67,28 @@ everything works.
 
 ### 3. Boot
 
-Put the card in and turn the GKD on: plorpOS logo, a second of black, the logo
-again, then the shelf. The first boot swaps the GameKiddy boot logo for
-plorpOS's ([Boot logo](#boot-logo)).
+Put the card in and turn the GKD on: the GameKiddy logo, plorpOS's logo, then
+the shelf. From the second boot on it is plorpOS's logo from the start
+([Boot logo](#boot-logo)).
 
 # Device specific notes for the GKD 350H Ultra
 
 ### Base system
 
-plorpOS runs on [BasedOS](https://github.com/thwonp/BasedOS): the GKD's own
+plorpOS runs on [BasedOS](https://github.com/theycallmeboxy/BasedOS): the GKD's own
 kernel, drivers and firmware, without ROCKNIX's userland or a compositor.
 
-Hold a button while turning the GKD on (the second logo labels them):
+Hold a button while turning the GKD on (the logo labels them):
 
 | Hold | Does |
 |---|---|
 | **Start** | starts ROCKNIX for this boot only |
-| **Select** | maintenance mode: Wi-Fi and SSH on, and a menu to start ROCKNIX once, update BasedOS (from the card or over Wi-Fi), switch BasedOS off, remove it, restart or power off |
+| **Select** | maintenance mode: Wi-Fi and SSH on, and a menu to start ROCKNIX once, update BasedOS (from the card or over Wi-Fi), disable BasedOS, uninstall it, restart or power off |
 
-- Switching BasedOS off or removing it asks for A, B, X, Y in that order.
+- Disabling or uninstalling BasedOS asks for A, B, X, Y in that order. Once
+  disabled, ROCKNIX's Ports > **BasedOS Manager** enables it again.
 - If BasedOS fails to start three times in a row, the GKD starts ROCKNIX. Run
-  setup from ROCKNIX and choose **Repair**.
+  setup from ROCKNIX and choose **Repair BasedOS**.
 
 ### Controls
 
@@ -161,19 +160,21 @@ PortMaster team. How ports run: [how-it-works](how-it-works.md#ports).
 
 ### Boot logo
 
-The GameKiddy logo is kept as `/boot/.backup/logo_mini_plus.bmp.gz.stock`. To
-put it back, over SSH:
+There are two:
 
-```sh
-rm /mnt/SDCARD/plorpOS/gkdb/bootlogo.bmp.gz /mnt/SDCARD/plorpOS/gkdb/bootlogo-keys.bmp.gz
-mount -o remount,rw /boot
-cp /boot/.backup/logo_mini_plus.bmp.gz.stock /boot/.backup/logo_mini_plus.bmp.gz
-rm /boot/basedos/boot-logo.bmp.gz
-mount -o remount,ro /boot
-```
+- **`boot-logo.bmp.gz`** on the card's root, shown while plorpOS starts.
+  Delete it to see BasedOS's own screen.
+- **The one at power-on**, on the GKD. The GameKiddy logo is kept beside it. To
+  put it back, over SSH:
 
-A plorpOS update brings the two `gkdb/` files back: repeat the first line
-after updating.
+  ```sh
+  rm /mnt/SDCARD/plorpOS/gkdb/bootlogo.bmp.gz
+  mount -o remount,rw /boot
+  cp /boot/.backup/logo_mini_plus.bmp.gz.stock /boot/.backup/logo_mini_plus.bmp.gz
+  mount -o remount,ro /boot
+  ```
+
+A plorpOS update brings both files back: delete them again after updating.
 
 # Adding Content
 
@@ -215,42 +216,48 @@ Details: [guide](guide.md#check-for-update).
 
 ### BasedOS
 
-plorpOS 2.0.3 also runs on the older BasedOS (`v0.0.1-pre.8.plorpos.1`), so
-this update is recommended, not required.
+plorpOS 2.1 also runs on the older BasedOS for plorpOS
+(`v0.0.1-pre.8.plorpos.1`), so this update is recommended, not required.
+plorpOS no longer needs its own BasedOS: updates now come from BasedOS itself.
 
-**Update plorpOS to 2.0.3 first**, and start it once. With an older plorpOS,
+**Update plorpOS to 2.1 first**, and start it once. With an older plorpOS,
 the new BasedOS sets the SSH password to `root`.
+
+This update replaces the files the GKD starts from. BasedOS recommends a
+recovery card first: run setup (step 1 above) and choose **Make a recovery
+card**.
 
 From `v0.0.1-pre.8.plorpos.1`:
 
-1. Put `baseos-gkd350hultra-0.0.4.bosupd` from the
-   [new release](https://github.com/thwonp/BasedOS/releases/tag/v0.0.4-pre.3.plorpos.1)
-   on the card's root.
-2. Turn the GKD off, then hold **Select** while turning it on.
-3. Choose **Install update** and confirm. Keep it on until it restarts.
+1. Download the `.based` file from the BasedOS release and change its ending
+   to `.bosupd`. Put it on the card's root.
+2. Charge the GKD to 30% or more. Turn it off, then hold **Select** while
+   turning it on.
+3. Choose **Install update** and confirm. It restarts twice: keep it on until
+   the shelf is back.
 
 Later updates: hold **Select** at power-on > **Update BasedOS**, then
 
-- **Install from OTA (preview)**: over Wi-Fi, or
-- **Install from SD card**: the release's `.based` file on the card's root.
+- **Install from SD card**: the release's `.based` file on the card's root, or
+- **Install from OTA (release)**: over Wi-Fi. **OTA (preview)** also offers
+  test versions.
 
-Or run the new release's setup from ROCKNIX and choose **Repair**.
+Or run the new release's setup from ROCKNIX and choose **Update to BasedOS**.
 
 #### Going back
 
-1. Download `baseos-gkd350hultra-0.0.1.bosupd` from the
-   [old release](https://github.com/thwonp/BasedOS/releases/tag/v0.0.1-pre.8.plorpos.1).
-2. Rename it to `basedos-gkd350hultra-0.0.1.based` and put it on the card's
-   root.
-3. Hold **Select** at power-on > **Update BasedOS** > **Install from SD card**,
-   and pick the one marked **(older or installed before)**.
+Versions before 0.1.0 can't be installed from the card any more. Start ROCKNIX
+(hold **Start** at power-on), run the setup of the
+[old release](https://github.com/thwonp/BasedOS/releases/tag/v0.0.1-pre.8.plorpos.1)
+and choose **Repair BasedOS**. This way is untested; the recovery card also
+brings the old version back.
 
 # Removing plorpOS
 
 ### Steps
 
 1. Hold **Select** at power-on and choose **Uninstall BasedOS**, or run setup
-   from ROCKNIX and choose **Uninstall**.
+   from ROCKNIX and choose **Uninstall BasedOS**.
 2. ROCKNIX is as it was. plorpOS's boot logo stays until you put the GameKiddy
    one back ([Boot logo](#boot-logo)).
 
@@ -263,10 +270,12 @@ root.
 
 ### plorpOS keeps closing
 
-After five quick failures BasedOS shows a screen saying so, with Wi-Fi and SSH
-on. The log is `.userdata/gkd/logs/tortos.log` on the card.
+After five quick failures BasedOS shows a screen saying so. Hold **Select**
+there for a second for maintenance mode, which has Wi-Fi and SSH. The log is
+`.userdata/gkd/logs/tortos.log` on the card.
 
 ### The GKD starts ROCKNIX
 
-BasedOS failed to start three times, or was switched off. Run setup from
-ROCKNIX and choose **Repair**.
+BasedOS failed to start three times, or was disabled. If Ports > **BasedOS
+Manager** offers **Enable BasedOS**, use that. Otherwise run setup from ROCKNIX
+and choose **Repair BasedOS**.

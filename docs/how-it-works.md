@@ -135,7 +135,7 @@ boot: card assets      1181 ms    641 ms
   device, copied in, or saved in the game before a power loss), the game starts
   from the save, with a notice. The old resume point moves to the first empty
   slot, or to `<state>.kept` when all six are full. Not checked: states made
-  before 2.0.3, and games whose core writes its own save files (PSP, Dreamcast,
+  before 2.1, and games whose core writes its own save files (PSP, Dreamcast,
   the Saturn's internal memory).
 - States are keyed on the system's `Roms/` folder; battery `.srm` files are
   named after the ROM, in `Saves/<Roms folder>/`, beside the core's own files
@@ -447,7 +447,7 @@ Nano).
 | ports | `Roms/Ports/` |
 | runner | `plorpOS/<device>/portmaster/pm-run.sh` (RG DS: the old ROCKNIX GKD runner) |
 | tools PortMaster needs (python, bash) | `pmtools.squashfs` beside the runner, read-only, loop-mounted only while a port runs (Brick, H700, GKD, Zero 28/40) |
-| 32-bit userland | H700: SDL2 in `plorpOS/lib32/`; Zero 28/40: `lib32.squashfs` (armhf + software GL), mounted per run |
+| 32-bit userland | H700: SDL2 in `plorpOS/lib32/`; Zero 28/40: `lib32.squashfs` (armhf + software GL), mounted per run; GKD: the system's |
 
 Every port goes through `pm-run.sh SCRIPT [ARGS]`; Delete Game is
 `pm-run.sh --uninstall ZIP` (PortMaster's own uninstall, per `port.json`).
@@ -481,17 +481,18 @@ Every port goes through `pm-run.sh SCRIPT [ARGS]`; Delete Game is
 
 ### GKD (BasedOS)
 
-- BasedOS = the fork's userland on the GKD's own kernel, drivers and firmware;
+- BasedOS = its own userland on the GKD's own kernel, drivers and firmware;
   no compositor, starts faster than ROCKNIX did.
-- The zip is the card root: `System/launch_frontend.sh`, `plorpOS/`, empty
-  folders, `INSTALL.md`.
+- The zip is the card root: `System/launch_frontend.sh`, `plorpOS/`,
+  `boot-logo.bmp.gz`, empty folders, `INSTALL.md`.
 - No system curl: `plorpOS/curl` (Zero 40's static build) does all HTTP.
   Tailscale runs userspace; plorpOS HTTP goes via tailscaled's proxy
   `127.0.0.1:1055` (`src/tailscale.h`).
 - Launcher gives up after 5 starts that exit in under 5 s; the first runs OTA
   rollback if an update was just installed; then BasedOS's own screen.
 - Boot logos: U-Boot's replaced by `plorpOS/gkdb/bootlogo.bmp.gz` (stock kept
-  as `.stock`); BasedOS's keys logo is `bootlogo-keys.bmp.gz`.
+  as `.stock`); BasedOS reads its own, with the boot keys labelled, from
+  `boot-logo.bmp.gz` at the card's root.
 
 ### RG DS
 
