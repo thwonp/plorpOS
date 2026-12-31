@@ -120,7 +120,7 @@ int wifi_build(void *ctx, menu_row *rows, int max, const char **heading)
 		                            w->connected ? NULL : "needs Wi-Fi", w->connected });
 #if OTA_ROWS
 		/* A new release of this port's plorpOS, from GitHub (plorpos-koo). */
-		ADD((menu_row){ "Check for update", w->connected ? NULL : "needs Wi-Fi", w->connected });
+		ADD((menu_row){ OTA_LABEL, w->connected ? NULL : "needs Wi-Fi", w->connected });
 #endif
 		if (w->conn[0]) {
 			ADD(MENU_RULE);

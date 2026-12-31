@@ -11096,8 +11096,13 @@ static const char *ota_error_text(const ota_job *j, char *buf, size_t n)
 		snprintf(buf, n, "Not enough free space (needs %d MB)", ota_need_mb(j));
 	else if (!strcmp(j->err, "checksum"))
 		snprintf(buf, n, "The download was damaged. Try again.");
+#if defined(PLATFORM_ANDROID)
+	else if (!strcmp(j->err, "fetch"))
+		snprintf(buf, n, net_online() ? "GitHub can't be reached. Try again later." : "No network. Connect and try again.");
+#else
 	else if (!strcmp(j->err, "fetch"))
 		snprintf(buf, n, "Failed to fetch update");
+#endif
 	else
 		snprintf(buf, n, "The update could not be installed");
 	return buf;
@@ -11143,6 +11148,12 @@ static bool ota_warn_confirm(app *a, const char *warn, const char *question)
 	}
 }
 
+#if defined(PLATFORM_ANDROID)
+#define OTA_NAME "plorp"
+#define OTA_HEAD OTA_LABEL
+#else
+#define OTA_NAME "plorpOS"
+#define OTA_HEAD "Check for Update"
 static void ota_restart(app *a)
 {
 	FILE *f;
@@ -11156,19 +11167,78 @@ static void ota_restart(app *a)
 	plat_screen(false);
 	a->running = false;
 }
+#endif
+
+#if defined(PLATFORM_ANDROID)
+/* Android's installer has the last step: it asks, then ends every process of
+ * ours, so what Quit writes is written before it opens. Back here, it was
+ * cancelled there. Android lets no app start itself again after an update, the
+ * home app neither: how to get back is said before. */
+static void ota_install(app *a, ota_job *j)
+{
+	static const char *const go[] = { "Install" };
+	bool allowed = pd_update_allowed(), music;
+	char msg[192];
+	menu_row row = MENU_NOTE("Waiting for Android's installer...");
+	ui_pace pace = {0};
+
+	for (;;) {
+		switch (pd_update_check()) {
+		case PD_UPDATE_OK: break;
+		case PD_UPDATE_DAMAGED: muse_toast("The download was damaged. Try again."); return;
+		case PD_UPDATE_KEY:     muse_toast("Not installed: signed with another key"); return;
+		case PD_UPDATE_OTHER:   muse_toast("Not installed: not a newer plorp"); return;
+		}
+		snprintf(msg, sizeof msg, "%splorp closes to install v%s.\n%s",
+		         allowed ? "" : "Android first asks to allow this.\n", j->ver,
+		         pd_is_home() ? "Then tap Open, or press Home." : "Then tap Open.");
+		g_pick_first = true;
+		if (pick_panel(a, OTA_HEAD, msg, go, 1) != 0) { muse_toast("Update cancelled"); return; }
+		if (!allowed) ota_keep(j);
+		remember_place(a);
+		muse_poll();                    /* the panel did not: Muse's line may be made anew first */
+		if ((music = musec_playing())) musec_pause();
+		book_keep(true);
+		if (g_queue_file[0]) musec_queue_save(g_queue_file);
+		fprintf(stderr, "ota: to Android's installer\n");
+		if (!pd_update_open()) { muse_toast("Android's installer did not open"); return; }
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		while (a->running && !want_quit && pd_update_is_open()) {
+			plat_input_poll(&a->in);
+			muse_poll();
+			if (a->in.quit_requested) a->running = false;
+			if (menu_leaving(a)) break;
+			if (!screen_draw_due(a, &pace, menu_fingerprint(OTA_HEAD, &row, 1, -1))) { SDL_Delay(IDLE_POLL_MS); continue; }
+			tick_tint(a);
+			shelf_dim_cached(a, 120);
+			menu_draw(a, OTA_HEAD, &row, 1, -1, menu_std_width(a), MENU_ACCENT);
+			draw_chrome(a->r);
+			plat_present(a->r);
+		}
+		if (music && !musec_playing()) musec_toggle();
+		/* Allowed just now, but Android did not go on with it by itself. */
+		if (allowed || !pd_update_allowed()) { muse_toast("Update cancelled"); return; }
+		allowed = true;
+	}
+}
+#endif
 
 static void ota_screen(app *a)
 {
 	static ota_job j;
-	const char *head = "Check for Update";
+	const char *head = OTA_HEAD;
 	char l1[96], l2[96], msg[192], err[96];
 	menu_row rows[4];
 	ui_pace pace = {0};
 	int n;
 
-	ota_check(&j);
+	if (!ota_resume(&j)) ota_check(&j);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+#if defined(PLATFORM_ANDROID)
+	pd_keep_screen_on(true);
+#endif
 	while (a->running && !want_quit) {
 		ota_poll(&j);
 		if (j.phase == OTA_UPTODATE) { muse_toast("No updates available"); break; }
@@ -11178,20 +11248,34 @@ static void ota_screen(app *a)
 			if (j.warn[0]) {
 				/* A release warns first (a changed save format, say), before any download. */
 				if (!ota_warn_confirm(a, j.warn, msg)) break;
-			} else if (!confirm_panel(a, head, msg, "Download")) {
-				break;
+			} else {
+#if defined(PLATFORM_ANDROID)
+				g_pick_first = true;    /* nothing is lost by a download */
+#endif
+				if (!confirm_panel(a, head, msg, "Download")) break;
 			}
 			ota_download(&j);
 			continue;
 		}
+#if defined(PLATFORM_ANDROID)
+		if (j.phase == OTA_READY) {
+			ota_install(a, &j);
+			ota_cancel(&j);                /* the download goes, installed or not */
+			break;
+		}
+#else
 		if (j.phase == OTA_READY) {
 			snprintf(msg, sizeof msg, "Restart to install v%s?", j.ver);
 			if (confirm_panel(a, head, msg, "Restart")) ota_restart(a);
 			else muse_toast("It installs at the next restart");
 			break;
 		}
+#endif
 
 		plat_input_poll(&a->in);
+#if defined(PLATFORM_ANDROID)
+		muse_poll();
+#endif
 		if (a->in.quit_requested) { ota_cancel(&j); a->running = false; break; }
 		if (power_check(a) == PWR_POWEROFF) {
 			if (j.phase != OTA_STAGING) ota_cancel(&j);
@@ -11211,7 +11295,7 @@ static void ota_screen(app *a)
 		if (j.phase == OTA_CHECKING) {
 			rows[n++] = MENU_NOTE("Checking for updates...");
 		} else if (j.phase == OTA_FETCHING) {
-			snprintf(l1, sizeof l1, "Downloading plorpOS v%s", j.ver);
+			snprintf(l1, sizeof l1, "Downloading " OTA_NAME " v%s", j.ver);
 			snprintf(l2, sizeof l2, "%lld of %lld MB", j.got / 1048576, (j.size + 524288) / 1048576);
 			rows[n++] = MENU_NOTE(l1);
 			rows[n++] = MENU_NOTE(l2);
@@ -11232,6 +11316,9 @@ static void ota_screen(app *a)
 		draw_chrome(a->r);
 		plat_present(a->r);
 	}
+#if defined(PLATFORM_ANDROID)
+	pd_keep_screen_on(false);
+#endif
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
@@ -34402,6 +34489,10 @@ int main(int argc, char *argv[])
 #endif
 				/* An update this boot installed has started: its old copy goes. */
 				ota_boot();
+#if defined(PLATFORM_ANDROID) && OTA_ROWS
+				/* Letting plorp install apps ended it: the update goes on. */
+				if (ota_kept(pd_update_allowed())) ota_screen(&a);
+#endif
 				whats_new(&a);
 			}
 			if (g_ft) {

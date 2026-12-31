@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #include "otawarn.h"
+#include "plat_tmp.h"
 
 /* Check for update (plorpos-koo): Network Services finds the newest stable
  * release on GitHub with this port's zip, downloads it, and has
@@ -11,7 +12,12 @@
  * `ota.sh apply`). The release rule it relies on is docs/building.md's
  * "Releases": plorpOS-v<VERSION>-<OTA_PORT>.zip and a SHA256SUMS beside it.
  *
- * No drawing here: main.c's update screen polls an ota_job once a frame. */
+ * No drawing here: main.c's update screen polls an ota_job once a frame.
+ *
+ * plorp, the Android app: its release has a plorp-v<VERSION>.apk, checked against
+ * the size and the SHA-256 GitHub's API gives. OTA_READY is OTA_APK there, whole:
+ * main.c has Android install it, then ota_cancel()s. PD_OTA (native/CMakeLists.txt):
+ * a debug build, signed with whatever key, has it only with a test address. */
 
 /* The port's name in the release's zip names. The RG DS also defines
  * PLATFORM_GKD, and the Rotate and the Flip PLATFORM_H700: they go first.
@@ -34,6 +40,14 @@
 #define OTA_PORT OAKMOSS_BOARD
 #elif defined(PLATFORM_BRICK)
 #define OTA_PORT "brick"
+#elif defined(PLATFORM_ANDROID) && defined(PD_OTA)
+#define OTA_PORT "android"
+#endif
+
+#if defined(PLATFORM_ANDROID)
+#define OTA_LABEL "Check for Updates"
+#else
+#define OTA_LABEL "Check for update"
 #endif
 
 #ifdef OTA_PORT
@@ -68,6 +82,7 @@ typedef struct {
 	char      name[96], url[512], sums_url[512], sum[65];
 	int       pid, step;
 	unsigned  last_ms;
+	void     *hash;           /* Android, OTA_STAGING: the file being summed */
 } ota_job;
 
 void ota_check(ota_job *j);      /* -> OTA_CHECKING */
@@ -80,5 +95,15 @@ int  ota_need_mb(const ota_job *j);
 /* At startup: an update installed at this boot runs, so the previous version
  * it kept (plorpOS.prev) can go. In the background. */
 void ota_boot(void);
+
+/* Android: letting plorp install apps can end it (Android 11), so the download is
+ * kept over that: ota_keep before the player is sent there. ota_kept, at startup:
+ * one waits, newer than this build, and `allowed`; if not, what is left of a
+ * download goes. ota_resume takes it up, checked again (OTA_STAGING); false when
+ * there is none, as on every other port. */
+#define OTA_APK PLAT_TMP "/plorp-update.apk"
+void ota_keep(const ota_job *j);
+bool ota_kept(bool allowed);
+bool ota_resume(ota_job *j);
 
 #endif
