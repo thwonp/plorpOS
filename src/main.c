@@ -28390,12 +28390,12 @@ static const char *game_title(void)
 }
 static bool slow_start(bool first)
 {
-	return stop_panel(first, game_title(), "Still starting…", ab_text("B or Menu: stop it"), true);
+	return stop_panel(first, game_title(), "Still starting…", ab_text("B or Menu: cancel"), true);
 }
 static bool hung_panel(bool first)
 {
 	/* Not Menu: the player is tapping it already, for the game's menu. */
-	return stop_panel(first, game_title(), "The game does not respond", ab_text("B: stop it"), false);
+	return stop_panel(first, game_title(), "Game not responding", ab_text("B: close game"), false);
 }
 static bool saving_panel(bool first)
 {
@@ -29035,7 +29035,7 @@ static void launch_one(app *a)
 		 * (plorpos-d4g6). */
 #if defined(PLATFORM_ANDROID)
 		if (plat_resident_gave_up() && !want_quit && !a->in.quit_requested) {
-			wait_panel(a, v->list.items[v->cursor].title, "Game stopped responding");
+			wait_panel(a, v->list.items[v->cursor].title, "Closed: the game wasn't responding");
 			SDL_Delay(1800);
 			plat_input_flush();
 			memset(&a->in, 0, sizeof a->in);
