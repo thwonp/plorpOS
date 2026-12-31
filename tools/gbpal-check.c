@@ -38,7 +38,7 @@ static const char *const FCEUMM[] = {
 };
 
 /* Each core's color correction option as the shipped cores declare it: the
- * key, then every value (2.0.3, read from the .so files' option tables). */
+ * key, then every value (2.1, read from the .so files' option tables). */
 static const struct { const char *core, *key, *vals[5]; } CC[] = {
 	{ "gambatte",      "gambatte_gbc_color_correction", { "GBC only", "always", "disabled" } },
 	{ "gpsp",          "gpsp_color_correction",         { "enabled", "disabled" } },

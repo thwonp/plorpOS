@@ -133,7 +133,7 @@ void ota_check(ota_job *j)
 /* The newest release that is neither a draft nor a pre-release and has this
  * port's zip. GitHub lists them newest first. The warning (otawarn.h) is the
  * first one in any such release newer than this build, so a device skipping
- * v2.0.3 for v2.0.4 still hears v2.0.3's. Release bodies are read from their
+ * v2.1 for v2.1.1 still hears v2.1's. Release bodies are read from their
  * first OTA_BODY bytes: the line goes at the top. */
 #define OTA_BODY 8192
 

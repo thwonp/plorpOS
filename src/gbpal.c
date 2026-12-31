@@ -136,7 +136,7 @@ int nespal_opt(int i, char *opt, size_t cap)
 	return a > 0 && (size_t)a < cap;
 }
 
-/* Each core's color correction option, off and on, as the cores that ship declare it (2.0.3: Gambatte 77f2567, the
+/* Each core's color correction option, off and on, as the cores that ship declare it (2.1: Gambatte 77f2567, the
  * Flip's gpSP, mGBA 0.11, arqGBA 2.4 under its core name armgba, PokeDaisy on arqGBA). mGBA's Auto corrects for the
  * console the game runs on. Off is each core's own default but Gambatte's (db.c seeds it off). pokedaisy_gbc has none:
  * it carries mGBA's key but does not declare it. arqGBA's arq_gba_gb_color_correction is for Game Boy games, which no

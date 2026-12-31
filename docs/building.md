@@ -152,7 +152,7 @@ releases by these rules, so every release follows them:
 
   One comment, one line, plain text, at most 300 bytes (longer is cut); GitHub
   does not show the comment on the release page, so repeat the warning in the
-  visible notes. A device that skips releases (2.0.2 straight to 2.0.4) shows
+  visible notes. A device that skips releases (2.0.2 straight to 2.1.1) shows
   the newest warning among the releases it would skip, so a state-breaking
   release keeps its line only while a device may still be older than it.
   Without the line nothing changes. It only reaches devices already on 2.0.2 or

@@ -216,11 +216,11 @@ Details: [guide](guide.md#check-for-update).
 
 ### BasedOS
 
-plorpOS 2.0.3 also runs on the older BasedOS for plorpOS
+plorpOS 2.1 also runs on the older BasedOS for plorpOS
 (`v0.0.1-pre.8.plorpos.1`), so this update is recommended, not required.
 plorpOS no longer needs its own BasedOS: updates now come from BasedOS itself.
 
-**Update plorpOS to 2.0.3 first**, and start it once. With an older plorpOS,
+**Update plorpOS to 2.1 first**, and start it once. With an older plorpOS,
 the new BasedOS sets the SSH password to `root`.
 
 This update replaces the files the GKD starts from. BasedOS recommends a

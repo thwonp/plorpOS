@@ -135,7 +135,7 @@ boot: card assets      1181 ms    641 ms
   device, copied in, or saved in the game before a power loss), the game starts
   from the save, with a notice. The old resume point moves to the first empty
   slot, or to `<state>.kept` when all six are full. Not checked: states made
-  before 2.0.3, and games whose core writes its own save files (PSP, Dreamcast,
+  before 2.1, and games whose core writes its own save files (PSP, Dreamcast,
   the Saturn's internal memory).
 - States are keyed on the system's `Roms/` folder; battery `.srm` files are
   named after the ROM, in `Saves/<Roms folder>/`, beside the core's own files
