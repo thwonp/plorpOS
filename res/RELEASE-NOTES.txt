@@ -2,10 +2,12 @@
 # is kept whole on its page. '@brick,h700 ' = those devices only, '@!flip ' = every device but the Flip
 # (names: see src/relnotes.h). Rewrite for every release; the text itself is what a device remembers.
 @!flip New: Video. Your own films and shows, Plex and Jellyfin.
-A save newer than the resume point now wins. The resume point moves to an empty slot.
+@!flip Native PICO-8 has the game menu: states, shaders.
+A save newer than the resume point now wins.
 @!flip Achievements for Dreamcast and PSP.
 New setting: Swap A and B in Menus.
 @rotate,rgds,zero40 Lists scroll by touch. Pinch in for the game switcher.
 @h700 Replaced files no longer use up card space.
 @zero40 PortMaster ports start again.
+@gkdb Next, update BasedOS: see the install guide.
 See the GitHub release notes for all other tweaks, fixes and additions.
