@@ -143,6 +143,8 @@ static const char *remote_for(const char *folder)
 	return NULL;
 }
 
+bool art_has_catalog(const char *folder) { return remote_for(folder) != NULL; }
+
 /* ---- the normalization, which is the whole matching rule ---------------- */
 
 /* A title with every parenthesized tag removed, lowercased, and reduced to
@@ -1208,7 +1210,7 @@ int art_step(void)
 		remote = remote_for(g_sys[g_si].folder);
 		/* Loudly. systems.cfg gains entries over time, and a system silently
 		 * passed over looks exactly like one whose art is already complete. */
-		if (!remote) return next_system("not in the table");
+		if (!remote) return next_system("no cover catalog");
 		g_rem = 0;
 		g_nleft = 0;
 		g_crc_tried = false;

@@ -11819,8 +11819,8 @@ static const char *fbneo_dat(void)
  * over a full card is nine directory sweeps and no network at all. */
 /* `pick`, when not NULL, is one flag per a->sys entry instead of `only`: the
  * shelves Scrape Systems checked, in one run (plorpos-bn9.2). */
-static void art_run(app *a, const char *only, const bool *pick, const char *one,
-                    const char *stem, const char *one_file, unsigned accent)
+static void art_work(app *a, const char *only, const bool *pick, const char *one,
+                     const char *stem, const char *one_file, unsigned accent)
 {
 	menu_row     rows[3];
 	art_progress p;
@@ -12037,6 +12037,18 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 	free_all_textures(a);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+}
+
+static void art_run(app *a, const char *only, const bool *pick, const char *one,
+                    const char *stem, const char *one_file, unsigned accent)
+{
+#if defined(PLATFORM_ANDROID)   /* the run stops with the screen */
+	pd_keep_screen_on(true);
+#endif
+	art_work(a, only, pick, one, stem, one_file, accent);
+#if defined(PLATFORM_ANDROID)
+	pd_keep_screen_on(false);
+#endif
 }
 
 static void art_screen(app *a, const char *only, const char *one,
@@ -16340,7 +16352,8 @@ static void gamelist_import_screen(app *a)
 /* Scraping > Scrape Systems (plorpos-bn9.2): check shelves, START scrapes
  * them in one run. The shelves are the ones the whole-library run would visit
  * (a folder of their own: not Favorites or Muse) that have games; Ports
- * included, as that run copies its art in. Checks last only this visit. */
+ * included, as that run copies its art in; a shelf no catalog has (PICO-8) is
+ * left out. Checks last only this visit. */
 typedef struct {
 	int         n, sys[CFG_MAX_SYSTEMS];     /* row -> a->sys index */
 	const char *name[CFG_MAX_SYSTEMS];
@@ -16388,7 +16401,8 @@ static void scrape_pick_screen(app *a)
 		const system_cfg *s = &a->sys.systems[i];
 
 		if (!s->folder[0] || is_muse(s) || !strcmp(s->tag, "FAV")
-		    || a->view[i].list.count <= 0) continue;
+		    || a->view[i].list.count <= 0
+		    || (!is_ports(s) && !art_has_catalog(s->folder))) continue;
 		sp.sys[sp.n] = i;
 		sp.name[sp.n++] = s->name;
 	}
@@ -25401,7 +25415,13 @@ static menu_result ra_menu_key(app *a, void *ctx, in_button key, int sel)
 	} else if (key == IN_ACCEPT && sel == RA_SIGNIN) {
 		ra_signin_screen(a);
 	} else if (key == IN_ACCEPT && sel == RA_SETS) {
+#if defined(PLATFORM_ANDROID)   /* the run stops with the screen */
+		pd_keep_screen_on(true);
+#endif
 		ra_sets_screen(a);
+#if defined(PLATFORM_ANDROID)
+		pd_keep_screen_on(false);
+#endif
 	}
 	return MENU_STAY;
 }
@@ -27423,7 +27443,7 @@ static bool port_art(const system_cfg *s, const game_entry *g, char *out, size_t
 }
 
 /* The scrape of the Ports shelf (plorpos-3jv). No catalog online has these -
- * libretro and ScreenScraper both reported "not in the table" - and none is
+ * libretro and ScreenScraper have no catalog of them - and none is
  * needed: every port ships a gameinfo.xml with its name, prose and picture.
  * The picture is saved as the card's box art, as a fetch would be (PNG, then
  * shrunk), so Replace and the info screen treat a port like any game; the rest
