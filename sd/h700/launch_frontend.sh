@@ -31,6 +31,9 @@ export HOME=$TORTOS_USERDATA
 export LD_LIBRARY_PATH=$DIR/lib
 LOGS=$TORTOS_USERDATA/logs
 LOG=$LOGS/tortos.log
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 # For radio.sh and bt-alsa.sh, here and in plat_sleep()'s shell, which sees
 # only the launcher's environment. Bonds live where BaseOS's bluetoothd keeps
 # them (/var/lib/bluetooth -> /data/bluetooth); bt-alsa.sh's guess would miss.

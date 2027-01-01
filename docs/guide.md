@@ -191,6 +191,8 @@ devices. Not on the Miyoo Mini Flip.
   isn't.
 - **B** stops a download. Unpacking can't be stopped.
 - Settings, saves, games and anything you added to `plorpOS/` stay.
+- A card that can no longer be written still starts, with default settings, and
+  nothing is saved: repair it on a computer.
 - If the new version won't start, the old one comes back and leaves a note in
   `plorpOS/update-failed.log`.
 - Miyoo Mini Flip: if the Miyoo logo stays for over 30 seconds, hold **POWER**
@@ -398,6 +400,8 @@ The fetch:
 - Fetched art is shrunk to screen size. Art you added is never touched.
 - Ports need no network: art and details come from PortMaster's
   `gameinfo.xml`.
+- A port copied in by hand may download a runtime at its first start: have Wi-Fi
+  on for that one.
 
 **Adding your own:** a PNG named like the ROM, in `Roms/<system>/.media/`
 (`Black Castle.gb` wants `Black Castle.png`). About 512 px on the long side; it
@@ -425,7 +429,7 @@ MENU in a game:
 | **Hotkeys** | below |
 | **Stylus Stick** | DS on a two-stick unit: which stick moves the stylus |
 | **Reset** | restart the game |
-| **Save and Quit** | write the autosave and go back to the shelf |
+| **Save and Quit** | write the autosave and go back to the shelf (“Saving…” if it takes over a second) |
 
 If the card is full or broken, a short message says the save did not work. The
 older save stays.

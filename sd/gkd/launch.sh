@@ -34,6 +34,9 @@ mkdir -p "$LOGS" "$CARD/Saves" "$CARD/Bios"
 # Ten boots kept, newest first, as on the Brick (sd/tortos/launch.sh), so
 # Over The Hare's Download logs has the boots a report is about.
 LOG=$LOGS/tortos.log
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 i=9
 while [ $i -gt 1 ]; do
 	[ -f "$LOG.$((i - 1))" ] && mv -f "$LOG.$((i - 1))" "$LOG.$i"
