@@ -269,8 +269,8 @@ bt_stack() {
 	# in /etc/lib/bluetooth, on the overlay, as on the Brick.
 	btconf=
 	if [ "$BOARD" = zero28 ]; then
-		printf '[Policy]\nAutoEnable=true\n' > /tmp/tortos-bt-main.conf
-		btconf="-f /tmp/tortos-bt-main.conf"
+		printf '[Policy]\nAutoEnable=true\n' > /tmp/plorpos-bt-main.conf
+		btconf="-f /tmp/plorpos-bt-main.conf"
 	fi
 	pidof bluetoothd > /dev/null ||
 		setsid /usr/bin/bluetoothd -n $btconf > /dev/null 2>&1 < /dev/null &
