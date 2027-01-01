@@ -25762,8 +25762,7 @@ static void checkpoint_game(app *a)
 	                  pp, sizeof pp);
 	/* The picture after the state: Diatom may move the old one away with its
 	 * own state first (plorpos-0spp.53). */
-	plat_resident_saved(sp, 3000);
-	copy_file(plat_resident_last_preview(), pp);
+	if (plat_resident_saved(sp, 3000)) copy_file(plat_resident_last_preview(), pp);
 }
 
 /* END PolyForm-Noncommercial-1.0.0 */
@@ -26635,10 +26634,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 				 * wrote it as the pause preview: copy it beside the state so
 				 * the strip can show what is inside the slot. After SAVED, as
 				 * in checkpoint_game; the game waits for the save anyway. */
-				plat_resident_saved(sp, 3000);
 				slot_preview_path(a, o, &sv->list.items[sv->cursor],
 				                  slot, pp, sizeof pp);
-				copy_file(plat_resident_last_preview(), pp);
+				if (plat_resident_saved(sp, 3000))
+					copy_file(plat_resident_last_preview(), pp);
 			} else {
 				plat_resident_line("LOAD\tpath=%s", sp);
 			}

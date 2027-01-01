@@ -461,7 +461,8 @@ bool plat_resident_sync_rect(int timeout_ms);
 bool plat_resident_audio_wait(const char *want, int timeout_ms);
 void plat_resident_audio_drain(void);   /* before that SETAUDIO: old answers out */   /* false: timed out, or ERROR */
 /* Read replies for up to timeout_ms until Diatom confirms the SAVE to path
- * (its SAVED line). False on an ERROR, a timeout, or no Diatom at all. */
+ * (its SAVED line). False on an ERROR: nothing was written, so the state's
+ * picture stays too. A timeout says nothing of the save, and is true. */
 bool plat_resident_saved(const char *path, int timeout_ms);
 /* Read replies for up to timeout_ms until Diatom's DISC line, the answer to a
  * DISC or a SETDISC (plorpos-gkd.47). index is 0-based; count 0 means the core

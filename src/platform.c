@@ -2767,7 +2767,7 @@ bool plat_resident_saved(const char *path, int timeout_ms)
 	unsigned t0 = SDL_GetTicks();
 	char *l;
 
-	if (dsock < 0) return false;
+	if (dsock < 0) return true;
 	for (;;) {
 		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
 
@@ -2776,12 +2776,12 @@ bool plat_resident_saved(const char *path, int timeout_ms)
 		 * its own SAVED unread on this socket. */
 		if (strncmp(l, "SAVED\tpath=", 11) == 0 && !strcmp(l + 11, path))
 			return true;
-		if (strncmp(l, "ERROR\t", 6) == 0) return false;
+		if (strncmp(l, "ERROR\tcode=save_failed\tmsg=", 27) == 0 && !strcmp(l + 27, path)) return false;
 		if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
 		else if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 	}
-	return false;
+	return true;
 }
 
 /* Lines a wait read but is not the one to act on, put back in front of the
