@@ -1859,6 +1859,10 @@ void plat_input_poll(in_state *st)
 #ifdef PLATFORM_RGDS
 	if (anb_pulse) { set_btn(st, IN_MENU, false); anb_pulse = false; }
 	osd2_tick();
+	/* The secondary still to be moved over, as plat_present does: a screen
+	 * that presents once and waits (What's new) left its panel off
+	 * (plorpos-lxzb.40). */
+	if (b_move && (bottom_over() || ++move_tries > 30)) b_move = false, move_tries = 0;
 #endif
 	SDL_Event e;
 	while (SDL_PollEvent(&e)) {

@@ -32793,6 +32793,12 @@ int main(int argc, char *argv[])
 #endif
 				/* An update this boot installed has started: its old copy goes. */
 				ota_boot();
+#if defined(PLATFORM_RGDS)
+				/* Details' own first draw waits for the cursor to rest, and
+				 * What's new holds the loop: the other panel stayed off
+				 * under it (plorpos-lxzb.40). */
+				details_once(&a);
+#endif
 				whats_new(&a);
 			}
 			if (g_ft) {
