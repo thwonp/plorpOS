@@ -55,6 +55,27 @@ static fingers_did pinch(fingers_raw *r)
 #undef EV
 	return did;
 }
+
+/* `n` fingers down one report apart, the first then moved `move` px, and all
+ * up `ms` after the first came down. How many FINGERS_THREE that made. */
+static int taps(int n, int ms, int move)
+{
+	fingers_raw r = { 0 };
+	int got = 0;
+#define EV(at, t, c, v) got += fingers_read(&r, &(struct input_event){ .input_event_sec = (at) / 1000, .input_event_usec = (at) % 1000 * 1000, \
+	.type = t, .code = c, .value = v }, 480) == FINGERS_THREE
+	for (int i = 0; i < n; i++) {
+		EV(900, EV_ABS, ABS_MT_SLOT, i); EV(900, EV_ABS, ABS_MT_TRACKING_ID, 10 + i);
+		EV(900, EV_ABS, ABS_MT_POSITION_X, 100 + 90 * i); EV(900, EV_ABS, ABS_MT_POSITION_Y, 200); EV(900, EV_SYN, SYN_REPORT, 0);
+	}
+	if (move) { EV(900, EV_ABS, ABS_MT_SLOT, 0); EV(900, EV_ABS, ABS_MT_POSITION_Y, 200 + move); EV(900, EV_SYN, SYN_REPORT, 0); }
+	for (int i = 0; i < n; i++) {
+		EV(900 + ms, EV_ABS, ABS_MT_SLOT, i); EV(900 + ms, EV_ABS, ABS_MT_TRACKING_ID, -1); EV(900 + ms, EV_SYN, SYN_REPORT, 0);
+	}
+	EV(900 + ms, EV_SYN, SYN_REPORT, 0);
+#undef EV
+	return got;
+}
 #endif
 
 int main(void)
@@ -145,6 +166,10 @@ int main(void)
 		fingers_read(&r, &(struct input_event){ .type = EV_SYN, .code = SYN_DROPPED }, 480);
 		ok(pinch(&r) == FINGERS_IN, "and the first one after reports were lost");
 	}
+	ok(taps(3, 150, 0) == 1, "a three-finger tap over a game, once");
+	ok(!taps(2, 150, 0), "two are no such tap");
+	ok(!taps(3, 700, 0), "nor three held");
+	ok(!taps(3, 150, 100), "nor three with one that moved");
 #endif
 	/* The RG DS's secondary, 640x480: swipes in from its edges (plorpos-b94k.40). */
 	{

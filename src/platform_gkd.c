@@ -1711,7 +1711,10 @@ gesture gesture_read(void)
 	if (fd < 0) return GESTURE_NONE;
 	while (read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
 		/* A DS game too: this is not the panel it takes touches from. */
-		if (fingers_read(&pinch, &ev, my + 1) == FINGERS_IN) { gs.fired = true; out = GESTURE_SWITCHER; }
+		fingers_did did = fingers_read(&pinch, &ev, my + 1);
+
+		if (did == FINGERS_IN) { gs.fired = true; out = GESTURE_SWITCHER; }
+		if (did == FINGERS_THREE) { gs.fired = true; out = GESTURE_MENU; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) {
@@ -1856,6 +1859,10 @@ void plat_input_poll(in_state *st)
 #ifdef PLATFORM_RGDS
 	if (anb_pulse) { set_btn(st, IN_MENU, false); anb_pulse = false; }
 	osd2_tick();
+	/* The secondary still to be moved over, as plat_present does: a screen
+	 * that presents once and waits (What's new) left its panel off
+	 * (plorpos-lxzb.40). */
+	if (b_move && (bottom_over() || ++move_tries > 30)) b_move = false, move_tries = 0;
 #endif
 	SDL_Event e;
 	while (SDL_PollEvent(&e)) {

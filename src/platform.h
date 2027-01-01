@@ -770,7 +770,8 @@ bool plat_resident_sleep_asked(void);
  * narrows to GESTURE_TIGHT_PX and a swipe must be GESTURE_IN_PX in within
  * GESTURE_TIGHT_MS, the window Diatom holds such a touch back from the core
  * for - the two sides decide the same way from the same numbers. */
-/* GESTURE_MENU: a finger held still over the game - the in-game menu (RG DS,
+/* GESTURE_MENU: the in-game menu - a three-finger tap over the game (the
+ * touch ports, plorpos-vnkw.2), or a finger held still (RG DS,
  * plorpos-rgds.24.4; the Rotate's diatom does its own). */
 /* GESTURE_SHELF: the Rotate's swivel opened with "main shelf" and the game
  * not kept (plorpos-5eq.23): the game ends and the shelf is next. */
