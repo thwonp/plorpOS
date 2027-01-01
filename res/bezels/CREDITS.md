@@ -1,14 +1,16 @@
 # Bezel art
 
-The art was made by the people below. `tools/bezels.py` only scales and trims it to fit each screen; nothing in it is generated.
-The `.bez` files carry the same licence as the art they come from. plorpOS's own licence does not cover them.
+The art was made by the people below. `tools/bezels.py` crops, scales and turns it to fit each screen; nothing in it is generated.
+Each `.bez` file carries the licence of the art it comes from. plorpOS's own licence does not cover them.
 
-| Files in `src/` | Artist | From | Licence |
-|---|---|---|---|
-| `gb-4_3`, `gbc-4_3`, `gb-1_1`, `gbc-1_1` | [mugwomp93](https://github.com/mugwomp93) | [KNULLI bezels](https://github.com/chrizzo-hb/knulli-bezels), collected by chrizzo-hb | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| `gba-4_3` (`BRICK_GBA_ASPECT_OG`) | [SkyWalker541](https://github.com/SkyWalker541) | [TrimUI Brick Overlays](https://github.com/SkyWalker541/TrimUI-Brick-Overlays) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `gb-16_9`, `gbc-16_9` | the Batocera project | [Batocera bezels](https://github.com/batocera-linux/batocera-bezel), by way of KNULLI bezels | [LGPL 3.0](https://www.gnu.org/licenses/lgpl-3.0.html) |
+| Systems | Files in `src/` | Artist | From | Licence |
+|---|---|---|---|---|
+| Game Boy, Game Boy Color, Neo Geo Pocket, Neo Geo Pocket Color | `gb-*`, `gbc-*`, `ngp-*`, `ngpc-*` | [mugwomp93](https://github.com/mugwomp93), KugelFanger (Neo Geo Pocket) | [KNULLI bezels](https://github.com/chrizzo-hb/knulli-bezels), collected by chrizzo-hb | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| PSP | `psp-4_3` | [chrizzo-hb](https://github.com/chrizzo-hb) | KNULLI bezels | CC BY-SA 4.0 |
+| Game Boy Advance | `gba-4_3` (`BRICK_GBA_ASPECT_OG`) | [SkyWalker541](https://github.com/SkyWalker541) | [TrimUI Brick Overlays](https://github.com/SkyWalker541/TrimUI-Brick-Overlays) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| PICO-8 | `pico8` | SkyWalker541 | [Retroid Pocket Classic Overlays](https://github.com/SkyWalker541/Retroid-Pocket-Classic-Overlays) | CC0 1.0 |
+| Every TV console, Game Gear, Arcade | `tv-*` | NyNy77 | [libretro overlay-borders](https://github.com/libretro/overlay-borders), added by thatman84 | MIT, Copyright (c) 2017 |
 
-Changes: scaled to each screen, the lettering moved closer to the picture where the bar is short or turned to fit beside it, the soft shadow over the picture left out, and a glow faded where the bar is wider than the art.
+Changes: scaled; lettering lifted off its background, turned or moved so it fits whole beside or below the picture; soft shadows over the picture left out.
 
-Game Boy, Game Boy Color and Game Boy Advance are trademarks of Nintendo, which has nothing to do with plorpOS.
+The console names and logos are trademarks of their owners, who have nothing to do with plorpOS.
