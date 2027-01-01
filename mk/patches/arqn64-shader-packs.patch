@@ -1,0 +1,156 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a33163a..c604f3d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -105,9 +105,11 @@ set(PAKS_SOURCES libretro/paks.c)
+ set(PAKS_INCLUDES ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/app)
+ 
+ # Games on top of a cheat cartridge read out of a .zip too, with Arqulators' zlib.
+-add_library(arq_n64_libretro SHARED libretro/libretro.c libretro/games.c ${PAKS_SOURCES})
++add_library(arq_n64_libretro SHARED libretro/libretro.c libretro/games.c libretro/packs.c ${PAKS_SOURCES})
+ target_include_directories(arq_n64_libretro PRIVATE ${PAKS_INCLUDES})
+-target_link_libraries(arq_n64_libretro n64 arqulators-libretro ZLIB::ZLIB)
++target_link_libraries(arq_n64_libretro n64 arqulators-libretro arqulators-archive ZLIB::ZLIB)
++# (libretro/packs.c: the LZMA decoder)
++target_include_directories(arq_n64_libretro PRIVATE arqulators/deps)
+ add_dependencies(arq_n64_libretro arq_n64-paks-font)
+ set_source_files_properties(libretro/games.c PROPERTIES COMPILE_DEFINITIONS ARQ_N64_ZIP)
+ set_target_properties(arq_n64_libretro PROPERTIES PREFIX "" LINKER_LANGUAGE ${ARQ_N64_LINKER_LANGUAGE})
+@@ -122,7 +124,7 @@ if(ARQ_N64_APP)
+ 		set(APP_VULKAN_ARGS VULKAN_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/deps/vulkan/include)
+ 	endif()
+ 	arqulators_app(arq_n64-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
+-		SOURCES libretro/libretro.c libretro/games.c ${PAKS_SOURCES} app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro ${PAKS_INCLUDES} LIBS n64 ZLIB::ZLIB ${APP_VULKAN_ARGS})
++		SOURCES libretro/libretro.c libretro/games.c libretro/packs.c ${PAKS_SOURCES} app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/deps ${PAKS_INCLUDES} LIBS n64 arqulators-archive ZLIB::ZLIB ${APP_VULKAN_ARGS})
+ 	add_dependencies(arq_n64-app arq_n64-paks-font)
+ 	# The core's options as the app has them: its Video Driver picks Vulkan or GL for the renderer.
+ 	target_compile_definitions(arq_n64-app PRIVATE ARQ_N64_STANDALONE)
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 4444597..34df145 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -6,6 +6,7 @@
+ // 44.1 kHz, controller 1, and the cartridge's save memory. The GPU renderer draws in a GL context the
+ // frontend shares with its own when it draws with GL (the picture is then put in its framebuffer),
+ // else in one of the core's own, made current only while the core runs.
++#include "packs.h"
+ #include "gles.h"
+ #include "n64.h"
+ #include "rdp.h"
+@@ -803,7 +804,8 @@ static GfxDevice* rendererMake(void* user, char* error, size_t errorSize) {
+ 		return NULL;
+ 	}
+ 	glesUse(rendererGles);
+-	GfxDevice* d = gfxGlCreate(&(struct GfxGlOptions) { .getProcAddress = rendererProc, .log = gfxLogged, .cacheDirectory = glesCacheDirectory() }, error,
++	packOpen(machine->rom, machine->romSize);
++	GfxDevice* d = gfxGlCreate(&(struct GfxGlOptions) { .getProcAddress = rendererProc, .log = gfxLogged, .cacheDirectory = glesCacheDirectory(), .program = packFind }, error,
+ 	                           errorSize);
+ 	if (!d) {
+ 		glesDestroy(rendererGles);
+diff --git a/libretro/packs.c b/libretro/packs.c
+new file mode 100644
+index 0000000..908356d
+--- /dev/null
++++ b/libretro/packs.c
+@@ -0,0 +1,83 @@
++/* Ready-made GPU programs that come with the core, one file per game.
++ * Licensed under the GNU General Public License, version 2 or (at your option) any later version: see LICENSE. */
++#define _GNU_SOURCE
++#include "packs.h"
++
++#include "7zip/LzmaDec.h"
++#include <dlfcn.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++// A pack is an .lzma file (5 bytes of properties, 8 with the size, the stream). In it,
++// for each program: its key (8 bytes), its size (4) and what the cache's file of it holds. A key takes in the
++// GPU, its driver and the shader's source, so one made for another of them is never found.
++static uint8_t* pack;
++static size_t packSize;
++
++enum { PACK_MOST = 64 << 20 };
++
++static void* packAlloc(ISzAllocPtr p, size_t size) { (void) p; return malloc(size); }
++static void packFree(ISzAllocPtr p, void* a) { (void) p; free(a); }
++
++void packClose(void) {
++	free(pack);
++	pack = NULL, packSize = 0;
++}
++
++void packOpen(const uint8_t* rom, size_t size) {
++	packClose();
++	Dl_info self;
++	if (!rom || size < 0x18 || !dladdr((void*) packOpen, &self) || !self.dli_fname) {
++		return;
++	}
++	const char* slash = strrchr(self.dli_fname, '/');
++	char path[4096];
++	snprintf(path, sizeof path, "%.*s/arqn64-shaders/%02x%02x%02x%02x%02x%02x%02x%02x.pack", slash ? (int) (slash - self.dli_fname) : 1, slash ? self.dli_fname : ".",
++	         rom[16], rom[17], rom[18], rom[19], rom[20], rom[21], rom[22], rom[23]);
++	FILE* f = fopen(path, "rb");
++	if (!f) {
++		return;
++	}
++	long length = !fseek(f, 0, SEEK_END) ? ftell(f) : 0;
++	uint8_t* in = length > 13 && length < PACK_MOST && !fseek(f, 0, SEEK_SET) ? malloc((size_t) length) : NULL;
++	uint64_t whole = 0;
++	if (in && fread(in, 1, (size_t) length, f) == (size_t) length) {
++		for (int i = 0; i < 8; ++i) {
++			whole |= (uint64_t) in[5 + i] << 8 * i;
++		}
++		pack = whole && whole < PACK_MOST ? malloc((size_t) whole) : NULL;
++	}
++	if (pack) {
++		ISzAlloc const memory = { packAlloc, packFree };
++		SizeT out = (SizeT) whole, used = (SizeT) length - 13;
++		ELzmaStatus status;
++		if (LzmaDecode(pack, &out, in + 13, &used, in, LZMA_PROPS_SIZE, LZMA_FINISH_ANY, &status, &memory) == SZ_OK && out == whole) {
++			packSize = out;
++		} else {
++			packClose();
++		}
++	}
++	free(in);
++	fclose(f);
++}
++
++const void* packFind(void* user, uint64_t key, size_t* size) {
++	(void) user;
++	for (size_t at = 0; at + 12 <= packSize;) {
++		uint64_t k;
++		uint32_t n;
++		memcpy(&k, pack + at, 8);
++		memcpy(&n, pack + at + 8, 4);
++		at += 12;
++		if (n > packSize - at) {
++			break;
++		}
++		if (k == key) {
++			*size = n;
++			return pack + at;
++		}
++		at += n;
++	}
++	return NULL;
++}
+diff --git a/libretro/packs.h b/libretro/packs.h
+new file mode 100644
+index 0000000..0c0c83f
+--- /dev/null
++++ b/libretro/packs.h
+@@ -0,0 +1,12 @@
++/* Ready-made GPU programs that come with the core, one file per game.
++ * Licensed under the GNU General Public License, version 2 or (at your option) any later version: see LICENSE. */
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++// Reads arqn64-shaders/<the header's checksums>.pack beside the core, if there's one for this game.
++void packOpen(const uint8_t* rom, size_t size);
++void packClose(void);
++// A program by its key (GfxGlOptions.program): the format, then the driver's binary.
++const void* packFind(void* user, uint64_t key, size_t* size);
