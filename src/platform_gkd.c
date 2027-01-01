@@ -2836,6 +2836,7 @@ static int      spk_shut = -1;      /* silenced; -1 not known, from before this 
 static unsigned spk_since;
 static bool     spk_fresh;          /* new, its level not made sure of yet */
 static int      spk_own = -1;       /* its level when last in use, -1 not known */
+static int      spk_start = -1;     /* the level saved when the launcher started */
 
 static void jack_cap(bool look) { (void)look; }     /* never on the speaker's output */
 
@@ -2897,7 +2898,13 @@ static bool spk_tend(void)
 	if (done) {
 		pactl_run(up);
 		if (spk_own >= 0) wpctl_set(spk_id, spk_own);
-		else              pactl_run(dn);
+		else {
+			pactl_run(dn);
+			/* Not in use since the start, for a cable: at the system's stored
+			 * level. Down to the one saved, never up to it: that may be the
+			 * headphones' or a DAC's (plorpos-lxzb.69). */
+			if (!starting && spk_start >= 0 && wpctl_get(spk_id) > spk_start) wpctl_set(spk_id, spk_start);
+		}
 		spk_fresh = false;
 	}
 	pthread_mutex_unlock(&jack_mu);
@@ -3118,6 +3125,9 @@ static bool start_tend(void)
 	pthread_mutex_lock(&vol_mu);
 	snprintf(name, sizeof name, "%s", builtin_sink);
 	want = vol_last;
+#ifdef PLATFORM_RGDS
+	if (spk_start < 0) spk_start = want;
+#endif
 	if (!alone || (name[0] && (!other || now - start_first >= START_HOLD_MS))) vol_ready = true;
 	ready = vol_ready;
 	pthread_cond_signal(&vol_cv);
@@ -3418,8 +3428,8 @@ bool sink_new(void)
  * goes to Diatom, which owns the level while it runs. */
 void plat_sink_follow(bool game)
 {
-	static unsigned since;
-	static int seen = -1, had = -1;
+	static unsigned since, over_at;
+	static int seen = -1, had = -1, over = -1;
 	int count, resident = plat_resident_volume(&count);
 	int have = game && resident >= 0 ? resident : plat_volume_get();
 	int want = __atomic_load_n(&sink_level, __ATOMIC_RELAXED);
@@ -3431,9 +3441,14 @@ void plat_sink_follow(bool game)
 	if (want != seen || have != had) { seen = want; had = have; since = now; return; }
 	if (now - since < 500) return;
 	seen = -1;
+	/* Again what the limit just refused: a headset whose own step lies over it.
+	 * Told once more, without the bar (plorpos-lxzb.54). */
+	if (!game && want == over && now - over_at < 2000) { over_at = now; apply_volume(have); return; }
 	fprintf(stderr, "audio: output is at level %d, was %d\n", want, have);
-	if (game) plat_resident_volume_set(want);
-	else      plat_volume_nudge(want - have);
+	if (game) { plat_resident_volume_set(want); return; }
+	plat_volume_nudge(want - have);
+	over    = plat_volume_get() == have ? want : -1;
+	over_at = now;
 }
 
 void plat_settings_init(void)

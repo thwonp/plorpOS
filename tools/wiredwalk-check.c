@@ -16,7 +16,7 @@
  *
  * Not looked at, known and accepted: the first 0.13 s on the Bricks and Zeros
  * (the codec's own debounce), and one 10 ms look on them and the H700s. Nor the
- * 0.3 s in which a limit just lowered comes down, or a new launcher finds a cable
+ * 0.3 s in which a limit just lowered comes down (0.5 s just after a start), or a new launcher finds a cable
  * that went in while there was none.
  * WALK_ALL=1 in the environment: all pairs, not one in 37. */
 #include "../src/audioout.h"
@@ -59,6 +59,7 @@ typedef struct {
 	bool cable, bt, dead;               /* dead: no launcher */
 	int  dac, serial, dacs;
 	unsigned plugged;                   /* the cable, when */
+	unsigned started;                   /* the launcher, again */
 	int  loud, held;
 	/* PipeWire, and the GKD's jack driver */
 	struct { bool in, gate; int level, serial; } snk[SINKS];
@@ -859,6 +860,7 @@ static void event(int e)
 		g_grace = true;
 		for (int i = 0; i < 50; i++) step(false);
 		restart();
+		W->started = W->clk;
 		/* The cable went in while there was no launcher: 0.3 s to find it. */
 		g_grace = W->clk - W->plugged < 1000;
 		for (int i = 0; i < 30; i++) step(true);
@@ -869,6 +871,9 @@ static void event(int e)
 		g_grace = true;
 #ifdef WALK_rgds
 		for (int i = 0; i < 20; i++) step(true);   /* 0.5 s: after the route thread's look at three outputs */
+#else
+		/* Or while a new launcher still looks at a DAC and a headset. */
+		if (W->started && W->clk - W->started < 1500) for (int i = 0; i < 20; i++) step(true);
 #endif
 		for (int i = 0; i < 30; i++) step(true);
 		g_grace = false;
@@ -964,6 +969,29 @@ int main(void)
 				}
 	}
 	int n = start + bad2 + quiet;
+
+#ifdef WALK_rgds
+	/* A start with the cable in, pulled later: the speaker at the level saved, or
+	 * its own if that is lower (plorpos-lxzb.69). */
+	for (int own = 1; own <= 20; own++)
+		for (int saved = 1; saved <= 20; saved++) {
+			int want = own < saved ? own : saved;
+
+			RESTORE(base, w0);
+			event(E_CABLE);
+			run(500);
+			W->dead = true;
+			W->own[SPK] = own;
+			W->saved = saved;
+			for (int i = 0; i < 50; i++) step(false);
+			restart();
+			run(own % 2 ? 300 : 1500);
+			event(E_CABLE);
+			run(300);
+			if ((W->loud || W->snk[SPK].level != want || W->saved != want) && n++ < 4)
+				printf("       a start with the cable in: speaker at %d, saved %d: pulled, it is at %d, saved %d\n", own, saved, W->snk[SPK].level, W->saved);
+		}
+#endif
 
 	for (int e = 0; e < EVENTS; e++) n += bad[e];
 	printf("  %s %s: headphones in the jack never over their limit or at the speaker's level: %ld states, %d events in each"
