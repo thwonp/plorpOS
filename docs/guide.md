@@ -425,7 +425,7 @@ MENU in a game:
 | **Hotkeys** | below |
 | **Stylus Stick** | DS on a two-stick unit: which stick moves the stylus |
 | **Reset** | restart the game |
-| **Save and Quit** | write the autosave and go back to the shelf |
+| **Save and Quit** | write the autosave and go back to the shelf (“Saving…” if it takes over a second) |
 
 <a id="render-settings"></a>
 **Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 360x204 / 480x272 / 960x544 / 1440x816,

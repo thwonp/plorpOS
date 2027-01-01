@@ -5886,8 +5886,17 @@ static void aout_retry_in_game(void)
 
 static bool battery_warn_tick(void);
 
+/* Save and Quit that takes long says so (plorpos-0qfy). Diatom drew nothing
+ * after its pause and draws nothing now, so the display is still this
+ * process's, and until this the menu stood there with nothing said. */
+#define QUIT_SLOW_MS 1000
+static struct { app *a; SDL_Texture *bg; unsigned at; bool armed; } g_quit_wait;
+static void quit_slow_draw(void);
+
 static void on_game_tick(void)
 {
+	if (g_quit_wait.armed && plat_now_ms() - g_quit_wait.at >= QUIT_SLOW_MS) quit_slow_draw();
+
 #if defined(PLATFORM_RGDS)
 	plat_rgds_game_tick();
 	muse_panel_game_tick(on_game_tick);
@@ -25741,6 +25750,21 @@ static void gm_backdrop(app *a, void *ctx)
 	SDL_RenderFillRect(a->r, NULL);
 }
 
+/* Once: the wait is the game's to end, not this screen's to animate. */
+static void quit_slow_draw(void)
+{
+	app *a = g_quit_wait.a;
+	gm_ctx c = { 0 };
+
+	g_quit_wait.armed = false;
+	c.bg = g_quit_wait.bg;
+	gm_backdrop(a, &c);
+	toast_draw(a, "Saving\xE2\x80\xA6", MENU_ACCENT);
+	draw_chrome(a->r);
+	plat_present(a->r);
+	fprintf(stderr, "quit: still saving after %u ms\n", plat_now_ms() - g_quit_wait.at);
+}
+
 /* Power here stops the GAME. The device is not going anywhere, and the wait
  * loop under this menu has to be told or it goes straight back to waiting on
  * a game nobody is running. */
@@ -26729,6 +26753,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		/* The one stop that may leave the exit state to a thread behind the
 		 * shelf (plorpos-2wl.12). Power and sleep stops stay in line. */
 		plat_resident_line("STOP\tlazy=1");
+		g_quit_wait.a = a;
+		g_quit_wait.bg = c->bg;   /* kept for the notice: game_menu leaves it */
+		g_quit_wait.at = plat_now_ms();
+		g_quit_wait.armed = true;
 		return MENU_DONE;
 	default: break;
 	}
@@ -26901,7 +26929,7 @@ static void game_menu(app *a, gm_open what)
 #endif
 
 #if !defined(PLATFORM_H700)
-	if (c.bg) SDL_DestroyTexture(c.bg);
+	if (c.bg && c.bg != g_quit_wait.bg) SDL_DestroyTexture(c.bg);
 #endif
 
 	/* Asked to quit with the menu open. Leaving here without saying anything
@@ -26915,7 +26943,7 @@ static void game_menu(app *a, gm_open what)
 
 	if (c.resume) gm_resume(a, c.bg);
 #if defined(PLATFORM_H700)
-	if (c.bg) SDL_DestroyTexture(c.bg);   /* drawn above, before RESUME */
+	if (c.bg && c.bg != g_quit_wait.bg) SDL_DestroyTexture(c.bg);   /* drawn above, before RESUME */
 #endif
 	/* Nothing presents from here: the next frame on screen is the game's. */
 }
@@ -28795,6 +28823,8 @@ static void launch_one(app *a)
 				break;
 			}
 			a->game_on = false;
+			if (g_quit_wait.bg) SDL_DestroyTexture(g_quit_wait.bg);
+			memset(&g_quit_wait, 0, sizeof g_quit_wait);
 			cheats_end();
 			sleep_timer_game(false);
 			resident = (r == RES_EXIT);
