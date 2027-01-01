@@ -6079,7 +6079,25 @@ static void on_cheevo_unlocked(int id)
  * (plorpos-0spp.53). save_newer: the game's save changed after the resume point was made (another device, a power loss),
  * so the game started from the save and the point is in the slot offered at the launch; save_newer_kept: every slot was
  * taken, so the next save sets it aside as .kept (plorpos-lxzb.17). The same overlay as the others. Any other code is
- * ignored. */
+ * ignored.
+ *
+ * A game relaunched after a crash loads with its menu coming up (PAUSE right behind the RUN), and an overlay's time ran out
+ * under the menu: there it is held and sent when the game is resumed (plorpos-v3dv). */
+static bool g_notice_hold;
+static char g_notice_line[CFG_STR * 2 + 32];
+
+static void notice_send(const char *path, int ms)
+{
+	snprintf(g_notice_line, sizeof g_notice_line, "OVERLAY\tpath=%s\tms=%d", path, ms);
+	if (!g_notice_hold) plat_resident_line("%s", g_notice_line);
+}
+
+static void notice_release(void)
+{
+	if (g_notice_hold && g_notice_line[0]) plat_resident_line("%s", g_notice_line);
+	g_notice_hold = false;
+}
+
 static void on_notice(const char *code)
 {
 	char p[CFG_STR * 2];
@@ -6093,14 +6111,14 @@ static void on_notice(const char *code)
 		else      snprintf(body, sizeof body, "Old point set aside");
 		snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
 		if (notice_render("Started from newer save", body, p))
-			plat_resident_line("OVERLAY\tpath=%s\tms=4000", p);
+			notice_send(p, 4000);
 		return;
 	}
 
 	if (!kept && strcmp(code, "state_compat_failed")) return;
 	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
 	if (notice_render("Save state", kept ? "Not loaded, but kept" : "Old state not loaded", p))
-		plat_resident_line("OVERLAY\tpath=%s\tms=3500", p);
+		notice_send(p, 3500);
 }
 
 /* A core works before the game's first picture and says how far it is: arqN64 makes the shaders the game used before again
@@ -26827,6 +26845,7 @@ static void gm_resume(app *a, SDL_Texture *bg)
 	 * a tick after it. */
 	plat_resident_quiet(over_game_heard());
 	plat_resident_line("RESUME");
+	notice_release();
 }
 
 /* GMO_MUSE: an edge swipe over the game (plorpos-3yv.46) - Muse straight
@@ -28759,6 +28778,8 @@ static void launch_one(app *a)
 			 * may not have meant to resume. Ordered on the same socket, so it
 			 * lands before the first frame the player could act on. */
 			if (want_menu) plat_resident_line("PAUSE");
+			g_notice_hold = want_menu;
+			g_notice_line[0] = '\0';
 			/* No launch animation, and it is a display-safety rule, not a
 			 * taste call: Diatom presents through fbdev, this process
 			 * through GL, and the handoff spike's one invariant is that
@@ -28823,6 +28844,7 @@ static void launch_one(app *a)
 				break;
 			}
 			a->game_on = false;
+			g_notice_hold = false;
 			if (g_quit_wait.bg) SDL_DestroyTexture(g_quit_wait.bg);
 			memset(&g_quit_wait, 0, sizeof g_quit_wait);
 			cheats_end();
