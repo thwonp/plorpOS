@@ -516,7 +516,8 @@ static void count(const tab *t, bool walked)
 	pthread_mutex_unlock(&g_mx);
 }
 
-/* The kept library, for the count alone: Video has not been opened yet. */
+/* For the count alone, Video not opened yet: the kept library, then what the
+ * folders hold now. No file is opened. */
 static void *count_main(void *arg)
 {
 	size_t n;
@@ -527,6 +528,12 @@ static void *count_main(void *arg)
 	if (t) count(t, false);
 	tab_free(t);
 	free(b);
+	if (!(t = calloc(1, sizeof *t))) return NULL;
+	walk(t, ROOT_MOVIES, false, 0);
+	walk(t, ROOT_SHOWS, true, 0);
+	if (t->n) qsort(t->e, (size_t)t->n, sizeof *t->e, ent_cmp);
+	count(t, true);
+	tab_free(t);
 	return NULL;
 }
 

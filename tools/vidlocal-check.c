@@ -195,8 +195,8 @@ static int second(void)
 	int f = -1, s = -1, c;
 
 	init();
-	for (int i = 0; i < 2000 && f < 0; i++) { vid_local()->count(&f, &s, &c); usleep(1000); }
-	OK(f == 2 && s == 3, "the kept library, counted before Video is opened: %d %d", f, s);
+	for (int i = 0; i < 2000 && f < 4; i++) { vid_local()->count(&f, &s, &c); usleep(1000); }
+	OK(f == 4 && s == 3, "the folders, counted before Video is opened: %d %d", f, s);
 	vid_local()->ask(VL_MOVIES, "", false);
 	for (int i = 0; i < 2000; i++) {
 		vid_state s = vid_local()->poll(&R, &N, &gen);
