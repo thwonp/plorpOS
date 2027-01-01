@@ -5,7 +5,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 K=$(cd "${1:?usage: build.sh <work dir>}" && pwd)
-TARBALL=${LINUX_TARBALL:-$HOME/projects/git/BaseOS/work/audio-build/linux-4.9.170.tar.xz}
+TARBALL=${LINUX_TARBALL:-$HOME/projects/plorpos/git/BaseOS/work/audio-build/linux-4.9.170.tar.xz}
 DOCKER=${DOCKER:-podman}
 
 $DOCKER image exists localhost/h700-kmod 2>/dev/null ||

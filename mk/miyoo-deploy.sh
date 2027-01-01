@@ -26,10 +26,10 @@ MIYOO=${MIYOO:-root@192.168.0.73}
 B=$ROOT/build/miyoo
 LIB=$ROOT/sysroot-miyoo/usr/lib
 DIATOM=${DIATOM_ELF:-$ROOT/../diatom-miyoo/build/miyoo/diatom}
-FLIP_CURL=${FLIP_CURL:-$HOME/projects/misc/coding-team/plorpos-miyoo-mini-flip/curl-build/curl-flip}
+FLIP_CURL=${FLIP_CURL:-$HOME/projects/plorpos/context/work/plorpos-miyoo-mini-flip/curl-build/curl-flip}
 FLIP_CORES=${FLIP_CORES:-$ROOT/build/flip-cores/out}
-FLIP_INPUTS=${FLIP_INPUTS:-$HOME/projects/misc/coding-team/plorpos-miyoo-mini-flip/dist-inputs}
-OUT=${OUT:-$HOME/projects/misc/coding-team/plorpos-miyoo-mini-flip/dist}
+FLIP_INPUTS=${FLIP_INPUTS:-$HOME/projects/plorpos/context/work/plorpos-miyoo-mini-flip/dist-inputs}
+OUT=${OUT:-$HOME/projects/plorpos/context/work/plorpos-miyoo-mini-flip/dist}
 # The version the launcher was built with (make writes the stamp), as payload.sh:
 # the update check reads it from the zip's name (plorpos-koo).
 VER=$(cat "$ROOT/build/miyoo/version" 2>/dev/null || sed -n 's/^VERSION ?= *//p' "$ROOT/Makefile" | head -1)

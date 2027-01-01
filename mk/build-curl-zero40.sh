@@ -10,7 +10,7 @@
 set -e
 R=$(cd "$(dirname "$0")/.." && pwd)
 W=$R/build/zero40/curl-src
-DL=${DL:-$HOME/projects/misc/coding-team/plorpos-miyoo-mini-flip/curl-build/dl}
+DL=${DL:-$HOME/projects/plorpos/context/work/plorpos-miyoo-mini-flip/curl-build/dl}
 CURL=8.10.1;  CURL_SHA=73a4b0e99596a09fa5924a4fb7e4b995a85fda0d18a2c02ab9cf134bebce04ee
 MBED=3.6.2;   MBED_SHA=8b54fb9bcf4d5a7078028e0520acddefb7900b3e66fec7f7175bb5b7d85ccdca
 mkdir -p "$DL"
