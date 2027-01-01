@@ -106,6 +106,9 @@ void vsrv_each(jsv arr, vsrv_item_fn fn, vsrv_media_fn mf, vsrv_each_fn each, vo
 
 /* vid_init calls these, after Muse's plex_init and jellyfin_init: what a last
  * run left (a conversion, downloads, places) is seen to from vid_src.tick. */
+/* Local removed the video at `path` (a whole path): the show's poster we put
+ * there goes with the last episode. A weak nothing in vidlocal.c. */
+void vsrv_local_removed(const char *path);
 void vid_plex_init(const char *card, const char *shared);
 void vid_jellyfin_init(const char *card, const char *shared);
 

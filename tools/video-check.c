@@ -202,6 +202,10 @@ static void display(void)
 	OK(strlen(out) < 60, "past the buffer");
 	vp_osd_draw(&(vp_osd){ .w = 640, .h = 480 }, out, sizeof out);
 	OK(!out[0], "something shown with nothing to show");
+	vp_osd_level(640, 480, &(vp_level){ .kind = 2, .val = 5, .max = 20 }, out, sizeof out);
+	OK(strstr(out, "FFD63D") && strstr(out, "m 0 0 l 160 0 "), "a quarter volume: %s", out);
+	vp_osd_level(640, 480, &(vp_level){ .kind = 1, .val = 0, .max = 20 }, out, sizeof out);
+	OK(!strstr(out, "80CEFF") && strstr(out, "483E3C"), "brightness at 0 is an empty track");
 }
 
 int play_check(int *runs);              /* video-play-check.c */

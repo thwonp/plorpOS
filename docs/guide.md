@@ -1172,6 +1172,8 @@ While a video plays:
 | **MENU** | Audio, Subtitles, Subtitle Delay, Aspect, Rotate (Zero 40), Next Episode, Start Over, Quit |
 | **B** | hides the bar; again, back to the list. The place is kept |
 
+The volume and brightness keys show their bar over the video, as in a game.
+
 **Rotate** turns the picture on the Zero 40, to fill its tall screen: `Left` or
 `Right` is where the top of the picture goes. The D-pad turns with it, and the
 choice is kept.
@@ -1229,6 +1231,7 @@ Plex and Jellyfin can convert a video while it plays.
 A converted video starts again at the same place, after a few seconds, when you
 change its audio or subtitles. On Plex the change is saved for that video, as in
 Plex's own apps, and they show it too. Jellyfin keeps its own choice.
+Leave before the new tracks have started and Plex does not get the choice.
 
 **Download Original** always takes the file as it is, whatever Convert Videos
 says. One that may stutter asks first; one the player cannot open can only be
@@ -1245,6 +1248,8 @@ done, failed or cancelled. Failed ones are in the Downloads tab.
 
 A download never replaces a file: with a `Film.mkv` there already it is saved as
 `Film (2).mkv`, and deleting it leaves your own files alone.
+Deleting a show's last episode, in Local too, takes the poster plorpOS saved for
+the show, and the folder if that leaves it empty.
 
 If `Videos/.parts/` holds a file ending in `.check-card`, the power went while a
 download was being put in place, and the card may have one file under two names.

@@ -49,6 +49,7 @@
 
 #define OSD_MS      3000
 #define TOAST_MS    2000
+#define LEVEL_MS    1500       /* the volume and brightness bar, as in a game */
 #define REST_MS     1500       /* X and Y: no other press for this long takes the track */
 #define OFFER_MS    10000      /* the next episode, as the launcher's own Up Next */
 #define GIVE_UP_MS  30000      /* to load, or to come back after a drop */
@@ -219,7 +220,7 @@ static void finish(vp_state s, vp_err why)
 	c.over = true;
 	/* A file cut off half way ends too, but where it stopped. */
 	if (s == VP_ENDED && c.len > 0 && !vp_cut_short(c.at, c.len)) st.at_ms = c.len;
-	if (s == VP_FAILED) { st.why = vp_err_text(why); st.gone = why == VP_E_GONE; }
+	if (s == VP_FAILED) { st.why = vp_err_text(why); st.gone = why == VP_E_GONE; st.paused = c.paused; }
 	snprintf(st.alang, sizeof st.alang, "%s", c.alang);
 	snprintf(st.slang, sizeof st.slang, "%s", c.slang);
 	vp_status_write(ses.status, &st);
@@ -860,6 +861,8 @@ static bool sub_is_text(void)
 	return text;
 }
 
+static void overlay(int id, const char *text, int rx, int ry);
+
 static void draw(void)
 {
 	static char last[24000], text[24000];
@@ -944,20 +947,53 @@ static void draw(void)
 	last_w = o.w;
 	last_h = o.h;
 	vp_osd_size(o.w, o.h, &ux, &uy);
-	{
-		char *keys[] = { "name", "id", "format", "data", "res_x", "res_y" };
-		mpv_node v[6] = {
-			{ .u.string = "osd-overlay", .format = MPV_FORMAT_STRING },
-			{ .u.int64 = 1, .format = MPV_FORMAT_INT64 },
-			{ .u.string = text[0] ? "ass-events" : "none", .format = MPV_FORMAT_STRING },
-			{ .u.string = text, .format = MPV_FORMAT_STRING },
-			{ .u.int64 = ux, .format = MPV_FORMAT_INT64 },
-			{ .u.int64 = uy, .format = MPV_FORMAT_INT64 },
-		};
-		mpv_node_list l = { 6, v, keys };
-		mpv_node cmd = { .u.list = &l, .format = MPV_FORMAT_NODE_MAP };
+	overlay(1, text, ux, uy);
+}
 
-		mpv_command_node_async(mpv, 0, &cmd);
+static void overlay(int id, const char *text, int rx, int ry)
+{
+	char *keys[] = { "name", "id", "format", "data", "res_x", "res_y" };
+	mpv_node v[6] = {
+		{ .u.string = "osd-overlay", .format = MPV_FORMAT_STRING },
+		{ .u.int64 = id, .format = MPV_FORMAT_INT64 },
+		{ .u.string = text[0] ? "ass-events" : "none", .format = MPV_FORMAT_STRING },
+		{ .u.string = (char *)text, .format = MPV_FORMAT_STRING },
+		{ .u.int64 = rx, .format = MPV_FORMAT_INT64 },
+		{ .u.int64 = ry, .format = MPV_FORMAT_INT64 },
+	};
+	mpv_node_list l = { 6, v, keys };
+	mpv_node cmd = { .u.list = &l, .format = MPV_FORMAT_NODE_MAP };
+
+	mpv_command_node_async(mpv, 0, &cmd);
+}
+
+/* The bar of a level key the launcher took (vp_level_read), on an overlay of
+ * its own: nothing is drawn, and nothing asked of mpv, while it is not up. */
+static void level_tick(void)
+{
+	static unsigned seen;
+	static long long until;
+	static int drawn_w, drawn_h;
+	static vp_level l;
+	vp_level now;
+	char text[1024];
+	int w = atomic_load(&win_w), h = atomic_load(&win_h);
+	bool changed = vp_level_read(&now) && now.n != seen;
+
+	if (changed) {
+		l = now;
+		seen = now.n;
+		until = ms_now() + LEVEL_MS;
+	}
+	if (until && ms_now() >= until) {
+		until = 0;
+		overlay(2, "", 0, 0);
+	}
+	if (until && w > 0 && h > 0 && (changed || w != drawn_w || h != drawn_h)) {
+		vp_osd_level(w, h, &l, text, sizeof text);
+		overlay(2, text, w, h);
+		drawn_w = w;
+		drawn_h = h;
 	}
 }
 
@@ -1045,6 +1081,7 @@ static void *control(void *arg)
 		if (c.over) break;
 		sound_tick();
 		draw();
+		level_tick();
 		say();
 	}
 	return NULL;

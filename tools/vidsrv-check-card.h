@@ -723,6 +723,37 @@ static void users_card(const char *dir)
 	OK(SOON(there("Videos/TV Shows/Other Show") < 0), "and nothing of the show is left");
 	sign(0, "s1");
 
+	/* Local deletes the video and what is named after it by itself, and says
+	 * so (plorpos-b94k.46): the show's poster of ours goes with the last one. */
+	for (int own = 0; own < 2; own++) {
+		static const char *const EP[] = { "One", "Two" };
+
+		a = want(V0, "o1");
+		b = want(V0, "o2");
+		OK(get(V0, &a) == 1 && get(V0, &b) == 1, "the show again");
+		if (own) put("Videos/TV Shows/Other Show/poster.jpg", "the user's own");
+		for (int i = 0; i < 2; i++) {
+			char cmd[300];
+
+			snprintf(cmd, sizeof cmd, "cd '%s/Videos/TV Shows/Other Show/Season 1' && rm 'Other Show - S01E0%d - %s'.*", g_card, i + 1, EP[i]);
+			OK(system(cmd) == 0, "%s", cmd);
+			if (i) { snprintf(cmd, sizeof cmd, "%s/Videos/TV Shows/Other Show/Season 1", g_card); rmdir(cmd); }
+			snprintf(cmd, sizeof cmd, "%s/Videos/TV Shows/Other Show/Season 1/Other Show - S01E0%d - %s.mkv", g_card, i + 1, EP[i]);
+			vsrv_local_removed(cmd);
+			if (!i) OK(there("Videos/TV Shows/Other Show/poster.jpg") > 0, "gone with an episode left");
+		}
+		OK(own ? there("Videos/TV Shows/Other Show/poster.jpg") > 0 : there("Videos/TV Shows/Other Show") < 0, "own %d: the show's folder", own);
+		vsrv_del(V0, &a);
+		vsrv_del(V0, &b);
+		(void)SOON(state(V0, &a) == 0 && state(V0, &b) == 0);
+	}
+	{
+		char cmd[300];
+
+		snprintf(cmd, sizeof cmd, "rm -r '%s/Videos/TV Shows/Other Show'", g_card);   /* the check's own */
+		OK(system(cmd) == 0, "%s", cmd);
+	}
+
 	/* A part no download is left for goes at a start; one that is wanted stays. */
 	c = want(V0, "4");
 	vsrv_dl_add(V0, &c, true);
