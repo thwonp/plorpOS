@@ -19,6 +19,7 @@
 # moving rather than deleting keeps the way back.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/mk/plorpos-files.sh"
 MODE=${1:-elf}
 CARD=/mnt/SDCARD
 ELF=$ROOT/build/h700/tortos.elf
@@ -83,6 +84,10 @@ if [ "$MODE" = all ]; then
 	for f in cores-brick/pico8_native_libretro.so:cores cores-brick/pico8_native_shim64.so:cores pico8-sdl2/libSDL2-2.0.so.0:pico8; do
 		[ -f "$ROOT/vendor/${f%:*}" ] && adb push "$ROOT/vendor/${f%:*}" "$CARD/plorpOS/${f#*:}/" > /dev/null
 	done
+	T=$(mktemp -d); plorpos_bezels "$T"
+	adb shell "mkdir -p $CARD/plorpOS/bezels"
+	adb push "$T/bezels/." "$CARD/plorpOS/bezels/" > /dev/null
+	rm -rf "$T"
 	# PortMaster's runner and what it runs on (plorpos-2wl.10)
 	adb shell "mkdir -p $CARD/plorpOS/h700/portmaster"
 	for f in "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so"; do

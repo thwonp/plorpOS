@@ -232,6 +232,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 	/* Both panels, always, on the RG DS: nothing to lay out or fit (plorpos-rgds.18.1). */
 	if (u->nds) for (int i = 1; i < n; i++) out[i].live = false;
 #endif
+	if (u->bezel_shown) { ids[n] = GO_BEZEL; out[n++] = (menu_row){ "Bezel", V(u->bezel), true }; }
 	if (u->shaders) { ids[n] = GO_SHADER; out[n++] = (menu_row){ SHADER_LABEL, u->shader ? SHADER_VALUE(u->shader) : GO_DEFAULT, true }; }
 	if (u->governors) { ids[n] = GO_GOVERNOR; out[n++] = (menu_row){ "Governor", V(u->governor), true }; }
 	/* Turbo Assignments is a row inside Hotkeys (plorpos-5tm.26). */
@@ -246,7 +247,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
-		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
+		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", "Bezel", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
 		"Cheats", "Achievements", "Hotkeys", "Stylus Stick", "Reset", "Splore", "Save and Quit"
 	};
 	int i;
@@ -271,6 +272,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	/* Under Display, because it is more of the same question - how the game
 	 * looks. Where there is nothing to pick from it says None and is passed
 	 * over, as Cheevos is with no set. */
+	out[GM_BEZEL].value = u->bezel ? u->bezel : "None";
+	out[GM_BEZEL].live  = u->bezel != NULL;
 	out[GM_SHADER].value = SHADER_VALUE(u->shaders ? u->shader : "None");
 	out[GM_SHADER].live  = u->shaders;
 	/* Under Shader, the same question again, and only a Game Boy game has
@@ -313,7 +316,7 @@ int gm_compact(menu_row *rows, int n, int *ids)
 	int i, k = 0;
 
 	for (i = 0; i < n; i++) {
-		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_CHEATS || i == GM_STYLUS) && !rows[i].live)
+		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_BEZEL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_CHEATS || i == GM_STYLUS) && !rows[i].live)
 			continue;
 		if ((i == GM_SAVE || i == GM_LOAD || i == GM_TYPE || i == GM_SPLORE) && !rows[i].live) continue;
 		rows[k] = rows[i];

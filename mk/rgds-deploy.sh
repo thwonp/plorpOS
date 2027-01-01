@@ -10,6 +10,7 @@
 #        RGDS=root@<ip> SSH_OPTS="-i <key>" to reach the device
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/mk/plorpos-files.sh"
 WHAT=${1:-elf}
 RGDS=${RGDS:-root@192.168.0.74}
 SSH_OPTS=${SSH_OPTS:--i $HOME/.ssh/rgds}
@@ -60,6 +61,7 @@ case $WHAT in res)
 	put "$ROOT/res/fbneo-titles.tsv" "$RGDS:$P/res/"
 	put "$ROOT/res/fonts/menu.ttf" "$RGDS:$P/res/web/menu.ttf"
 	put "$ROOT/res/shaders/"* "$RGDS:$P/shaders/"
+	T=$(mktemp -d); plorpos_bezels "$T"; put "$T/bezels" "$RGDS:$P/"; rm -rf "$T"
 	echo "  + assets"
 esac
 case $WHAT in diatom)

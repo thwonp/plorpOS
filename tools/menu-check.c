@@ -581,6 +581,18 @@ static void system_menu(void)
 
 		u.ports = true;
 		dn = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		{
+			sys_ui gba = { .sys_name = "Game Boy Advance", .dmode = "Aspect", .bezel = "Off" };
+			menu_row br[SD_ROWS]; sd_row bi[SD_ROWS];
+			int bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
+
+			ck(bn == 4 && bi[1] == SD_DISPLAY && bi[2] == SD_BEZEL && bi[3] == SD_SHADER &&
+			   br[2].live && !strcmp(br[2].label, "Bezel") && !strcmp(br[2].value, "Off"),
+			   "GBA Defaults: Bezel between Display Mode and Shader (plorpos-nxyf)");
+			gba.bezel = NULL;
+			bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
+			ck(bn == 3 && bi[2] == SD_SHADER, "nothing to choose: no Bezel row");
+		}
 		ck(dn == 2 && ids[0] == SD_CORE && ids[1] == SD_GOVERNOR,
 		   "Ports Defaults: Core and Governor - no Display Mode or Shader, which never reach a port");
 		u.governor = NULL;
@@ -839,6 +851,16 @@ static void system_menu(void)
 		ck(n == 6 && ids[5] == SR_PAD && !strcmp(rows[5].label, "Controller") && !strcmp(val(&rows[5]), "1") &&
 		   rows[5].live && rows[0].live, "PlayStation: Controller counted; Reset All covers it");
 		u.pad = false; memset(cnt, 0, sizeof cnt);
+		u.bezel = "Built-in"; cnt[SR_BEZEL] = 2;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(ids[2] == SR_BEZEL && !strcmp(rows[2].label, "Bezel") &&
+		   !strcmp(val(&rows[2]), "2") && rows[2].live && rows[0].live,
+		   "Reset Overrides counts bezels and enables Reset All");
+		u.bezel = NULL;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(ids[2] == SR_BEZEL && rows[2].live, "leftover bezel overrides can be cleared where there is no row");
+		memset(cnt, 0, sizeof cnt);
+
 	}
 
 	/* Favorites, which is not a system: no core and no folder, so four of the
@@ -1313,6 +1335,15 @@ static void game_overrides(void)
 	ck(!rows[0].live && !strcmp(rows[0].value, GO_DEFAULT), "one core: greyed");
 	for (int i = 0; i < n; i++) ck(!strcmp(rows[i].value, GO_DEFAULT), "every row the shelf's default");
 
+	u.bezel_shown = u.shaders = true;
+	n = go_rows(&u, rows, ids);
+	ck(n == 5 && ids[2] == GO_BEZEL && ids[3] == GO_SHADER && rows[2].live &&
+	   !strcmp(rows[2].value, GO_DEFAULT), "Bezel over Shader, the shelf's default until the game has its own");
+	u.bezel = "Off";
+	go_rows(&u, rows, ids);
+	ck(!strcmp(rows[2].value, "Off"), "a game's own Off is not the shelf's default");
+	memset(&u, 0, sizeof u);
+
 	u.core_live = true; u.core = "PokeDaisy"; u.shaders = true; u.shader = "Scanlines";
 	u.palette_shown = true; u.hotkeys = true; u.dmode = "Aspect";
 	n = go_rows(&u, rows, ids);
@@ -1428,7 +1459,7 @@ static void ingame_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(rows[GM_CONTINUE].label, "Continue"), "Continue leads");
 	ck(!strcmp(val(&rows[GM_DISPLAY]), "Native"), "Display carries the mode");
-	ck(GM_FILL == GM_DISPLAY + 1 && GM_SHADER == GM_FILL + 1 && !strcmp(rows[GM_SHADER].label, "Shader"),
+	ck(GM_FILL == GM_DISPLAY + 1 && GM_BEZEL == GM_FILL + 1 && GM_SHADER == GM_BEZEL + 1 && !strcmp(rows[GM_SHADER].label, "Shader"),
 	   "Shader is under Display (plorpos-gkd.72.4), the DS's Display between them");
 	ck(!rows[GM_FILL].live && !strcmp(rows[GM_DISPLAY].label, "Display Mode"),
 	   "not a DS: Display is the mode, no second Display row");
@@ -1467,7 +1498,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[GM_HOTKEYS].label, "Hotkeys"), "Hotkeys is there");
 	ck(rows[GM_HOTKEYS].live, "and is reachable");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 5, "every row but Stylus Stick, the DS's Display (not a DS game), Frame Skip, Type and Splore is a stop");
+	ck(k == GM_ROWS - 6, "every row but Stylus Stick, the DS's Display (not a DS game), Frame Skip, Type and Splore is a stop");
 
 	u.earned = 0; u.total = 0;
 	n = gm_rows(&u, rows, &b);
@@ -1475,7 +1506,7 @@ static void ingame_rows(void)
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "none"), "Achievements says none");
 	ck(!rows[GM_CHEEVOS].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 6, "so the cursor steps over it");
+	ck(k == GM_ROWS - 7, "so the cursor steps over it");
 	ck(!holds(got, k, GM_CHEEVOS), "and never rests on it");
 	ck(holds(got, k, GM_QUIT) && holds(got, k, GM_CONTINUE),
 	   "the rows either side of it still work");
@@ -1510,7 +1541,7 @@ static void ingame_rows(void)
 		m = gm_compact(rows, n, ids);
 		/* Type, not drawn, is above all of these: a row stands one place before its number. */
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 10, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Cheats, Stylus Stick, Type, Splore are not drawn at all");
+		ck(m == GM_ROWS - 11, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Cheats, Stylus Stick, Type, Splore are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1527,38 +1558,44 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_PALETTE &&
-		   ids[GM_PALETTE - 1] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_PALETTE &&
+		   ids[GM_PALETTE - 2] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Color Correction, Frame Skip and Disc");
 
 		u.palette = NULL; u.color = "On";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_COLOR && ids[GM_PALETTE - 1] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_COLOR && ids[GM_PALETTE - 2] == GM_CHEEVOS,
 		   "a Color game draws Color Correction where Palette would be");
 		u.color = NULL;
 
 		u.skip = "2";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_SKIP && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
-		   !strcmp(rows[GM_PALETTE - 2].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 2]), "2"),
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_SKIP && ids[GM_PALETTE - 2] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE - 3].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 3]), "2"),
 		   "a PSP game draws Frame Skip there (plorpos-5usn)");
 		u.skip = NULL;
 
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_DISC &&
-		   !strcmp(rows[GM_PALETTE - 2].label, "Disc"),
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_DISC &&
+		   !strcmp(rows[GM_PALETTE - 3].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
 
 		u.cheats = "Off";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 1] == GM_CHEATS && ids[GM_PALETTE] == GM_CHEEVOS &&
-		   !strcmp(rows[GM_PALETTE - 1].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
+		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_CHEATS && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE - 2].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
 	}
+	u.bezel = "Wood";
+	gm_rows(&u, rows, &b);
+	ck(rows[GM_BEZEL].live && !strcmp(val(&rows[GM_BEZEL]), "Wood"), "Bezel is a stop where there is art, and says what it is");
+	u.bezel = NULL;
+	gm_rows(&u, rows, &b);
+	ck(!holds(got, gm_compact(rows, GM_ROWS, got), GM_BEZEL), "and not drawn where there is none");
 }
 
 /* Native PICO-8 in Diatom (plorpos-prsg.3): the in-game menu of any game, on a core without save states. */

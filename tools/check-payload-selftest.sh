@@ -20,6 +20,7 @@ for c in arq_n64 arq_atr flycastrophe ppsspp dsperate pokedaisy_ds; do
 done
 printf 'sys|Nintendo 64|arq_n64\nsys|Dreamcast|flycastrophe\nsys|PSP|ppsspp\nsys|Atari 2600|arq_atr\n' | awk -F'|' '{print $1"|"$2"|x|"$3}' >"$P/systems.cfg"
 for f in tortos.elf diatom tailscaled syncthing plorpos-video; do echo "$f" >"$P/$f"; done
+mkdir -p "$P/bezels/gb"; echo art >"$P/bezels/gb/side.bez"; echo who >"$P/bezels/CREDITS.md"
 mkdir -p "$P/LICENSES/video"; echo LGPL >"$P/LICENSES/video/COPYING.LGPLv3"
 for f in compat.ini font_atlas.zim ppge_atlas.zim gamecontrollerdb.txt flash0/f lang/l shaders/s; do echo "$f" >"$V/ppsspp-assets/$f"; done
 mkdir -p "$C/Bios"; cp -r "$V/ppsspp-assets" "$C/Bios/PPSSPP"
@@ -74,6 +75,9 @@ expect 0 "zero40 restored passes" "$CHK" zero40="$C"
 mv "$P/plorpos-video" "$T/pv"
 expect 1 "dropped video player fails" "$CHK" h700="$C"
 mv "$T/pv" "$P/plorpos-video"
+mv "$P/bezels" "$T/bz"
+expect 1 "dropped bezels fail" "$CHK" h700="$C"
+mv "$T/bz" "$P/bezels"
 sed -i '/Dreamcast/d' "$P/systems.cfg"
 expect 1 "dropped shelf fails" "$CHK" h700="$C"
 rm -rf "$T/rc/vendor"; unset SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS SHA_SDL_H700 SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08 SHA_ARQATR

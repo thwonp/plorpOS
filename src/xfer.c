@@ -9,7 +9,7 @@
 
 #include "xfer.h"
 
-static xfer_root g_roots[7];
+static xfer_root g_roots[8];
 static int       g_nroots;
 
 static void add_root(const char *name, const char *label, const char *fmt,
@@ -46,6 +46,7 @@ void xfer_init(const char *roms_dir, const char *card_dir,
 	add_root("books", "Audiobooks", "%s/Audiobooks", card_dir, false);
 	add_root("bios",  "BIOS",  "%s/Bios",  card_dir, false);
 	add_root("cheats", "Cheats", "%s/Cheats", card_dir, false);
+	add_root("bezels", "Bezels", "%s/Bezels", card_dir, false);
 	/* Two different things, both called saves in conversation.
 	 *
 	 * Saves/ is battery saves - the .srm a cartridge would have had - and is

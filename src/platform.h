@@ -273,6 +273,7 @@ typedef struct {
 	const char *cheats; /* a file of the codes that are on (plorpos-4a6l); NULL: none */
 	const char *opts[5];
 	int         disc;   /* an .m3u's disc to start on, 1-based; 0 = the core's choice (plorpos-gkd.47) */
+	const char *bezel;  /* the folder of this system's bezels; NULL: none */
 	const char *shader; /* SETDISPLAY fields for the chain, "" for None, NULL with no shader list */
 	const char *mode;   /* Diatom display mode for the first frame, e.g. "aspect"; NULL = its own */
 	const char *fill;   /* the DS's "aspect"|"stretch" for the first frame (plorpos-6ei.13); NULL: not sent */
