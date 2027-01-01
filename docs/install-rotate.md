@@ -139,7 +139,7 @@ unofficial: report problems to plorpOS, not the PortMaster team. How ports run:
 
 - Native PICO-8 needs your own `pico8_64` and `pico8.dat` (Raspberry Pi build)
   in `Bios/`; then set the PICO-8 shelf menu's **Core** to **Pico-8 Native**.
-  **Splore** (first entry on the shelf) needs Wi-Fi. No save states or rewind.
+  **Splore** (first entry on the shelf) needs Wi-Fi. No rewind.
   Without the files, PICO-8 carts play on fake-08.
 - No rewind on the Nintendo 64, the Dreamcast or the PSP. Heavy games may run
   below full speed ([guide](guide.md#nintendo-64)). Dreamcast runs at 640x480;

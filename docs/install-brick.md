@@ -98,7 +98,7 @@ PICO-8 is sold by Lexaloffle and not included. fake-08 plays carts without it.
 3. **Splore** is the shelf's first entry while `Bios/pico8_64` is there. It
    needs Wi-Fi.
 
-No save states or rewind.
+No rewind.
 
 ### Limitations
 
