@@ -27362,6 +27362,10 @@ static run_sound native_tick(void *ctx)
 {
 	(void)ctx;
 	muse_poll();
+	/* A launcher screen over the child left the shelf's governor (aout_apply);
+	 * back to the game's, as on_game_tick does. Written on a change only
+	 * (plorpos-ak87). */
+	cpu_gov_follow(true);
 #if defined(PLATFORM_RGDS)
 	plat_rgds_child_tick();
 	muse_panel_game_tick(native_tick_sec);
