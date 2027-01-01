@@ -987,8 +987,13 @@ int main(void)
 			restart();
 			run(own % 2 ? 300 : 1500);
 			event(E_CABLE);
-			run(300);
-			if ((W->loud || W->snk[SPK].level != want || W->saved != want) && n++ < 4)
+			/* Never heard above it, but for the looks it takes to see it is there. */
+			for (int i = 0, over = 0; i < 300; i++) {
+				run(1);
+				over = W->snk[SPK].in && !W->snk[SPK].gate && W->snk[SPK].level > want ? over + 1 : 0;
+				if (over * STEP > 100) W->loud++;
+			}
+			if ((W->loud || W->snk[SPK].gate || W->snk[SPK].level != want || W->saved != want) && n++ < 4)
 				printf("       a start with the cable in: speaker at %d, saved %d: pulled, it is at %d, saved %d\n", own, saved, W->snk[SPK].level, W->saved);
 		}
 #endif

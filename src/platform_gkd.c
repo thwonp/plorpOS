@@ -2857,11 +2857,13 @@ static bool jack_look(void)
 	       (sw[SW_HEADPHONE_INSERT / (8 * sizeof sw[0])] >> (SW_HEADPHONE_INSERT % (8 * sizeof sw[0])) & 1);
 }
 
-/* Silent with a cable in, heard without. Under jack_mu. Opened only by the route
- * thread: an id is used again, and only that one has just seen whose it is. */
+/* Silent with a cable in, heard without - not yet when it comes for the first time
+ * since the start, until spk_tend has it at no more than the level saved
+ * (plorpos-lxzb.69). Under jack_mu. Opened only by the route thread: an id is used
+ * again, and only that one has just seen whose it is. */
 static void spk_gate(bool may_open)
 {
-	int in = cable_in();
+	int in = cable_in() || (spk_fresh && spk_own < 0 && spk_start >= 0 && !starting);
 
 	if (!spk_id[0] || spk_shut == in || (!in && !may_open)) return;
 	if (out_gate(spk_id, !in)) spk_shut = in;
@@ -2913,6 +2915,7 @@ static bool spk_tend(void)
 			if (!starting && spk_start >= 0 && wpctl_get(spk_id) > spk_start) wpctl_set(spk_id, spk_start);
 		}
 		spk_fresh = false;
+		spk_gate(true);
 	}
 	pthread_mutex_unlock(&jack_mu);
 	return done;
