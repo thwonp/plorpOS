@@ -4835,6 +4835,15 @@ static void vlim_follow(aout_dest d)
 	 * (plorpos-bn9.20). */
 	static int told = PLAT_VOL_MAX, told_jack = PLAT_VOL_MAX;
 	int count = 0, level, jack;
+#if defined(PLAT_PIPEWIRE)
+	static aout_dest last = AOUT_SPK;
+	bool came = d != last && (d == AOUT_USB || d == AOUT_BT);   /* a DAC or headset has the sound now */
+
+#ifdef PLATFORM_RGDS
+	came |= d != last && d == AOUT_WIRED;                       /* an output of its own there */
+#endif
+	last = d;
+#endif
 
 	jack = aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX);   /* a cable's, before it has the sound (plorpos-lxzb.56) */
 	g_vlim_top = aout_limit_level(d, PLAT_VOL_MAX);
@@ -4865,8 +4874,14 @@ static void vlim_follow(aout_dest d)
 			told_jack = jack;
 #if defined(PLAT_PIPEWIRE)
 			/* A new DAC plays below the game's level until plat_sink_follow
-			 * has told Diatom: a limit does not raise it (plorpos-lxzb.44). */
-			if (plat_sink_level() >= 0 && plat_sink_level() < level) level = plat_sink_level();
+			 * has told Diatom: a limit does not raise it (plorpos-lxzb.44).
+			 * Nor does a speaker at 0 silence it: it keeps the level it
+			 * came at, never over the arrival cap or a cable's limit (plorpos-lxzb.60). */
+			{
+				int out = plat_sink_level(), cap = plat_headphones_present() && jack < PLAT_OUT_CAP ? jack : PLAT_OUT_CAP;
+
+				if (out >= 0 && (out < level || (came && !level && out <= cap))) level = out;
+			}
 #endif
 			if (level >= 0) plat_resident_volume_set(level > g_vlim_top ? g_vlim_top : level);
 		}

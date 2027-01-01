@@ -777,6 +777,34 @@ int main(void)
 	g_asked = -1;
 	vlim_follow(AOUT_USB);
 	ck(g_asked == -1, "and leaves the game's level alone after");
+	/* plorpos-lxzb.60: the speaker at 0 or 3, then a DAC or headset with a limit. */
+	{
+		bool keeps = true, over = true, low = true, later = true;
+
+		for (int n = 0; n < 2; n++) for (int spk = 0; spk <= 3; spk += 3) for (int lv = 1; lv <= 16; lv++) {
+			g_game = spk;
+			__atomic_store_n(&sink_level, spk, __ATOMIC_RELAXED);
+			vlim_follow(AOUT_SPK);
+			g_asked = -1;
+			__atomic_store_n(&sink_level, lv, __ATOMIC_RELAXED);
+			vlim_follow(n ? AOUT_BT : AOUT_USB);
+			if (spk)          low   &= g_asked == (lv < spk ? lv : spk);
+			else if (lv <= 6) keeps &= g_asked == lv;
+			else              over  &= g_asked == 0;
+			/* A new limit on it, the output a step behind the keys. */
+			g_game = 2;
+			__atomic_store_n(&sink_level, 4, __ATOMIC_RELAXED);
+			aout_limit_set(n ? AOUT_BT : AOUT_USB, 50);
+			vlim_follow(n ? AOUT_BT : AOUT_USB);
+			later &= g_asked == 2;
+			aout_limit_set(n ? AOUT_BT : AOUT_USB, 80);
+			vlim_follow(n ? AOUT_BT : AOUT_USB);
+		}
+		ck(keeps, "a DAC or headset that comes in a game keeps its own level with the speaker at 0");
+		ck(low, "with the speaker at another, no louder than that");
+		ck(over, "but none over the arrival cap is taken");
+		ck(later, "and a new limit alone does not raise one in use");
+	}
 	return fails != 0;
 }
 #endif
