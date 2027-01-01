@@ -45,7 +45,8 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG = os.path.join(ROOT, "config", "systems.cfg")
-CARDS = os.path.join(ROOT, "res", "cards")
+# The classic set only: the fancy one is photographs, with no rule to paint.
+CARDS = os.path.join(ROOT, "res", "cards", "classic")
 
 
 def systems():
