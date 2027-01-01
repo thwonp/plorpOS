@@ -794,9 +794,12 @@ static void game_dmode_save(app *a, int sys, const game_entry *g, int k)
 }
 
 /* A core setting's per-game key, before ".<TAG>.<rom>". */
-static const char *coreset_kind(const core_setting *cs) { return cs->res ? "res" : cs->skip ? "frameskip" : "edge"; }
+static const char *coreset_kind(const core_setting *cs)
+{
+	return cs->res ? "res" : cs->skip ? "frameskip" : !strcmp(cs->tag, "PSP") ? "limit30" : "edge";
+}
 
-/* A game's own Resolution, Edge Coverage or Frame Skip (coreset_kind's key, device db): the core's value, kept only
+/* A game's own Resolution, Edge Coverage, 30 FPS Limit or Frame Skip (coreset_kind's key, device db): the core's value, kept only
  * while the list knows it. NULL: the shelf's. Launch sends it after the shelf's rows (core_setting_game_opt), so it wins. */
 static const char *game_res_value(app *a, int sys, const game_entry *g, const core_setting *cs)
 {
@@ -1027,13 +1030,13 @@ static const char *coreset_stored(const core_setting *cs)
 	return db_get_str(db_lib(), cs->key, v, sizeof v, NULL) ? v : NULL;
 }
 
-/* A stored value the list does not know is returned as it is, from a buffer: one per row, since a menu holds both of an
- * N64 shelf's values at once (Resolution, Edge Coverage) and the second read must not overwrite the first. */
+/* A stored value the list does not know is returned as it is, from a buffer: one per row, since a menu holds all of a
+ * shelf's values at once (PSP has three) and one read must not overwrite another. */
 static const char *coreset_value(const core_setting *cs)
 {
-	static char keep[2][32];
+	static char keep[3][32];
 	const char *stored = coreset_stored(cs), *name = core_setting_name(cs, stored);
-	int slot = cs->res ? 0 : 1;
+	int slot = cs->res ? 0 : cs->skip ? 1 : 2;
 
 	if (name != stored) return name;
 	snprintf(keep[slot], sizeof keep[slot], "%s", stored);
@@ -10151,6 +10154,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 
 			u.res  = res ? coreset_value(res) : NULL;
 			u.edge = edge ? coreset_value(edge) : NULL;
+			u.edge_label = edge ? edge->label : NULL;
 			u.skip = skip ? coreset_value(skip) : NULL;
 		}
 		u.pad        = pad_shown(sc);
@@ -10387,7 +10391,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_TURBO]   = { { "turbomap" }, '/', true },
 	[SR_RES]     = { { "res", "edge" }, '.', false },
 	[SR_COLOR]   = { { "colorcorr" }, '.', true },
-	[SR_SKIP]    = { { "frameskip" }, '.', false },
+	[SR_SKIP]    = { { "frameskip", "limit30" }, '.', false },
 	[SR_PAD]     = { { "pad" }, '.', false },
 };
 
@@ -12688,6 +12692,7 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 		u.res = cs && c->res >= 0 ? cs->name[c->res] : NULL;
 		cs = core_setting_other(s->tag);
 		u.edge_shown = cs != NULL;
+		u.edge_label = cs ? cs->label : NULL;
 		u.edge = cs && c->edge >= 0 ? cs->name[c->edge] : NULL;
 		cs = core_setting_skip(s->tag);
 		u.skip_shown = cs != NULL;
@@ -28606,11 +28611,12 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[24 + 2 * PLAT_COREOPT_MAX + 12];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	char *argv[24 + 2 * PLAT_COREOPT_MAX + 14];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
 	                                * Color Correction, --disc (plorpos-gkd.47) and --bezel */
 	char bezel[CFG_STR * 2 + BEZEL_NAME];   /* the art's folder, "" for none */
 	const char *ccp = NULL;   /* the game's Color Correction */
-	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
+	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "", skpp[96] = "";   /* the game's own
+	                                * Resolution (res.<TAG>.<rom>), Edge Coverage or 30 FPS Limit, and Frame Skip */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
 	bool resident = false, ended = false, gave_up = false, want_menu, native;
@@ -28652,10 +28658,9 @@ static void launch_one(app *a)
 		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), resp, sizeof resp);
 		cs = core_setting_other(s->tag);
 		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), edgp, sizeof edgp);
-		/* Frame Skip goes in the same place: no system has both. */
 		cs = core_setting_skip(s->tag);
 		if (cs) core_setting_skip_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs),
-		                              coreopt_value(s->tag, strrchr(cs->key, '.') + 1), edgp, sizeof edgp);
+		                              coreopt_value(s->tag, strrchr(cs->key, '.') + 1), skpp, sizeof skpp);
 	}
 	disc = disc_of(a, o, &v->list.items[v->cursor]);
 	/* Each shelf's saves in a folder named as its Roms folder, so the same
@@ -28888,7 +28893,8 @@ static void launch_one(app *a)
 			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
 			.cheats = cheats_active(chts, sizeof chts) ? chts : NULL,
-			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL, ccp },
+			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL,
+			          skpp[0] ? skpp : NULL, ccp },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
 			.bezel = bezel,
@@ -29208,7 +29214,7 @@ static void launch_one(app *a)
 		 * the same whether the resident was up or the fallback ran it. */
 		{
 			int ci;
-			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 12; ci++) {   /* room for the five pairs below and NULL, whichever way n falls */
+			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 14; ci++) {   /* room for the six pairs below and NULL, whichever way n falls */
 				argv[n++] = (char *)"--core-option";
 				argv[n++] = (char *)plat_coreopt(s->tag, ci);
 			}
@@ -29222,6 +29228,7 @@ static void launch_one(app *a)
 		if (ccp) { argv[n++] = (char *)"--core-option"; argv[n++] = (char *)ccp; }
 		if (resp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = resp; }
 		if (edgp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = edgp; }   /* after the shelf's: the game's own wins */
+		if (skpp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = skpp; }
 		argv[n] = NULL;
 		vid2_stop();                 /* nothing ticks it in there */
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));

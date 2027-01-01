@@ -675,7 +675,7 @@ static void system_menu(void)
 
 		/* A system's core settings (plorpos-0spp.27, .18, .27 follow-up): directly under Display Mode, Resolution
 		 * then Edge Coverage, and no "(next launch)" - nothing is running when they are edited. */
-		u.res = "Native"; u.edge = "Off";
+		u.res = "Native"; u.edge = "Off"; u.edge_label = "Edge Coverage";
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		ck(n == 6 && ids[1] == SD_DISPLAY && ids[2] == SD_RES && ids[3] == SD_EDGE && ids[4] == SD_SHADER &&
 		   rows[2].live && !strcmp(rows[2].label, "Resolution") && !strcmp(val(&rows[2]), "Native") &&
@@ -688,7 +688,11 @@ static void system_menu(void)
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		ck(n == 6 && ids[2] == SD_RES && ids[3] == SD_SKIP && ids[4] == SD_SHADER && !strcmp(rows[3].label, "Frame Skip") &&
 		   !strcmp(val(&rows[3]), "Off") && rows[3].live, "a PSP shelf has Frame Skip under Resolution (plorpos-5usn)");
-		u.skip = NULL;
+		u.edge = "Auto"; u.edge_label = "30 FPS Limit";
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(n == 7 && ids[2] == SD_RES && ids[3] == SD_EDGE && ids[4] == SD_SKIP && !strcmp(rows[3].label, "30 FPS Limit") &&
+		   !strcmp(val(&rows[3]), "Auto") && rows[3].live, "and 30 FPS Limit between the two (plorpos-0spp.77)");
+		u.skip = u.edge = NULL;
 		u.nds = true; u.fill = "Stretch"; u.res = "Native";
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		ck(ids[1] == SD_DISPLAY && ids[2] == SD_RES && ids[3] == SD_FILL, "PS1 on the RG DS: Resolution directly under Layout");
@@ -712,13 +716,16 @@ static void system_menu(void)
 	/* The core settings: what a database row says, and the step to the next. */
 	{
 		const core_setting *dc = core_setting_for("DC", 0), *n64 = core_setting_for("N64", 1), *psp = core_setting_for("PSP", 0),
-		                   *skip = core_setting_skip("PSP");
+		                   *skip = core_setting_skip("PSP"), *lim = core_setting_other("PSP");
 
 		printf("core settings:\n");
 		ck(dc && n64 && psp && !core_setting_for("PS", 0) && !core_setting_for(NULL, 0) && !core_setting_for("DC", 1) &&
 		   core_setting_for("N64", 0) && !core_setting_for("N64", 2), "Dreamcast has one, N64 two; nothing else");
-		ck(skip && skip == core_setting_for("PSP", 1) && !core_setting_for("PSP", 2) && !skip->res && !core_setting_skip("N64") &&
-		   !core_setting_skip("DC") && !core_setting_skip("PS") && !core_setting_skip(NULL), "PSP: Resolution and Frame Skip, which no other system has");
+		ck(skip && skip == core_setting_for("PSP", 2) && !core_setting_for("PSP", 3) && !skip->res && !core_setting_skip("N64") &&
+		   !core_setting_skip("DC") && !core_setting_skip("PS") && !core_setting_skip(NULL), "PSP: Resolution, 30 FPS Limit and Frame Skip, which no other system has");
+		ck(lim && lim == core_setting_for("PSP", 1) && !strcmp(lim->label, "30 FPS Limit") && !strcmp(core_setting_name(lim, NULL), "Auto") &&
+		   !strcmp(core_setting_step(lim, NULL, 1), "enabled") && !strcmp(core_setting_step(lim, "enabled", 1), "disabled") &&
+		   !strcmp(core_setting_step(lim, "disabled", 1), "auto"), "30 FPS Limit: Auto, On, Off");
 		ck(!strcmp(core_setting_name(skip, NULL), "Off") && !strcmp(core_setting_step(skip, NULL, 1), "1") &&
 		   !strcmp(core_setting_step(skip, "1", 1), "2") && !strcmp(core_setting_step(skip, "2", 1), "disabled") &&
 		   !strcmp(core_setting_step(skip, NULL, -1), "2"), "Frame Skip: Off, 1, 2");
@@ -736,9 +743,9 @@ static void system_menu(void)
 		   "and turns over");
 		ck(!strcmp(core_setting_name(n64, "auto"), "auto"), "an Auto set by hand still reads as itself");
 		ck(core_setting_res("N64") == core_setting_for("N64", 0) && core_setting_res("N64")->res &&
-		   core_setting_other("N64") == n64 && !n64->res && !core_setting_other("DC") && !core_setting_other("PSP") &&
+		   core_setting_other("N64") == n64 && !n64->res && !core_setting_other("DC") &&
 		   core_setting_res("DC") == dc && core_setting_res("PSP") == psp && !core_setting_res("NES") &&
-		   !core_setting_res(NULL), "Resolution on N64/DC/PSP; Edge Coverage on N64 only");
+		   !core_setting_res(NULL), "Resolution on N64/DC/PSP; Edge Coverage is N64's other one");
 		ck(!strcmp(core_setting_res("N64")->label, "Resolution") && !strcmp(n64->label, "Edge Coverage"),
 		   "labels carry no (next launch)");
 	}
@@ -784,6 +791,8 @@ static void system_menu(void)
 			ck(core_setting_skip_opt(sk, "disabled", "1", o, sizeof o) && !strcmp(o, "ppsspp_frameskip=disabled"),
 			   "and a game's Off is said where the shelf skips");
 		}
+		ck(core_setting_game_opt(core_setting_other("PSP"), "disabled", o, sizeof o) && !strcmp(o, "ppsspp_limit_30fps=disabled"),
+		   "30 FPS Limit: the core's option, and a game's Off");
 		ck(core_setting_index(dc, "640x480") == 1 && core_setting_index(dc, NULL) == -1 && core_setting_index(NULL, "x") == -1,
 		   "index into the list, -1 for default");
 	}
@@ -1369,7 +1378,7 @@ static void game_overrides(void)
 	   "Layout, then Display");
 
 	memset(&u, 0, sizeof u);
-	u.dmode = "Aspect"; u.res_shown = true; u.edge_shown = true; u.edge = "On";
+	u.dmode = "Aspect"; u.res_shown = true; u.edge_shown = true; u.edge = "On"; u.edge_label = "Edge Coverage";
 	n = go_rows(&u, rows, ids);
 	printf("game overrides, an N64 game:\n");
 	ck(n == 5 && ids[1] == GO_DISPLAY && ids[2] == GO_RES && ids[3] == GO_EDGE && ids[4] == GO_HOTKEYS &&
