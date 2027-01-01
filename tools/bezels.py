@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "res", "bezels")
-SCREENS = [(1024, 768), (1280, 720), (720, 480), (640, 480), (750, 560),
+SCREENS = [(1024, 768), (1280, 720), (720, 480), (640, 480), (752, 560),
            (480, 800), (720, 720), (1600, 1440)]
 SYSTEMS = {"gb": (160, 144), "gbc": (160, 144), "gba": (240, 160)}
 
@@ -48,6 +48,22 @@ def opening(a):
     return left, top, right, bottom
 
 
+def sideways(sw, sh, pw, ph):
+    """Advance lettering with room only beside the picture: turned to read down the right bar."""
+    art = Image.open(os.path.join(ROOT, "src", "gba-4_3.png")).convert("RGBA")
+    flat = Image.new("RGBA", art.size, (0, 0, 0, 255))
+    flat.alpha_composite(art)
+    bottom = opening(np.array(art)[..., 3])[3] + 4
+    under = flat.convert("RGB").crop((0, bottom, art.width, art.height))
+    word = under.crop(under.convert("L").point(lambda v: 255 if v > 24 else 0).getbbox())
+    k = ph / art.height * 1.3
+    word = word.resize((round(word.width * k), round(word.height * k)), Image.LANCZOS).rotate(-90, expand=True)
+    out = Image.new("RGB", (sw, sh))
+    bar = (sw - pw) // 2
+    out.paste(word, (sw - bar + (bar - word.width) // 2, (sh - word.height) // 2))
+    return np.array(out)
+
+
 def source(tag, sw, sh, pw, ph):
     if sw * 9 == sh * 16 and ph == sh:
         return "16_9"
@@ -55,6 +71,8 @@ def source(tag, sw, sh, pw, ph):
 
 
 def fit(tag, sw, sh, pw, ph):
+    if tag == "gba" and ph == sh:
+        return sideways(sw, sh, pw, ph)
     kind = source(tag, sw, sh, pw, ph)
     art = Image.open(os.path.join(ROOT, "src", f"{tag}-{kind}.png")).convert("RGBA")
     l, t, r, b = opening(np.array(art)[..., 3])
