@@ -172,10 +172,11 @@ void vpl_ended(vid_on *o)
 	 * One killed while it loaded has said its place, in mid-film too. */
 	if (!o->any || (st->state == VPL_FAILED && o->at <= 0 && !st->gone)) o->at = o->p.start_ms;
 	o->done = o->any && vr_done(st, o->len);
-	/* Only to go on with other tracks, in its last minutes: not seen yet. */
-	if (st->swap && o->done && !o->quit) o->s->play_cancel();
-	else o->s->stopped(&o->it, &o->p, o->at, o->len, o->done);
-	if (o->also) o->also->stopped(&o->also_it, &o->p, o->at, o->len, o->done);
+	/* To go on with other tracks, or back to the old ones from new ones that
+	 * never came: the place is told, and it is not seen to its end yet. */
+	o->p.goes_on = !o->quit && (st->swap || (o->change && st->state == VPL_FAILED && !o->shown));
+	o->s->stopped(&o->it, &o->p, o->at, o->len, o->done && !o->p.goes_on);
+	if (o->also) o->also->stopped(&o->also_it, &o->p, o->at, o->len, o->done && !o->p.goes_on);
 	memset(o->p.url, 0, sizeof o->p.url);
 	/* Compared with what it was started with, not the setting: beside a play on
 	 * the other screen that may have been changed meanwhile (plorpos-b94k.51). */
@@ -187,6 +188,12 @@ void vpl_ended(vid_on *o)
 		if (strcmp(o->slang, st->slang)) lang_keep(o, true, st->slang);
 		if (strcmp(o->alang, st->alang)) lang_keep(o, false, st->alang);
 		if (o->change) want_keep(o);
+		/* Left with a pick not yet taken (B at once, or Quit): its language. */
+		if (!st->swap && (st->aud || st->sub)) {
+			o->was = o->want;
+			want_take(o);
+			want_keep(o);
+		}
 	}
 }
 
@@ -197,6 +204,14 @@ vpl_step vpl_result(vid_on *o, int rc, bool autonext, unsigned now)
 	if (rc == -2) { o->say = "The video could not be started"; return VPL_OVER; }
 	/* The new tracks never came to a picture: the old ones, from the same place. */
 	if (o->change && st->state == VPL_FAILED && !o->shown && !o->quit) {
+		/* Dropped by the server before a picture, as in a long sleep: the
+		 * same tracks once more. */
+		if (st->gone && (!o->again || now - o->again > 15000)) {
+			o->start_ms = o->at;
+			o->again = now | 1;
+			o->same = true;
+			return VPL_AGAIN;
+		}
 		o->want = o->was;
 		o->back = true;
 		o->change = NULL;

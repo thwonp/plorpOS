@@ -1225,6 +1225,7 @@ Plex and Jellyfin can convert a video while it plays.
 A converted video starts again at the same place, after a few seconds, when you
 change its audio or subtitles. On Plex the change is saved for that video, as in
 Plex's own apps, and they show it too. Jellyfin keeps its own choice.
+Leave before the new tracks have started and Plex does not get the choice.
 
 **Download Original** always takes the file as it is, whatever Convert Videos
 says. One that may stutter asks first; one the player cannot open can only be

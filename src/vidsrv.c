@@ -1826,7 +1826,7 @@ void vsrv_stopped(vsrv *v, int pl, const vid_item *it, const vid_play *p, long a
 
 	if (len_ms <= 0) len_ms = it->dur_ms;
 	if (at_ms <= 0) at_ms = p->start_ms;
-	done |= len_ms > 0 && at_ms >= len_ms / 10 * 9;
+	done |= !p->goes_on && len_ms > 0 && at_ms >= len_ms / 10 * 9;
 	if (j) {
 		job_play(v, y, j, p);
 		j->first = strcmp(y->rp_id, it->id) || strcmp(y->rp_sid, p->session) || !y->rp_ms;

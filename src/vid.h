@@ -90,6 +90,7 @@ typedef struct {
 	bool heavy;          /* the original, and over vid_caps_device(): the user is asked first. In a play
 	                      * beside (vid_src.beside): over 720p, and nothing else (plorpos-b94k.50) */
 	bool refused;        /* converted, but not with the tracks asked for: the server would not save them */
+	bool goes_on;        /* set for `stopped`: another play of it follows, so not seen to its end yet */
 	long start_ms;       /* where the player seeks to, on the item's own timeline (0: its beginning).
 	                      * A converted url is always the whole item too: nothing is offset. */
 	long dur_ms;
@@ -160,7 +161,7 @@ typedef struct vid_src {
 	/* Where it is, each second while it plays; the source paces what it sends. */
 	void (*report)(const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);
 	/* It ended: the server's conversion is stopped and the last place sent.
-	 * Never blocks the caller; `done` past 90 %. */
+	 * Never blocks the caller; `done` past 90 %, which p->goes_on holds off. */
 	void (*stopped)(const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done);
 	void (*set_watched)(const vid_item *it, bool on);
 

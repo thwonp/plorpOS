@@ -257,6 +257,33 @@ static void beside(void)
 	tick();
 	OK(vpb_is() == VPB_ON && !strcmp(g_notice, "The change did not work") && !g_said[0], "said over the picture");
 
+	/* in the last tenth: the place told, not seen yet (plorpos-b94k.45) */
+	begun(true);
+	ends("state=playing\nat_ms=95000\nlen_ms=100000\naud=2\nswap=1\n", 0);
+	OK(was("stopped film 95000;ask film 95000 same a:a2;"), "a change near the end: %s", g_log);
+	tick();
+	g_log[0] = '\0';
+	ends("state=failed\nat_ms=95000\nlen_ms=100000\nwhy=No\n", 1);
+	OK(was("stopped film 95000;ask film 95000 same a:a1 s:off;"), "nor when the new ones never come: %s", g_log);
+
+	/* dropped before a picture, as in a long sleep: the pick again, then the old */
+	g_now += 20000;
+	begun(true);
+	ends("state=playing\nat_ms=45000\nlen_ms=100000\naud=2\nswap=1\n", 0);
+	tick();
+	g_log[0] = '\0';
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\n", 1);
+	OK(was("stopped film 45000;ask film 45000 same a:a2;"), "the pick once more: %s", g_log);
+	tick();
+	g_log[0] = '\0';
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\n", 1);
+	OK(was("stopped film 45000;ask film 45000 same a:a1 s:off;"), "and then the old ones: %s", g_log);
+
+	/* picked, and left before it was taken: the language is kept */
+	begun(true);
+	ends("state=paused\nat_ms=45000\nlen_ms=100000\naud=2\n", 0);
+	OK(vpb_is() == VPB_OFF && !strcmp(g_al, "spa") && g_kept == 1, "left with a pick: %s %d", g_al, g_kept);
+
 	/* two asks at once, and a stop: the first is forgotten, no player for it */
 	fresh(true);
 	g_ready = 0;
