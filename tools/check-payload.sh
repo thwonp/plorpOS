@@ -225,7 +225,7 @@ for arg in "$@"; do
 
 	# The bezels (plorpos-nxyf): without them the device only lacks a menu row, so nobody would notice.
 	if [ "$PORT" != nano ]; then
-		[ -f "$P/bezels/CREDITS.md" ] && ls "$P"/bezels/gb*/*.bez >/dev/null 2>&1 && ok "bezels present ($(ls "$P"/bezels/gb*/*.bez | wc -l) files)" || bad "no bezels or no credits in plorpOS/bezels"
+		[ -f "$P/bezels/CREDITS.md" ] && ls "$P"/bezels/*/*.bez >/dev/null 2>&1 && ok "bezels present ($(ls "$P"/bezels/*/*.bez | wc -l) files)" || bad "no bezels or no credits in plorpOS/bezels"
 	fi
 
 	# ---- H700: the patched SDL (RG28XX turned panel) -------------------------

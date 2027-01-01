@@ -134,7 +134,8 @@ Network Services, System Settings, UI Settings, Game Settings, Controls, About.
 1. **MENU > Network Services > Over The Hare** shows an address and a PIN.
 2. Open the address in a browser on the same network and type the PIN.
 3. Drag games into their console's folder, albums into `Music/`, books into
-   `Audiobooks/`, [cheat files](#cheats) into their console's folder in `Cheats/`.
+   `Audiobooks/`, [cheat files](#cheats) into their console's folder in `Cheats/`,
+   [bezels](bezels.md) into theirs in `Bezels/`.
 
 - The PIN is new every time.
 - What you sent is on the shelf when you leave the screen.
@@ -331,7 +332,7 @@ On Favorites the menu is only Sort By and Layout.
 |---|---|
 | **Core** | a choice on Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS (and some systems on some devices); PICO-8: fake-08 or native. Elsewhere it names the core |
 | **Display Mode** | `Stretch`, `Aspect`, `Integer` (and `Integer Overscale` on square screens). Nintendo DS: **Layout** and **Display** |
-| **Bezel** | Game Boy, Game Boy Color, Game Boy Advance: `On` fills the black bars around the picture with a drawing of the handheld. The picture itself does not change. `Off` by default. No row where the picture fills the screen in every shape or there is no art for it, or on PokeDaisy |
+| **Bezel** | a picture in the black bars around the game: `Off` (the default), `Built-in`, or [your own PNG](bezels.md). Left/Right steps, A opens the list. Not on the DS, Ports or PokeDaisy, or where the game fills the screen |
 | **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 on the Mini Flip |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
@@ -358,7 +359,7 @@ X on a game:
 
 **Game Overrides** lists Core, Display Mode (Layout and Display on the DS),
 Resolution, Edge Coverage and Frame Skip (below Display Mode, where the system
-has them - [below](#render-settings)), Controller (PlayStation), Shader,
+has them - [below](#render-settings)), Controller (PlayStation), Bezel, Shader,
 Governor, Hotkeys, Palette and Color Correction.
 
 - Each reads **Shelf Default** until the game has its own. Left/Right/A cycle;
@@ -416,7 +417,7 @@ MENU in a game:
 | **Continue** | back to the game |
 | **Save**, **Load** | save state slots. Load opens on the newest one |
 | **Display Mode** | Stretch, Aspect, Integer... DS: **Layout** and **Display** |
-| **Bezel** | Game Boy, Game Boy Color, Game Boy Advance: `Off` or `On`, at once |
+| **Bezel** | a picture in the black bars. A opens the list; the one you pick is there at once. [Make your own](bezels.md) |
 | **Shader** | the game's shader |
 | **Palette** | Game Boy, NES |
 | **Color Correction** | Game Boy Color, Game Boy Advance |

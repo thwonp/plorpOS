@@ -233,8 +233,8 @@ without anyone noticing.
 `check-paused` skips without host SDL2/SDL_ttf headers; `check-titles` needs
 sqlite3.
 
-The bezel art in `res/bezels` is fitted to each screen by `tools/bezels.py`
-(needs Pillow and numpy); run it after changing the art or adding a screen.
+The `.bez` files in `res/bezels` are made from `res/bezels/src` by
+`tools/bezels.py` (needs Pillow and numpy); run it after changing the art.
 
 ## Host build
 

@@ -76,7 +76,7 @@ case $WHAT in res)
 	put "$ROOT/res/fonts/menu.ttf" "$GKD:$P/res/web/menu.ttf"
 	# diatom's GLSL passes and the in-game menu's list of them (plorpos-gkd.72)
 	put "$ROOT/res/shaders/"* "$GKD:$P/shaders/"
-	T=$(mktemp -d); plorpos_bezels "$T" gkd; put "$T/bezels" "$GKD:$P/"; rm -rf "$T"
+	T=$(mktemp -d); plorpos_bezels "$T"; put "$T/bezels" "$GKD:$P/"; rm -rf "$T"
 	echo "  + assets"
 esac
 case $WHAT in diatom)

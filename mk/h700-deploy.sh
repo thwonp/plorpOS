@@ -84,7 +84,7 @@ if [ "$MODE" = all ]; then
 	for f in cores-brick/pico8_native_libretro.so:cores cores-brick/pico8_native_shim64.so:cores pico8-sdl2/libSDL2-2.0.so.0:pico8; do
 		[ -f "$ROOT/vendor/${f%:*}" ] && adb push "$ROOT/vendor/${f%:*}" "$CARD/plorpOS/${f#*:}/" > /dev/null
 	done
-	T=$(mktemp -d); plorpos_bezels "$T" h700
+	T=$(mktemp -d); plorpos_bezels "$T"
 	adb shell "mkdir -p $CARD/plorpOS/bezels"
 	adb push "$T/bezels/." "$CARD/plorpOS/bezels/" > /dev/null
 	rm -rf "$T"

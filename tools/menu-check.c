@@ -591,7 +591,7 @@ static void system_menu(void)
 			   "GBA Defaults: Bezel between Display Mode and Shader (plorpos-nxyf)");
 			gba.bezel = NULL;
 			bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
-			ck(bn == 3 && bi[2] == SD_SHADER, "no art for the panel: no Bezel row");
+			ck(bn == 3 && bi[2] == SD_SHADER, "nothing to choose: no Bezel row");
 		}
 		ck(dn == 2 && ids[0] == SD_CORE && ids[1] == SD_GOVERNOR,
 		   "Ports Defaults: Core and Governor - no Display Mode or Shader, which never reach a port");
@@ -851,14 +851,14 @@ static void system_menu(void)
 		ck(n == 6 && ids[5] == SR_PAD && !strcmp(rows[5].label, "Controller") && !strcmp(val(&rows[5]), "1") &&
 		   rows[5].live && rows[0].live, "PlayStation: Controller counted; Reset All covers it");
 		u.pad = false; memset(cnt, 0, sizeof cnt);
-		u.bezel = "On"; cnt[SR_BEZEL] = 2;
+		u.bezel = "Built-in"; cnt[SR_BEZEL] = 2;
 		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
 		ck(ids[2] == SR_BEZEL && !strcmp(rows[2].label, "Bezel") &&
 		   !strcmp(val(&rows[2]), "2") && rows[2].live && rows[0].live,
 		   "Reset Overrides counts bezels and enables Reset All");
 		u.bezel = NULL;
 		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
-		ck(ids[2] == SR_BEZEL && rows[2].live, "leftover bezel overrides can be cleared where there is no art");
+		ck(ids[2] == SR_BEZEL && rows[2].live, "leftover bezel overrides can be cleared where there is no row");
 		memset(cnt, 0, sizeof cnt);
 
 	}
@@ -1590,9 +1590,9 @@ static void ingame_rows(void)
 		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_CHEATS && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
 		   !strcmp(rows[GM_PALETTE - 2].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
 	}
-	u.bezel = "On";
+	u.bezel = "Wood";
 	gm_rows(&u, rows, &b);
-	ck(rows[GM_BEZEL].live && !strcmp(val(&rows[GM_BEZEL]), "On"), "Bezel is a stop where there is art, and says what it is");
+	ck(rows[GM_BEZEL].live && !strcmp(val(&rows[GM_BEZEL]), "Wood"), "Bezel is a stop where there is art, and says what it is");
 	u.bezel = NULL;
 	gm_rows(&u, rows, &b);
 	ck(!holds(got, gm_compact(rows, GM_ROWS, got), GM_BEZEL), "and not drawn where there is none");

@@ -51,29 +51,15 @@ plorpos_unzip() {
 	chmod +x "$1/unzip"
 }
 
-# plorpos_bezels P PORT - the Game Boy, Color and Advance bezels (plorpos-nxyf) for the panels this port runs on, with
-# who made them: P/bezels/<tag>/<panel>-<picture>.bez. Panels a system's picture fills have none (RG SP and GBA).
-# The Brick's card is the Brick Pro's too, and the H700's is every H700 device's.
+# plorpos_bezels P - the bezels that ship (plorpos-nxyf), P/bezels/<tag>/*.bez, with who made them. The same on every
+# port: Diatom fits them to the screen.
 plorpos_bezels() {
-	case $2 in
-	brick)     _panels="1024x768 1280x720" ;;
-	h700)      _panels="640x480 720x480" ;;
-	zero28|rgds) _panels=640x480 ;;
-	zero40)    _panels=480x800 ;;
-	rotate)    _panels=720x720 ;;
-	gkd|gkdb)  _panels=1600x1440 ;;
-	miyoo)     _panels=752x560 ;;
-	*) echo "plorpos_bezels: no panel for '$2'" >&2; return 1 ;;
-	esac
 	mkdir -p "$1/bezels"
 	cp "$ROOT/res/bezels/CREDITS.md" "$1/bezels/" || return 1
-	for _s in $_panels; do
-		for _f in "$ROOT"/res/bezels/gb*/"$_s"-*.bez; do
-			[ -f "$_f" ] || { echo "no bezels for $_s in res/bezels; run tools/bezels.py" >&2; return 1; }
-			_t=$(basename "$(dirname "$_f")")
-			mkdir -p "$1/bezels/$_t"
-			cp "$_f" "$1/bezels/$_t/" || return 1
-		done
+	for _f in "$ROOT"/res/bezels/*/*.bez; do
+		_t=$(basename "$(dirname "$_f")")
+		mkdir -p "$1/bezels/$_t"
+		cp "$_f" "$1/bezels/$_t/" || return 1
 	done
 }
 

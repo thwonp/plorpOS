@@ -131,7 +131,7 @@ case $WHAT in res|all)
 	# The device has curl and OpenSSL but no trust store, so without this
 	# every HTTPS request fails verification - see res/ssl/README.md.
 	$A push "$ROOT/res/ssl/cacert.pem"      "$P/" > /dev/null
-	T=$(mktemp -d); plorpos_bezels "$T" brick
+	T=$(mktemp -d); plorpos_bezels "$T"
 	$A shell "mkdir -p $P/bezels" > /dev/null
 	$A push "$T/bezels/."                   "$P/bezels/" > /dev/null
 	rm -rf "$T"

@@ -74,15 +74,20 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-cardslice check-chdread \
          check-video check-vscroll check-musemove check-cheats check-bezel
 
-# The bezel art each device's card gets (mk/plorpos-files.sh plorpos_bezels)
-# against what the launcher looks for on its panel (src/bezel.c, plorpos-nxyf).
+# src/bezel.c: a player's PNG into what Diatom reads, the list of them, and the
+# files that ship, each in a folder some system reads (plorpos-nxyf).
 .PHONY: check-bezel
 check-bezel: build-native/bezel-check
-	sh tools/bezel-check.sh build-native/bezel-check
+	build-native/bezel-check res/bezels
+	@for d in res/bezels/*/; do t=$$(basename $$d); [ $$t = src ] || \
+		awk -F'|' -v t=$$t '$$1 == "sys" && tolower($$5) == t { f = 1 } END { exit !f }' config/systems*.cfg || \
+		{ echo "  FAIL $$d is no system's tag"; exit 1; }; done
 
-build-native/bezel-check: tools/bezel-check.c src/bezel.c src/bezel.h
+build-native/bezel-check: tools/bezel-check.c src/bezel.c src/bezel.h src/atomic.c
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/bezel-check.c src/bezel.c
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -O1 -g -Isrc $$(pkg-config --cflags sdl2 SDL2_image) \
+		-Wl,--wrap=IMG_Load -o $@ tools/bezel-check.c src/bezel.c src/atomic.c \
+		$$(pkg-config --libs sdl2 SDL2_image) -lpthread
 
 check:
 	@fail=0; for c in $(CHECKS); do \

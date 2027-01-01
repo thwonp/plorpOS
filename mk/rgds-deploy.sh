@@ -61,7 +61,7 @@ case $WHAT in res)
 	put "$ROOT/res/fbneo-titles.tsv" "$RGDS:$P/res/"
 	put "$ROOT/res/fonts/menu.ttf" "$RGDS:$P/res/web/menu.ttf"
 	put "$ROOT/res/shaders/"* "$RGDS:$P/shaders/"
-	T=$(mktemp -d); plorpos_bezels "$T" rgds; put "$T/bezels" "$RGDS:$P/"; rm -rf "$T"
+	T=$(mktemp -d); plorpos_bezels "$T"; put "$T/bezels" "$RGDS:$P/"; rm -rf "$T"
 	echo "  + assets"
 esac
 case $WHAT in diatom)
