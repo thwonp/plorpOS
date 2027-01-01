@@ -51,6 +51,7 @@
  *                       60 fps in the video engine
  *   gone=0|1            failed: `url` is of no more use, as a conversion's after
  *                       a sleep. The launcher asks for a new one, from at_ms
+ *   paused=0|1          failed: it was paused, not asked to play
  *
  * Exit status: 0 left or ended, 1 failed (state says which), or one of these:
  * the video engine did not answer any more, and mpv with it. at_ms is up to a

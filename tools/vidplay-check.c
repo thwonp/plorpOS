@@ -419,6 +419,19 @@ static void held(void)
 	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\ntouches=1\n", 1);
 	tick();
 	OK(vpb_is() == VPB_ON && !g_paused, "the finger that found it gone too");
+	/* a swipe in from an edge, or a tap that pauses, ends no hold */
+	begun(true);
+	vpb_hold();
+	status("state=paused\nat_ms=45000\nlen_ms=100000\ntouches=1\nedges=1\nedge=top\n");
+	tick();
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\ntouches=1\npaused=1\n", 1);
+	tick();
+	OK(vpb_is() == VPB_ON && g_paused, "swiped, and gone: still paused");
+	/* and a conversion gone while paused comes back paused, held or not */
+	begun(true);
+	ends("state=failed\nat_ms=45000\nlen_ms=100000\ngone=1\npaused=1\n", 1);
+	tick();
+	OK(vpb_is() == VPB_ON && g_paused, "gone while paused: paused");
 	g_auto = true;
 	g_next = 1;
 	fresh(true);

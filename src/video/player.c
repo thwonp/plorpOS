@@ -220,7 +220,7 @@ static void finish(vp_state s, vp_err why)
 	c.over = true;
 	/* A file cut off half way ends too, but where it stopped. */
 	if (s == VP_ENDED && c.len > 0 && !vp_cut_short(c.at, c.len)) st.at_ms = c.len;
-	if (s == VP_FAILED) { st.why = vp_err_text(why); st.gone = why == VP_E_GONE; }
+	if (s == VP_FAILED) { st.why = vp_err_text(why); st.gone = why == VP_E_GONE; st.paused = c.paused; }
 	snprintf(st.alang, sizeof st.alang, "%s", c.alang);
 	snprintf(st.slang, sizeof st.slang, "%s", c.slang);
 	vp_status_write(ses.status, &st);

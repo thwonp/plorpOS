@@ -251,7 +251,7 @@ vpl_step vpl_result(vid_on *o, int rc, bool autonext, unsigned now)
 		o->start_ms = o->at;
 		o->again = now | 1;
 		o->same = true;
-		o->paused = false;
+		o->paused = st->paused;
 		return VPL_AGAIN;
 	}
 	if (st->state == VPL_FAILED) {
@@ -296,7 +296,8 @@ static struct {
 	bool ready;                      /* asked for, and there */
 	unsigned ready_at;
 	bool held;                       /* nothing plays by itself (vpb_hold)... */
-	int touches;                     /* ...until a finger: st.touches as it came */
+	int touches;                     /* ...until a finger plays it: st.touches as it came */
+	bool after;                      /* the episode that follows, not one picked */
 	bool asker, sure;                /* somebody is there to be asked about p.heavy; and said yes */
 	int has;                         /* next: 0 waiting for it, 1 there, -1 none */
 	vid_item next;
@@ -323,7 +324,14 @@ static void vpb_ask(void)
 	vpl_ask(&B.o);
 }
 
-static void vpb_touched(void) { if (B.o.st.touches != B.touches) B.held = false; }
+/* A swipe in from an edge, and a tap that pauses, are fingers too: the hold goes
+ * with one that has it play, or try to (plorpos-b94k.57). */
+static void vpb_touched(void)
+{
+	bool plays = B.o.st.state == VPL_PLAYING || (B.o.st.state == VPL_FAILED && !B.o.st.paused);
+
+	if (B.o.st.touches != B.touches && plays) B.held = false;
+}
 
 static void vpb_over(int rc, unsigned now)
 {
@@ -336,6 +344,7 @@ static void vpb_over(int rc, unsigned now)
 	case VPL_NEXT:
 		if (B.held || B.has != 1 || !B.ops->autonext()) break;
 		vpl_next(&B.o, &B.next);
+		B.after = true;
 		vpb_ask();
 		return;
 	default: break;
@@ -364,7 +373,7 @@ void vpb_play(const vpb_ops *ops, const vid_src *s, bool local, const vpl_langs 
 	B.ops = ops;
 	B.s = s;
 	B.at = now;
-	B.held = g_yields = B.asker = B.sure = false;
+	B.held = g_yields = B.asker = B.sure = B.after = false;
 	vpl_begin(&B.o, s->beside, local, l, it, start_ms, sub);
 	vpb_ask();
 }
@@ -384,7 +393,9 @@ void vpb_tick(unsigned now)
 		if (vpb_doubt()) {
 			if (!B.asker) {
 				B.o.s->play_cancel();
-				B.o.say = "Not started by itself: over 720p, it may stutter";
+				/* One picked, its lists closed before this was known. */
+				B.o.say = B.after ? "Not started by itself: over 720p, it may stutter"
+				                  : "Over 720p, may stutter: open it again to play";
 				vpb_off();
 			}
 		} else if (B.is == VPB_ASKED && B.ready) {

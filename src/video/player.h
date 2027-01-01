@@ -62,6 +62,7 @@ typedef struct {
 	int touches, edges;          /* second: fingers put down, edge swipes */
 	int edge;                    /* the last of those: VP_T_TOP, _BOTTOM or _RIGHT_EDGE */
 	bool fast;                   /* wants the CPU at its full clock */
+	bool paused;                 /* failed: it was not to play */
 } vp_status;
 
 bool vp_status_write(const char *path, const vp_status *s);

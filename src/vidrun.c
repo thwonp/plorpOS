@@ -94,6 +94,7 @@ bool vr_read(const char *path, vr_status *out)
 		else if (!strcmp(l, "touches"))  st.touches = atoi(v);
 		else if (!strcmp(l, "edges"))    st.edges = atoi(v);
 		else if (!strcmp(l, "fast"))     st.fast = atoi(v) != 0;
+		else if (!strcmp(l, "paused"))   st.paused = atoi(v) != 0;
 		else if (!strcmp(l, "edge")) {
 			for (int i = VRE_TOP; i <= VRE_RIGHT; i++) if (!strcmp(v, E[i])) st.edge = (vr_edge)i;
 		}
