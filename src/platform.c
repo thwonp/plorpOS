@@ -700,6 +700,11 @@ void plat_child_audio_reset(void)
 static bool own_menu_next, run_own_menu;
 void plat_run_own_menu(void) { own_menu_next = true; }
 
+/* A level key while the video player runs: nothing of the launcher's is on
+ * the screen then, so the player is told and draws the bar (plorpos-lxzb.45).
+ * tmpfs; video/audio.c reads it. */
+#define VIDEO_LEVEL "/tmp/plorpos-video-level"
+
 #if !defined(PLAT_PIPEWIRE)
 /* Before the menu freezes it: a headset PICO-8 holds is let go first, so Muse
  * started from the menu can have it - a bluealsa PCM takes one opener, and a
@@ -1062,6 +1067,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	run_own_menu = own_menu_next;
 	own_menu_next = false;
 	if (!env) return -1;
+	if (run_own_menu) unlink(VIDEO_LEVEL);   /* the last run's */
 #if defined(PLATFORM_RGDS)
 	/* A video over the whole screen: never two players. */
 	if (bs.pid > 0 && !strcmp(bs.prog, argv[0])) plat_beside_stop(true);
@@ -3802,6 +3808,14 @@ void plat_osd_show(int kind, int val, int max)
 	osd_max = max > 0 ? max : 1;
 	osd_val = val < 0 ? 0 : (val > osd_max ? osd_max : val);
 	osd_shown_at = SDL_GetTicks();
+	if (run_own_menu && g_run_pid > 0) {
+		static unsigned n;
+		FILE *f = fopen(VIDEO_LEVEL ".tmp", "w");
+
+		if (!f) return;
+		fprintf(f, "%u %d %d %d\n", ++n, osd_kind, osd_val, osd_max);
+		if (fclose(f) == 0) rename(VIDEO_LEVEL ".tmp", VIDEO_LEVEL);
+	}
 }
 
 /* One past the last tick plat_draw_osd still draws it on, since that test is

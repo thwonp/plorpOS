@@ -107,6 +107,10 @@ void vp_turn_end(int w, int h, vp_turn t);
 
 #define VP_MENU_MAX 9
 
+/* A level as the launcher says it (platform.c): `n` counts the changes, kind 1
+ * brightness, 2 volume, at `val` of `max`. */
+typedef struct { unsigned n; int kind, val, max; } vp_level;
+
 typedef struct {
 	int w, h;                    /* the window, in pixels */
 	bool bar;                    /* title, bar and times */
@@ -123,10 +127,15 @@ typedef struct {
 void vp_osd_size(int w, int h, int *ux, int *uy);
 /* One ASS event per line, for mpv's osd-overlay. "" when nothing shows. */
 void vp_osd_draw(const vp_osd *o, char *out, size_t n);
+/* The bar the volume and brightness keys bring up, as a game's, in the
+ * window's own pixels: an overlay of its own, with res w x h. */
+void vp_osd_level(int w, int h, const vp_level *l, char *out, size_t n);
 
 /* ---- audio.c: where the launcher says the sound is ---- */
 
 typedef struct { bool none, named; char dev[160]; } vp_sink;
+/* False when no level key has been pressed in this run (no file). */
+bool vp_level_read(vp_level *out);
 /* False when it has not said (no file). */
 bool vp_sink_read(vp_sink *out, char *raw, size_t n);
 bool vp_sink_parse(const char *line, vp_sink *out);

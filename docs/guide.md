@@ -1166,6 +1166,8 @@ While a video plays:
 | **MENU** | Audio, Subtitles, Subtitle Delay, Aspect, Rotate (Zero 40), Next Episode, Start Over, Quit |
 | **B** | hides the bar; again, back to the list. The place is kept |
 
+The volume and brightness keys show their bar over the video, as in a game.
+
 **Rotate** turns the picture on the Zero 40, to fill its tall screen: `Left` or
 `Right` is where the top of the picture goes. The D-pad turns with it, and the
 choice is kept.
