@@ -211,8 +211,8 @@ The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at 
 ## PPSSPP (`ppsspp_libretro.so`, `vendor/cores-brick/`; its assets as `Bios/PPSSPP`; H700, Brick family, Rotate, GKD, RG DS)
 
 A PSP libretro core, loaded by Diatom and never linked into the launcher: PPSSPP, https://github.com/hrydgard/ppsspp,
-release v2.0.1 (tag v2.0.1, commit 267700baf996270cbc17dc8df31d6f817f6a25b2), built from that tag by
-`mk/build-ppsspp-core.sh` with five patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
+release v2.0.2 (tag v2.0.2, commit facf1f401c5fe1cf56c66463352c80ec1f2f7419), built from that tag by
+`mk/build-ppsspp-core.sh` with six patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
 port's `context_destroy`; `mk/patches/ppsspp-paths.patch`: the firmware goes to `Bios/PPSSPP/NAND` and the shader cache to
 `.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`;
 `mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up;
@@ -223,7 +223,8 @@ libzip, libdeflate, Snappy, xxHash, the LZMA SDK, rcheevos, Lua, basis_universal
 xBRZ (GPL, per its header), udis86, cpu_features, Vulkan Memory Allocator, gason, kirk-engine, aemu_postoffice. `Bios/PPSSPP` is the
 repository's `assets/` folder at that tag without its web debugger: fonts, flash0, `compat.ini`, the system dialogs'
 atlases and translations, all PPSSPP's own distribution. The PSP shelf's core (plorpos-0spp.20, plorpos-0spp.24). The
-source is at that tag plus those five patches.
+source is at that tag plus those six patches. `mk/patches/ppsspp-limit-30fps.patch` (the 30 fps limit, and its list of games in
+`compat.ini`) is jokubasver's work, from https://github.com/lcdyk0517/3326_cores_builds/pull/5: GPL-2.0-or-later, as PPSSPP.
 
 ---
 
