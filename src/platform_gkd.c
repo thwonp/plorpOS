@@ -2836,6 +2836,7 @@ static int      spk_shut = -1;      /* silenced; -1 not known, from before this 
 static unsigned spk_since;
 static bool     spk_fresh;          /* new, its level not made sure of yet */
 static int      spk_own = -1;       /* its level when last in use, -1 not known */
+static int      spk_start = -1;     /* the level saved when the launcher started */
 
 static void jack_cap(bool look) { (void)look; }     /* never on the speaker's output */
 
@@ -2897,7 +2898,13 @@ static bool spk_tend(void)
 	if (done) {
 		pactl_run(up);
 		if (spk_own >= 0) wpctl_set(spk_id, spk_own);
-		else              pactl_run(dn);
+		else {
+			pactl_run(dn);
+			/* Not in use since the start, for a cable: at the system's stored
+			 * level. Down to the one saved, never up to it: that may be the
+			 * headphones' or a DAC's (plorpos-lxzb.69). */
+			if (!starting && spk_start >= 0 && wpctl_get(spk_id) > spk_start) wpctl_set(spk_id, spk_start);
+		}
 		spk_fresh = false;
 	}
 	pthread_mutex_unlock(&jack_mu);
@@ -3118,6 +3125,9 @@ static bool start_tend(void)
 	pthread_mutex_lock(&vol_mu);
 	snprintf(name, sizeof name, "%s", builtin_sink);
 	want = vol_last;
+#ifdef PLATFORM_RGDS
+	if (spk_start < 0) spk_start = want;
+#endif
 	if (!alone || (name[0] && (!other || now - start_first >= START_HOLD_MS))) vol_ready = true;
 	ready = vol_ready;
 	pthread_cond_signal(&vol_cv);
