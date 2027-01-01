@@ -295,6 +295,28 @@ static void plug(int spk, int stored, int limit)
 	route_look(true);
 }
 
+/* platform.c's sleep, with what happens in the dark in its first wait. */
+static void (*g_dark)(void);
+static unsigned light_wakes, pwr_since, resume_at;
+static int g_terminating, cur_bright;
+static void plat_input_flush(void) { }
+static void backlight_off(void) { }
+static void apply_brightness(int b) { (void)b; }
+static void plat_resident_flush(unsigned ms) { (void)ms; }
+static bool plat_resident_saving(void) { return false; }
+static void plat_battery(int *pct, bool *charging) { (void)pct; *charging = true; }
+static bool plat_usb_host(void) { return false; }
+static bool plat_sleep(void) { return true; }
+static bool power_key_within(int ms, int fd) { (void)ms; (void)fd; settle(); if (g_dark) g_dark(); return true; }
+#define PLAT_SUSPEND_AFTER_S 120
+#define sync() ((void)0)
+#include "pwvol-sleep.inc"
+#undef sync
+
+static void out(void)  { g_in = g_def_dac = false; route_look(true); }
+static void in(void)   { g_in = true; g_serial++; g_gate = PWVOL_GATE; route_look(true); hold(6000); }
+static void out_in(void) { out(); in(); }
+
 typedef struct { int first, end, peak, back, level, loud; bool set; } result;
 
 /* `stored`: the DAC's own level. `at`: the command of the route thread at which
@@ -572,6 +594,62 @@ int main(void)
 		ck(quiet, "chosen, it does not play at a level it got meanwhile");
 		ck(soon, "it is heard within a second then");
 		ck(same, "at the arrival level, or its own if that is quieter");
+	}
+
+	/* plorpos-lxzb.51: a DAC or headset goes, or comes, while the screen is dark. */
+	{
+		bool same = true, after = true, fresh = true, spk = true;
+
+		for (int n = 0; n < 2; n++) for (int lv = 1; lv <= 7; lv++) {
+			int back = lv < 6 ? lv : 6;     /* it comes as a new one */
+
+			g_name = NAME[n];
+			for (int late = 0; late < 2; late++) {
+				plug(17, 6, 80);
+				hold(6000);
+				second();
+				plat_volume_nudge(lv - plat_volume_get());
+				settle();
+				second();
+				g_dark = late ? out : out_in;
+				plat_light_sleep(0);
+				settle();
+				second();
+				if (late) { spk &= g_spk == 17 && plat_volume_get() == 17; in(); second(); }
+				*(late ? &after : &same) &= g_dac == back && plat_volume_get() == back;
+				out();
+				second();
+				spk &= g_spk == 17 && plat_volume_get() == 17;
+			}
+			dac_put(20);
+			g_loud = 0;
+			g_dark = in;
+			plat_light_sleep(0);
+			settle();
+			second();
+			fresh &= g_dac == 6 && g_loud <= 6 && plat_volume_get() == 6;
+		}
+		g_dark = NULL;
+		ck(same, "one that drops and returns in the dark keeps its level");
+		ck(after, "also when it returns after the wake");
+		ck(fresh, "a new one plugged in in the dark is at the arrival level");
+		ck(spk, "and the speaker has its own after it");
+	}
+
+	/* A game ends just as one came: its level, applied then, is the speaker's. */
+	{
+		bool kept = true;
+
+		for (int n = 0; n < 2; n++) {
+			g_name = NAME[n];
+			plug(17, 20, 80);
+			apply_volume(17);
+			settle();
+			hold(6000);
+			second();
+			kept &= g_dac == 6 && g_loud == 6 && plat_volume_get() == 6;
+		}
+		ck(kept, "a game that ends as one comes does not give it the speaker's level");
 	}
 
 	/* S1: headsets with few volume steps of their own. */
