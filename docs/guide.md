@@ -74,8 +74,10 @@ RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 - Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)** there).
 - Pinch two fingers together = the same as the bottom edge. Spread them apart to
   close the game switcher.
-- In a game: the two edge swipes and the pinch. Not the pinch in a DS game on
-  the RG Rotate and the Zero 40, where the fingers are the game's.
+- In a game: the two edge swipes, the pinch and the three-finger tap. Not the
+  pinch in a DS game on the RG Rotate and the Zero 40, where the fingers are the
+  game's; the three-finger tap works there too. On the RG DS in a DS game, tap
+  the top screen.
 - In a game, a long press opens the in-game menu on the RG DS and the RG Rotate
   (not in a PokeDaisy game; on the Rotate, not in a DS game either).
 

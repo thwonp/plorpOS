@@ -1711,7 +1711,10 @@ gesture gesture_read(void)
 	if (fd < 0) return GESTURE_NONE;
 	while (read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
 		/* A DS game too: this is not the panel it takes touches from. */
-		if (fingers_read(&pinch, &ev, my + 1) == FINGERS_IN) { gs.fired = true; out = GESTURE_SWITCHER; }
+		fingers_did did = fingers_read(&pinch, &ev, my + 1);
+
+		if (did == FINGERS_IN) { gs.fired = true; out = GESTURE_SWITCHER; }
+		if (did == FINGERS_THREE) { gs.fired = true; out = GESTURE_MENU; }
 		if (ev.type == EV_ABS) {
 			if (ev.code == ABS_MT_SLOT) gs.slot = ev.value;
 			else if (gs.slot != 0) {
