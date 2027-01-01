@@ -53,7 +53,8 @@ Gamelist Layout.
 
 - **System Settings > [Shortcuts](#shortcuts)** changes what START, MENU, MENU
   held and SELECT open.
-- Left stick = d-pad, where there is one.
+- Left stick = d-pad, where there is one. Not in Nintendo 64, Dreamcast and PSP
+  games, or a PlayStation game on `DualShock`: there the stick is only a stick.
 - Right stick: free for hotkeys. Only games that read it see it, such as a
   PlayStation game with **Controller** on `DualShock` ([X menu](#x-menu)).
 - Stick clicks: free for hotkeys. A PlayStation game on `DualShock` gets them as
@@ -452,8 +453,8 @@ own; none are set for you.
 
 - Actions: **Fast Forward (Hold)**, **Fast Forward (Toggle)**, **Rewind**,
   **Quick Save**, **Quick Load**, **Screenshot**, **Save and Quit**. DS games add Screen Layout, Swap Screens, Blow Into Mic and stylus
-  actions. PSP, Dreamcast and Nintendo 64 games add **D-pad as Stick** on a unit
-  without two sticks (below).
+  actions. Nintendo 64, Dreamcast, PSP and PlayStation games add **D-pad as
+  Stick** (below).
 - **Stylus Mode** (DS) and **D-pad as Stick** show a short On / Off notice on
   the game when pressed.
 - **Quick Save** writes the game's Auto state and refreshes the Auto card's
@@ -486,10 +487,10 @@ Game Overrides) or per console (<Shelf> Defaults).
   again to switch back (arqN64's Control Swap).
 - The Dreamcast's default: A on **B**, B on **A**, X on **Y**, Y on **X**; the
   L and R triggers on **L2** and **R2**.
-- **D-pad as Stick** (hotkey, PSP, Dreamcast and Nintendo 64 on a unit without
-  two sticks, like Stylus Mode for the DS): the D-pad becomes the left stick
-  until you press it again. It starts Off in every game. Bind it under
-  **Hotkeys**.
+- **D-pad as Stick** (hotkey; Nintendo 64, Dreamcast and PSP, and PlayStation
+  on a unit with a stick): the D-pad becomes the left stick until you press it
+  again. It starts Off in every game. Bind it under **Hotkeys**. A PlayStation
+  game needs **Controller** on `DualShock`.
 - A on a row, then the button that should send it. A button moved leaves its
   old row; a button on no row sends nothing.
 - **X** clears a row. **Reset to Default** puts them back.

@@ -806,6 +806,10 @@ static bool muse_hk_stick(void);
  * in the device db; no row is Standard. Diatom is told at RUN, so a change is the game's next start's. */
 static bool pad_shown(const system_cfg *s) { return !strcmp(s->tag, "PS") && muse_hk_stick(); }
 
+/* The consoles whose games read a stick beside the D-pad: Diatom keeps the two
+ * apart (plorpos-6m3j). PlayStation's are apart on a DualShock. */
+static bool stick_tag(const char *tag) { return !strcmp(tag, "N64") || !strcmp(tag, "DC") || !strcmp(tag, "PSP"); }
+
 static bool game_dualshock(app *a, int sys, const game_entry *g)
 {
 	char key[LIB_PATH + 48], v[16];
@@ -25139,10 +25143,10 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 			shown = !(plat_two_sticks() && i == R_STYLUSMODE);
 #endif
 		}
-		/* D-pad as Stick (plorpos-0spp.21): the shelves whose games steer with a stick, on a unit with
-		 * none - the Stylus Mode rule. Diatom then gives the game the d-pad as its left stick. */
+		/* D-pad as Stick (plorpos-0spp.21): the shelves whose games steer with a stick, sticks on the
+		 * unit or not (owner, plorpos-6m3j); PlayStation where it can have a DualShock. */
 		if (i == R_DPADSTICK)
-			shown = tag && (!strcmp(tag, "PSP") || !strcmp(tag, "DC") || !strcmp(tag, "N64")) && !plat_two_sticks();
+			shown = tag && (stick_tag(tag) || (!strcmp(tag, "PS") && muse_hk_stick()));
 		if (shown) vis[nact++] = i;
 	}
 	/* One game's own (plorpos-bn9.4): Use Shelf Default under the actions
@@ -28232,6 +28236,7 @@ static void launch_one(app *a)
 			.fill   = is_nds_tag(a->sys.systems[o].tag)
 			          ? FILL_NAME[game_fill(a, o, &v->list.items[v->cursor])] : NULL,
 			.dualshock = game_dualshock(a, o, &v->list.items[v->cursor]),
+			.analog = stick_tag(a->sys.systems[o].tag),
 		};
 		/* The last frame drawn here stays up until the game's first. On every
 		 * page of the display: Diatom's GPU start shows another one of them. */
@@ -28539,6 +28544,8 @@ static void launch_one(app *a)
 		argv[n++] = (char *)"--preview-on-exit"; argv[n++] = apv;
 		if (game_dualshock(a, o, &v->list.items[v->cursor])) {
 			argv[n++] = (char *)"--pad";         argv[n++] = (char *)"dualshock";
+		} else if (stick_tag(a->sys.systems[o].tag)) {
+			argv[n++] = (char *)"--pad";         argv[n++] = (char *)"analog";
 		}
 		/* Same opinions as the resident path gets over SETOPT, so a game plays
 		 * the same whether the resident was up or the fallback ran it. */

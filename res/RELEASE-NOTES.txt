@@ -1,6 +1,7 @@
 # Shown once, on the first boot of an update (src/relnotes.c). One note per line, short: it pages, and a note
 # is kept whole on its page. '@brick,h700 ' = those devices only, '@!flip ' = every device but the Flip
 # (names: see src/relnotes.h). Rewrite for every release; the text itself is what a device remembers.
+@!flip Fixed: the left stick no longer presses the D-pad in N64, Dreamcast and PSP games.
 @!flip New: Video Player. Local, Plex and Jellyfin with downloads.
 @!flip Native PICO-8 gets savestates, shaders, hotkeys.
 @!flip Achievements for Dreamcast and PSP.
