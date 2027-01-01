@@ -26,7 +26,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
 
 .PHONY: check-paused all clean native toolchain vendor boot payload release install-card \
         adb adb-elf adb-res adb-vendor adb-restart adb-run adb-log \
-        check check-cheevos check-hare check-httpd check-idle check-rahash \
+        check check-all check-cheevos check-hare check-httpd check-idle check-rahash \
         check-cheats check-raset check-rasignin check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
         check-db check-stats check-sort check-bt check-backlog check-ss check-shortcut check-hkbind check-btnmap check-shaderlist check-battery \
         check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-chdread check-vscroll hooks storeprobe deploy restart logs
@@ -74,7 +74,11 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-cardslice check-chdread \
          check-video check-vscroll check-musemove check-cheats
 
+# In a /tmp of their own, per worktree (tools/private-tmp.sh).
 check:
+	@sh tools/private-tmp.sh $(MAKE) --no-print-directory check-all
+
+check-all:
 	@fail=0; for c in $(CHECKS); do \
 		printf '\n=== %s ===\n' "$$c"; \
 		$(MAKE) --no-print-directory "$$c" || fail=1; \
