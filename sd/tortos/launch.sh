@@ -339,6 +339,9 @@ pgrep trimui_inputd > /dev/null || trimui_inputd &
 # shift along in the background, where nothing waits on them. In line, the
 # renames took 260 ms of the boot on the card, measured 2026-10-02.
 LOG=$LOGS_PATH/tortos.log
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.prev"
 : > "$LOG"
 (

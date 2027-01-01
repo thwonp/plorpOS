@@ -191,6 +191,8 @@ devices. Not on the Miyoo Mini Flip.
   isn't.
 - **B** stops a download. Unpacking can't be stopped.
 - Settings, saves, games and anything you added to `plorpOS/` stay.
+- A card that can no longer be written still starts, with default settings, and
+  nothing is saved: repair it on a computer.
 - If the new version won't start, the old one comes back and leaves a note in
   `plorpOS/update-failed.log`.
 - Miyoo Mini Flip: if the Miyoo logo stays for over 30 seconds, hold **POWER**

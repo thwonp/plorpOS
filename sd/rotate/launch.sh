@@ -14,6 +14,9 @@ export TORTOS_DIR=$DIR USERDATA_PATH=$TORTOS_USERDATA LOGS_PATH=$LOGS
 mkdir -p "$LOGS" "$SD/Bios" "$SD/Saves" "$SD/Roms" "$SD/Music" "$SD/Videos/Movies" "$SD/Videos/TV Shows" "$SD/.userdata/shared"
 # Ten boots kept, newest first, as on the Brick and the GKD.
 LOG=$LOGS/tortos.log
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 i=9
 while [ $i -gt 1 ]; do
 	[ -f "$LOG.$((i - 1))" ] && mv -f "$LOG.$((i - 1))" "$LOG.$i"
