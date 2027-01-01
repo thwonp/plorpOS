@@ -2135,7 +2135,7 @@ bool plat_resident_send(const plat_game *g)
 		 * flash above over again). */
 		if (!dsend("RUN\tcore=%s\trom=%s\ttag=%s\tmode=%s"
 		           "\tresume=%s\tolder=%s\texit_state=%s\tpreview=%s\tsave=%s"
-		           "\tconsole=%d\tcheevos=%s\tcheats=%s%s%s%s\tshots=%s/Screenshots\texit_preview=%s",
+		           "\tconsole=%d\tcheevos=%s\tcheats=%s%s%s%s\tshots=%s/Screenshots\texit_preview=%s\tbezel=%s",
 		           g->core, g->rom, tag, mode,
 		           g->resume ? g->resume : "", g->older ? g->older : "",
 		           g->exit_state ? g->exit_state : "",
@@ -2143,7 +2143,7 @@ bool plat_resident_send(const plat_game *g)
 		           g->console, g->cheevos ? g->cheevos : "", g->cheats ? g->cheats : "", disc, fill,
 		           /* only when on: absent is the plain pad, which is also what an older Diatom gives */
 		           g->dualshock ? "\tpad=dualshock" : g->analog ? "\tpad=analog" : "", P_CARD,
-		           g->exit_preview ? g->exit_preview : ""))
+		           g->exit_preview ? g->exit_preview : "", g->bezel ? g->bezel : ""))
 			return false;
 
 		/* Turbo Assign's map (plorpos-tkh), empty at every RUN.

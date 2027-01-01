@@ -172,7 +172,7 @@ const char *core_setting_step(const core_setting *cs, const char *stored, int d)
  * its own, else that one. Core is greyed where the shelf has one core (and on
  * PICO-8); Display (the DS's fill), Shader and Palette are there only where
  * they mean something, as in the in-game menu. */
-typedef enum { GO_CORE, GO_DISPLAY, GO_RES, GO_EDGE, GO_SKIP, GO_PAD, GO_FILL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE, GO_COLOR,
+typedef enum { GO_CORE, GO_DISPLAY, GO_RES, GO_EDGE, GO_SKIP, GO_PAD, GO_FILL, GO_BEZEL, GO_SHADER, GO_GOVERNOR, GO_HOTKEYS, GO_PALETTE, GO_COLOR,
                GO_ROWS } go_row;
 
 /* Each value NULL for the shelf's default, else the game's own label. */
@@ -184,6 +184,7 @@ typedef struct {
 	const char *skip;     bool skip_shown;  /* PSP's Frame Skip (core_setting_skip) */
 	bool        dualshock, pad_shown;       /* PlayStation's Controller, where the device has a stick; no shelf default */
 	const char *fill;     bool fill_shown;  /* the DS's Display, where the panel has more than one */
+	const char *bezel;    bool bezel_shown; /* Bezel, where the card has art for the system and panel */
 	const char *shader;   bool shaders;     /* a list to pick from */
 	const char *governor; bool governors;   /* the launcher sets one (H700 family, plorpos-6u0z) */
 	bool        gov_only;                   /* a game diatom does not play: Governor is the only row */
@@ -204,7 +205,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids);
  * without opening a menu to get there. */
 
 typedef enum {
-	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_TYPE, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_COLOR, GM_SKIP, GM_DISC,
+	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_TYPE, GM_DISPLAY, GM_FILL, GM_BEZEL, GM_SHADER, GM_PALETTE, GM_COLOR, GM_SKIP, GM_DISC,
 	GM_CHEATS, GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_SPLORE, GM_QUIT,
 	GM_ROWS
 } gm_row;
@@ -217,6 +218,7 @@ typedef struct {
 	const char *dmode;    /* the display mode's label */
 	bool        nds;      /* a DS game: the mode row is Layout (plorpos-6ei.13) */
 	const char *fill;     /* the DS's Display, "Aspect"|"Stretch"|"Integer"; NULL: no row (not a DS, or a panel where they all draw the same) */
+	const char *bezel;    /* Bezel: "Off", "Built-in" or a PNG's name; NULL: none to choose, or no bars (plorpos-nxyf) */
 	const char *shader;   /* the shader's name (plorpos-gkd.72.4) */
 	bool        shaders;  /* a list to pick from - the GKD's, never a Brick's */
 	const char *palette;  /* this game's palette; NULL: not a Game Boy or NES game (plorpos-gkd.76) */

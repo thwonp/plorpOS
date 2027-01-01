@@ -51,6 +51,18 @@ plorpos_unzip() {
 	chmod +x "$1/unzip"
 }
 
+# plorpos_bezels P - the bezels that ship (plorpos-nxyf), P/bezels/<tag>/*.bez, with who made them. The same on every
+# port: Diatom fits them to the screen.
+plorpos_bezels() {
+	mkdir -p "$1/bezels"
+	cp "$ROOT/res/bezels/CREDITS.md" "$1/bezels/" || return 1
+	for _f in "$ROOT"/res/bezels/*/*.bez; do
+		_t=$(basename "$(dirname "$_f")")
+		mkdir -p "$1/bezels/$_t"
+		cp "$_f" "$1/bezels/$_t/" || return 1
+	done
+}
+
 # The video player from build folder $2 into plorpOS folder $1, with the licence
 # texts of what is linked into it (THIRD-PARTY-LICENSES.md). Not on the Flip or
 # the Nano.

@@ -223,6 +223,11 @@ for arg in "$@"; do
 		for f in tailscaled syncthing; do [ -f "$P/$f" ] && ok "$f present" || bad "$f missing"; done
 	fi
 
+	# The bezels (plorpos-nxyf): without them the device only lacks a menu row, so nobody would notice.
+	if [ "$PORT" != nano ]; then
+		[ -f "$P/bezels/CREDITS.md" ] && ls "$P"/bezels/*/*.bez >/dev/null 2>&1 && ok "bezels present ($(ls "$P"/bezels/*/*.bez | wc -l) files)" || bad "no bezels or no credits in plorpOS/bezels"
+	fi
+
 	# ---- H700: the patched SDL (RG28XX turned panel) -------------------------
 	# sysroot-h700 is gitignored and copied between checkouts; a stale one ships an SDL without
 	# SDL_PANEL_CCW and the RG28XX shelf is drawn unturned. Exact pin + string check.

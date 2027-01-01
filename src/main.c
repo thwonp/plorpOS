@@ -76,6 +76,7 @@
 #include "hkbind.h"
 #include "btnmap.h"
 #include "shaderlist.h"
+#include "bezel.h"
 #include "clock.h"
 #include "gpufloor.h"
 #include "gbpal.h"
@@ -434,6 +435,8 @@ typedef struct {
 	/* plorpOS/shaders/shaders.cfg; None alone where there is no such file,
 	 * which is every Brick - and then nothing about shaders is ever sent. */
 	sl_list shaders;
+	bezel_list bezels;      /* system bezels_of - 1's (bezels()); 0: none read */
+	int bezels_of;
 
 	SDL_Texture *sys_tex[CFG_MAX_SYSTEMS];
 	int sys_w[CFG_MAX_SYSTEMS], sys_h[CFG_MAX_SYSTEMS];
@@ -556,6 +559,7 @@ static bool is_splore(const system_cfg *s, const char *file);
 static bool p8_diatom(app *a, int sys, const char *file);
 static bool is_portmaster(const system_cfg *s, const char *file);
 static bool is_ports(const system_cfg *s);
+static bool bezel_system(const system_cfg *s);
 static void pm_here(char *out, size_t n, const char *leaf);
 /* Game Settings (plorpos-pyz): read where they act, so a change holds from
  * the next launch on without anything to reload. */
@@ -1256,7 +1260,7 @@ static void arqgba_states_copy(const app *a)
 /* A Saves folder for every shelf that keeps its saves there, so saves from another device have somewhere to go before a game
  * has run here: a new card has them (mk/plorpos-files.sh), one updated from an older version does not (plorpos-me34). PSP
  * saves go one deeper, in SAVEDATA, which PPSSPP makes only when a game saves. And a Cheats folder for every shelf whose
- * core takes any, on a new card too. */
+ * core takes any and a Bezels folder for every one that can have them, on a new card too. */
 static void card_dirs_ensure(const app *a)
 {
 	char d[LIB_PATH * 2];
@@ -1265,12 +1269,18 @@ static void card_dirs_ensure(const app *a)
 	mkdir(d, 0755);
 	snprintf(d, sizeof d, "%s/Cheats", P_CARD);
 	mkdir(d, 0755);
+	snprintf(d, sizeof d, "%s/Bezels", P_CARD);
+	mkdir(d, 0755);
 	for (int i = 0; i < a->sys.count; i++) {
 		const system_cfg *s = &a->sys.systems[i];
 
 		if (!s->folder[0] || is_ports(s) || is_muse(s) || !strcmp(s->tag, "FAV")) continue;
 		snprintf(d, sizeof d, "%s/Saves/%s", P_CARD, s->folder);
 		mkdir(d, 0755);
+		if (bezel_system(s)) {
+			snprintf(d, sizeof d, "%s/Bezels/%s", P_CARD, s->folder);
+			mkdir(d, 0755);
+		}
 		if (cheats_core(s->core, s->tag)) {
 			snprintf(d, sizeof d, "%s/Cheats/%s", P_CARD, s->folder);
 			mkdir(d, 0755);
@@ -1350,6 +1360,96 @@ static const char *shelf_core(app *a, int sys, const char *file)
  * after the coreopt.* rows and wins over them. With none nothing is sent, so an option somebody stored by hand still
  * decides, and the row reads what it does. */
 static const char *colorcorr_label(int on) { return on < 0 ? NULL : on ? "On" : "Off"; }
+
+static const char *on_off(bool on) { return on ? "On" : "Off"; }
+
+/* Bezel (plorpos-nxyf): bezel.<TAG>.<file>, else the shelf's bezel.<TAG>, else off, in the device database beside
+ * display.<TAG>. Its values are bezel.h's. Sent on RUN, and from the in-game menu as SETBEZEL. */
+
+/* What the row is measured with in the menus: a PNG's name is any length, and one too long is cut and scrolled. */
+#define BEZEL_WIDE "Built-in"
+
+/* Where a player puts PNGs for a system: Bezels/, by the same folder name as in Roms/. */
+static void bezel_png_dir(char *out, size_t n, const system_cfg *s) { snprintf(out, n, "%s/Bezels/%s", P_CARD, s->folder); }
+
+/* Whether a system's games can have one: what Diatom draws, but not the DS, whose layouts are their own. */
+static bool bezel_system(const system_cfg *s)
+{
+	return s->folder[0] && !is_ports(s) && !is_muse(s) && !is_video(s) && !is_nds_tag(s->tag) && strcmp(s->tag, "FAV");
+}
+
+static void bezel_read(app *a, int sys, bezel_list *l)
+{
+	char art[CFG_STR * 2], png[CFG_STR * 3];
+
+	bezel_dir(art, sizeof art, P_ROOT, a->sys.systems[sys].tag);
+	bezel_png_dir(png, sizeof png, &a->sys.systems[sys]);
+	bezel_scan(l, art, png);
+}
+
+/* The system's choices. Kept for the menus, which ask every frame; bezel_forget when one opens, so that a PNG just
+ * copied to the card is there. The labels last until the next system's list or that. */
+static const bezel_list *bezels(app *a, int sys)
+{
+	if (a->bezels_of != sys + 1) {
+		bezel_read(a, sys, &a->bezels);
+		a->bezels_of = sys + 1;
+	}
+	return &a->bezels;
+}
+
+static void bezel_forget(app *a) { a->bezels_of = 0; }
+
+/* The stored choice: the game's own, or the shelf's with g NULL. */
+static int bezel_of(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 48], v[BEZEL_NAME];
+
+	if (g) {
+		ovr_key(key, sizeof key, "bezel", a, sys, g);
+		if (db_get_str(db_dev(), key, v, sizeof v, NULL)) return bezel_find(bezels(a, sys), v);
+	}
+	snprintf(key, sizeof key, "bezel.%s", a->sys.systems[sys].tag);
+	db_get_str(db_dev(), key, v, sizeof v, BEZEL_OFF);
+	return bezel_find(bezels(a, sys), v);
+}
+
+/* value NULL: a game's goes back to the shelf's. */
+static void bezel_save(app *a, int sys, const game_entry *g, const char *value)
+{
+	char key[LIB_PATH + 48];
+
+	if (g) ovr_key(key, sizeof key, "bezel", a, sys, g);
+	else snprintf(key, sizeof key, "bezel.%s", a->sys.systems[sys].tag);
+	if (value) db_set_str(db_dev(), key, value);
+	else db_del(db_dev(), key);
+}
+
+/* Whether there is a Bezel row for the shelf (file NULL) or the game: something to choose, and bars to put it in.
+ * PokeDaisy draws into the bars itself. */
+static bool bezel_shown(app *a, int sys, const char *file)
+{
+	const system_cfg *s = &a->sys.systems[sys];
+
+	return bezel_system(s) && bezel_bars(s->tag, plat_panel_w, plat_panel_h) &&
+	       !(is_pico8(s) && !p8_diatom(a, sys, file) && (a->view[sys].native || (file && is_splore(s, file)))) &&
+	       !strstr(shelf_core(a, sys, file), "pokedaisy") && bezel_count(bezels(a, sys)) > 1;
+}
+
+/* The folder Diatom is given for a value, "" for none. A PNG is converted here, the first time and when it has changed. */
+static void bezel_path(app *a, int sys, const char *value, char *out, size_t n)
+{
+	const system_cfg *s = &a->sys.systems[sys];
+	char png[CFG_STR * 3 + BEZEL_NAME];
+
+	out[0] = '\0';
+	if (!strcmp(value, BEZEL_OFF)) return;
+	if (!strcmp(value, BEZEL_BUILTIN)) { bezel_dir(out, n, P_ROOT, s->tag); return; }
+	bezel_png_dir(png, CFG_STR * 3, s);
+	snprintf(png + strlen(png), sizeof png - strlen(png), "/%s", value);
+	snprintf(out, n, "%s/bezels/%s/%s", P_SHARED, s->tag, value);
+	if (!bezel_convert(png, out)) out[0] = '\0';
+}
 
 static void colorcorr_key(char *out, size_t n, const char *tag, const game_entry *g)
 {
@@ -10110,6 +10210,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.ports      = is_ports(sc);
 		u.core_game  = alt_core(sc) >= 0;
 		u.engine     = engine_label(a, sys);
+		u.bezel      = bezel_shown(a, sys, NULL) ? bezel_label(bezels(a, sys), bezel_of(a, sys, NULL)) : NULL;
 		u.shader     = a->shaders.e[a->view[sys].shader].name;
 		u.shader_live = a->shaders.count > 1 && (!(is_pico8(sc) && a->view[sys].native) || p8_diatom(a, sys, NULL));
 		u.governor   = u.muse || u.fav ? NULL : GOV_NAME[sys_gov(a, sys)];
@@ -10330,6 +10431,7 @@ static int pick_panel(app *a, const char *heading, const char *msg,
 static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_ROWS] = {
 	[SR_CORE]    = { { "engine" }, '/', false },
 	[SR_DISPLAY] = { { "display", "dsfill", "dsswap" }, '.', false },
+	[SR_BEZEL]   = { { "bezel" }, '.', false },
 	[SR_SHADER]  = { { "shader" }, '.', false },
 	[SR_GOVERNOR] = { { "governor" }, '.', false },
 	[SR_HOTKEYS] = { { "ghotkey", "gbtnmap" }, '/', true },
@@ -12443,6 +12545,8 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
                            unsigned accent);
 static void game_settings_screen(app *a);
 static void shelf_shader_screen(app *a, int sys);
+typedef struct gm_ctx gm_ctx;
+static void bezel_screen(app *a, gm_ctx *gm, int sys, const game_entry *g);
 static void default_palette_screen(app *a, int sys);
 static void turbo_screen(app *a, SDL_Texture *bg, const char *tag, const char *file, bool live,
                          unsigned accent);
@@ -12557,7 +12661,7 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, res, edge, skip, fill, shader, gov, pal, color;
+	int core, dmode, res, edge, skip, fill, bezel, shader, gov, pal, color;
 	bool hotkeys, turbo, pal_shown, color_shown, dualshock;
 	go_row ids[GO_ROWS];
 } go_ctx;
@@ -12599,6 +12703,8 @@ static void go_refresh(go_ctx *c)
 	c->fill = v >= 0 ? game_fill(a, c->owner, g) : -1;
 	ovr_key(key, sizeof key, "shader", a, c->owner, g);
 	c->shader = db_has(db_dev(), key) ? game_shader(a, c->owner, g) : -1;
+	ovr_key(key, sizeof key, "bezel", a, c->owner, g);
+	c->bezel = db_has(db_dev(), key) ? bezel_of(a, c->owner, g) : -1;
 	c->gov = game_gov_own(a, c->owner, g);
 	c->pal = palette_of(a, c->owner, g);
 	c->pal_shown = c->pal >= 0;
@@ -12643,6 +12749,8 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.dualshock = c->dualshock;
 	u.fill_shown = ds_fill_shown(s->tag);
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
+	u.bezel_shown = bezel_shown(a, c->owner, c->g->file);
+	u.bezel = c->bezel >= 0 ? bezel_label(bezels(a, c->owner), c->bezel) : NULL;
 	u.shaders = a->shaders.count > 1;
 	u.shader = c->shader >= 0 ? a->shaders.e[c->shader].name : NULL;
 	u.governors = true;
@@ -12733,6 +12841,13 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		else { ovr_key(key_, sizeof key_, "dsfill", a, c->owner, g); db_del(db_dev(), key_); }
 		break;
 	}
+	case GO_BEZEL:
+		/* Left and right step, A opens the list - as Shader on the shelf. */
+		if (key == IN_ACCEPT) { bezel_screen(a, NULL, c->owner, g); break; }
+		n = bezel_count(bezels(a, c->owner)) + 1;             /* Shelf Default first */
+		v = (c->bezel + 1 + d + n) % n - 1;
+		bezel_save(a, c->owner, g, v < 0 ? NULL : bezel_value(bezels(a, c->owner), v));
+		break;
 	case GO_SHADER:
 		for (n = 0; n < a->shaders.count && n < SL_MAX; n++) opts[n] = n;
 		v = go_step(opts, n, c->shader, d);
@@ -12780,6 +12895,7 @@ static void game_overrides_screen(app *a, int owner, const game_entry *g, const 
 {
 	go_ctx c = { .a = a, .owner = owner, .g = g };
 
+	bezel_forget(a);
 	go_refresh(&c);
 	menu_run(a, st, go_build, go_key, &c);
 }
@@ -13749,6 +13865,7 @@ static int menu_shelf_width(app *a)
 			int dn, j, mw, c = alt_core(&a->sys.systems[i]);
 
 			menu_ui(a, SCREEN_GAMES, i, &u, ss, sizeof ss);
+			if (u.bezel) u.bezel = BEZEL_WIDE;
 			dn = sys_menu_defaults_build(&u, d, ids, &bufs, &dh);
 			mw = menu_measure(d, dn, dh);
 			if (mw > w) w = mw;
@@ -15357,8 +15474,6 @@ static void muse_offline_set(muse_src s, bool on)
 	else if (s == MSRC_ABS) { abs_sync_start(false); abs_progress_refresh(); abs_unsent_retry(); }
 	else pod_sync_start();
 }
-
-static const char *on_off(bool on) { return on ? "On" : "Off"; }
 
 /* An address as its row shows it: no "http://", which only took room. */
 static const char *abs_addr_shown(const char *addr)
@@ -17374,6 +17489,14 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 	case SD_FILL:
 		ds_fill_step(d ? d : 1);
 		break;
+	case SD_BEZEL: {
+		const bezel_list *l = bezels(a, sys);
+		int k = bezel_count(l);
+
+		if (d) bezel_save(a, sys, NULL, bezel_value(l, (bezel_of(a, sys, NULL) + d + k) % k));
+		else bezel_screen(a, NULL, sys, NULL);
+		break;
+	}
 	case SD_SHADER:
 		/* Shader (plorpos-8xu): left and right step through the list; A
 		 * opens it, as the in-game row does. */
@@ -17432,6 +17555,7 @@ static void shelf_defaults_screen(app *a, int sys)
 {
 	sd_ctx c = { .a = a, .sys = sys };
 
+	bezel_forget(a);
 	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .follow_tint = true,
 	                           .fixed_w = menu_std_width(a) },
 	         sd_build, sd_key, &c);
@@ -18469,6 +18593,8 @@ static void game_switch(app *a)
  * Per-Game Overrides off (plorpos-bn9.4): -1 = nothing, the saved one shows.
  * Emptied at every launch. The display mode needs no slot: diatom says it. */
 static struct { int fill, shader, pal, color, skip; } g_sess = { -1, -1, -1, -1, -1 };
+/* The bezel the game is drawn with now, as last sent, whatever the saved settings say since. */
+static char g_bezel_now[BEZEL_NAME] = BEZEL_OFF;
 
 /* Change the mode, keep it, tell the running game, and take back the rect so
  * the backdrop behind the menu redraws where the game is about to be. */
@@ -18501,7 +18627,7 @@ static void gm_cycle_display(app *a, int d)
 	k = dmode_step(a->sys.systems[sys].tag, gm_dmode_now(a), d);
 	if (plat_save_overrides()) game_dmode_save(a, sys, g, k);
 	plat_resident_line("SETDISPLAY\tmode=%s", DMODES[k].name);
-	plat_resident_sync_rect(150);
+	plat_resident_sync_rect(2000);   /* a bezel is fitted again first */
 }
 
 /* The DS's Display for this game alone, sent to it at once. */
@@ -18590,6 +18716,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		u.splore = playing_p8(a) && !is_splore(&a->sys.systems[sys], g->file);
 		u.type   = playing_p8(a) && (u.splore || plat_resident_no_textbox());
 		u.dmode  = DMODES[gm_dmode_now(a)].label;
+		u.bezel  = bezel_shown(a, sys, g->file) ? bezel_label(bezels(a, sys), bezel_find(bezels(a, sys), g_bezel_now)) : NULL;
 		u.nds    = is_nds_tag(a->sys.systems[sys].tag);
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
 		           ? FILL_LABEL[g_sess.fill >= 0 ? g_sess.fill : game_fill(a, sys, g)] : NULL;
@@ -25686,6 +25813,7 @@ static int gm_width(app *a)
 	int w = 0, k;
 
 	gm_build(a, rows, &b);
+	if (rows[GM_BEZEL].live) rows[GM_BEZEL].value = BEZEL_WIDE;
 	for (k = 0; k < DMODE_COUNT; k++) {
 		int mw;
 		rows[GM_DISPLAY].value = DMODES[k].label;
@@ -25750,7 +25878,7 @@ static int gm_width(app *a)
 
 /* The in-game menu's context. `resume` is what the epilogue turns on: whether
  * the player is going back to the game or the game is over. */
-typedef struct {
+typedef struct gm_ctx {
 	app         *a;
 	SDL_Texture *bg;       /* the paused frame, as Diatom last wrote it */
 	gm_bufs      bufs;
@@ -26220,6 +26348,108 @@ static void shelf_shader_screen(app *a, int sys)
 	                  .start = a->view[sys].shader };
 
 	menu_run(a, &st, sh_build, shs_key, &c);
+}
+
+/* The Bezel list (plorpos-nxyf), the Shader list's shape: a shelf's default (g NULL), a game's own from Game Overrides,
+ * which has Shelf Default on top, or the paused game's (gm). Its own read of the folder, as the rows of the menu under
+ * it point into the one the menus share. */
+typedef struct {
+	app              *a;
+	gm_ctx           *gm;
+	int               sys, cur, n;
+	const game_entry *g;
+	bezel_list        l;
+} bz_ctx;
+
+/* The choice a row is: -1 is Shelf Default. */
+static int bz_at(const bz_ctx *c, int row) { return c->g && !c->gm ? row - 1 : row; }
+
+static int bz_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	bz_ctx *c = ctx;
+	int i, n = c->n < max ? c->n : max;
+
+	for (i = 0; i < n; i++)
+		rows[i] = (menu_row){ bz_at(c, i) < 0 ? GO_DEFAULT : bezel_label(&c->l, bz_at(c, i)),
+		                      i == c->cur ? "Current" : NULL, true };
+	*heading = c->g ? "Bezel" : "Default Bezel";
+	return n;
+}
+
+/* Diatom answers with DISPLAY, as it does a SETDISPLAY; one that does not know the verb says nothing, and costs the
+ * wait. bezel_switch sends "" first, which is quick; the art is fitted before its answer, which can take a while, and
+ * an answer not waited for would be taken for the next request's. */
+static void bz_send(const char *dir)
+{
+	static bool known;
+
+	plat_resident_line("SETBEZEL\tpath=%s", dir);
+	if (!*dir) known = plat_resident_sync_rect(150);
+	else if (known) plat_resident_sync_rect(2000);
+}
+
+/* A PNG is converted here only for the paused game; the others wait for their launch. The paused game's own choice can
+ * be picked again, for a PNG that has changed. */
+static menu_result bz_key(app *a, void *ctx, in_button key, int sel)
+{
+	bz_ctx *c = ctx;
+	const char *v;
+
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (sel == c->cur && !c->gm) return MENU_DONE;
+	v = bz_at(c, sel) < 0 ? NULL : bezel_value(&c->l, bz_at(c, sel));
+	if (c->gm) {
+		char dir[CFG_STR * 2 + BEZEL_NAME];
+
+		bezel_path(a, c->sys, v, dir, sizeof dir);
+		bezel_switch(dir, bz_send);
+		snprintf(g_bezel_now, sizeof g_bezel_now, "%s", v);
+		if (sel == c->cur || !plat_save_overrides()) return MENU_DONE;
+	}
+	bezel_save(a, c->sys, c->g, v);
+	return MENU_DONE;
+}
+
+static void bz_backdrop(app *a, void *ctx) { gm_backdrop(a, ((bz_ctx *)ctx)->gm); }
+static menu_result bz_power(app *a, void *ctx) { return gm_power(a, ((bz_ctx *)ctx)->gm); }
+
+static void bezel_screen(app *a, gm_ctx *gm, int sys, const game_entry *g)
+{
+	bz_ctx c = { .a = a, .gm = gm, .sys = sys, .g = g };
+	menu_style st = { .accent = MENU_ACCENT, .follow_tint = true };
+	menu_row *rows;
+	const char *heading;
+	char key[LIB_PATH + 48];
+
+	bezel_read(a, sys, &c.l);
+	c.n = bezel_count(&c.l);
+	if (gm) {
+		st = gm->st;
+		st.backdrop = bz_backdrop;
+		st.on_power = bz_power;
+		c.cur = bezel_find(&c.l, g_bezel_now);
+	} else {
+		c.cur = bezel_find(&c.l, bezel_value(bezels(a, sys), bezel_of(a, sys, g)));
+		if (g) {
+			c.n++;
+			ovr_key(key, sizeof key, "bezel", a, sys, g);
+			c.cur = db_has(db_dev(), key) ? c.cur + 1 : 0;
+		}
+	}
+	st.start    = c.cur;
+	st.max_rows = c.n;
+	st.page     = 8;
+	/* Measured once: a few hundred names are too many to measure every frame. */
+	st.fixed_w  = 0;
+	if ((rows = malloc((size_t)c.n * sizeof *rows))) {
+		int n = bz_build(&c, rows, c.n, &heading);
+
+		st.fixed_w = menu_measure(rows, n, heading);
+		free(rows);
+	}
+	menu_run(a, &st, bz_build, bz_key, &c);
+	bezel_scan(&c.l, "", "");      /* frees it */
+	bezel_forget(a);
 }
 
 /* The in-game Palette list (plorpos-gkd.76), a Game Boy game's own. Same
@@ -26742,6 +26972,13 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		shader_screen(a, c);
 #endif
 		break;
+	case GM_BEZEL: {
+		int sys;
+		const game_entry *g = playing(a, &sys);
+
+		bezel_screen(a, c, sys, g);
+		break;
+	}
 	case GM_PALETTE:
 		palette_screen(a, c);
 		break;
@@ -26873,6 +27110,7 @@ static void game_menu(app *a, gm_open what)
 	const char *pv = plat_resident_last_preview();
 
 	c.a = a;
+	bezel_forget(a);
 	/* What was pressed in the game is not for this menu. The launcher reads
 	 * no input while a game runs, so it all waits in the queues, and the
 	 * first frame here replayed it: a stale MENU closed the menu before it
@@ -28531,8 +28769,9 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[22 + 2 * PLAT_COREOPT_MAX + 12];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
-	                                * Color Correction and --disc (plorpos-gkd.47) */
+	char *argv[24 + 2 * PLAT_COREOPT_MAX + 12];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	                                * Color Correction, --disc (plorpos-gkd.47) and --bezel */
+	char bezel[CFG_STR * 2 + BEZEL_NAME];   /* the art's folder, "" for none */
 	const char *ccp = NULL;   /* the game's Color Correction */
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
 	char discs[16] = "";
@@ -28783,6 +29022,10 @@ static void launch_one(app *a)
 #if defined(PLATFORM_MIYOO)
 	flip_trim_for_launch(a, o);
 #endif
+	bezel_forget(a);
+	snprintf(g_bezel_now, sizeof g_bezel_now, "%s", bezel_shown(a, o, v->list.items[v->cursor].file)
+	         ? bezel_value(bezels(a, o), bezel_of(a, o, &v->list.items[v->cursor])) : BEZEL_OFF);
+	bezel_path(a, o, g_bezel_now, bezel, sizeof bezel);
 	t_prep = plat_now_ms();
 	if (!native && plat_resident_ready_wait()) {
 		t_ready = plat_now_ms();
@@ -28811,6 +29054,7 @@ static void launch_one(app *a)
 			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL, ccp },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
+			.bezel = bezel,
 			/* The mode is Diatom's own global and survives from the last
 			 * game, so a system never set would otherwise inherit whatever
 			 * the previous one chose; on RUN so the first frame has it. */
@@ -29123,6 +29367,7 @@ static void launch_one(app *a)
 		 * because a pause writes the preview too; this one does not. */
 		preview_path(a, o, &v->list.items[v->cursor], apv, sizeof apv);
 		argv[n++] = (char *)"--preview-on-exit"; argv[n++] = apv;
+		if (bezel[0]) { argv[n++] = (char *)"--bezel"; argv[n++] = bezel; }
 		if (game_dualshock(a, o, &v->list.items[v->cursor])) {
 			argv[n++] = (char *)"--pad";         argv[n++] = (char *)"dualshock";
 		} else if (stick_tag(a->sys.systems[o].tag)) {
