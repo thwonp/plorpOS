@@ -80,8 +80,7 @@ has grown into its own project.
 - **PortMaster** (unofficial) on every device but the Mini Flip. Report problems
   to plorpOS, not the PortMaster team.
 - **Nintendo 64, Dreamcast and PSP** on every device but the Mini Flip and RG
-  Nano. Resolution setting per system; a D-pad as Stick hotkey on units
-  without sticks.
+  Nano. Resolution setting per system; a D-pad as Stick hotkey.
 - **Native PICO-8** with your own Raspberry Pi files in `Bios/`, with save
   states, shaders and hotkeys. Splore carts land on the shelf with their art.
 - **Network**: Wi-Fi file transfer (Over The Hare), **Tailscale**, **Syncthing**

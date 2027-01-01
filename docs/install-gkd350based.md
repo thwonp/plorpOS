@@ -8,19 +8,12 @@ can start ROCKNIX for one boot, switch BasedOS off, or remove it.
 
 You need:
 
-- the GKD with its stock ROCKNIX, or with plorpOS 1.9.x on ROCKNIX
-- a computer with SSH on the same Wi-Fi network, or a spare card (step 1)
+- the GKD, charged above 30% or plugged in
 - a microSD card for plorpOS, FAT32 or exFAT
-- a second card of 8 GB or more that you can erase, for the recovery card
-  (recommended)
-
-Download:
-
-- **BasedOS**,
-  [v0.1.0-rc.2](https://github.com/theycallmeboxy/BasedOS/releases/tag/v0.1.0-rc.2) or newer (rc.1 has no sound in some 32-bit ports).
-  "The BasedOS release" below is this page.
 - **`plorpOS-v<version>-gkd350based.zip`** from
-  [plorpOS releases](https://github.com/thwonp/plorpOS/releases/latest).
+  [plorpOS releases](https://github.com/thwonp/plorpOS/releases/latest)
+- for step 1, a computer, phone or tablet with an SSH app, or a spare SD card
+- recommended: a card of 8 GB or more that can be erased, for a backup
 
 **Already on plorpOS 2.0 or later?** See [Updating plorpOS](#updating-plorpos).
 
@@ -29,24 +22,42 @@ games, saves and settings; step 2 says what to change on it.
 
 ### 1. Install BasedOS
 
-1. Take the plorpOS card out and turn the GKD on. It starts EmulationStation
-   (also on a GKD that ran plorpOS on ROCKNIX).
-2. Start setup, either way:
-   - **From a computer:** START > **Network Settings**: turn Wi-Fi on, join
-     your network and note the **IP address** (say `192.168.0.55`). On the
-     computer, run `ssh root@192.168.0.55`. At the password prompt press Enter
-     (stock ROCKNIX's root has none). If it doesn't take an empty password,
-     try `rocknix`. Then paste the command under **Install** on the BasedOS
-     release.
-   - **Without a computer on the network:** unzip the release's
-     `basedos-setup-card-<version>.zip` onto a spare card, put it in and run
-     **BasedOS Setup** from Ports. Confirmations are A, B, X, Y in that order.
-3. Choose **Install BasedOS on the eMMC**. Make the **recovery card** it
-   offers: a backup of the GKD's built-in storage with a small system that puts
-   it back. It takes 5 to 25 minutes. Take it out afterwards: the GKD starts
-   from it while it is in.
-4. Over SSH, type `INSTALL` at the summary. If setup stops part-way (the
-   connection drops), run it again. Until it finishes, ROCKNIX still starts.
+Take the plorpOS card out and turn the GKD on. Its stock menu starts. Then use
+**one** of these:
+
+**Over Wi-Fi**
+
+1. On the GKD, press START > **Network Settings**. Turn on Wi-Fi and SSH, join
+   your network and note the **IP address**.
+2. On your computer, phone or tablet, connect with SSH: `ssh root@` and that
+   address, such as `ssh root@192.168.0.55`. The password is empty: press Enter.
+3. Paste this and press Enter:
+
+   ```sh
+   U=https://github.com/theycallmeboxy/BasedOS/releases/download/v0.1.0-rc.2/basedos-setup.sh; (curl -fsSL -o /tmp/basedos-setup.sh "$U" || wget -O /tmp/basedos-setup.sh "$U") && sh /tmp/basedos-setup.sh
+   ```
+
+**With a spare SD card**
+
+1. Unzip
+   [`basedos-setup-card-v0.1.0-rc.2.zip`](https://github.com/theycallmeboxy/BasedOS/releases/download/v0.1.0-rc.2/basedos-setup-card-v0.1.0-rc.2.zip)
+   onto the card (FAT32 or exFAT).
+2. Turn the GKD off, put the card in and turn it on.
+3. Open **Ports** and start **BasedOS Setup**.
+
+**Then, either way**
+
+1. Choose **Install BasedOS on the eMMC**.
+2. It offers a **recovery card**, a backup of the GKD. Recommended: it takes 5
+   to 25 minutes and erases the card you use.
+3. Confirm when it asks: type the word it shows or, on the GKD, press A, B, X,
+   Y in that order.
+4. When setup is done, turn the GKD off and take the card out.
+
+Need more help? See
+[BasedOS's guide](https://github.com/theycallmeboxy/BasedOS/blob/main/docs/user-guide.md#setup-methods).
+Use the command or zip above, not the guide's: plorpOS needs BasedOS
+v0.1.0-rc.2 or newer.
 
 ### 2. Prepare the card
 
@@ -143,7 +154,7 @@ full speed, the heaviest may not. No rewind.
 2. PICO-8 shelf menu > **Core** > **Pico-8 Native** (fake-08 is the default).
 3. **Splore** is the first entry on the PICO-8 shelf. It needs Wi-Fi.
 
-No save states or rewind on native PICO-8.
+No rewind on native PICO-8.
 
 ### Ports
 
@@ -229,7 +240,8 @@ card**.
 
 From `v0.0.1-pre.8.plorpos.1`:
 
-1. Download the `.based` file from the BasedOS release and change its ending
+1. Download the `.based` file from the
+   [BasedOS release](https://github.com/theycallmeboxy/BasedOS/releases/tag/v0.1.0-rc.2) and change its ending
    to `.bosupd`. Put it on the card's root.
 2. Charge the GKD to 30% or more. Turn it off, then hold **Select** while
    turning it on.

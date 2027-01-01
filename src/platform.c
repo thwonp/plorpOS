@@ -2424,7 +2424,7 @@ bool plat_resident_send(const plat_game *g)
 		           g->preview ? g->preview : "", g->save ? g->save : "",
 		           g->console, g->cheevos ? g->cheevos : "", disc, fill,
 		           /* only when on: absent is the plain pad, which is also what an older Diatom gives */
-		           g->dualshock ? "\tpad=dualshock" : "", P_CARD,
+		           g->dualshock ? "\tpad=dualshock" : g->analog ? "\tpad=analog" : "", P_CARD,
 		           g->exit_preview ? g->exit_preview : ""))
 			return false;
 

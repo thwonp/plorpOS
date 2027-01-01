@@ -138,8 +138,8 @@ speed).
   of black screen before the first picture, and it runs a little slower for the
   first minute. After that they load from the card's `.userdata/` (not synced).
 - Dreamcast runs at 640x480; **Resolution** has 320x240 and 960x720.
-- **D-pad as Stick** is on the RG SP, RG35XX SP and RG28XX (no sticks); the
-  RG34xxSP and RG35XX H have two. See [guide](guide.md#hotkeys).
+- The RG SP, RG35XX SP and RG28XX have no sticks: bind **D-pad as Stick** in
+  [Hotkeys](guide.md#hotkeys) for N64, Dreamcast and PSP games.
 
 ### Ports
 
@@ -172,7 +172,7 @@ PICO-8 is sold by Lexaloffle and not included. fake-08 plays carts without it.
 3. **Splore** is the shelf's first entry while `Bios/pico8_64` is there. It
    needs Wi-Fi.
 
-No save states or rewind.
+No rewind.
 
 ### adb (developers)
 

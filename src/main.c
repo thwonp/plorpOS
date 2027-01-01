@@ -842,6 +842,10 @@ static bool muse_hk_stick(void);
  * in the device db; no row is Standard. Diatom is told at RUN, so a change is the game's next start's. */
 static bool pad_shown(const system_cfg *s) { return !strcmp(s->tag, "PS") && muse_hk_stick(); }
 
+/* The consoles whose games read a stick beside the D-pad: Diatom keeps the two
+ * apart (plorpos-6m3j). PlayStation's are apart on a DualShock. */
+static bool stick_tag(const char *tag) { return !strcmp(tag, "N64") || !strcmp(tag, "DC") || !strcmp(tag, "PSP"); }
+
 static bool game_dualshock(app *a, int sys, const game_entry *g)
 {
 	char key[LIB_PATH + 48], v[16];
@@ -12168,8 +12172,8 @@ static const char *fbneo_dat(void)
  * over a full card is nine directory sweeps and no network at all. */
 /* `pick`, when not NULL, is one flag per a->sys entry instead of `only`: the
  * shelves Scrape Systems checked, in one run (plorpos-bn9.2). */
-static void art_run(app *a, const char *only, const bool *pick, const char *one,
-                    const char *stem, const char *one_file, unsigned accent)
+static void art_work(app *a, const char *only, const bool *pick, const char *one,
+                     const char *stem, const char *one_file, unsigned accent)
 {
 	menu_row     rows[3];
 	art_progress p;
@@ -12386,6 +12390,18 @@ static void art_run(app *a, const char *only, const bool *pick, const char *one,
 	free_all_textures(a);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+}
+
+static void art_run(app *a, const char *only, const bool *pick, const char *one,
+                    const char *stem, const char *one_file, unsigned accent)
+{
+#if defined(PLATFORM_ANDROID)   /* the run stops with the screen */
+	pd_keep_screen_on(true);
+#endif
+	art_work(a, only, pick, one, stem, one_file, accent);
+#if defined(PLATFORM_ANDROID)
+	pd_keep_screen_on(false);
+#endif
 }
 
 static void art_screen(app *a, const char *only, const char *one,
@@ -16723,7 +16739,8 @@ static void gamelist_import_screen(app *a)
 /* Scraping > Scrape Systems (plorpos-bn9.2): check shelves, START scrapes
  * them in one run. The shelves are the ones the whole-library run would visit
  * (a folder of their own: not Favorites or Muse) that have games; Ports
- * included, as that run copies its art in. Checks last only this visit. */
+ * included, as that run copies its art in; a shelf no catalog has (PICO-8) is
+ * left out. Checks last only this visit. */
 typedef struct {
 	int         n, sys[CFG_MAX_SYSTEMS];     /* row -> a->sys index */
 	const char *name[CFG_MAX_SYSTEMS];
@@ -16771,7 +16788,8 @@ static void scrape_pick_screen(app *a)
 		const system_cfg *s = &a->sys.systems[i];
 
 		if (!s->folder[0] || is_muse(s) || !strcmp(s->tag, "FAV")
-		    || a->view[i].list.count <= 0) continue;
+		    || a->view[i].list.count <= 0
+		    || (!is_ports(s) && !art_has_catalog(s->folder))) continue;
 		sp.sys[sp.n] = i;
 		sp.name[sp.n++] = s->name;
 	}
@@ -25586,10 +25604,10 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
 			shown = !(plat_two_sticks() && i == R_STYLUSMODE);
 #endif
 		}
-		/* D-pad as Stick (plorpos-0spp.21): the shelves whose games steer with a stick, on a unit with
-		 * none - the Stylus Mode rule. Diatom then gives the game the d-pad as its left stick. */
+		/* D-pad as Stick (plorpos-0spp.21): the shelves whose games steer with a stick, sticks on the
+		 * unit or not (owner, plorpos-6m3j); PlayStation where it can have a DualShock. */
 		if (i == R_DPADSTICK)
-			shown = tag && (!strcmp(tag, "PSP") || !strcmp(tag, "DC") || !strcmp(tag, "N64")) && !plat_two_sticks();
+			shown = tag && (stick_tag(tag) || (!strcmp(tag, "PS") && muse_hk_stick()));
 		if (shown) vis[nact++] = i;
 	}
 	/* One game's own (plorpos-bn9.4): Use Shelf Default under the actions
@@ -25852,7 +25870,13 @@ static menu_result ra_menu_key(app *a, void *ctx, in_button key, int sel)
 	} else if (key == IN_ACCEPT && sel == RA_SIGNIN) {
 		ra_signin_screen(a);
 	} else if (key == IN_ACCEPT && sel == RA_SETS) {
+#if defined(PLATFORM_ANDROID)   /* the run stops with the screen */
+		pd_keep_screen_on(true);
+#endif
 		ra_sets_screen(a);
+#if defined(PLATFORM_ANDROID)
+		pd_keep_screen_on(false);
+#endif
 	}
 	return MENU_STAY;
 }
@@ -28010,7 +28034,7 @@ static bool port_art(const system_cfg *s, const game_entry *g, char *out, size_t
 }
 
 /* The scrape of the Ports shelf (plorpos-3jv). No catalog online has these -
- * libretro and ScreenScraper both reported "not in the table" - and none is
+ * libretro and ScreenScraper have no catalog of them - and none is
  * needed: every port ships a gameinfo.xml with its name, prose and picture.
  * The picture is saved as the card's box art, as a fetch would be (PNG, then
  * shrunk), so Replace and the info screen treat a port like any game; the rest
@@ -28907,6 +28931,7 @@ static void launch_one(app *a)
 			.fill   = is_nds_tag(a->sys.systems[o].tag)
 			          ? FILL_NAME[game_fill(a, o, &v->list.items[v->cursor])] : NULL,
 			.dualshock = game_dualshock(a, o, &v->list.items[v->cursor]),
+			.analog = stick_tag(a->sys.systems[o].tag),
 		};
 		/* The last frame drawn here stays up until the game's first. On every
 		 * page of the display: Diatom's GPU start shows another one of them. */
@@ -29296,6 +29321,8 @@ static void launch_one(app *a)
 		argv[n++] = (char *)"--preview-on-exit"; argv[n++] = apv;
 		if (game_dualshock(a, o, &v->list.items[v->cursor])) {
 			argv[n++] = (char *)"--pad";         argv[n++] = (char *)"dualshock";
+		} else if (stick_tag(a->sys.systems[o].tag)) {
+			argv[n++] = (char *)"--pad";         argv[n++] = (char *)"analog";
 		}
 		/* Same opinions as the resident path gets over SETOPT, so a game plays
 		 * the same whether the resident was up or the fallback ran it. */

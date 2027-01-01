@@ -75,7 +75,7 @@ void art_cancel(void);
  * own picture and gameinfo.xml, and no catalog online knows them (plorpos-3jv).
  * The run hands such a shelf to this instead of the network: `only` as for
  * art_begin, and what it found, could not find and left alone ADDED to the
- * counts. Unset, the shelf is reported as not in the table. */
+ * counts. Unset, the shelf is reported as having no cover catalog. */
 typedef void (*art_local_fn)(const char *folder, const char *only,
                              int *found, int *missing, int *had);
 void art_set_local(art_local_fn fn);
@@ -116,6 +116,9 @@ void art_status(art_progress *out);
  * real library and compares, the same way the two ROM hashers are checked
  * against each other. */
 void art_norm(const char *in, char *out, size_t outn);
+
+/* Whether any catalog here files this shelf's covers. PICO-8 has none. */
+bool art_has_catalog(const char *folder);
 
 /* How well `cand`'s region and language tags match `want`'s. Higher is better
  * and it may go negative.
