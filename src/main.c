@@ -32206,6 +32206,7 @@ int main(int argc, char *argv[])
 	{
 		char dev[CFG_STR * 2], lib[CFG_STR * 2], env[CFG_STR * 2];
 		replace_restore(P_USERDATA);   /* before anything reads a file on the card */
+		net_sweep_tmp("/tmp");         /* plorpos-7aaa */
 		db_paths_ready(dev, sizeof dev, lib, sizeof lib, env, sizeof env);
 		/* NOT fatal, and the reason is what "fatal" costs here. launch.sh
 		 * restarts the launcher when it exits, and five exits inside five
