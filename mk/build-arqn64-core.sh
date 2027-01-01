@@ -31,7 +31,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
 PIN=5752f7e1e8cc6cbcaf61f3f708eefe2a9f2c5eeb # v1.12 (2026-12-30); its arqulators submodule is 5c2fd72
-SHA=${ARQN64_SHA:-6ed046f8ebe2030d7aa825c49da5ee59d022fbe9f3c52fa1a16cb2195c478c7d} # ARQN64_SHA=- builds unpinned
+SHA=${ARQN64_SHA:-5421423056dc8785064a49a892da90bb14fcbbd716a153407d58dc7c0f453f13} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
