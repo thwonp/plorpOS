@@ -4843,7 +4843,7 @@ static void vlim_follow(aout_dest d)
 #ifdef PLATFORM_RGDS
 	came |= d != last && d == AOUT_WIRED;                       /* an output of its own there */
 #endif
-	last = d;
+	if (g_game_ticking) last = d;   /* one that came under the menu is new to the game still */
 #endif
 
 	jack = aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX);   /* a cable's, before it has the sound (plorpos-lxzb.56) */
