@@ -170,7 +170,7 @@ def lamp(im):
     h, w, _ = px.shape
     edge = np.minimum(np.linspace(0, 1, h), np.linspace(1, 0, h))[:, None] * 2
     edge = np.minimum(1, edge * 2) * np.minimum(1, np.minimum(np.arange(w), np.arange(w)[::-1]) / 8)[None, :]
-    return Image.fromarray((px * edge[..., None]).astype(np.uint8))
+    return trim(Image.fromarray((px * edge[..., None]).astype(np.uint8)), 8)
 
 
 def fbneo():
