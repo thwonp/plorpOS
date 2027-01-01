@@ -288,7 +288,7 @@ void gl_import(db *d, const char *roms, const systems_cfg *sys, bool overwrite,
 
 		if (!folder[0]) continue;
 		for (k = 0; k < sizeof NAMES / sizeof *NAMES && !found; k++) {
-			snprintf(path, sizeof path, "%s/%s/%s", roms, folder, NAMES[k]);
+			snprintf(path, sizeof path, "%s/%s/%s", roms, cfg_romdir(folder), NAMES[k]);
 			if (access(path, F_OK) == 0) found = true;
 		}
 		if (!found) continue;

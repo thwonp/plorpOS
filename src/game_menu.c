@@ -115,17 +115,20 @@ static const core_setting CORE_SETTINGS[] = {
 	  { "disabled", "enabled" }, { "Native", "2x" }, true, false },
 #endif
 	/* arqN64's GL scale (arq_n64_resolution; its Auto fits the display, which is not a number to pick). Native is its own
-	 * default and nothing is shipped over it. */
-	{ "N64", "Resolution", "coreopt..arq_n64_resolution", "1", 3,
-	  { "1", "2", "3" }, { "Native", "2x", "3x" }, true, false },
+	 * default and nothing is shipped over it. 0.75 is ours (arqn64-scale-below-native.patch), for games the GPU holds
+	 * back: Perfect Dark's intro goes from 46 to 50 % of full speed on the H700, 68 to 74 % on the GKD (plorpos-0spp.28). */
+	{ "N64", "Resolution", "coreopt..arq_n64_resolution", "1", 4,
+	  { "0.75", "1", "2", "3" }, { "0.75x", "Native", "2x", "3x" }, true, false },
 	/* On, Auto of arqN64's own list is left out: it is Native only and not the player's question. Global key, seeded
 	 * "disabled" (db.c), so no row is added. */
 	{ "N64", "Edge Coverage", "coreopt..arq_n64_gl_coverage", "disabled", 2,
 	  { "disabled", "enabled" }, { "Off", "On" }, false, false },
 	/* PPSSPP's own default is 1x (480x272); no row is shipped over it. Named by the size: "3x (1440x816)" is wider than
-	 * the panel on a 1024-unit screen (menu_std_width), and the value would be cut. */
-	{ "PSP", "Resolution", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 3,
-	  { "480x272", "960x544", "1440x816" }, { "480x272", "960x544", "1440x816" }, true, false },
+	 * the panel on a 1024-unit screen (menu_std_width), and the value would be cut. 360x204 is ours
+	 * (ppsspp-scale-below-native.patch): on the H700 God of War goes from 48 to 54 % of full speed, Ghost of Sparta from
+	 * 54 to 81 % (plorpos-0spp.28). */
+	{ "PSP", "Resolution", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 4,
+	  { "360x204", "480x272", "960x544", "1440x816" }, { "360x204", "480x272", "960x544", "1440x816" }, true, false },
 	/* Frames not drawn after each drawn one. Measured on the Brick Pro (plorpos-5usn): God of War 53 % of full speed, 74 %
 	 * with 1, 82 % with 2; 3 adds 4 for a quarter fewer pictures, and PPSSPP's Auto also skips in games at full speed. */
 	{ "PSP", "Frame Skip", "coreopt.PSP.ppsspp_frameskip", "disabled", 3,
@@ -244,7 +247,7 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
 		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
-		"Achievements", "Hotkeys", "Stylus Stick", "Reset", "Splore", "Save and Quit"
+		"Cheats", "Achievements", "Hotkeys", "Stylus Stick", "Reset", "Splore", "Save and Quit"
 	};
 	int i;
 
@@ -283,6 +286,9 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	 * anything that cannot have a second disc. */
 	out[GM_DISC].value = u->disc ? u->disc : "None";
 	out[GM_DISC].live  = u->disc != NULL;
+	/* Only for a game with a file of them on the card. */
+	out[GM_CHEATS].value = u->cheats ? u->cheats : "None";
+	out[GM_CHEATS].live  = u->cheats != NULL;
 	/* Under Hotkeys, where Stylus Mode is bound: which stick is the stylus. */
 	out[GM_STYLUS].value = u->stylus ? u->stylus : "None";
 	out[GM_STYLUS].live  = u->stylus != NULL;
@@ -307,7 +313,7 @@ int gm_compact(menu_row *rows, int n, int *ids)
 	int i, k = 0;
 
 	for (i = 0; i < n; i++) {
-		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_STYLUS) && !rows[i].live)
+		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_CHEATS || i == GM_STYLUS) && !rows[i].live)
 			continue;
 		if ((i == GM_SAVE || i == GM_LOAD || i == GM_TYPE || i == GM_SPLORE) && !rows[i].live) continue;
 		rows[k] = rows[i];

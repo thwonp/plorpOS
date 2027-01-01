@@ -53,6 +53,7 @@ Each starts `.tmp_update/updater` in place of Miyoo's MainUI.
 |---|---|
 | NES | FCEUmm |
 | SNES | Snes9x 2005 Plus, or Supafaust per game |
+| Atari 2600, Atari 7800 | arqATR |
 | Game Boy, Game Boy Color | Gambatte |
 | Game Boy Advance | gpSP |
 | Genesis, Master System, Game Gear, Sega CD, 32X | PicoDrive |
@@ -143,7 +144,7 @@ card; the setting survives a reboot).
 - Achievements are off by default (they can cost a heavy game full speed). RetroAchievements sign-in is untested end to end.
 - **PlayStation** is experimental: full speed in testing, but only Ace Combat 2
   was played at length and memory is tight. No rewind.
-- No shelves for Nintendo DS, Ports, Lynx, WonderSwan, Atari or 7800.
+- No shelves for Nintendo DS, Ports, Lynx or WonderSwan.
 
 ### If plorpOS can't start
 

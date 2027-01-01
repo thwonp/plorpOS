@@ -77,7 +77,7 @@ RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 - In a game: the two edge swipes and the pinch. Not the pinch in a DS game on
   the RG Rotate and the Zero 40, where the fingers are the game's.
 - In a game, a long press opens the in-game menu on the RG DS and the RG Rotate
-  (on the Rotate, not in a DS or PokeDaisy game).
+  (not in a PokeDaisy game; on the Rotate, not in a DS game either).
 
 ### Game switcher
 
@@ -134,7 +134,7 @@ Network Services, System Settings, UI Settings, Game Settings, Controls, About.
 1. **MENU > Network Services > Over The Hare** shows an address and a PIN.
 2. Open the address in a browser on the same network and type the PIN.
 3. Drag games into their console's folder, albums into `Music/`, books into
-   `Audiobooks/`.
+   `Audiobooks/`, [cheat files](#cheats) into their console's folder in `Cheats/`.
 
 - The PIN is new every time.
 - What you sent is on the shelf when you leave the screen.
@@ -193,6 +193,8 @@ devices. Not on the Miyoo Mini Flip.
 - Settings, saves, games and anything you added to `plorpOS/` stay.
 - If the new version won't start, the old one comes back and leaves a note in
   `plorpOS/update-failed.log`.
+- Miyoo Mini Flip: if the Miyoo logo stays for over 30 seconds, hold **POWER**
+  until it turns off, then start it again.
 - Full releases only, no pre-releases.
 - A release that needs a new card image isn't offered: flash it (see your
   install guide).
@@ -242,7 +244,7 @@ devices. Not on the Miyoo Mini Flip.
 |---|---|
 | **UI Theme** | `Plain Jane` (a drawn card per system) or `Fancy Pants` (a photo of the console, name under it). Art is in `plorpOS/cards/` |
 | **Gamelist Layout** | `Coverflow`, `Detailed List` or `Art List`, for every game shelf without its own (MENU > Layout). See [Look](#look) |
-| **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first, Video and Muse+ last |
+| **System Order** | `Year` (PICO-8 and Arcade first), `A-Z`, or `Maker` (Arcade, Atari, Nintendo, Sega, NEC, SNK, Sony, PICO-8, each by year). Favorites stays first, Video and Muse+ last |
 | **Fonts** | below |
 | **Battery Percentage** | the charge in a disc top right, green ring charging, red low. Off: only a red dot when low |
 | **Visible Tiles** | which shelves have a card on the systems row: Ports, Muse+, Video, every system with games. A or Left/Right toggles; the row changes when you close the list |
@@ -332,7 +334,7 @@ On Favorites the menu is only Sort By and Layout.
 | **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 on the Mini Flip |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
-| **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list |
+| **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list. A Game Boy game on arqGBA has four: `Grayscale`, `DMG Green`, `GB Pocket`, `GB Light` |
 | **Color Correction** | Game Boy Color and Game Boy Advance games, on cores that have it (PokeDaisy's Game Boy core does not): `On` draws the softer colors of the console's own screen. `Off` by default |
 | **Resolution**, **Edge Coverage** | under Display Mode: Dreamcast, PSP, Nintendo 64 and, on the RG DS and GKD, PlayStation (Edge Coverage: N64 only) - [below](#render-settings) |
 | **Frame Skip** | PSP, under Resolution: `Off`, `1` or `2` frames left out after each one drawn. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed, and while you go for achievements: with it on, some take longer or are missed |
@@ -418,6 +420,7 @@ MENU in a game:
 | **Color Correction** | Game Boy Color, Game Boy Advance |
 | **Frame Skip** | PSP: `Off`, `1`, `2`. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed |
 | **Disc** | multi-disc games |
+| **Cheats** | games with a cheat file: [below](#cheats) |
 | **Achievements** | the game's list |
 | **Hotkeys** | below |
 | **Stylus Stick** | DS on a two-stick unit: which stick moves the stylus |
@@ -425,9 +428,11 @@ MENU in a game:
 | **Save and Quit** | write the autosave and go back to the shelf |
 
 <a id="render-settings"></a>
-**Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 1x / 2x / 3x, Nintendo 64
-Native / 2x / 3x, PlayStation Native / 2x on the RG DS and GKD) trades sharpness
-for speed; pick a lower one if a game stutters. **Edge Coverage** (Nintendo 64,
+**Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 360x204 / 480x272 / 960x544 / 1440x816,
+Nintendo 64 0.75x / Native / 2x / 3x, PlayStation Native / 2x on the RG DS and GKD) trades
+sharpness for speed; pick a lower one if a game stutters. PSP 360x204 and Nintendo 64 0.75x
+are below the console's own size, and off by default: a softer picture, faster in some PSP
+games (God of War) and in Perfect Dark. **Edge Coverage** (Nintendo 64,
 Off / On, Off by default) smooths polygon edges the way the console did, and
 costs speed. Both sit under Display Mode in the game shelf's X menu > Game
 Overrides (one game) and in the shelf menu > Defaults (the whole shelf). A game's
@@ -445,6 +450,97 @@ time you start the game. The Brick, Zero 40 and Zero 28 start Dreamcast at 320x2
 - Native PICO-8 on the Mini Flip: Continue, Display Mode, Reset, Splore, Quit.
   Its Display Mode applies at the next Reset ("Reset game to apply").
 - Over a port: Continue, Reset, Quit.
+- A game that hangs (while starting, playing or quitting) shows no menu. Hold
+  MENU: once it has not answered for 15 seconds (30 while quitting) it is ended
+  and the shelf comes back.
+- A game started while the last one is still being saved waits for it. After a
+  second the shelf says "Saving the last game…"; B gives up the start.
+
+### Cheats
+
+One file a game, in `Cheats/<system>/`, the same folder name as in `Roms/`.
+
+1. Get the game's file:
+   - Most systems: RetroArch's collection,
+     [libretro-database](https://github.com/libretro/libretro-database), folder
+     `cht/`.
+   - Arcade and Neo Geo:
+     [FBNeo-cheats](https://github.com/finalburnneo/FBNeo-cheats), folder
+     `cheats/`.
+   - PICO-8: [write it](#pico-8-cheats).
+2. Name it as the game and copy it over, by card reader or
+   [Over The Hare](#over-the-hare):
+
+   | Game | Its cheats |
+   |---|---|
+   | `Roms/NES/My Game.zip` | `Cheats/NES/My Game.cht` |
+   | `Roms/Arcade/1944.zip` | `Cheats/Arcade/1944.ini` (already named so) |
+   | `Roms/Pico-8/My Cart.p8.png` | `Cheats/Pico-8/My Cart.cht` |
+
+   The collection's names often end in `(Game Genie)` or `(Action Replay)`:
+   take that off.
+3. In the game: MENU > **Cheats**. A turns a cheat on or off, at once. LEFT and
+   RIGHT skip 8 rows, L2 and R2 a twentieth of a long list. Those that are on
+   come first the next time you open it.
+
+All are off until you turn them on. Your choice is kept for that game.
+
+| Works on | Codes |
+|---|---|
+| NES | Game Genie, memory |
+| SNES | Game Genie, Pro Action Replay, memory (Supafaust: Action Replay codes for RAM only) |
+| Game Boy, Game Boy Color | Game Genie, GameShark, memory |
+| Game Boy Advance | CodeBreaker, GameShark, Action Replay (Mini Flip: CodeBreaker only) |
+| Nintendo 64 | GameShark |
+| Nintendo DS | Action Replay DS |
+| Genesis, Sega CD, 32X, Master System, Game Gear | Game Genie, Action Replay, memory |
+| Saturn | Action Replay |
+| Dreamcast | memory |
+| TurboGrafx-16, PlayStation, PSP | the collection's, memory |
+| Atari 2600, Atari 7800 | the collection's, memory |
+| Neo Geo Pocket, Color | the collection's, memory |
+| Arcade, Neo Geo | FBNeo `.ini`, memory |
+| PICO-8 (fake-08) | a line of Lua |
+
+"Memory" is RetroArch's own kind, which its Cheat Search makes. Not on native
+PICO-8 or ports. The RG Nano has its own Cheats menu.
+
+- **Off does not undo what a cheat already changed**: lives and items stay, a
+  stopped clock can stay stopped, and some DS cheats work on until **Reset**. A
+  save made with a cheat on keeps the change. If a game misbehaves, turn the
+  cheat off, then Reset or load a save from before. In an Arcade or Neo Geo
+  game, quit it and start it again: Reset does not undo every cheat there.
+- PSP: with a cheat on, PPSSPP's own cheat file for that game (`<disc ID>.ini`)
+  is overwritten.
+- No **Cheats** row: no file with the game's name, or a system without cheats.
+- A cheat the system cannot use is left out; the list says how many. Codes with
+  `??` need a value: put one in the file.
+- An arcade cheat with several values has a row for each, one on at a time.
+- Achievements still count: plorpOS earns them in softcore, where
+  RetroAchievements allows cheats.
+
+#### PICO-8 cheats
+
+A cheat is a line of the cart's own language, Lua, that runs before each frame.
+Find the name of what you want to change in the cart's code (**Code** under the
+cart on lexaloffle.com, or the `.p8` file in a text editor) and write the `.cht`
+file:
+
+```
+cheat0_desc = "9 lives"
+cheat0_code = "lives=9"
+cheat1_desc = "Full health"
+cheat1_code = "if (player) player.hp=5"
+```
+
+- A name the code declares with `local` cannot be reached.
+- `if (player)`: for something the game makes later.
+- **Error** instead of On: the line has a mistake, or used something that was not
+  there yet, and the game goes on without it. It is tried again when you turn a
+  cheat on or off, load a state or Reset.
+- A cheat that runs too long, such as an endless loop, is stopped and shows
+  **Error** too. It stays off until you turn it off and on again.
+- One line, 1000 characters at most.
 
 ### Hotkeys
 
@@ -466,7 +562,8 @@ own; none are set for you.
 - START works only under a modifier (MENU+START, SELECT+START); alone it
   stays the game's.
 - Rewind is greyed ("off in settings") while **Rewind Speed** is Off.
-- Rewind stops where you last loaded a state; it never goes back past it.
+- Rewind stops where you last loaded a state, reset the game or changed the
+  disc; it never goes back past it.
 - Modifiers and triggers per device: the README's
   [FAQ](../README.md#faq).
 
@@ -477,6 +574,10 @@ Game Overrides) or per console (<Shelf> Defaults).
 
 - A row per button as the console names it (A, B, C, X, Y, Z on the Genesis; A
   to D on the Neo Geo; I and II on the TurboGrafx-16).
+- The Atari 2600's default: fire on **B** or **A**, the difficulty switches on
+  **L1** and **R1**, color or B&W on **L2**. The Atari 7800's: left button on
+  **B**, right on **A**, Pause on **X**, difficulty on **L1** and **R1**. On both
+  **START** is Reset and **SELECT** is Select.
 - The Saturn's default, the same on every device: A on **B**, B on **A**, C on
   **R1**; X on **Y**, Y on **X**, Z on **L1**; L on **L2**, R on **R2**. A
   three-button game (A, B, C) is easier with C moved to **Y** or **X**.
@@ -514,6 +615,21 @@ Hotkeys**).
 - A turbo follows Button Mapping: with A and B swapped, X set to Turbo A fires
   the game's B.
 
+### Atari 2600 and 7800
+
+- `.a26`, `.bin` or `.zip` in `Roms/Atari 2600/`; `.a78`, `.bin` or `.zip` in
+  `Roms/Atari 7800/`. No BIOS.
+- **START** is the console's Reset: many 2600 games begin with it. **SELECT**
+  picks the game's variation.
+- Paddle games (Breakout, Kaboom!) turn with the D-pad or the left stick.
+- Folders from other firmwares work as they are: `atari2600`, `A2600`,
+  `Atari 2600 (A2600)` or `ATARI`; `atari7800`, `A7800`, `Atari 7800 (A7800)` or
+  `SEVENTYEIGHTHUNDRED`. Saves, states and cheats still go under `Atari 2600` and
+  `Atari 7800`.
+- Keep all the games of a shelf in one folder. With even one game in our own
+  folder, the other firmware's folder is no longer read.
+- Save states do not pass between the Miyoo Mini Flip and the other devices.
+
 ### Nintendo DS
 
 - `.nds` files in `Roms/Nintendo DS/`.
@@ -547,9 +663,10 @@ Hotkeys**).
 - A bonus system: most games run at full speed, heavy scenes may dip.
 - **Resolution** and **Edge Coverage**: game shelf X menu > Game Overrides > Display Mode, or shelf menu > Defaults (see above).
 - Buttons and the D-pad as Stick: see Button Mapping above.
-- The first game on a device builds its graphics programs, so its first start
-  waits several seconds on a black screen; they are kept in `.userdata/` (not
-  synced) and later starts are quick.
+- Graphics programs are built on the device and kept in `.userdata/` (not
+  synced). The first start of the first game, and of each game after an update
+  that changed them, can wait up to about 25 seconds: the screen says
+  **Preparing graphics** and counts up. Later starts are quick.
 - No rewind. Save states work.
 
 ### Sega Saturn
@@ -1000,9 +1117,14 @@ Movies and TV shows from the card, Plex and Jellyfin. The card is beside Muse+
 - Only `Movies/` and `TV Shows/` are listed.
 
 A file that is more than the device plays smoothly says so, and asks first.
-1080p at 60 fps plays at about 36 pictures a second on the Brick family, the
-Zeros, the H700s and the RG DS, or at up to 60 if it is a phone's or a game
-capture's. The GKD and the RG Rotate show all 60.
+1080p at 60 fps plays at about 36 pictures a second on the Zeros, the H700s and
+the RG DS, or at up to 60 if it is a phone's or a game capture's. The Brick, the
+Brick Pro, the GKD and the RG Rotate show all 60.
+
+The Brick and the Brick Pro play H.264 and HEVC up to 1080p with their video
+chip, which leaves the CPU cool. 10-bit video does without it. So does one that
+ever crashed the player, and everything after a TrimUI firmware update this
+version of plorpOS doesn't know yet.
 
 ### Buttons
 

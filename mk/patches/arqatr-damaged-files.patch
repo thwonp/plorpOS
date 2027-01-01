@@ -1,0 +1,44 @@
+diff --git a/src/a26/cart.c b/src/a26/cart.c
+index e82a864..2bed804 100644
+--- a/src/a26/cart.c
++++ b/src/a26/cart.c
+@@ -1033,7 +1033,8 @@ static bool arLoad(struct A26* a, uint8_t load) {
+ 		image = c->rom;
+ 	}
+ 	const uint8_t* header = image + 8192;
+-	for (int page = 0; page < header[3]; page++) {
++	// A load holds 32 pages, whatever a damaged header counts
++	for (int page = 0; page < header[3] && page < 32; page++) {
+ 		int bank = header[16 + page] & 3;
+ 		int at = header[16 + page] >> 2 & 7;
+ 		if (bank < 3) {
+diff --git a/src/a78/a78.c b/src/a78/a78.c
+index e1fdd98..0e97697 100644
+--- a/src/a78/a78.c
++++ b/src/a78/a78.c
+@@ -260,6 +260,10 @@ static uint8_t cartRead(struct A78* a, uint16_t address) {
+ 
+ static void superGameBank(struct A78Cart* c, unsigned bank) {
+ 	unsigned banks = c->size / 0x4000;
++	// An image cut short has no bank to switch to
++	if (banks < (c->romAt4000 ? 2 : 1)) {
++		return;
++	}
+ 	if (c->romAt4000) {
+ 		// The nine-bank board: bank 0 sits at $4000 and the switch reaches the other eight
+ 		bank = bank % (banks - 1) + 1;
+diff --git a/src/common/blip.c b/src/common/blip.c
+index a1318fa..2220895 100644
+--- a/src/common/blip.c
++++ b/src/common/blip.c
+@@ -187,6 +187,10 @@ int blipRead(struct Blip* b, int16_t* samples, int max) {
+ 
+ void blipLoaded(struct Blip* b, uint64_t factor) {
+ 	b->factor = factor;
++	// Past the buffer's end there is nothing to read, and the frames to come add to this
++	if (b->offset >> 32 > BLIP_CAPACITY) {
++		b->offset = (uint64_t) BLIP_CAPACITY << 32 | (uint32_t) b->offset;
++	}
+ 	int const ready = b->offset >> 32 < BLIP_CAPACITY ? (int) (b->offset >> 32) : BLIP_CAPACITY;
+ 	STATE_WITHIN(b->available, 0, ready);
+ 	// The samples a sound leaves add up, as blipRead and the taps add them, within 32 bits; a buffer

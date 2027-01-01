@@ -64,6 +64,8 @@ typedef struct {
 	int h264_60_kbps;    /* and their bits, from a card; 0: h264_kbps */
 	int hevc_60_h;       /* hevc_h for HEVC at 50 or 60 frames; 0: 720 */
 	int hevc_ten_h;      /* hevc_h for 10-bit HEVC up to 30 frames; 0: two thirds of it, as for all 10-bit */
+	int hw_kbps, hw60_kbps; /* a decoder of its own for 8-bit H.264 and HEVC up to 1080, and the most bits it is
+	                       * given, up to 30 frames a second and up to 60. 0: none */
 } vid_caps_t;
 #define VN_NO_LIMIT 1000000    /* as the caps' lines: nothing is over it, whatever its bit rate, depth or frames */
 /* The user's two choices (Video's menu) are in what these return, good on the

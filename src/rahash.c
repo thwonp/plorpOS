@@ -284,12 +284,15 @@ fail:
  *               which is what the size test detects
  *   PCE         the same idea against a different block size
  *   MD/SMS/GG   an SMD-style header, likewise conditional
- *   GB/GBC/GBA  the whole file; there is no container to strip
+ *   A7800       the .a78 header, 128 bytes, where there is one
+ *   A2600/GB/GBC/GBA  the whole file; there is no container to strip
  */
 static size_t ra_skip(const char *tag, const unsigned char *d, size_t n)
 {
 	if (!strcmp(tag, "NES"))
 		return (n >= 4 && !memcmp(d, "NES\x1a", 4)) ? 16 : 0;
+	if (!strcmp(tag, "A7800"))
+		return (n > 128 && !memcmp(d + 1, "ATARI7800", 9)) ? 128 : 0;
 	if (!strcmp(tag, "SFC"))
 		return (n % 1024 == 512) ? 512 : 0;
 	if (!strcmp(tag, "PCE"))

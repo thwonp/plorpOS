@@ -243,8 +243,8 @@ bool plat_resident_ready(void);
 /* The same, for a launch: a Diatom that is up but still starting gets up to
  * 8 s to say READY rather than 400 ms (plorpos-7ny.34). */
 bool plat_resident_ready_wait(void);
-/* The last game's state is still on its way to the card: no power off before it
- * is there (plorpos-0spp.60). */
+/* The last game's state is still on its way to the card: no start, no power off
+ * before it is there (plorpos-0spp.60). */
 bool plat_resident_saving(void);
 /* A child's sound device, followed by native PICO-8's pico8sdl.so and by the
  * video player: NULL nothing, "" the default, else a PCM name with the
@@ -270,6 +270,7 @@ typedef struct {
 	const char *save;
 	int         console;
 	const char *cheevos;
+	const char *cheats; /* a file of the codes that are on (plorpos-4a6l); NULL: none */
 	const char *opts[5];
 	int         disc;   /* an .m3u's disc to start on, 1-based; 0 = the core's choice (plorpos-gkd.47) */
 	const char *shader; /* SETDISPLAY fields for the chain, "" for None, NULL with no shader list */
@@ -287,6 +288,8 @@ bool plat_resident_cleared(void);
 /* The game last sent was told to end, so a resident that died after that is no
  * reason to start it again (plorpos-d4g6). */
 bool plat_resident_told_stop(void);
+/* The game last sent hung and the player held Menu to end it (plorpos-0spp.58). */
+bool plat_resident_gave_up(void);
 bool plat_resident_running(void);
 /* Diatom has said EXIT or PAUSED, unread (or is gone): see platform.c. */
 bool plat_resident_ending(void);
@@ -314,6 +317,8 @@ void plat_resident_on_toggle(void (*fn)(const char *name, bool on));
 
 /* The same, for Diatom's NOTICE (state-compat): its code ("state_compat_failed", "state_kept"). Unknown codes are the callback's to ignore. */
 void plat_resident_on_notice(void (*fn)(const char *code));
+/* The core works before its first picture: how far it is, up to 100. */
+void plat_resident_on_progress(void (*fn)(int percent));
 
 /* Called from inside plat_resident_wait roughly ten times a second, which is
  * the rate its socket poll already runs at. For work the launcher wants to do
@@ -462,6 +467,12 @@ bool plat_resident_saved(const char *path, int timeout_ms);
  * DISC or a SETDISC (plorpos-gkd.47). index is 0-based; count 0 means the core
  * has no disc to swap. False on a timeout or no Diatom at all. */
 bool plat_resident_disc(int *index, int *count, int timeout_ms);
+/* The same for its CHEATS line, the answer to a CHEATS or a SETCHEATS: which
+ * of the codes that are on the core turned off over an error, "0,2", or "", and
+ * which of those for running too long. */
+bool plat_resident_cheats(char *failed, char *stopped, size_t n, int timeout_ms);
+/* The same line as Diatom sent it unasked in the game that has ended. */
+bool plat_resident_cheats_end(char *failed, char *stopped, size_t n);
 
 void plat_request_poweroff(void);
 void plat_leds_off(void);

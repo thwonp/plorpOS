@@ -67,6 +67,7 @@ bool vp_session_read(const char *path, vp_session *s)
 		else if (!strcmp(line, "strack")) track_read(s->strack, VP_STRACKS, &s->nstrack, v);
 		else if (!strcmp(line, "paused")) s->paused = atoi(v) != 0;
 		else if (!strcmp(line, "second")) s->second = atoi(v) != 0;
+		else if (!strcmp(line, "hw")) s->hw = atoi(v) != 0;
 		else if (!strcmp(line, "notice")) copy(s->notice, sizeof s->notice, v);
 		else if (!strcmp(line, "next")) copy(s->next, sizeof s->next, v);
 		else if (!strcmp(line, "has_next")) s->has_next = atoi(v) != 0;
@@ -92,10 +93,10 @@ bool vp_status_write(const char *path, const vp_status *s)
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)) < 0) return false;
 	if (!(f = fdopen(fd, "w"))) { close(fd); return false; }
-	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\naud=%d\nsub=%d\nswap=%d\ntouches=%d\nedges=%d\nedge=%s\n",
+	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\naud=%d\nsub=%d\nswap=%d\ntouches=%d\nedges=%d\nedge=%s\nfast=%d\n",
 	        names[s->state], s->at_ms, s->len_ms, s->why ? s->why : "", s->next,
 	        s->alang, s->slang, s->gone, s->turn, s->idle_ms,
-	        s->aud, s->sub, s->swap, s->touches, s->edges, edge);
+	        s->aud, s->sub, s->swap, s->touches, s->edges, edge, s->fast);
 	if (fclose(f) != 0) return false;
 	return rename(tmp, path) == 0;
 }

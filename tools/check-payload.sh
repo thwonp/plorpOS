@@ -13,9 +13,9 @@
 #   DIATOM_DIR  diatom worktree holding build/<port>/diatom, the INTENDED builds              [$RC_DIR/../diatom, as mk/payload.sh]
 #   DIATOM_ELF_<port>  override of one expected diatom path (port with - as _, e.g. DIATOM_ELF_rotate)
 #   MK_DIR      mk/ of the plorpOS tree whose build scripts hold the pins                   [$RC_DIR/mk]
-#               Pins are READ from the build scripts (arqn64, flycastrophe, ppsspp, fake08, pokedaisy-ds,
+#               Pins are READ from the build scripts (arqn64, flycastrophe, ppsspp, fake08, arqatr, pokedaisy-ds,
 #               dsperate, dsperate-brick), so a re-pin there is picked up here.
-#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700 SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS   override a pin
+#   SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_ARQATR SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700 SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS   override a pin
 #   KEEP=1      keep the unpacked tree under $WORK
 #   WORK        scratch (default ~/.cache/payload-check; NOT /tmp: it is tmpfs)
 # The Nano zip (PORT nano) is not laid out like a regular payload: only its negative checks run;
@@ -35,6 +35,7 @@ SHA_ARQN64=${SHA_ARQN64:-$(mkpin build-arqn64-core.sh)}               # arq_n64 
 SHA_FLYCASTROPHE=${SHA_FLYCASTROPHE:-$(mkpin build-flycastrophe-core.sh)}
 SHA_PPSSPP=${SHA_PPSSPP:-$(mkpin build-ppsspp-core.sh)}
 SHA_FAKE08=${SHA_FAKE08:-$(mkpin build-fake08.sh)}
+SHA_ARQATR=${SHA_ARQATR:-$(mkpin build-arqatr-core.sh)}               # arq_atr: both Atari shelves
 SHA_POKEDAISY_DS=${SHA_POKEDAISY_DS:-$(mkpin build-pokedaisy-ds-core.sh)}  # one build; payload.sh takes it from vendor/cores-brick on every port
 SDLPIN=$(sed -n 's/^SDL_OUT_SHA=\([0-9a-f]\{64\}\).*/\1/p' "$MK_DIR/fetch-h700-sysroot.sh" 2>/dev/null | head -1)
 SHA_SDL_H700=${SHA_SDL_H700:-$SDLPIN}                                   # h700 lib/libSDL2-2.0.so.0 (mk/fetch-h700-sysroot.sh builds it; a checkout's sysroot copy can be stale)
@@ -44,7 +45,7 @@ SHA_SDL_H700=${SHA_SDL_H700:-$SDLPIN}                                   # h700 l
 SHA_ZERO_LIB32=${SHA_ZERO_LIB32:-d990e1b105f13d9b6fe64addf4aa02b5bb4fecfc8ca10cf85de9fe983dc0ba7b}      # md5 eed57753
 SHA_ZERO_PMTOOLS=${SHA_ZERO_PMTOOLS:-e9b205e0cbab9ec069e81ef9313421fb52426e4c15b21bc45e57b449ef4000d3}   # md5 ae440291
 SHA_DSPERATE_BRICK=${SHA_DSPERATE_BRICK:-$(mkpin build-dsperate-brick.sh)}  # v4.6.0-lr.1 glibc 2.29, no PGO: the DS shelf core of EVERY port (plorpos-me11.6)
-for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700; do
+for v in SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_FAKE08 SHA_ARQATR SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_SDL_H700; do
 	echo "${!v}" | grep -qE '^[0-9a-f]{64}$' || { echo "check-payload: no valid pin for $v (MK_DIR=$MK_DIR); fix MK_DIR or set $v" >&2; exit 2; }
 done
 ROTATE_MIN_MB=${ROTATE_MIN_MB:-115}   # the Rotate update zip is expected ~136 MB (26.1.6 mesa debs + portsmesa.tar.xz inside; no 25.0.7 debs since 2.0.2)
@@ -57,7 +58,7 @@ SUMMARY=()
 
 pin_for() { # core port -> pinned sha or empty
 	case $1 in arq_n64) echo $SHA_ARQN64;; flycastrophe) echo $SHA_FLYCASTROPHE;; ppsspp) echo $SHA_PPSSPP;;
-		fake08) echo $SHA_FAKE08;; pokedaisy_ds) echo $SHA_POKEDAISY_DS;;
+		fake08) echo $SHA_FAKE08;; arq_atr) echo $SHA_ARQATR;; pokedaisy_ds) echo $SHA_POKEDAISY_DS;;
 		dsperate) echo $SHA_DSPERATE_BRICK;; esac
 }
 dport_of() { # port -> diatom build dir
@@ -149,17 +150,17 @@ for arg in "$@"; do
 			[ -f "$f" ] && bad "$core core shipped on $PORT" || ok "$core core not shipped (correct)"
 		fi
 	done
-	# DS (DSperate per platform family, PokeDaisy DS) and PICO-8 (fake08): required where the port ships them
-	# (DS + PokeDaisy on every WANT3 port; fake08 where a shelf row names it); wherever present they must equal the pin.
-	for core in dsperate pokedaisy_ds fake08; do
+	# DS (DSperate per platform family, PokeDaisy DS), PICO-8 (fake08) and the Ataris (arq_atr): required where the port ships them
+	# (DS + PokeDaisy on every WANT3 port; the other two where a shelf row names them); wherever present they must equal the pin.
+	for core in dsperate pokedaisy_ds fake08 arq_atr; do
 		[ "$PORT" = nano ] && continue   # the Nano has its own ARMv7 PicoArch cores
 		f=$P/cores/${core}_libretro.so; want=$(pin_for $core $PORT)
 		need=0
-		[ "$PORT" != nano ] && { [ $WANT3 = 1 ] && [ $core != fake08 ] && need=1; awk -F'|' -v c=$core '$1=="sys" && $4==c {f=1} END{exit !f}' "$CFG" && need=1; }
-		if [ "$PORT" = miyoominiflip ] && [ $core = fake08 ] && [ -f "$f" ]; then
-			# the Flip's fake08 is its own 32-bit build (mk/flip-cores/build-fake08.sh), pinned by md5 in cores.lock
-			lockmd5=$(awk -F'\t' '$1=="fake08"{print $NF}' "$RC_DIR/mk/flip-cores/cores.lock"); got=$(md5sum "$f" | cut -d' ' -f1)
-			[ -n "$lockmd5" ] && [ "$got" = "$lockmd5" ] && ok "fake08 (Flip armv7 build) md5 $got = cores.lock" || bad "fake08 (Flip armv7 build) md5 $got != cores.lock ${lockmd5:-<none>}"
+		[ "$PORT" != nano ] && { [ $WANT3 = 1 ] && [ $core != fake08 ] && [ $core != arq_atr ] && need=1; awk -F'|' -v c=$core '$1=="sys" && $4==c {f=1} END{exit !f}' "$CFG" && need=1; }
+		if [ "$PORT" = miyoominiflip ] && { [ $core = fake08 ] || [ $core = arq_atr ]; } && [ -f "$f" ]; then
+			# the Flip's are its own 32-bit builds (mk/flip-cores/build-<core>.sh), pinned by md5 in cores.lock
+			lockmd5=$(awk -F'\t' -v c=$core '$1==c{print $NF}' "$RC_DIR/mk/flip-cores/cores.lock"); got=$(md5sum "$f" | cut -d' ' -f1)
+			[ -n "$lockmd5" ] && [ "$got" = "$lockmd5" ] && ok "$core (Flip armv7 build) md5 $got = cores.lock" || bad "$core (Flip armv7 build) md5 $got != cores.lock ${lockmd5:-<none>}"
 		elif [ -f "$f" ]; then got=$(sha256sum "$f" | cut -d' ' -f1)
 			[ "$got" = "$want" ] && ok "$core sha256 ${got:0:12}.. = pin" || bad "$core sha256 $got (md5 $(md5sum "$f" | cut -d' ' -f1)) != pin $want"
 		elif [ $need = 1 ]; then bad "$core core missing from payload (pin ${want:0:12}..)"

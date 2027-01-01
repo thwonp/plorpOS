@@ -17,8 +17,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-dsperate-brick}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
-LR=${LR:-aaa949075c23bd361302c24b1e6da1981579f6d8} # v4.6.0-lr.1: DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic (plorpos-me11.7); the shipped core of EVERY port (GKD, RG DS and Rotate too, plorpos-me11.6)
-SHA=43478f1072402d6713e74372b7e1ca21db5e6c52754a6b4c4503bf457b337c50 # the core this LR + toolchain image builds; tools/check-payload.sh reads it from here
+LR=${LR:-93a3a871775f1604a37e02a1e17ec7a9653541c2} # v4.6.0-lr.1 (DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic, plorpos-me11.7) and cheats, Action Replay DS codes (plorpos-4k08.2); the shipped core of EVERY port (GKD, RG DS and Rotate too, plorpos-me11.6)
+SHA=d5b0084133ce5c07883adea14b87b5ae56ffeb6de612b6ceeac277107adb5fc8 # the core this LR + toolchain image builds; tools/check-payload.sh reads it from here
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 TUNE=${TUNE--mcpu=cortex-a53}
 

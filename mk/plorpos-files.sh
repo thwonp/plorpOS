@@ -103,6 +103,9 @@ plorpos_files() {
 	if grep -q '^sys|[^|]*|[^|]*|yabanjin|' "$_p/systems.cfg"; then
 		cp "$ROOT/LICENSE-yabanjin.txt" "$_p/"  # Yabanjin's GPL-2.0 text, its yabause/COPYING (plorpos-0spp.16)
 	fi
+	if grep -q '^sys|[^|]*|[^|]*|arq_atr|' "$_p/systems.cfg"; then
+		cp "$ROOT/LICENSE-arqatr.txt" "$_p/"    # arqATR's GPL-2.0 text, its LICENSE (plorpos-lxzb.3.2)
+	fi
 	if grep -q '^sys|[^|]*|[^|]*|arq_n64|' "$_p/systems.cfg"; then
 		cp "$ROOT/LICENSE-arqn64.txt" "$_p/"    # arqN64's GPL-2.0 text, its LICENSE (plorpos-0spp.12.1.3.1)
 	fi
@@ -142,7 +145,7 @@ plorpos_files() {
 	done
 	if [ -n "$_missing" ]; then
 		echo "payload: systems.cfg needs cores that vendor/ does not have:$_missing" >&2
-		echo "payload: run mk/fetch-vendor.sh (dsperate: mk/build-dsperate-brick.sh, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh, arq_n64: mk/build-arqn64-core.sh, flycastrophe: mk/build-flycastrophe-core.sh, ppsspp: mk/build-ppsspp-core.sh)" >&2
+		echo "payload: run mk/fetch-vendor.sh (dsperate: mk/build-dsperate-brick.sh, pokedaisy_gba: mk/build-pokedaisy-gba-core.sh, pokedaisy_gbc: mk/build-pokedaisy-gbc-core.sh, pokedaisy_ds: mk/build-pokedaisy-ds-core.sh, arq_snes: mk/fetch-arqsnes-core.sh, yabanjin: mk/build-yabanjin-core.sh, arq_n64: mk/build-arqn64-core.sh, arq_atr: mk/build-arqatr-core.sh, flycastrophe: mk/build-flycastrophe-core.sh, ppsspp: mk/build-ppsspp-core.sh)" >&2
 		exit 1
 	fi
 }
@@ -169,7 +172,7 @@ plorpos_rom_folders() {
 # there - named as its ROM folder (main.c), Ports not (a port keeps its own).
 # Made up front so saves brought from another device have somewhere to go
 # (plorpos-3yv.96). PSP saves go in its SAVEDATA (plorpos-me34; main.c
-# save_dirs_ensure makes the same on a card that was updated).
+# card_dirs_ensure makes the same on a card that was updated).
 plorpos_save_folders() {
 	awk -F'|' '$1=="sys"{gsub(/^[ \t]+|[ \t]+$/,"",$3); gsub(/^[ \t]+|[ \t]+$/,"",$4)
 		if ($4 != "portmaster") print $3 ($3 == "PSP" ? "/SAVEDATA" : "")}' "$1/systems.cfg"

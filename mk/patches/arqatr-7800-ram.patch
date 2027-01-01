@@ -1,0 +1,69 @@
+diff --git a/src/a78/a78.c b/src/a78/a78.c
+index 990a34e..e1fdd98 100644
+--- a/src/a78/a78.c
++++ b/src/a78/a78.c
+@@ -468,6 +468,24 @@ static bool nameHas(const char* name, const char* word) {
+ 	return false;
+ }
+ 
++struct KnownGame {
++	uint32_t crc;
++	uint16_t type;
++	uint8_t pal;
++};
++
++static const struct KnownGame* knownGame(uint32_t crc) {
++	static const struct KnownGame games[] = {
++#include "games.inc"
++	};
++	for (size_t i = 0; i < sizeof(games) / sizeof(games[0]); i++) {
++		if (games[i].crc == crc) {
++			return &games[i];
++		}
++	}
++	return NULL;
++}
++
+ static bool cartLoad(struct A78* a, const struct AtrGame* game, char* error, size_t errorSize) {
+ 	struct A78Cart* c = &a->cart;
+ 	const uint8_t* data = game->data;
+@@ -487,6 +505,11 @@ static bool cartLoad(struct A78* a, const struct AtrGame* game, char* error, siz
+ 		a->xm = (data[0] >= 2 && (data[63] & 1)) || (type & 0x0800);
+ 		data += 128;
+ 		size -= 128;
++		// Old headers of Summer Games and Winter Games leave out the RAM at $4000
++		const struct KnownGame* listed = knownGame(arqCrc32(data, size));
++		if (listed) {
++			type |= listed->type & 0x0004;
++		}
+ 	} else if (game->region == ATR_REGION_AUTO) {
+ 		a->pal = nameHas(game->name, "(europe") || nameHas(game->name, "(pal");
+ 	}
+@@ -502,21 +525,12 @@ static bool cartLoad(struct A78* a, const struct AtrGame* game, char* error, siz
+ 		// A bare image: a known game's board comes from the table; otherwise it is told from the
+ 		// size and from the addresses the code writes
+ 		uint32_t crc = arqCrc32(data, size);
+-		static const struct {
+-			uint32_t crc;
+-			uint16_t type;
+-			uint8_t pal;
+-		} games[] = {
+-#include "games.inc"
+-		};
+-		bool known = false;
+-		for (size_t i = 0; i < sizeof(games) / sizeof(games[0]) && !known; i++) {
+-			if (games[i].crc == crc) {
+-				known = true;
+-				type = games[i].type;
+-				if (game->region == ATR_REGION_AUTO) {
+-					a->pal = games[i].pal;
+-				}
++		const struct KnownGame* listed = knownGame(crc);
++		bool known = listed;
++		if (listed) {
++			type = listed->type;
++			if (game->region == ATR_REGION_AUTO) {
++				a->pal = listed->pal;
+ 			}
+ 		}
+ 		static const uint8_t stores[] = { 0x8D, 0x8E, 0x8C, 0x9D, 0x99 };

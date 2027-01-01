@@ -104,8 +104,8 @@ Both screens are touchscreens. The one plorpOS is on does what the buttons do:
 | three-finger tap | Menu |
 
 - In a game, the game's screen takes the edge swipes and a long press opens
-  the in-game menu. In a DS game that is the top screen; the bottom is the
-  game's.
+  the in-game menu (not in a PokeDaisy game, where the finger is the game's).
+  In a DS game that is the top screen; the bottom is the game's.
 - No tap-in needed: whichever screen your finger lands on takes over, and a
   swipe carries on there.
 - Muse+, Quick Settings and Recent games on the second screen are touch only.

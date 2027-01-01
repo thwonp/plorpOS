@@ -710,8 +710,9 @@ static void system_menu(void)
 		ck(!strcmp(core_setting_name(skip, NULL), "Off") && !strcmp(core_setting_step(skip, NULL, 1), "1") &&
 		   !strcmp(core_setting_step(skip, "1", 1), "2") && !strcmp(core_setting_step(skip, "2", 1), "disabled") &&
 		   !strcmp(core_setting_step(skip, NULL, -1), "2"), "Frame Skip: Off, 1, 2");
-		ck(!strcmp(core_setting_name(psp, NULL), "480x272") && !strcmp(core_setting_step(psp, NULL, 1), "960x544"),
-		   "PSP: 1x, 2x, 3x");
+		ck(!strcmp(core_setting_name(psp, NULL), "480x272") && !strcmp(core_setting_step(psp, NULL, 1), "960x544") &&
+		   !strcmp(core_setting_step(psp, NULL, -1), "360x204") && !strcmp(core_setting_step(psp, "360x204", -1), "1440x816"),
+		   "PSP: 1x unless picked; 0.75x below it, 2x and 3x above");
 		ck(!strcmp(core_setting_name(dc, NULL), "640x480"), "no row: the core's own 640x480");
 		ck(!strcmp(core_setting_name(dc, "320x240"), "320x240"), "a row says its own");
 		ck(!strcmp(core_setting_step(dc, NULL, 1), "960x720") && !strcmp(core_setting_step(dc, "960x720", 1), "320x240") &&
@@ -755,6 +756,8 @@ static void system_menu(void)
 		ck(core_setting_game_opt(dc, "320x240", o, sizeof o) && !strcmp(o, "reicast_internal_resolution=320x240"),
 		   "Dreamcast: the core's own option name and value");
 		ck(core_setting_game_opt(n64r, "2", o, sizeof o) && !strcmp(o, "arq_n64_resolution=2"), "N64 Resolution: a global-tag key");
+		ck(!strcmp(core_setting_name(n64r, NULL), "Native") && !strcmp(core_setting_name(n64r, "0.75"), "0.75x") &&
+		   core_setting_game_opt(n64r, "0.75", o, sizeof o) && !strcmp(o, "arq_n64_resolution=0.75"), "and 0.75x below Native");
 		ck(core_setting_game_opt(n64e, "enabled", o, sizeof o) && !strcmp(o, "arq_n64_gl_coverage=enabled"), "N64 Edge Coverage");
 		strcpy(o, "keep");
 		ck(!core_setting_game_opt(dc, NULL, o, sizeof o) && !core_setting_game_opt(dc, "", o, sizeof o) &&
@@ -776,7 +779,7 @@ static void system_menu(void)
 	/* The governor table (plorpos-6u0z): ondemand where every core measured
 	 * clean, performance for the DS, PlayStation and anything not measured. */
 	{
-		static const char *const on[] = { "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD",
+		static const char *const on[] = { "A2600", "A7800", "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD",
 		                                  "PCE", "NGP", "NGPC", "NEOGEO", "ARCADE" };
 		static const char *const perf[] = { "NDS", "PS", "SEGACD", "32X", "SATURN", "DC", "PSP", "PORTS", "PICO8", "N64", "" };
 		bool ok = true;
@@ -1408,7 +1411,7 @@ static void ingame_rows(void)
 	u.dmode = "Native"; u.earned = 12; u.total = 40;
 	u.nds = false; u.fill = NULL;
 	u.shader = "Real LCD"; u.shaders = true; u.palette = "GB Pocket"; u.color = "Off";
-	u.disc = "Disc 2"; u.stylus = NULL;
+	u.disc = "Disc 2"; u.stylus = NULL; u.cheats = "2 on";
 	n = gm_rows(&u, rows, &b);
 
 	printf("in-game menu, a game with a set:\n");
@@ -1455,6 +1458,8 @@ static void ingame_rows(void)
 	   "Disc is under both (plorpos-gkd.47)");
 	ck(!strcmp(val(&rows[GM_DISC]), "Disc 2"), "and carries the disc in the drive");
 	ck(rows[GM_DISC].live, "and is reachable on an .m3u game");
+	ck(GM_CHEATS == GM_DISC + 1 && !strcmp(rows[GM_CHEATS].label, "Cheats") &&
+	   !strcmp(val(&rows[GM_CHEATS]), "2 on") && rows[GM_CHEATS].live, "Cheats is under Disc and says how many are on (plorpos-4a6l)");
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "12 / 40"), "Achievements counts the set");
 	ck(rows[GM_CHEEVOS].live, "and is reachable");
 	ck(!strcmp(rows[GM_CHEEVOS + 1].label, "Hotkeys"),
@@ -1497,14 +1502,15 @@ static void ingame_rows(void)
 	{
 		int ids[GM_ROWS], i, m, shader = 0, palette = 0, disc = 0;
 
-		u.disc = NULL;
+		u.disc = NULL; u.cheats = NULL;
 		n = gm_rows(&u, rows, &b);
+		ck(!rows[GM_CHEATS].live, "Cheats does nothing on a game with no file of them");
 		ck(!strcmp(val(&rows[GM_DISC]), "None") && !rows[GM_DISC].live,
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
 		/* Type, not drawn, is above all of these: a row stands one place before its number. */
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 9, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Stylus Stick, Type, Splore are not drawn at all");
+		ck(m == GM_ROWS - 10, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Cheats, Stylus Stick, Type, Splore are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1521,21 +1527,21 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_PALETTE &&
+		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_PALETTE &&
 		   ids[GM_PALETTE - 1] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Color Correction, Frame Skip and Disc");
 
 		u.palette = NULL; u.color = "On";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_COLOR && ids[GM_PALETTE - 1] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_COLOR && ids[GM_PALETTE - 1] == GM_CHEEVOS,
 		   "a Color game draws Color Correction where Palette would be");
 		u.color = NULL;
 
 		u.skip = "2";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_SKIP && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
+		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_SKIP && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
 		   !strcmp(rows[GM_PALETTE - 2].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 2]), "2"),
 		   "a PSP game draws Frame Skip there (plorpos-5usn)");
 		u.skip = NULL;
@@ -1543,9 +1549,15 @@ static void ingame_rows(void)
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_DISC &&
+		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_DISC &&
 		   !strcmp(rows[GM_PALETTE - 2].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
+
+		u.cheats = "Off";
+		n = gm_rows(&u, rows, &b);
+		m = gm_compact(rows, n, ids);
+		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 1] == GM_CHEATS && ids[GM_PALETTE] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE - 1].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
 	}
 }
 

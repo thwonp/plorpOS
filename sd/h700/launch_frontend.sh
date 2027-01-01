@@ -8,6 +8,9 @@
 # launcher ends in a sleep, with the reason in the log.
 SD=/mnt/SDCARD
 DIR=$SD/plorpOS
+# Power cut between the update's two renames: the old version goes back, and
+# the update starts over (plorpos-0spp.71, ota.sh).
+[ -d "$SD/plorpOS" ] || mv "$SD/plorpOS.prev" "$SD/plorpOS" 2> /dev/null
 # TortOS/ on a card the rename has not reached yet (plorpos-nzi).
 [ -d "$DIR" ] || DIR=$SD/TortOS
 # Check for update's download goes in before anything in plorpOS/ starts, and

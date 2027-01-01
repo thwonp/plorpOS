@@ -35,6 +35,7 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/fetch-armgba-core.sh` | Game Boy Advance | `vendor/cores-brick` |
 | `mk/fetch-arqsnes-core.sh` | SNES, second core (all but the Flip) | `vendor/cores-brick` |
 | `mk/build-pokedaisy-gba-core.sh`, `-gbc-core.sh`, `-ds-core.sh` | PokeDaisy | `vendor/cores-brick` |
+| `mk/build-arqatr-core.sh` | Atari 2600, Atari 7800 (arqATR + our `arqatr-*.patch`) | `vendor/cores-brick` |
 | `mk/build-yabanjin-core.sh` | Saturn (Yabanjin) | `vendor/cores-brick` |
 | `mk/build-arqn64-core.sh` | Nintendo 64 (arqN64 + our PowerVR, Mali-G52, cache-path and drawing patches) | `vendor/cores-brick` |
 | `mk/build-flycastrophe-core.sh` | Dreamcast (Flycastrophe) | `vendor/cores-brick` |
@@ -191,7 +192,7 @@ releases by these rules, so every release follows them:
    on it; for the Rotate update zip and the Nano zip run it by hand:
    `DIATOM_DIR=<diatom worktree> tools/check-payload.sh out/*.zip` (`nano=<zip>`
    for the Nano). It fails on a core that is not the build script's pinned
-   sha256 (arqN64, Flycastrophe, PPSSPP, fake08, PokeDaisy DS, DSperate),
+   sha256 (arqN64, Flycastrophe, PPSSPP, fake08, arqATR, PokeDaisy DS, DSperate),
    a dropped shelf, a core that matches no `vendor/` build, missing
    `Bios/PPSSPP` assets, a `plorpOS/diatom` that is not the intended build
    (md5), junk files, and for the Rotate the Mesa debs and `portsmesa.tar.xz`.

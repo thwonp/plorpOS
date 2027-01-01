@@ -402,7 +402,7 @@ cpu_gov gov_builtin(const char *tag)
 	/* Full speed on tuned ondemand, measured per device (plorpos-6u0z on the
 	 * RG SP, plorpos-4ikp.3 on the rest). The rest stays on performance. */
 	static const char *const LIGHT[] = {
-		"NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD", "PCE", "NGP", "NGPC",
+		"A2600", "A7800", "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD", "PCE", "NGP", "NGPC",
 #ifndef PLATFORM_MIYOO          /* the Flip's 1.2 GHz: arcade sits at max anyway */
 		"NEOGEO",
 #endif

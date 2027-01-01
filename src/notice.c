@@ -87,7 +87,7 @@ bool notice_render(const char *heading, const char *body, const char *path)
 	 * it was only being reasoned about. UI_F_LABEL is 48 and UI_F_MENU 43. */
 	TTF_Font *fh = ui_font(UI_F_MENU), *fb = ui_font(UI_F_LABEL);
 	int padx, pady, w, h, x, y, corner, maxw;
-	char headfit[192], bodyfit[192];
+	char headfit[192], bodyfit[192], tmp[512];
 	uint8_t *px;
 	FILE *f;
 	unsigned char hdr[8];
@@ -177,7 +177,10 @@ bool notice_render(const char *heading, const char *body, const char *path)
 	          (w - width_px(fb, body)) / 2,
 	          pady + line_px(UI_F_MENU), WHITE);
 
-	f = fopen(path, "wb");
+	/* Whole at once: with a notice for every percent (plorpos-0spp.72) Diatom opens the last one while the next is
+	 * written, and found it cut short nearly every time. */
+	snprintf(tmp, sizeof tmp, "%s.new", path);
+	f = fopen(tmp, "wb");
 	if (!f) { free(px); return false; }
 	memcpy(hdr, "DTOV", 4);
 	hdr[4] = (unsigned char)w;  hdr[5] = (unsigned char)(w >> 8);
@@ -188,7 +191,6 @@ bool notice_render(const char *heading, const char *body, const char *path)
 		free(px);
 		return false;
 	}
-	fclose(f);
 	free(px);
-	return true;
+	return fclose(f) == 0 && rename(tmp, path) == 0;
 }

@@ -47,18 +47,38 @@
 #   file held: a resume over a newer save is refused, and a state picked by
 #   hand keeps the file as NAME.p8d.txt.kept (plorpos-gj6q).
 #
+#   fake08-cheats.patch - upstream's retro_cheat_set is empty. A code is a line
+#   of Lua, run in the cart's own environment before each _update; an error or
+#   running too long turns it off (plorpos-4k08.3). It adds nothing to _G: eris
+#   numbers the globals, and one more would break every older save state. Its
+#   tests are in thwonp/fake-08, branch feat/204-cheats-all (test/cheattests.cpp).
+#
+#   fake08-env.patch - a field a table does not have came back as the cart's
+#   global of that name (z8lua's fallback for carts that replace _ENV), and
+#   Across The River fell into the fake08 shell on O (plorpos-3s5z). Now only
+#   for _ENV, and only the part of the API native PICO-8 still finds there.
+#
+#   fake08-fast-states.patch - eris noted the path to every value for its error
+#   texts and moved numbers byte by byte; states take under half the time and
+#   keep their format (plorpos-gkd.50.8).
+#
+#   fake08-sin.patch - the sine table was one entry short, so cos(0) and
+#   sin(0.75) returned what followed it, about 1.4 (plorpos-gkd.50.27).
+#
+# The last three reach into the z8lua submodule. Their tests are in thwonp/fake-08, branch
+# fix/204-pico8 (test/envtests.cpp, trigtests.cpp).
+#
 # The pin is the commit ROCKNIX ships (fake08-lr package.mk), which is also
 # upstream master as of 2026-10-01 (still master on 2026-12-17). Pinned sha
-# ecc95df3 is the build WITH all five patches (c7214400: without
-# fake08-cartdata; 0d3f7077 also predated fake08-stderr, which 06f50e3e added
-# without re-pinning). z8lua is a submodule.
+# f0e5e4f1 is the build WITH all nine patches.
+# z8lua is a submodule.
 #
 # Needs: docker, and the tortos-toolchain image (mk/toolchain.Dockerfile).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-/tmp/tortos-fake08}
 PIN=814991a2571ad3970e386cef48f3b148aa1c27b9   # jtothebell/fake-08 master, 2026-06-13
-SHA=ecc95df39d25b3a446d0ad7f0554e983f90334acc0d5427edd7dea4ceeaafcef
+SHA=f0e5e4f1564ba2155b2e71272792cc9057c7c51a4a4b6601cbb2b12667f6cad5
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 
@@ -68,12 +88,16 @@ fi
 cd "$SRC"
 git fetch -q origin "$PIN" 2>/dev/null || git fetch -q origin
 git checkout -q -f "$PIN"
-git submodule update -q --init --recursive
+git submodule update -q --init --recursive --force
 git apply "$ROOT/mk/patches/fake08-load.patch"
 git apply "$ROOT/mk/patches/fake08-states.patch"
 git apply "$ROOT/mk/patches/fake08-bound-lua.patch"
 git apply "$ROOT/mk/patches/fake08-stderr.patch"
 git apply "$ROOT/mk/patches/fake08-cartdata.patch"
+git apply "$ROOT/mk/patches/fake08-cheats.patch"
+git apply "$ROOT/mk/patches/fake08-env.patch"
+git apply "$ROOT/mk/patches/fake08-fast-states.patch"
+git apply "$ROOT/mk/patches/fake08-sin.patch"
 EPOCH=$(git log -1 --format=%ct)
 
 # Flags through the environment: the Makefile appends to CFLAGS and CXXFLAGS.
@@ -104,6 +128,7 @@ if echo "$TOP" | grep -qE '^GLIBC_2\.(3[4-9])|^GLIBCXX_3\.4\.(29|3[0-9])'; then
 fi
 GOT=$(shasum -a 256 "$SO" | cut -d' ' -f1)
 git checkout -q -- .   # leave the clone clean for the next run
+git -C libs/z8lua checkout -q -- .
 if [ "$GOT" != "$SHA" ]; then
 	echo "!! fake08 sha256 $GOT, expected $SHA" >&2
 	echo "  The toolchain image or the source changed. Verify the core, then" >&2

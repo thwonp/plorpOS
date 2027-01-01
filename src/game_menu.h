@@ -140,8 +140,8 @@ typedef struct {
 	const char *key;             /* the db key */
 	const char *dflt;            /* the core's value when there is no row */
 	int         n;
-	const char *val[3];          /* the core's values... */
-	const char *name[3];         /* ...and what the row says for each */
+	const char *val[4];          /* the core's values... */
+	const char *name[4];         /* ...and what the row says for each */
 	bool        res;             /* the system's Resolution; else Edge Coverage, or... */
 	bool        skip;            /* ...Frame Skip */
 } core_setting;
@@ -205,7 +205,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids);
 
 typedef enum {
 	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_TYPE, GM_DISPLAY, GM_FILL, GM_SHADER, GM_PALETTE, GM_COLOR, GM_SKIP, GM_DISC,
-	GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_SPLORE, GM_QUIT,
+	GM_CHEATS, GM_CHEEVOS, GM_HOTKEYS, GM_STYLUS, GM_RESET, GM_SPLORE, GM_QUIT,
 	GM_ROWS
 } gm_row;
 
@@ -224,6 +224,7 @@ typedef struct {
 	const char *skip;     /* Frame Skip, "Off"|"1"|"2"; NULL: not a PSP game (plorpos-5usn) */
 	const char *stylus;   /* "Left Stick"|"Right Stick"; NULL: not a DS game on a unit with two sticks (plorpos-reo.21.7) */
 	const char *disc;     /* "Disc N"; NULL: not an .m3u, or nothing to swap (plorpos-gkd.47) */
+	const char *cheats;   /* "Off"|"3 on"; NULL: no cheat file, or a core that takes no codes (plorpos-4a6l) */
 	int         earned;
 	int         total;    /* 0: this game has no achievement set */
 } gm_ui;
@@ -244,7 +245,8 @@ typedef enum { GMN_CONTINUE, GMN_DISPLAY, GMN_RESET, GMN_SPLORE, GMN_QUIT, GMN_R
  * Splore itself, where Reset is the same thing. */
 /* The rows gm_rows made, less those that can never do anything here:
  * Shader with no list (every Brick), Palette, Color Correction and Frame Skip on a game
- * that has none, and Disc on a game that was not launched from an .m3u. Compacted in place; ids[i] is the gm_row that row i now shows, which
+ * that has none, Disc on a game that was not launched from an .m3u, and Cheats on one with no
+ * cheat file. Compacted in place; ids[i] is the gm_row that row i now shows, which
  * is how a selection is read back. Cheevos stays when dead: its "none" answers
  * the question the menu was opened to ask. Save and Load go with
  * no_states, and Splore is native PICO-8's. Returns the new count. */

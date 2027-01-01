@@ -32,7 +32,7 @@ static int split(char *line, char *fields[], int n)
 	return c;
 }
 
-/* sys|display name|rom folder|core|tag|card|RRGGBB|extensions|disc bios|maker
+/* sys|display name|rom folder|core|tag|card|RRGGBB|extensions|disc bios|maker|other folders
  * makers|first maker|second maker|...  - the Maker order's groups, in order */
 bool cfg_load_systems(const char *path, systems_cfg *out)
 {
@@ -66,6 +66,7 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 		if (n > 7) snprintf(s->exts, CFG_STR, "%s", fld[7]);
 		if (n > 8) snprintf(s->disc_bios, CFG_STR, "%s", fld[8]);
 		snprintf(maker[out->count], CFG_STR, "%s", n > 9 ? fld[9] : "");
+		if (n > 10) snprintf(s->aliases, CFG_STR, "%s", fld[10]);
 		if (!s->name[0] || !s->folder[0] || !s->core[0] || !s->tag[0]) continue;
 		s->row = rows++;
 		out->count++;
@@ -78,6 +79,41 @@ bool cfg_load_systems(const char *path, systems_cfg *out)
 		out->systems[i].maker = m;
 	}
 	return out->count > 0;
+}
+
+static struct { char folder[CFG_STR], dir[CFG_STR]; } g_romdir[CFG_MAX_SYSTEMS];
+static int g_nromdir;
+
+const char *cfg_romdir(const char *folder)
+{
+	for (int i = 0; i < g_nromdir; i++)
+		if (!strcmp(g_romdir[i].folder, folder)) return g_romdir[i].dir;
+	return folder;
+}
+
+void cfg_romdir_set(const char *folder, const char *dir)
+{
+	int i = 0;
+
+	while (i < g_nromdir && strcmp(g_romdir[i].folder, folder)) i++;
+	if (i == g_nromdir) {
+		if (!strcmp(folder, dir) || i == CFG_MAX_SYSTEMS) return;
+		snprintf(g_romdir[g_nromdir++].folder, CFG_STR, "%s", folder);
+	}
+	snprintf(g_romdir[i].dir, CFG_STR, "%s", dir);
+}
+
+bool cfg_alias(const system_cfg *s, int n, char *out, size_t size)
+{
+	const char *p = s->aliases;
+
+	while (n-- > 0 && *p) {
+		p += strcspn(p, ",");
+		if (*p) p++;
+	}
+	if (!*p) return false;
+	snprintf(out, size, "%.*s", (int)strcspn(p, ","), p);
+	return true;
 }
 
 int cfg_order_cmp(const system_cfg *x, const system_cfg *y, sys_order o)

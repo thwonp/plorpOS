@@ -27,7 +27,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
 .PHONY: check-paused all clean native toolchain vendor boot payload release install-card \
         adb adb-elf adb-res adb-vendor adb-restart adb-run adb-log \
         check check-cheevos check-hare check-httpd check-idle check-rahash \
-        check-raset check-rasignin check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
+        check-cheats check-raset check-rasignin check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
         check-db check-stats check-sort check-bt check-backlog check-ss check-shortcut check-hkbind check-btnmap check-shaderlist check-battery \
         check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-chdread check-vscroll hooks storeprobe deploy restart logs
 
@@ -72,7 +72,7 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
          check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
          check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-cardslice check-chdread \
-         check-video check-vscroll check-musemove
+         check-video check-vscroll check-musemove check-cheats
 
 check:
 	@fail=0; for c in $(CHECKS); do \
@@ -84,7 +84,7 @@ check:
 
 # One version number for every port (the Miyoo Mini Flip too, since 1.9):
 # the zip name and the About page both read it from here.
-VERSION ?= 2.1.2
+VERSION ?= 2.1.3
 
 # It reaches the code on the compile line, where make cannot see it change, so
 # v1.0.1 first built as a 1.0 elf. A different VERSION from the last build's
@@ -520,7 +520,7 @@ build-native/cheevos-check: tools/cheevos-check.c src/cheevos.c src/cheevos.h \
                             src/atomic.c src/atomic.h src/db.c src/db.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/cheevos-check.c src/cheevos.c src/atomic.c src/db.c
+	      -o $@ tools/cheevos-check.c src/cheevos.c src/config.c src/atomic.c src/db.c
 
 # Hare's routes: is anything reachable without the PIN? check-xfer proves a
 # path cannot climb out of a root; this proves the routes actually ask it, and
@@ -858,7 +858,7 @@ build-native/artscrape-check: tools/artscrape-check.c src/artscrape.c src/artscr
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc \
 	      -DTORTOS_VERSION='"check"' \
-	      -o $@ tools/artscrape-check.c src/artscrape.c src/net.c src/tailscale.c src/urlenc.c src/fbneodat.c src/setmap.c src/library.c
+	      -o $@ tools/artscrape-check.c src/artscrape.c src/config.c src/net.c src/tailscale.c src/urlenc.c src/fbneodat.c src/setmap.c src/library.c
 
 # Replace fetches over a cover rather than deleting it first. The real scraper
 # against a stubbed network, so a hit and a miss are both pinned with no device
@@ -870,7 +870,7 @@ build-native/artrun-check: tools/artrun-check.c src/artscrape.c src/artscrape.h 
                            src/fbneodat.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -DSS_BUSY_WAIT=0 -DART_QUIET \
-	      -o $@ tools/artrun-check.c src/artscrape.c src/urlenc.c src/fbneodat.c src/setmap.c src/library.c
+	      -o $@ tools/artrun-check.c src/artscrape.c src/config.c src/urlenc.c src/fbneodat.c src/setmap.c src/library.c
 
 # The two hashers - one C for the device, one Python for the host tools - over
 # every ROM in the library. A wrong rule does not crash; it produces a hash RA
@@ -1050,7 +1050,7 @@ build-native/gamelist-check: tools/gamelist-check.c src/gamelist.c src/gamelist.
                              src/db.c src/db.h src/atomic.c FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/gamelist-check.c src/gamelist.c src/db.c src/atomic.c -lm
+	      -o $@ tools/gamelist-check.c src/gamelist.c src/config.c src/db.c src/atomic.c -lm
 
 # The in-game Hotkeys screen's binding parser (sibling Diatom feature,
 # ADR-0035 there). Links src/hkbind.c and NOT SDL, same split as db-check.
@@ -1101,6 +1101,16 @@ build-native/gbpal-check: tools/gbpal-check.c src/gbpal.c src/gbpal.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/gbpal-check.c src/gbpal.c
+
+# Cheats (plorpos-4a6l): a RetroArch .cht file read - CRLF, broken, huge - and
+# every code in the form its core reads, or not offered.
+check-cheats: build-native/cheats-check
+	@./build-native/cheats-check
+
+build-native/cheats-check: tools/cheats-check.c src/cheats.c src/cheats.h src/cheatmem.c src/cheatmem.h src/cheats_ds.c src/cheats_ds.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/cheats-check.c src/cheats.c src/cheatmem.c src/cheats_ds.c
 
 # Play time. The assertion that earns this its place is that a LAUNCH writes
 # nothing: that is a claim about a path nobody watches, and it stops being true
@@ -1291,10 +1301,10 @@ build-native/vidlocal-check: tools/vidlocal-check.c src/vidlocal.c src/vidmark.c
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidlocal-check.c src/vidlocal.c \
 	      src/vidmark.c src/vidparse.c src/rajson.c src/vidname.c src/db.c src/atomic.c -ldl -lpthread
 
-build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vidcaps.c src/vidname.c src/vid.h src/menu.h FORCE
+build-native/vidui-check: tools/vidui-check.c src/vidmenu.c src/vidmenu.h src/vidrun.c src/vidrun.h src/vidcaps.c src/vidhw.c src/vidhw.h src/vidname.c src/vid.h src/menu.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/vidui-check.c src/vidmenu.c src/vidrun.c \
-	      src/vidcaps.c src/vidname.c src/abswap.c $$(pkg-config --cflags sdl2)
+	      src/vidcaps.c src/vidhw.c src/vidname.c src/abswap.c $$(pkg-config --cflags sdl2)
 
 build-native/vid2-check: tools/vid2-check.c src/vid2_ui.h src/edge.h src/vidplay.c src/vidplay.h src/vidrun.c src/vidrun.h src/vid.h FORCE
 	@mkdir -p build-native
@@ -1334,9 +1344,11 @@ build-native/museart-check: tools/museart-check.c src/museart.c src/museart.h \
 check-backlog:
 	@python3 tools/backlog-check.py
 
-# sd/tortos/ota.sh on a fake card (plorpos-koo)
+# sd/tortos/ota.sh on a fake card (plorpos-koo), and power cut at every step of
+# the install, through each port's own boot scripts (plorpos-0spp.71)
 check-ota:
 	@sh tools/ota-check.sh
+	@sh tools/ota-cut-check.sh
 
 # Each port's update check finds its own release zip, and only it (plorpos-fbay)
 check-ota-names:

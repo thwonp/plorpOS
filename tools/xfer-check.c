@@ -74,7 +74,7 @@ int main(void)
 	printf("xfer: what the browser can reach\n");
 
 	printf("  the roots:\n");
-	CHECK(xfer_root_count() == 6, "expected 6 roots, got %d", xfer_root_count());
+	CHECK(xfer_root_count() == 7, "expected 7 roots, got %d", xfer_root_count());
 	CHECK(xfer_root_at(0) && !strcmp(xfer_root_at(0)->path, "/mnt/SDCARD/Roms"),
 	      "roms root wrong: %s", xfer_root_at(0) ? xfer_root_at(0)->path : "(none)");
 	CHECK(xfer_root_at(1) && !strcmp(xfer_root_at(1)->path, "/mnt/SDCARD/Music"),
@@ -83,12 +83,14 @@ int main(void)
 	      "books root wrong: %s", xfer_root_at(2) ? xfer_root_at(2)->path : "(none)");
 	CHECK(xfer_root_at(3) && !strcmp(xfer_root_at(3)->path, "/mnt/SDCARD/Bios"),
 	      "bios root wrong: %s", xfer_root_at(3) ? xfer_root_at(3)->path : "(none)");
-	CHECK(xfer_root_at(4) && !strcmp(xfer_root_at(4)->path, "/mnt/SDCARD/Saves"),
-	      "saves root wrong: %s", xfer_root_at(4) ? xfer_root_at(4)->path : "(none)");
-	CHECK(xfer_root_at(5) &&
-	      !strcmp(xfer_root_at(5)->path, "/mnt/SDCARD/.userdata/shared/.tortos"),
-	      "states root wrong: %s", xfer_root_at(5) ? xfer_root_at(5)->path : "(none)");
-	CHECK(xfer_root_at(6) == NULL, "a seventh root appeared");
+	CHECK(xfer_root_at(4) && !strcmp(xfer_root_at(4)->path, "/mnt/SDCARD/Cheats"),
+	      "cheats root wrong: %s", xfer_root_at(4) ? xfer_root_at(4)->path : "(none)");
+	CHECK(xfer_root_at(5) && !strcmp(xfer_root_at(5)->path, "/mnt/SDCARD/Saves"),
+	      "saves root wrong: %s", xfer_root_at(5) ? xfer_root_at(5)->path : "(none)");
+	CHECK(xfer_root_at(6) &&
+	      !strcmp(xfer_root_at(6)->path, "/mnt/SDCARD/.userdata/shared/.tortos"),
+	      "states root wrong: %s", xfer_root_at(6) ? xfer_root_at(6)->path : "(none)");
+	CHECK(xfer_root_at(7) == NULL, "an eighth root appeared");
 
 	printf("  ordinary paths land where they should:\n");
 	allow("roms", "/mnt/SDCARD/Roms");
@@ -98,6 +100,7 @@ int main(void)
 	      "/mnt/SDCARD/Music/Radiohead/The Bends/01 Planet Telex.mp3");
 	allow("books/Some%20Book/01.m4b", "/mnt/SDCARD/Audiobooks/Some Book/01.m4b");
 	allow("bios", "/mnt/SDCARD/Bios");
+	allow("cheats/NES/Contra%20(USA).cht", "/mnt/SDCARD/Cheats/NES/Contra (USA).cht");
 	allow("saves/NES/Contra.srm", "/mnt/SDCARD/Saves/NES/Contra.srm");
 	/* Box art lives in a dot directory, so dot-leading names are ordinary
 	 * here and only the two dot ENTRIES are special. */
@@ -130,6 +133,7 @@ int main(void)
 			{ "/mnt/SDCARD/Music/Radiohead/The Bends",        XFER_DEL_ALL },
 			{ "/mnt/SDCARD/Audiobooks/Some Book",             XFER_DEL_ALL },
 			{ "/mnt/SDCARD/Saves/NES",                        XFER_DEL_EMPTY },
+			{ "/mnt/SDCARD/Cheats/NES",                       XFER_DEL_EMPTY },
 			{ "/mnt/SDCARD/Bios/sub",                         XFER_DEL_EMPTY },
 			{ "/mnt/SDCARD/.userdata/shared/.tortos/NES",     XFER_DEL_EMPTY },
 			{ "/mnt/SDCARD/Roms/",                            XFER_DEL_NO },
