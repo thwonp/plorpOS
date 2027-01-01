@@ -35,7 +35,8 @@ so a card or release as a whole may not be sold or otherwise put to commercial
 use. The MIT parts, taken on their own, carry no such restriction.
 
 The bezel art (res/bezels, on the card in plorpOS/bezels) is not MIT: it is
-CC BY-SA 4.0, CC0 and MIT art by others. Who made which, and what was
+CC BY-SA 4.0, CC0 and MIT art by others, and the FBNeo logo under
+LICENSE-FBNeo.txt. Who made which, and what was
 changed: res/bezels/CREDITS.md.
 
 Third-party software on the card keeps its own license: see

@@ -602,6 +602,9 @@ license of the art it is made from. The originals are in `res/bezels/src/`, and
   https://creativecommons.org/publicdomain/zero/1.0/
 - **NyNy77**, from https://github.com/libretro/overlay-borders. **MIT**, full
   text in `LICENSES/overlay-borders-MIT.txt`.
+- **The FBNeo team**: the FBNeo logo, from
+  https://github.com/finalburnneo/FBNeo. FBNeo's own license, non-commercial:
+  `LICENSE-FBNeo.txt`.
 
 ## Fonts
 

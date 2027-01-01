@@ -5,8 +5,10 @@ Nothing is drawn here: art is cropped, scaled, turned and placed on black. Run i
 after changing the art; the output is committed. --preview DIR also shows each one
 on every screen, with a green picture in it.
 
-  side.bez   bars left and right      under.bez  bars above and below
-  *-narrow   the same for a bar too thin for the first, so lettering is never cut
+  side.bez   the left bar's art and the right's    under.bez  above and below
+
+Each is two strips with the picture's window between them. Diatom scales a strip to
+its bar and puts it in the middle, so what is centred here is centred there.
 
 A .bez file is "BEZ2", then width, height and the picture's window x, y, w, h
 (u32, little-endian), then runs of pixels, one u32 each: (length - 1) << 24 | 0xRRGGBB.
@@ -24,11 +26,11 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "res", "be
 # when the rest is turned to read along the bottom bar.
 CONSOLES = {"a2600": (0, 2), "a7800": (0, 2), "nes": (), "sfc": (0,), "sms": (), "md": (),
             "segacd": (), "32x": (0,), "pce": (), "neogeo": (0, 2), "ps": (0,), "saturn": (0,),
-            "n64": (0,), "dc": (0,), "arcade": ()}
+            "n64": (0,), "dc": (0,)}
 # Where letters stand further apart than the default that tells pieces apart.
 GAPS = {"n64": 24, "a7800": 30}
 VW, VH = 960, 720       # the window in the art made here
-SIDE, SIDE_NARROW, UNDER, UNDER_NARROW = 120, 58, 120, 72
+BAR = 120               # and the most a strip is thick
 
 
 def load(name):
@@ -68,9 +70,9 @@ def scaled(im, k):
     return im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
 
 
-def pieces(im, gap):
+def pieces(im, gap, floor):
     """Split lettering that runs down a bar into its parts."""
-    ink = (np.array(im).max(axis=(1, 2)) > 30)
+    ink = (np.array(im).max(axis=(1, 2)) > floor)
     out, start, last = [], None, None
     for y in np.flatnonzero(ink):
         if start is None:
@@ -95,20 +97,36 @@ def lettering(tag):
         keep[975:] = 0
     px = (art * keep[..., None] / 255).astype(np.uint8)
     im = Image.fromarray(px)
-    return trim(im.crop((8, 8, 236, 1072))), trim(im.crop((1684, 8, 1912, 1072)))
+    floor = 70 if tag == "md" else 24
+    return trim(im.crop((8, 8, 236, 1072)), floor), trim(im.crop((1684, 8, 1912, 1072)), floor)
 
 
-def canvas(left, top):
-    return Image.new("RGB", (VW + 2 * left, VH + 2 * top)), (left, top, VW, VH)
+def centred(im, w, h):
+    out = Image.new("RGB", (w, h))
+    if im is not None:
+        out.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+    return out
 
 
-def side(left, right, bar, fill=0.72, height=0.86):
-    out, win = canvas(bar, 0)
-    for im, x in ((left, 0), (right, bar + VW)):
-        if im is not None:
-            im = scaled(im, min(bar * fill / im.width, VH * height / im.height))
-            out.paste(im, (x + (bar - im.width) // 2, (VH - im.height) // 2))
-    return out, win
+def fit(im, fill, along, turned):
+    """The art in a strip as thin as `fill` allows, so a thin bar shows it as large as it can."""
+    if im is None:
+        return None
+    thick, length = (im.width, im.height) if turned else (im.height, im.width)
+    k = min(BAR * fill / thick, along / length)
+    im, n = scaled(im, k), round(thick * k / fill)
+    return centred(im, n, VH) if turned else centred(im, VW, n)
+
+
+def side(left, right, fill=0.72, height=0.86):
+    a, b = (fit(im, fill, VH * height, True) for im in (left, right))
+    x, w = a.width if a else 0, b.width if b else 0
+    out = Image.new("RGB", (x + VW + w, VH))
+    if a:
+        out.paste(a, (0, 0))
+    if b:
+        out.paste(b, (x + VW, 0))
+    return out, (x, 0, VW, VH)
 
 
 def line(parts, upright):
@@ -124,68 +142,69 @@ def line(parts, upright):
     return out
 
 
-def under(word, bar, fill=0.58, width=0.5):
-    out, win = canvas(0, bar)
-    word = scaled(word, min(bar * fill / word.height, VW * width / word.width))
-    out.paste(word, ((VW - word.width) // 2, bar + VH + (bar - word.height) // 2))
-    return out, win
+def under(below, above=None, fill=0.58, width=0.5):
+    a, b = (fit(im, fill, VW * width, False) for im in (above, below))
+    y = a.height if a else 0
+    out = Image.new("RGB", (VW, y + VH + b.height))
+    if a:
+        out.paste(a, (0, 0))
+    out.paste(b, (0, y + VH))
+    return out, (0, y, VW, VH)
 
 
-def whole(name, lift=False):
-    """Art used as it is, around its own window; lift closes the gap above its lettering."""
+def strips(name):
+    """The four sides of art around its window, each trimmed to what is in it."""
     art = load(name)
     l, t, r, b = opening(art)
     im = flat(art)
-    if lift:
-        low = im.crop((0, b + 4, art.width, art.height))
-        box = low.convert("L").point(lambda v: 255 if v > 40 else 0).getbbox()
-        word = low.crop((0, box[1], art.width, box[3]))
-        out = Image.new("RGB", (art.width, b + word.height + 6))
-        out.paste(im.crop((0, 0, art.width, b)), (0, 0))
-        out.paste(word, (0, b + 3))
-        im = out
-    return im, (l, t, r - l, b - t)
+    boxes = {"left": (0, t, l - 4, b), "right": (r + 4, t, art.width, b),
+             "top": (0, 0, art.width, t - 4), "bottom": (0, b + 4, art.width, art.height)}
+    return {k: im.crop(v) for k, v in boxes.items() if v[2] > v[0] and v[3] > v[1]}
 
 
-def faded(made, n):
-    """A glow that reaches the art's edge ends softly when the bar is wider."""
-    im, win = made
+def lamp(im):
+    """The power light with its glow, which fades out before the edges."""
     px = np.array(im).astype(float)
-    px[:, :n] *= np.linspace(0, 1, n)[None, :, None]
-    return Image.fromarray(px.astype(np.uint8)), win
+    y = int(px.sum(axis=(1, 2)).argmax())
+    px = px[max(0, y - 90):y + 90]
+    h, w, _ = px.shape
+    edge = np.minimum(np.linspace(0, 1, h), np.linspace(1, 0, h))[:, None] * 2
+    edge = np.minimum(1, edge * 2) * np.minimum(1, np.minimum(np.arange(w), np.arange(w)[::-1]) / 8)[None, :]
+    return Image.fromarray((px * edge[..., None]).astype(np.uint8))
 
 
-def below(name):
-    """Just the lettering under the window."""
-    art = load(name)
-    return trim(flat(art).crop((0, opening(art)[3] + 4, art.width, art.height)))
+def fbneo():
+    px = np.array(load("fbneo").convert("RGB")).astype(int)[:199]
+    keep = np.clip((px.max(axis=2) - px.min(axis=2) - 60) * 4, 0, 255)
+    return trim(Image.fromarray((px * keep[..., None] / 255).astype(np.uint8)))
 
 
 def build():
     out = {}
     for tag, upright in CONSOLES.items():
         left, right = lettering(tag)
-        word = line(pieces(right, GAPS.get(tag, 14)), upright)
-        out[tag] = {"side": side(left, right, SIDE), "side-narrow": side(left, right, SIDE_NARROW),
-                    "under": under(word, UNDER), "under-narrow": under(word, UNDER_NARROW)}
+        out[tag] = {"side": side(left, right), "under": under(line(pieces(right, GAPS.get(tag, 14), 30 if tag == "a7800" else 40), upright))}
     for tag in ("gb", "gbc"):
-        out[tag] = {"side": faded(whole(tag + "-4_3"), 10), "under": whole(tag + "-1_1", True)}
-    word = below("gba-4_3")
-    out["gba"] = {"side": side(None, word.rotate(-90, expand=True), 100, 0.6, 0.6), "under": whole("gba-4_3")}
+        a, b = strips(tag + "-4_3"), strips(tag + "-1_1")
+        out[tag] = {"side": side(lamp(a["left"]), trim(a["right"], 40), 0.62, 0.66),
+                    "under": under(trim(b["bottom"], 40), trim(b["top"], 40) if tag == "gb" else None, 0.5, 0.8)}
+    down = lambda im: im.rotate(-90, expand=True)
+    word = trim(strips("gba-4_3")["bottom"])
+    out["gba"] = {"side": side(None, down(word), 0.5, 0.6), "under": under(word)}
     for tag in ("ngp", "ngpc"):
-        out[tag] = {"side": whole(tag + "-4_3"), "under": whole(tag + "-1_1"),
-                    "under-narrow": under(below(tag + "-1_1"), 24, 0.8)}
-    out["psp"] = {"under": whole("psp-4_3"), "under-narrow": under(below("psp-4_3"), 48),
-                  "side": side(None, below("psp-4_3").rotate(-90, expand=True), SIDE_NARROW)}
+        word = trim(strips(tag + "-1_1")["bottom"], 40)
+        out[tag] = {"side": side(None, down(word), 0.5, 0.7), "under": under(word, None, 0.5, 0.7)}
+    psp = strips("psp-4_3")
+    sony, word = trim(psp["top"]), trim(psp["bottom"])
+    out["psp"] = {"side": side(down(sony), down(word), 0.4, 0.5), "under": under(word, sony, 0.45)}
     gg = flat(load("tv-gg"))
     game, sega = trim(gg.crop((8, 90, 282, 372))), trim(gg.crop((1680, 20, 1900, 100)), 90)
-    out["gg"] = {"side": side(game, sega, SIDE), "side-narrow": side(game, sega, SIDE_NARROW),
-                 "under": under(game, UNDER, 0.8), "under-narrow": under(game, UNDER_NARROW, 0.84)}
+    out["gg"] = {"side": side(game, sega), "under": under(game, None, 0.8)}
     p8 = flat(load("pico8"))
+    p8 = Image.fromarray(np.where(np.array(p8).max(axis=2, keepdims=True) > 60, np.array(p8), 0).astype(np.uint8))
     star, name = trim(p8.crop((6, 330, 100, 480)), 60), trim(p8.crop((1150, 250, 1234, 530)), 60)
-    out["pico8"] = {"side": side(star, name, SIDE), "side-narrow": side(star, name, SIDE_NARROW),
-                    "under": under(line([star, name], (0,)), UNDER),
-                    "under-narrow": under(line([star, name], (0,)), 48)}
+    out["pico8"] = {"side": side(star, name), "under": under(line([star, name], (0,)))}
+    out["arcade"] = {"side": side(fbneo(), fbneo(), 0.8), "under": under(fbneo(), None, 0.84)}
     return out
 
 
@@ -212,15 +231,16 @@ SHAPES = {"gb": (160, 144, 10 / 9), "gbc": (160, 144, 10 / 9), "gba": (240, 160,
           "gg": (160, 144, 4 / 3), "psp": (480, 272, 30 / 17), "sfc": (256, 224, 4 / 3)}
 
 
-def pick(made, sw, sh, pw, ph):
-    """Diatom's choice of file, for the previews."""
-    bx, by = (sw - pw) // 2, (sh - ph) // 2
-    kind = "side" if bx > by else "under"
-    if kind not in made:
-        return None
-    im, (x, y, w, h) = made[kind]
-    need, bar = ((im.width - x - w) * pw / w, bx) if kind == "side" else ((im.height - y - h) * ph / h, by)
-    return kind + "-narrow" if need > bar * 1.1 and kind + "-narrow" in made else kind
+def strip(out, im, src, bar, win, pic):
+    """One strip in the middle of its bar, as Diatom places it."""
+    im = im.crop(src)
+    if not im.width or not im.height:
+        return
+    bw, bh = bar[2] - bar[0], bar[3] - bar[1]
+    along = pic[1] / win[1] if bh == pic[1] else pic[0] / win[0]
+    k = min(along, bw / im.width if bh == pic[1] else bh / im.height)
+    im = scaled(im, k)
+    out.paste(im, (bar[0] + (bw - im.width) // 2, bar[1] + (bh - im.height) // 2))
 
 
 def preview(made, tag, folder):
@@ -231,13 +251,16 @@ def preview(made, tag, folder):
         for pw, ph in sorted({(w * f, h * f), fits}):
             if sw - pw < 8 and sh - ph < 8:
                 continue
-            kind = pick(made, sw, sh, pw, ph)
             out = Image.new("RGB", (sw, sh))
             x0, y0 = (sw - pw) // 2, (sh - ph) // 2
-            if kind:
-                im, (x, y, ww, wh) = made[kind]
-                im = im.resize((round(im.width * pw / ww), round(im.height * ph / wh)), Image.LANCZOS)
-                out.paste(im, (round(x0 - x * pw / ww), round(y0 - y * ph / wh)))
+            x1, y1 = x0 + pw, y0 + ph
+            im, (x, y, ww, wh) = made["side" if x0 > y0 else "under"]
+            if x0 > y0:
+                strip(out, im, (0, 0, x, wh), (0, y0, x0, y1), (ww, wh), (pw, ph))
+                strip(out, im, (x + ww, 0, im.width, wh), (x1, y0, sw, y1), (ww, wh), (pw, ph))
+            else:
+                strip(out, im, (0, 0, ww, y), (x0, 0, x1, y0), (ww, wh), (pw, ph))
+                strip(out, im, (0, y + wh, ww, im.height), (x0, y1, x1, sh), (ww, wh), (pw, ph))
             out.paste((90, 140, 90), (x0, y0, x0 + pw, y0 + ph))
             out.save(os.path.join(folder, f"{tag}-{sw}x{sh}-{pw}x{ph}.png"))
 

@@ -200,7 +200,7 @@ static void choices(void)
 
 static void shipped(const char *root)
 {
-	static const char *const known[] = { "side.bez", "side-narrow.bez", "under.bez", "under-narrow.bez", "art.bez" };
+	static const char *const known[] = { "side.bez", "under.bez", "art.bez" };
 	struct dirent *e, *k;
 	DIR *d = opendir(root), *t;
 	char p[1024];
