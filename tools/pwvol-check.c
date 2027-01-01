@@ -179,7 +179,8 @@ static unsigned plat_now_ms(void) { return g_clk; }
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int g_saved = -1;                    /* in the settings */
 static void levels_save(void) { g_saved = cur_vol; }
-static void plat_osd_show(int k, int v, int m) { (void)k; (void)v; (void)m; }
+static int g_bar;                           /* the volume bar, shown so often */
+static void plat_osd_show(int k, int v, int m) { (void)k; (void)v; (void)m; g_bar++; }
 static int plat_resident_volume(int *count) { if (count) *count = g_game < 0 ? 0 : PLAT_VOL_MAX + 1; return g_game; }
 static bool plat_resident_volume_set(int v) { g_asked = v; return true; }
 int plat_volume_get(void);
@@ -673,6 +674,30 @@ int main(void)
 			second();
 			if (LIMIT[l] == 100 && !g_split) key &= g_pct > was && plat_volume_get() == (g_pct * 20 + 50) / 100;
 		}
+		/* plorpos-lxzb.54: at a limit its step lies over, and left alone there. */
+		bool once = true, held = true;
+		int over = 0;
+
+		for (int v = 0; v < 2; v++) for (int lim = 10; lim < 100; lim += 10) for (int n = 0; n < 8; n++) {
+			int top = lim * 20 / 100, had;
+
+			g_steps = N[n]; g_up = v; g_split = false;
+			plug(17, 20, lim);
+			hold(6000);
+			for (int i = 0; i < 12; i++) second();
+			for (int k = 0; k < 20; k++) { plat_volume_nudge(1); settle(); route_look(false); }
+			had = g_pct;
+			over += (had * 20 + 50) / 100 > top;
+			g_bar = 0;
+			for (int i = 0; i < 10; i++) { second(); held &= g_pct <= had; }
+			once &= g_bar <= 1;
+			held &= plat_volume_get() <= top;
+			dac_put(20);                    /* its own button, past the limit: back */
+			second();
+			held &= g_pct <= had && plat_volume_get() <= top;
+		}
+		ck(once && over, "one whose step lies over the limit does not bring the bar back all the time");
+		ck(held, "and gets no louder, nor past the limit by its own buttons");
 		g_steps = 0; g_split = false;
 		ck(used, "a headset with coarse steps is used");
 		ck(cap, "at or under the cap");
