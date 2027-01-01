@@ -1,6 +1,6 @@
 # Bezel art
 
-The art was made by the people below. `tools/bezels.py` crops, scales and turns it to fit each screen; nothing in it is generated.
+The art was made by the people below. `tools/bezels.py` crops, scales and turns it to fit beside or below the picture; nothing in it is generated.
 Each `.bez` file carries the licence of the art it comes from. plorpOS's own licence does not cover them.
 
 | Systems | Files in `src/` | Artist | From | Licence |

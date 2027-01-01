@@ -417,7 +417,7 @@ MENU in a game:
 | **Continue** | back to the game |
 | **Save**, **Load** | save state slots. Load opens on the newest one |
 | **Display Mode** | Stretch, Aspect, Integer... DS: **Layout** and **Display** |
-| **Bezel** | a picture in the black bars. A opens the list; the one you pick is there at once. [Make your own](bezels.md) |
+| **Bezel** | a picture in the black bars. A opens the list; the one you pick shows when you press Continue. [Make your own](bezels.md) |
 | **Shader** | the game's shader |
 | **Palette** | Game Boy, NES |
 | **Color Correction** | Game Boy Color, Game Boy Advance |

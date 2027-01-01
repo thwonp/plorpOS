@@ -257,7 +257,13 @@ bool bezel_convert(const char *png, const char *dir)
 		if (!fgets(have, sizeof have, f)) have[0] = '\0';
 		fclose(f);
 		snprintf(want, sizeof want, "%lld %lld %lld", (long long)st.st_size, (long long)st.st_mtime, (long long)sa.st_size);
-		if (!strcmp(have, want)) return true;
+		if (!strcmp(have, want) && (f = fopen(art, "rb"))) {
+			char magic[4] = "";
+			bool whole = fread(magic, 1, 4, f) == 4 && !memcmp(magic, "BEZ2", 4);
+
+			fclose(f);
+			if (whole) return true;
+		}
 	}
 
 	if (!png_size(png, &w, &h)) { fprintf(stderr, "bezel: %s is not a PNG\n", png); return false; }

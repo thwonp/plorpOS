@@ -18570,7 +18570,7 @@ static void gm_cycle_display(app *a, int d)
 	k = dmode_step(a->sys.systems[sys].tag, gm_dmode_now(a), d);
 	if (plat_save_overrides()) game_dmode_save(a, sys, g, k);
 	plat_resident_line("SETDISPLAY\tmode=%s", DMODES[k].name);
-	plat_resident_sync_rect(150);
+	plat_resident_sync_rect(2000);   /* a bezel is fitted again first */
 }
 
 /* The DS's Display for this game alone, sent to it at once. */
@@ -26306,11 +26306,15 @@ static int bz_build(void *ctx, menu_row *rows, int max, const char **heading)
 }
 
 /* Diatom answers with DISPLAY, as it does a SETDISPLAY; one that does not know the verb says nothing, and costs the
- * wait. */
+ * wait. bezel_switch sends "" first, which is quick; the art is fitted before its answer, which can take a while, and
+ * an answer not waited for would be taken for the next request's. */
 static void bz_send(const char *dir)
 {
+	static bool known;
+
 	plat_resident_line("SETBEZEL\tpath=%s", dir);
-	plat_resident_sync_rect(150);
+	if (!*dir) known = plat_resident_sync_rect(150);
+	else if (known) plat_resident_sync_rect(2000);
 }
 
 /* A PNG is converted here only for the paused game; the others wait for their launch. The paused game's own choice can
