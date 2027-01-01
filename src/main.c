@@ -11775,6 +11775,13 @@ void hare_preview(app *a, const char *addr, const char *pin, const char *who,
  * an older boot's log can name another; every paired headset; both account
  * names. about.txt carries the first questions asked about any report. */
 static app *g_logs_app;
+#if defined(PLATFORM_ANDROID)
+#define LOGS_NAME "plorp"
+#define LOGS_APP  "plorp"
+#else
+#define LOGS_NAME "tortos"
+#define LOGS_APP  "TortOS"
+#endif
 
 static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 {
@@ -11802,14 +11809,14 @@ static bool pack_logs(char *path, size_t pn, char *name, size_t nn)
 
 	localtime_r(&t, &tm);
 	strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M", &tm);
-	strftime(folder, sizeof folder, "tortos-logs-%Y-%m-%d-%H%M", &tm);
+	strftime(folder, sizeof folder, LOGS_NAME "-logs-%Y-%m-%d-%H%M", &tm);
 	if ((f = fopen("/proc/uptime", "r"))) { if (fscanf(f, "%lf", &up) != 1) up = 0; fclose(f); }
 
 #define ABOUT(...) do { \
 		int k_ = snprintf(about + at, sizeof about - at, __VA_ARGS__); \
 		if (k_ > 0 && (size_t)k_ < sizeof about - at) at += (size_t)k_; \
 	} while (0)
-	ABOUT("TortOS %s\n", TORTOS_VERSION);
+	ABOUT("%s %s\n", LOGS_APP, TORTOS_VERSION);
 	ABOUT("Packed %s, up %.0f minutes\n", stamp, up / 60);
 	if (statvfs(P_CARD, &vf) == 0)
 		ABOUT("Card: %.1f GB free of %.1f GB\n",
@@ -28214,15 +28221,15 @@ static void whats_new(app *a)
 	const char *p;
 	int n = 0, nn = 0, page, per, pages, i, id, w;
 
-#if defined(PLATFORM_ANDROID)
-	return;   /* plorpOS's notes, not plorp's */
-#endif
 	if (!a->running || getenv("TORTOS_AUTOLAUNCH")) return;
 	snprintf(path, sizeof path, "%s/RELEASE-NOTES.txt", P_ROOT);
 	if (!rn_load(path, NOTES_PLAT, text, sizeof text)) return;
 	id = rn_id(text);
 	if (db_get_int(db_dev(), "notes.seen", 0) == id) return;
 	db_set_int(db_dev(), "notes.seen", id);
+#if defined(PLATFORM_ANDROID)
+	if (!getenv("PD_UPDATED")) return;   /* a first install: all of it is new */
+#endif
 	/* One note a line, each wrapped on its own: wrap_text's paragraph gaps would double the height. */
 	w = menu_std_width(a);
 	for (p = text; *p && n < NOTES_ROWS && nn < NOTES_MAX; ) {

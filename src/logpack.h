@@ -31,7 +31,7 @@ void logpack_mask_word(const char *word, char *out, size_t n);
  * `cap` is the buffer's size; a line that would outgrow it is cut. */
 void logpack_mask_line(char *line, size_t cap, const char *const *secrets, int n);
 
-/* Pack `logs_dir`'s tortos.log files and `about` into `out` (a .tar.gz), with
+/* Pack `logs_dir`'s tortos.log files (plorp: its launcher.log and diatom.log) and `about` into `out` (a .tar.gz), with
  * everything inside one folder named `folder`. The staging happens under
  * /tmp and is removed again. False with a reason in `err` when it could not. */
 bool logpack_build(const char *logs_dir, const char *about,

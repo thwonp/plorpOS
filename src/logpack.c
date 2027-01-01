@@ -125,6 +125,15 @@ static bool run(char *const argv[])
 	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+static bool is_log(const char *name)
+{
+#if defined(PLATFORM_ANDROID)   /* launcher.log, the one before it, diatom.log */
+	return strstr(name, ".log") != NULL;
+#else
+	return !strncmp(name, "tortos.log", 10);
+#endif
+}
+
 bool logpack_build(const char *logs_dir, const char *about,
                    const char *const *secrets, int n,
                    const char *folder, const char *out, char *err, size_t en)
@@ -143,7 +152,7 @@ bool logpack_build(const char *logs_dir, const char *about,
 
 	if ((d = opendir(logs_dir))) {
 		while ((e = readdir(d))) {
-			if (strncmp(e->d_name, "tortos.log", 10) != 0) continue;
+			if (!is_log(e->d_name)) continue;
 			snprintf(from, sizeof from, "%s/%s", logs_dir, e->d_name);
 			snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
 			if (copy_masked(from, path, secrets, n)) logs++;
