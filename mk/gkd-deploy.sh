@@ -15,6 +15,7 @@
 # Usage: mk/gkd-deploy.sh [elf|res|vendor|diatom|boot]
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/mk/plorpos-files.sh"
 WHAT=${1:-elf}
 GKD=${GKD:-root@192.168.0.55}
 CARD=/storage/games-external
@@ -75,6 +76,7 @@ case $WHAT in res)
 	put "$ROOT/res/fonts/menu.ttf" "$GKD:$P/res/web/menu.ttf"
 	# diatom's GLSL passes and the in-game menu's list of them (plorpos-gkd.72)
 	put "$ROOT/res/shaders/"* "$GKD:$P/shaders/"
+	T=$(mktemp -d); plorpos_bezels "$T" gkd; put "$T/bezels" "$GKD:$P/"; rm -rf "$T"
 	echo "  + assets"
 esac
 case $WHAT in diatom)

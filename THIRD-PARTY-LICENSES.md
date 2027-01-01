@@ -587,6 +587,20 @@ GPL core is that tarball plus the patches named there), by
 - **Changes:** background removed, rotated and scaled. The changed picture is
   under the same license.
 
+## Bezels (`res/bezels/`, shipped as `plorpOS/bezels/`)
+
+Art by others, scaled and trimmed by `tools/bezels.py`; a `.bez` file keeps the
+license of the art it is made from. The originals are in `res/bezels/src/`, and
+`CREDITS.md` (on the card too) says which file is whose and what was changed.
+
+- **mugwomp93**, from https://github.com/chrizzo-hb/knulli-bezels.
+  **CC BY-SA 4.0**, https://creativecommons.org/licenses/by-sa/4.0/
+- **SkyWalker541**, from
+  https://github.com/SkyWalker541/TrimUI-Brick-Overlays. **CC0 1.0**,
+  https://creativecommons.org/publicdomain/zero/1.0/
+- **NyNy77**, from https://github.com/libretro/overlay-borders. **MIT**, full
+  text in `LICENSES/overlay-borders-MIT.txt`.
+
 ## Fonts
 
 All six are under the SIL Open Font License 1.1; each family's copyright notice

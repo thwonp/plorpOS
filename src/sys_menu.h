@@ -360,9 +360,7 @@ typedef struct {
 	bool        ports;       /* Ports: run natively, so no Display Mode or Shader in its Defaults */
 	bool        core_game;   /* a game here can pick its own core (main.c ALT_CORES; not PICO-8) */
 	const char *fill;
-	/* NULL without installed packs; dormant outside Aspect. */
-	const char *bezel;
-	bool        bezel_live;
+	const char *bezel;       /* Bezel, "Off"|"On"; NULL: no art for this system and panel (plorpos-nxyf) */
 	/* The system's shader name (plorpos-8xu), the in-game Shader row's choice,
 	 * and whether choosing one means anything: not without a list, and not
 	 * on PICO-8's shelf running native, which never goes through Diatom. */

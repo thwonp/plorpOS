@@ -386,7 +386,7 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 		if (u->fill) out[2] = (menu_row){ "Display", "full panel", false };
 	}
 #endif
-	if (!u->ports && u->bezel) { ids[n] = SD_BEZEL; out[n++] = (menu_row){ "Bezel", u->bezel, u->bezel_live }; }
+	if (u->bezel) { ids[n] = SD_BEZEL; out[n++] = (menu_row){ "Bezel", u->bezel, true }; }
 	if (!u->ports) { ids[n] = SD_SHADER;  out[n++] = (menu_row){ SHADER_LABEL, SHADER_VALUE(u->shader ? u->shader : "None"),
 	                                                             u->shader_live }; }
 	if (u->governor) { ids[n] = SD_GOVERNOR; out[n++] = (menu_row){ "Governor", u->governor, true }; }

@@ -184,7 +184,7 @@ typedef struct {
 	const char *skip;     bool skip_shown;  /* PSP's Frame Skip (core_setting_skip) */
 	bool        dualshock, pad_shown;       /* PlayStation's Controller, where the device has a stick; no shelf default */
 	const char *fill;     bool fill_shown;  /* the DS's Display, where the panel has more than one */
-	const char *bezel;    bool bezels, bezel_live;
+	const char *bezel;    bool bezel_shown; /* Bezel, where the card has art for the system and panel */
 	const char *shader;   bool shaders;     /* a list to pick from */
 	const char *governor; bool governors;   /* the launcher sets one (H700 family, plorpos-6u0z) */
 	bool        gov_only;                   /* a game diatom does not play: Governor is the only row */
@@ -218,8 +218,7 @@ typedef struct {
 	const char *dmode;    /* the display mode's label */
 	bool        nds;      /* a DS game: the mode row is Layout (plorpos-6ei.13) */
 	const char *fill;     /* the DS's Display, "Aspect"|"Stretch"|"Integer"; NULL: no row (not a DS, or a panel where they all draw the same) */
-	const char *bezel;    /* NULL hides; otherwise selected style or Aspect only */
-	bool        bezel_live; /* only selectable for supported content in Aspect */
+	const char *bezel;    /* Bezel, "Off"|"On"; NULL: no art for this system and panel (plorpos-nxyf) */
 	const char *shader;   /* the shader's name (plorpos-gkd.72.4) */
 	bool        shaders;  /* a list to pick from - the GKD's, never a Brick's */
 	const char *palette;  /* this game's palette; NULL: not a Game Boy or NES game (plorpos-gkd.76) */

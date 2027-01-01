@@ -331,6 +331,7 @@ On Favorites the menu is only Sort By and Layout.
 |---|---|
 | **Core** | a choice on Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS (and some systems on some devices); PICO-8: fake-08 or native. Elsewhere it names the core |
 | **Display Mode** | `Stretch`, `Aspect`, `Integer` (and `Integer Overscale` on square screens). Nintendo DS: **Layout** and **Display** |
+| **Bezel** | Game Boy, Game Boy Color, Game Boy Advance: `On` fills the black bars around the picture with a drawing of the handheld. The picture itself does not change. `Off` by default. No row where the picture fills the screen in every shape or there is no art for it, or on PokeDaisy |
 | **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 on the Mini Flip |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
@@ -415,6 +416,7 @@ MENU in a game:
 | **Continue** | back to the game |
 | **Save**, **Load** | save state slots. Load opens on the newest one |
 | **Display Mode** | Stretch, Aspect, Integer... DS: **Layout** and **Display** |
+| **Bezel** | Game Boy, Game Boy Color, Game Boy Advance: `Off` or `On`, at once |
 | **Shader** | the game's shader |
 | **Palette** | Game Boy, NES |
 | **Color Correction** | Game Boy Color, Game Boy Advance |

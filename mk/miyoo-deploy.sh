@@ -131,6 +131,7 @@ stage_all() {
 		: > "$F/${c}_libretro.so"
 	done
 	plorpos_files "$S" "$F"
+	plorpos_bezels "$S" miyoo
 	# Which FBNeo sets play on which family core (mk/flip-cores/build-fbneo.sh).
 	mkdir -p "$S/res/maps"; cp "$ROOT/sd/miyoo/fbneo-family.txt" "$S/res/maps/"
 	rm -rf "$S/cores" "$S/shaders"   # no GPU, no shaders: just the two display filters' list

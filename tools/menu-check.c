@@ -582,18 +582,16 @@ static void system_menu(void)
 		u.ports = true;
 		dn = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		{
-			sys_ui gba = { .sys_name = "Game Boy Advance", .dmode = "Aspect",
-			               .bezel = "Classic SP", .bezel_live = true };
+			sys_ui gba = { .sys_name = "Game Boy Advance", .dmode = "Aspect", .bezel = "Off" };
 			menu_row br[SD_ROWS]; sd_row bi[SD_ROWS];
 			int bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
+
 			ck(bn == 4 && bi[1] == SD_DISPLAY && bi[2] == SD_BEZEL && bi[3] == SD_SHADER &&
-			   br[2].live && !strcmp(br[2].value, "Classic SP"), "GBA defaults: Bezel between Display Mode and Shader");
-			gba.bezel = "Aspect only"; gba.bezel_live = false;
-			sys_menu_defaults_build(&gba, br, bi, &b, &heading);
-			ck(!br[2].live && !strcmp(br[2].value, "Aspect only"), "defaults bezel disabled outside Aspect");
+			   br[2].live && !strcmp(br[2].label, "Bezel") && !strcmp(br[2].value, "Off"),
+			   "GBA Defaults: Bezel between Display Mode and Shader (plorpos-nxyf)");
 			gba.bezel = NULL;
 			bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
-			ck(bn == 3 && bi[2] == SD_SHADER, "unsupported console defaults omit Bezel");
+			ck(bn == 3 && bi[2] == SD_SHADER, "no art for the panel: no Bezel row");
 		}
 		ck(dn == 2 && ids[0] == SD_CORE && ids[1] == SD_GOVERNOR,
 		   "Ports Defaults: Core and Governor - no Display Mode or Shader, which never reach a port");
@@ -853,14 +851,14 @@ static void system_menu(void)
 		ck(n == 6 && ids[5] == SR_PAD && !strcmp(rows[5].label, "Controller") && !strcmp(val(&rows[5]), "1") &&
 		   rows[5].live && rows[0].live, "PlayStation: Controller counted; Reset All covers it");
 		u.pad = false; memset(cnt, 0, sizeof cnt);
-		u.bezel = "Classic"; cnt[SR_BEZEL] = 2;
+		u.bezel = "On"; cnt[SR_BEZEL] = 2;
 		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
 		ck(ids[2] == SR_BEZEL && !strcmp(rows[2].label, "Bezel") &&
 		   !strcmp(val(&rows[2]), "2") && rows[2].live && rows[0].live,
 		   "Reset Overrides counts bezels and enables Reset All");
 		u.bezel = NULL;
 		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
-		ck(ids[2] == SR_BEZEL && rows[2].live, "leftover bezel overrides can be cleared on unsupported core");
+		ck(ids[2] == SR_BEZEL && rows[2].live, "leftover bezel overrides can be cleared where there is no art");
 		memset(cnt, 0, sizeof cnt);
 
 	}
@@ -1337,19 +1335,13 @@ static void game_overrides(void)
 	ck(!rows[0].live && !strcmp(rows[0].value, GO_DEFAULT), "one core: greyed");
 	for (int i = 0; i < n; i++) ck(!strcmp(rows[i].value, GO_DEFAULT), "every row the shelf's default");
 
-	u.bezels = u.bezel_live = true; u.shaders = true;
+	u.bezel_shown = u.shaders = true;
 	n = go_rows(&u, rows, ids);
 	ck(n == 5 && ids[2] == GO_BEZEL && ids[3] == GO_SHADER && rows[2].live &&
-	   !strcmp(rows[2].value, GO_DEFAULT), "GBA bezel inherits shelf default beside Shader");
+	   !strcmp(rows[2].value, GO_DEFAULT), "Bezel over Shader, the shelf's default until the game has its own");
 	u.bezel = "Off";
 	go_rows(&u, rows, ids);
-	ck(!strcmp(rows[2].value, "Off"), "explicit Off differs from Shelf Default");
-	u.bezel = "Classic SP";
-	go_rows(&u, rows, ids);
-	ck(!strcmp(rows[2].value, "Classic SP"), "per-game bezel style by name");
-	u.bezel_live = false;
-	go_rows(&u, rows, ids);
-	ck(!rows[2].live && !strcmp(rows[2].value, "Aspect only"), "bezel override dormant outside Aspect");
+	ck(!strcmp(rows[2].value, "Off"), "a game's own Off is not the shelf's default");
 	memset(&u, 0, sizeof u);
 
 	u.core_live = true; u.core = "PokeDaisy"; u.shaders = true; u.shader = "Scanlines";
@@ -1598,21 +1590,12 @@ static void ingame_rows(void)
 		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_CHEATS && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
 		   !strcmp(rows[GM_PALETTE - 2].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
 	}
-	/* GBA decorations stay visible as an explanation outside Aspect. */
-	u.bezel = "Aspect only"; u.bezel_live = false;
+	u.bezel = "On";
 	gm_rows(&u, rows, &b);
-	{
-		int ids[GM_ROWS], m = gm_compact(rows, GM_ROWS, ids), found = -1;
-		for (int i = 0; i < m; i++) if (ids[i] == GM_BEZEL) found = i;
-		ck(found >= 0 && !rows[found].live && !strcmp(val(&rows[found]), "Aspect only"),
-		   "Bezel stays visible but disabled outside Aspect");
-	}
-	u.bezel = "LCD Grid"; u.bezel_live = true;
+	ck(rows[GM_BEZEL].live && !strcmp(val(&rows[GM_BEZEL]), "On"), "Bezel is a stop where there is art, and says what it is");
+	u.bezel = NULL;
 	gm_rows(&u, rows, &b);
-	ck(rows[GM_BEZEL].live && !strcmp(val(&rows[GM_BEZEL]), "LCD Grid"),
-	   "Aspect makes Bezel selectable with the chosen style");
-	ck(GM_BEZEL < GM_SHADER && GM_BEZEL > GM_DISPLAY, "Bezel sits between Display Mode and Shader");
-
+	ck(!holds(got, gm_compact(rows, GM_ROWS, got), GM_BEZEL), "and not drawn where there is none");
 }
 
 /* Native PICO-8 in Diatom (plorpos-prsg.3): the in-game menu of any game, on a core without save states. */

@@ -8,6 +8,7 @@
 # Usage: mk/adb-deploy.sh [all|elf|res|diatom]
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/mk/plorpos-files.sh"
 WHAT=${1:-all}
 P=/mnt/SDCARD/plorpOS
 case $WHAT in elf|all)
@@ -130,6 +131,10 @@ case $WHAT in res|all)
 	# The device has curl and OpenSSL but no trust store, so without this
 	# every HTTPS request fails verification - see res/ssl/README.md.
 	$A push "$ROOT/res/ssl/cacert.pem"      "$P/" > /dev/null
+	T=$(mktemp -d); plorpos_bezels "$T" brick
+	$A shell "mkdir -p $P/bezels" > /dev/null
+	$A push "$T/bezels/."                   "$P/bezels/" > /dev/null
+	rm -rf "$T"
 	echo "  + assets"
 esac
 case $WHAT in diatom|all)

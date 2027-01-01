@@ -74,19 +74,15 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-statemig check-cardslice check-chdread \
          check-video check-vscroll check-musemove check-cheats check-bezel
 
+# The bezel art each device's card gets (mk/plorpos-files.sh plorpos_bezels)
+# against what the launcher looks for on its panel (src/bezel.c, plorpos-nxyf).
 .PHONY: check-bezel
-check-bezel: build-native/bezel-list-check build-native/bezel-settings-check
-	./build-native/bezel-list-check
-	python3 tools/prepare-bezel-check.py
-	./build-native/bezel-settings-check
+check-bezel: build-native/bezel-check
+	sh tools/bezel-check.sh build-native/bezel-check
 
-build-native/bezel-settings-check: tools/bezel-settings-check.c src/bezel_settings.c src/bezel_settings.h src/bezel.c src/bezel.h src/db.c src/db.h src/atomic.c
+build-native/bezel-check: tools/bezel-check.c src/bezel.c src/bezel.h
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/bezel-settings-check.c src/bezel_settings.c src/bezel.c src/db.c src/atomic.c -ldl
-
-build-native/bezel-list-check: tools/bezel-list-check.c src/bezel.c src/bezel.h
-	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/bezel-list-check.c src/bezel.c
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ tools/bezel-check.c src/bezel.c
 
 check:
 	@fail=0; for c in $(CHECKS); do \
