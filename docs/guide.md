@@ -645,6 +645,8 @@ Hotkeys**).
 - **Core**: DSperate-lr (default) or PokeDaisy DS. **Nintendo DS Defaults >
   Core** for the shelf, **Game Overrides > Core** for a game. PokeDaisy DS adds
   the Pokemon companion: Party, Dex, Map, Bag, Guide.
+  A Pokemon game's first start takes up to 15 seconds while it checks the ROM;
+  after that it starts right away.
 - **Layout** sets how the two screens sit: per shelf (**Nintendo DS Defaults >
   Layout**) or per game (in-game **Layout**). **Reset Overrides > Display
   Mode** puts every game back on the shelf's.
