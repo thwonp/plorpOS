@@ -1241,6 +1241,8 @@ done, failed or cancelled. Failed ones are in the Downloads tab.
 
 A download never replaces a file: with a `Film.mkv` there already it is saved as
 `Film (2).mkv`, and deleting it leaves your own files alone.
+Deleting a show's last episode, in Local too, takes the poster plorpOS saved for
+the show, and the folder if that leaves it empty.
 
 If `Videos/.parts/` holds a file ending in `.check-card`, the power went while a
 download was being put in place, and the card may have one file under two names.

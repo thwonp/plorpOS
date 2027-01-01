@@ -2284,6 +2284,31 @@ static void side_path(vsrv *v, const dl_t *d, int i, char *out, size_t n)
 	else snprintf(out, n, "%s/%s.%s", v->card, st, d->side[i].ext);
 }
 
+static vsrv *g_all[4];
+
+/* The show's poster.jpg, while it is the one we put there (`s`) and all there is
+ * in the folder of `rel`'s show: it goes, and the folder with it. */
+static void show_drop(vsrv *v, const char *rel, const side_t *s)
+{
+	char p[1100];
+	struct dirent *e;
+	bool others = false;
+	DIR *dir;
+
+	snprintf(p, sizeof p, "%s/%.*sposter.jpg", v->card, (int)show_dir(rel), rel);
+	if (!side_is(p, s)) return;
+	*strrchr(p, '/') = '\0';
+	if (!(dir = opendir(p))) return;
+	while ((e = readdir(dir)))
+		others |= strcmp(e->d_name, ".") && strcmp(e->d_name, "..") && strcmp(e->d_name, "poster.jpg");
+	closedir(dir);
+	if (others) return;
+	snprintf(p, sizeof p, "%s/%.*sposter.jpg", v->card, (int)show_dir(rel), rel);
+	unlink(p);
+	*strrchr(p, '/') = '\0';
+	rmdir(p);
+}
+
 /* A copy, what we put beside it, and the folders it leaves empty. What is not
  * as we made it, or serves another video by now, stays. */
 static void erase(vsrv *v, const dl_t *d)
@@ -2306,25 +2331,33 @@ static void erase(vsrv *v, const dl_t *d)
 	card_path(v, d->path, p, sizeof p);
 	*strrchr(p, '/') = '\0';
 	rmdir(p);
-	for (i = 0; i < SIDES && d->side[i].size; i++) {
-		struct dirent *e;
-		bool others = false;
-		DIR *dir;
-
-		if (strcmp(d->side[i].ext, "show")) continue;
-		side_path(v, d, i, p, sizeof p);
-		if (!side_is(p, &d->side[i])) continue;
-		*strrchr(p, '/') = '\0';
-		if (!(dir = opendir(p))) return;
-		while ((e = readdir(dir)))
-			others |= strcmp(e->d_name, ".") && strcmp(e->d_name, "..") && strcmp(e->d_name, "poster.jpg");
-		closedir(dir);
-		if (others) return;
-		side_path(v, d, i, p, sizeof p);
-		unlink(p);
-	}
+	for (i = 0; i < SIDES && d->side[i].size; i++)
+		if (!strcmp(d->side[i].ext, "show")) show_drop(v, d->path, &d->side[i]);
 	snprintf(p, sizeof p, "%s/%.*s", v->card, (int)show_dir(d->path) - 1, d->path);
 	rmdir(p);
+}
+
+/* Local deleted `path`, which may have been a copy of ours: the records of the
+ * show's copies still say which poster we put there (plorpos-b94k.46). */
+void vsrv_local_removed(const char *path)
+{
+	vsrv *v;
+	size_t k;
+
+	for (k = 0; k < sizeof g_all / sizeof *g_all && (v = g_all[k]); k++) {
+		size_t c = strlen(v->card), n;
+		const char *rel = path + c + 1;
+		side_t s = { 0 };
+		int i, j;
+
+		if (strncmp(path, v->card, c) || path[c] != '/' || !(n = show_dir(rel))) continue;
+		LOCK();
+		for (i = 0; i < v->ndl && !s.size; i++)
+			for (j = 0; j < SIDES && !strncmp(v->dl[i].path, rel, n); j++)
+				if (!strcmp(v->dl[i].side[j].ext, "show") && v->dl[i].side[j].size) s = v->dl[i].side[j];
+		UNLOCK();
+		if (s.size) show_drop(v, rel, &s);
+	}
 }
 
 /* `from` as a new file: no size where there is one already. */
@@ -2390,7 +2423,6 @@ static void dl_err(vsrv *v, const char *s)
 
 /* Both sources put copies into the same folders: one at a time. */
 static pthread_mutex_t g_place = PTHREAD_MUTEX_INITIALIZER;
-static vsrv *g_all[4];
 
 /* `rel` (no extension) is some file's name, or that of a copy on record. */
 static bool stem_taken(vsrv *v, const char *rel)
