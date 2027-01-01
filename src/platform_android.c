@@ -121,6 +121,9 @@ bool plat_video_init(void)
 	 * bg_wait's hook with it. Read when the video starts. */
 	SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
 	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+	/* The shelf follows Android's screen timeout; what must not be cut off
+	 * asks with pd_keep_screen_on. */
+	SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 	if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
 		fprintf(stderr, "video init: %s\n", SDL_GetError());
 		return false;

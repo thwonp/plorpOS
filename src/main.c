@@ -11935,6 +11935,9 @@ static void xfer_screen(app *a)
 
 	snprintf(pinbuf, sizeof pinbuf, "%s", hare_pin());
 	addr[0] = '\0';
+#if defined(PLATFORM_ANDROID)
+	pd_keep_screen_on(true);
+#endif
 
 	while (!done && !want_quit && a->running) {
 		static unsigned next_check;
@@ -12041,6 +12044,9 @@ static void xfer_screen(app *a)
 			rescan_all(a);
 		}
 	}
+#if defined(PLATFORM_ANDROID)
+	pd_keep_screen_on(false);
+#endif
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 }
