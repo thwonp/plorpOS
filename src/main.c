@@ -63,6 +63,7 @@
 #include "muse_empty.h"
 #include "textwrap.h"
 #include "playlist.h"
+#include "notsaved.h"
 #include "touch.h"
 #include "edge.h"
 #include "ss.h"
@@ -5908,6 +5909,15 @@ static void on_game_tick(void)
 	g_poll_in_game = false;
 	plat_resident_quiet(over_game_heard());
 	music_keys();
+	/* A save the card refused (plorpos-0spp.67). In /tmp: the card may be full. Of an ending game the shelf says it. */
+	if (!plat_resident_leaving()) {
+		static const char p[] = "/tmp/notsaved.dtov";
+		bool state;
+		const char *why = notsaved_take(&state);
+
+		if (why && notice_render(state ? "State not saved" : "Game not saved", why, p))
+			plat_resident_line("OVERLAY\tpath=%s\tms=4000", p);
+	}
 	/* The low-battery warning over the game, as an unlock is (plorpos-gmsm). */
 	if (battery_warn_tick()) {
 		char p[CFG_STR * 2];
@@ -14492,9 +14502,10 @@ static menu_result eq_ed_save(app *a, eq_ed *e)
 		if (muse_pick_run(a, "Replace the profile?", OW, 2) != 0) return MENU_STAY;
 	}
 	mkdir(dir, 0755);
-	if (!(f = fopen(path, "w"))) { muse_toast("Could not save"); return MENU_STAY; }
+	if (!(f = atomic_open(path, 0644))) { muse_toast("Could not save"); return MENU_STAY; }
 	k = fputs(text, f);
-	if (fclose(f) || k < 0) { muse_toast("Could not save"); return MENU_STAY; }
+	if (k < 0) atomic_abort(f, path);
+	if (k < 0 || !atomic_commit(f, path)) { muse_toast("Could not save"); return MENU_STAY; }
 	muse_toast("Profile saved");
 	return MENU_DONE;
 }
@@ -17665,19 +17676,23 @@ static void draw_paused_frame(app *a, SDL_Texture *bg)
  * replace. Harmless while the only caller copied a preview a pause had just
  * written; not harmless once the Auto card is written this way, where the
  * thing being overwritten is the last good picture of a save. */
-static void copy_file(const char *from, const char *to)
+/* All of it or nothing: on a full card what was there stays (plorpos-0spp.67). */
+static bool copy_file(const char *from, const char *to)
 {
 	FILE *a, *b;
 	char buf[16384];
 	size_t n;
+	bool ok = true;
 
-	if (!from || !*from || !to || !*to) return;
-	if (!(a = fopen(from, "rb"))) return;
-	if (!(b = fopen(to, "wb"))) { fclose(a); return; }
+	if (!from || !*from || !to || !*to) return false;
+	if (!(a = fopen(from, "rb"))) return false;
+	if (!(b = atomic_open(to, 0644))) { fclose(a); return false; }
 
-	while ((n = fread(buf, 1, sizeof buf, a)) > 0) fwrite(buf, 1, n, b);
+	while (ok && (n = fread(buf, 1, sizeof buf, a)) > 0) ok = fwrite(buf, 1, n, b) == n;
+	if (ferror(a)) ok = false;
 	fclose(a);
-	fclose(b);
+	if (!ok) { atomic_abort(b, to); return false; }
+	return atomic_commit_lazy(b, to);
 }
 
 /* The slot carousel: Auto plus the manual slots for Load, the manual slots for
@@ -25777,8 +25792,7 @@ static void checkpoint_game(app *a)
 	                  pp, sizeof pp);
 	/* The picture after the state: Diatom may move the old one away with its
 	 * own state first (plorpos-0spp.53). */
-	plat_resident_saved(sp, 3000);
-	copy_file(plat_resident_last_preview(), pp);
+	if (plat_resident_saved(sp, 3000)) copy_file(plat_resident_last_preview(), pp);
 }
 
 /* END PolyForm-Noncommercial-1.0.0 */
@@ -26650,10 +26664,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 				 * wrote it as the pause preview: copy it beside the state so
 				 * the strip can show what is inside the slot. After SAVED, as
 				 * in checkpoint_game; the game waits for the save anyway. */
-				plat_resident_saved(sp, 3000);
 				slot_preview_path(a, o, &sv->list.items[sv->cursor],
 				                  slot, pp, sizeof pp);
-				copy_file(plat_resident_last_preview(), pp);
+				if (plat_resident_saved(sp, 3000))
+					copy_file(plat_resident_last_preview(), pp);
 			} else {
 				plat_resident_line("LOAD\tpath=%s", sp);
 			}
@@ -28325,6 +28339,21 @@ static void shelf_notice(app *a, const char *msg)
 	}
 }
 
+/* What the last game could not save is said on the shelf, once its state's write is over (plorpos-0spp.67). */
+static void notsaved_shelf(app *a)
+{
+	const char *why;
+	char msg[64];
+	bool state;
+
+	if (plat_resident_saving()) return;
+	why = notsaved_take(&state);
+	notsaved_shot_done();
+	if (!why) return;
+	snprintf(msg, sizeof msg, "%s not saved: %s", state ? "State" : "Game", why);
+	shelf_notice(a, msg);
+}
+
 /* The last game's state is still on its way to the card and Diatom comes back
  * after it: started now, a game would run in a second one, and the same game
  * from the state before (plorpos-0spp.60). Said after a second; B gives up the
@@ -28356,6 +28385,7 @@ static bool last_save_wait(app *a)
 		plat_present(a->r);
 	}
 	if (plat_now_ms() - t0 >= 100) fprintf(stderr, "launch: waited %u ms for the last game's state\n", plat_now_ms() - t0);
+	notsaved_shelf(a);
 	return true;
 }
 
@@ -28809,7 +28839,8 @@ static void launch_one(app *a)
 
 				preview_path(a, o, &v->list.items[v->cursor],
 				             ap, sizeof ap);
-				copy_file(plat_resident_last_preview(), ap);
+				notsaved_shot_keep(ap, st);
+				notsaved_shot_new(copy_file(plat_resident_last_preview(), ap));
 			}
 
 			/* The game is over, so this is the one write that is synced -
@@ -32761,6 +32792,11 @@ int main(int argc, char *argv[])
 		/* Back on the shelf, so any menu MENU closed is closed: put the flag
 		 * down before anything here can open another. See menu_leaving. */
 		g_menu_closing = false;
+		{
+			static unsigned last;
+
+			if (plat_now_ms() - last >= 500) { last = plat_now_ms(); notsaved_shelf(&a); }
+		}
 		if (g_sw_shelf) {
 			g_sw_shelf = false;
 			a.screen = SCREEN_SYSTEMS;

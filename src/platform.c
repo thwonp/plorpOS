@@ -1997,8 +1997,10 @@ void plat_resident_flush(unsigned timeout_ms)
  * button; its EXIT is on the way. Until then the game is not handed the
  * screen back (screen_yield): Quit's last frame stays up instead. */
 static bool d_stopping;
+static bool d_ending;   /* and so Diatom says itself (STOPPING), Save and Quit on a hotkey too */
 
 bool plat_resident_stopping(void) { return d_stopping; }
+bool plat_resident_leaving(void) { return d_stopping || d_ending; }
 
 /* Diatom's last CHEATS line in a game that nobody waited for. */
 static char d_cheats_line[900];
@@ -2013,7 +2015,7 @@ bool plat_resident_send(const plat_game *g)
 #endif
 
 	run_power_pressed = false;
-	d_stopping = false;
+	d_stopping = d_ending = false;
 	d_told_stop = false;
 	d_gave_up = d_owed = false;
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
@@ -2767,7 +2769,7 @@ bool plat_resident_saved(const char *path, int timeout_ms)
 	unsigned t0 = SDL_GetTicks();
 	char *l;
 
-	if (dsock < 0) return false;
+	if (dsock < 0) return true;
 	for (;;) {
 		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
 
@@ -2776,12 +2778,12 @@ bool plat_resident_saved(const char *path, int timeout_ms)
 		 * its own SAVED unread on this socket. */
 		if (strncmp(l, "SAVED\tpath=", 11) == 0 && !strcmp(l + 11, path))
 			return true;
-		if (strncmp(l, "ERROR\t", 6) == 0) return false;
+		if (strncmp(l, "ERROR\tcode=save_failed\tmsg=", 27) == 0 && !strcmp(l + 27, path)) return false;
 		if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
 		else if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 	}
-	return false;
+	return true;
 }
 
 /* Lines a wait read but is not the one to act on, put back in front of the
@@ -3033,7 +3035,7 @@ static int diatom_wait(void)
 			else if (strcmp(l, "STATES\ton=0") == 0) d_no_states = true;
 			else if (strcmp(l, "TEXTBOX\ton=0") == 0) d_no_textbox = true;
 			else if (strncmp(l, "CHEATS\t", 7) == 0) snprintf(d_cheats_line, sizeof d_cheats_line, "%s", l);
-			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_no_states = false; d_owe(); }
+			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = d_ending = true; d_no_states = false; d_owe(); }
 			else if (strncmp(l, "SPEED\t", 6) == 0) d_owed = stopping || d_stopping;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
 				d_owed = false;
@@ -3278,7 +3280,7 @@ int plat_resident_wait(void)
 	gesture_read();                  /* touches from before the game */
 	r = diatom_wait();
 	d_wake_fd = -1;
-	d_stopping = false;
+	d_stopping = d_ending = false;
 	/* RES_DEAD sends the launcher to the one-shot fallback, which must not
 	 * run beside the first emulator: a TERM or KILL is a request, and one
 	 * still writing its exit save (or already EOF'd, mid-teardown) holds the

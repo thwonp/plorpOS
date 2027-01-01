@@ -17,6 +17,8 @@
  *
  * Links src/db.c and NOT SDL. If it ever needs SDL, the split has failed.
  */
+#include <signal.h>
+#include <sys/resource.h>
 #include "../src/db.h"
 
 #include <dlfcn.h>
@@ -563,6 +565,37 @@ static void armgba16_is_dropped(void)
 	db_close(d);
 }
 
+/* No file may grow: what a full card does to the -shm (plorpos-0spp.67). */
+static void a_full_card_still_reads(void)
+{
+	struct rlimit was, none;
+	char buf[64];
+	db *d;
+
+	printf("a full card:\n");
+	scrub();
+	d = db_open(DEV, DB_DEVICE);
+	db_set_str(d, "theme", "mine");
+	db_close(d);
+	signal(SIGXFSZ, SIG_IGN);
+	getrlimit(RLIMIT_FSIZE, &was);
+	none = was;
+	none.rlim_cur = 0;
+	setrlimit(RLIMIT_FSIZE, &none);
+	d = db_open(DEV, DB_DEVICE);
+	db_get_str(d, "theme", buf, sizeof buf, "default");
+	setrlimit(RLIMIT_FSIZE, &was);           /* this check's own output may be a file */
+	ck(d != NULL, "the database opens");
+	ck(!strcmp(buf, "mine"), "and the player's setting is there");
+	ck(d && db_set_str(d, "theme", "other"), "a change is taken once there is room");
+	db_close(d);
+	d = db_open(DEV, DB_DEVICE);
+	db_get_str(d, "theme", buf, sizeof buf, "default");
+	ck(!strcmp(buf, "other"), "for good");
+	db_close(d);
+	scrub();
+}
+
 int main(void)
 {
 	if (!db_available()) {
@@ -575,6 +608,7 @@ int main(void)
 	a_default_never_beats_a_choice();
 	round_trips();
 	a_lost_database_self_heals();
+	a_full_card_still_reads();
 	the_games_table();
 	an_old_library_gains_titles();
 	the_scopes_stay_apart();
