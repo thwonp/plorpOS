@@ -398,6 +398,8 @@ The fetch:
 - Fetched art is shrunk to screen size. Art you added is never touched.
 - Ports need no network: art and details come from PortMaster's
   `gameinfo.xml`.
+- A port copied in by hand may download a runtime at its first start: have Wi-Fi
+  on for that one.
 
 **Adding your own:** a PNG named like the ROM, in `Roms/<system>/.media/`
 (`Black Castle.gb` wants `Black Castle.png`). About 512 px on the long side; it

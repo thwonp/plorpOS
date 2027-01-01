@@ -28049,11 +28049,72 @@ static void whats_new(app *a)
 	}
 }
 
+static void shelf_notice(app *a, const char *msg);
+
+/* Whether the port's script asks PortMaster for a runtime that is not here yet:
+ * its first start is then a black screen for the download, and offline it ends
+ * with nothing said (plorpos-0spp.57). Read as ports write it, NAMEruntime=value;
+ * one name given a value per CPU is here when any of them is. */
+static bool port_needs_download(const char *script)
+{
+	struct { char name[32]; bool here; } want[4];
+	char line[512], val[128], name[32], rel[192], path[LIB_PATH * 2];
+	bool asks = false;
+	int n = 0, i;
+	FILE *f = fopen(script, "r");
+
+	if (!f) return false;
+	while (fgets(line, sizeof line, f)) {
+		char *ext;
+
+		asks |= strstr(line, "harbourmaster") != NULL;
+		if (sscanf(line, " %31[A-Za-z0-9_]=%*1[\"']%127[A-Za-z0-9._+-]", name, val) != 2 &&
+		    sscanf(line, " %31[A-Za-z0-9_]=%127[A-Za-z0-9._+-]", name, val) != 2) continue;
+		if (strlen(name) < 7 || strcmp(name + strlen(name) - 7, "runtime")) continue;
+		if ((ext = strstr(val, ".squashfs"))) *ext = '\0';
+		for (i = 0; i < n && strcmp(want[i].name, name); i++) {}
+		if (i == n) {
+			if (n == 4) continue;
+			snprintf(want[n].name, sizeof want[n].name, "%s", name);
+			want[n++].here = false;
+		}
+		snprintf(rel, sizeof rel, "PortMaster/libs/%s.squashfs", val);
+		pm_data(path, sizeof path, rel);
+		want[i].here |= access(path, F_OK) == 0;
+		/* Dust Racing asks for qt6-...-aarch64, kept without the CPU. */
+		if ((ext = strstr(path, "-aarch64.squashfs"))) {
+			memcpy(ext, ".squashfs", sizeof ".squashfs");
+			want[i].here |= access(path, F_OK) == 0;
+		}
+	}
+	fclose(f);
+	for (i = 0; asks && i < n; i++)
+		if (!want[i].here) return true;
+	return false;
+}
+
+/* A way out to the internet, as pm-runtimes.py asks it. Not net_online():
+ * Tailscale's address stays with Wi-Fi off. */
+static bool has_default_route(void)
+{
+	char line[256], dest[16];
+	bool found = false;
+	FILE *f = fopen("/proc/net/route", "r");
+
+	if (!f) return net_online();
+	while (!found && fgets(line, sizeof line, f))
+		found = sscanf(line, "%*s %15s", dest) == 1 && !strcmp(dest, "00000000");
+	fclose(f);
+	return found;
+}
+
 #define PORT_NO_LOOP 90   /* pm-run.sh (sd/oakmoss/portmaster): nothing to mount PortMaster's files with */
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
 	char *argv[] = { (char *)"/bin/sh", run, script, NULL, NULL, NULL };
+	unsigned t0;
+	bool needs;
 	int r;
 
 	pm_here(run, sizeof run, "pm-run.sh");
@@ -28064,6 +28125,8 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 	} else {
 		snprintf(script, sizeof script, "%s/%s/%s", P_ROMS, s->folder, file);
 	}
+	needs = strcmp(file, PORTMASTER) && port_needs_download(script);
+	if (needs && has_default_route()) shelf_notice(a, "Downloading, then it starts");
 	a->in_port = true;
 	a->pico8_splore = false;
 #if !defined(PLAT_PIPEWIRE)
@@ -28094,12 +28157,16 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 		port_sound(&as, child_volume(&as));
 	}
 #endif
+	t0 = plat_now_ms();
 	r = run_alone(a, argv, native_menu, native_tick);
 #if !defined(PLAT_PIPEWIRE)
 	portsnd_end();
 	g_pico8_runs = false;
 #endif
 	a->in_port = false;
+	/* Back soon and still without it: it gave up for want of a network. */
+	if (needs && a->running && plat_now_ms() - t0 < 60000u && !has_default_route() && port_needs_download(script))
+		shelf_notice(a, "Needs Wi-Fi the first time");
 	/* PortMaster may have installed or removed ports: the shelf again, on
 	 * PortMaster's own entry, where it came back to. */
 	if (!strcmp(file, PORTMASTER)) {
