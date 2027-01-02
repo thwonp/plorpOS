@@ -8,6 +8,7 @@
 @flip Native PICO-8 gets savestates, hotkeys, scanline filter.
 @!flip Achievements for Dreamcast and PSP.
 New setting: Swap A and B in Menus.
+@flip New setting: Scaling, Soft or Crisp pixels.
 @rotate,rgds,zero40 Improved touchscreen behavior and gestures.
 @h700 Replaced files no longer use up card space.
 @zero40 PortMaster ports start again.
