@@ -216,6 +216,7 @@ release v2.0.2 (tag v2.0.2, commit facf1f401c5fe1cf56c66463352c80ec1f2f7419), bu
 port's `context_destroy`; `mk/patches/ppsspp-paths.patch`: the firmware goes to `Bios/PPSSPP/NAND` and the shader cache to
 `.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`;
 `mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up;
+`mk/patches/ppsspp-scale-below-native.patch`: drawing at 0.75 or 0.5 of the PSP's size), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
 "GPL 2.0 (and later)". Its `LICENSE.TXT` (the GPL-2.0 text, after the PSPSDK's BSD-style notice) ships on every card
 with the PSP shelf as `LICENSE-ppsspp.txt`. Bundled code built into the core keeps its own licence, as the repository's
 `ext/` folders state: FFmpeg's decoders (LGPL-2.1-or-later), glslang, SPIRV-Cross, libchdr, Zstandard, zlib, libpng,

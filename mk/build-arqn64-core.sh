@@ -17,8 +17,6 @@
 #                                                  picture when two draws in a row had the same program, textures and
 #                                                  samplers; each sampler has an equal twin there to alternate with
 #                                                  (plorpos-0spp.52)
-# Not applied: mk/patches/arqn64-scale-below-native.patch (0.75x and 0.5x) is for v1.9.3 and does not fit v1.11;
-# until it is redone the 0.75x setting draws at native size.
 # Upstream has the rest of what v1.9.3 needed from us (plorpos-b94k.59): programs link on a thread where the driver has
 # no parallel compile (Arqulators 1a1579e), closing drops the ones not begun (ee2c939), and a fill below the scissor and
 # rows drawn below a CPU write (574636e). Release build as upstream's package/cores/build.sh
