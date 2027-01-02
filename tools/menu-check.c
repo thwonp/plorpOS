@@ -775,8 +775,8 @@ static void system_menu(void)
 		ck(core_setting_game_opt(dc, "320x240", o, sizeof o) && !strcmp(o, "reicast_internal_resolution=320x240"),
 		   "Dreamcast: the core's own option name and value");
 		ck(core_setting_game_opt(n64r, "2", o, sizeof o) && !strcmp(o, "arq_n64_resolution=2"), "N64 Resolution: a global-tag key");
-		ck(!strcmp(core_setting_name(n64r, NULL), "Native") && !strcmp(core_setting_name(n64r, "0.75"), "0.75x") &&
-		   core_setting_game_opt(n64r, "0.75", o, sizeof o) && !strcmp(o, "arq_n64_resolution=0.75"), "and 0.75x below Native");
+		ck(!strcmp(core_setting_name(n64r, NULL), "Native") && !core_setting_game_opt(n64r, "0.75", o, sizeof o) &&
+		   !strcmp(core_setting_step(n64r, "1", -1), "3"), "Native unless picked, and nothing below it");
 		ck(core_setting_game_opt(n64e, "enabled", o, sizeof o) && !strcmp(o, "arq_n64_gl_coverage=enabled"), "N64 Edge Coverage");
 		strcpy(o, "keep");
 		ck(!core_setting_game_opt(dc, NULL, o, sizeof o) && !core_setting_game_opt(dc, "", o, sizeof o) &&

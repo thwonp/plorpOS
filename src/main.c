@@ -1374,10 +1374,10 @@ static const char *on_off(bool on) { return on ? "On" : "Off"; }
 /* Where a player puts PNGs for a system: Bezels/, by the same folder name as in Roms/. */
 static void bezel_png_dir(char *out, size_t n, const system_cfg *s) { snprintf(out, n, "%s/Bezels/%s", P_CARD, s->folder); }
 
-/* Whether a system's games can have one: what Diatom draws, but not the DS, whose layouts are their own. */
+/* Whether a system's games can have one: what Diatom draws. */
 static bool bezel_system(const system_cfg *s)
 {
-	return s->folder[0] && !is_ports(s) && !is_muse(s) && !is_video(s) && !is_nds_tag(s->tag) && strcmp(s->tag, "FAV");
+	return s->folder[0] && !is_ports(s) && !is_muse(s) && !is_video(s) && strcmp(s->tag, "FAV");
 }
 
 static void bezel_read(app *a, int sys, bezel_list *l)

@@ -204,6 +204,8 @@ def build():
     p8 = Image.fromarray(np.where(np.array(p8).max(axis=2, keepdims=True) > 60, np.array(p8), 0).astype(np.uint8))
     star, name = trim(p8.crop((6, 330, 100, 480)), 60), trim(p8.crop((1150, 250, 1234, 530)), 60)
     out["pico8"] = {"side": side(star, name), "under": under(line([star, name], (0,)))}
+    word = trim(flat(load("nds")).crop((400, 1005, 840, 1080)), 40)
+    out["nds"] = {"side": side(None, down(word), 0.5, 0.6), "under": under(word, None, 0.5, 0.5)}
     out["arcade"] = {"side": side(fbneo(), fbneo(), 0.8), "under": under(fbneo(), None, 0.84)}
     return out
 
@@ -228,6 +230,7 @@ SCREENS = [(1024, 768), (1280, 720), (720, 480), (640, 480), (752, 560),
            (480, 800), (720, 720), (1600, 1440)]
 SHAPES = {"gb": (160, 144, 10 / 9), "gbc": (160, 144, 10 / 9), "gba": (240, 160, 1.5),
           "ngp": (160, 152, 20 / 19), "ngpc": (160, 152, 20 / 19), "pico8": (128, 128, 1),
+          "nds": (256, 384, 2 / 3),
           "gg": (160, 144, 4 / 3), "psp": (480, 272, 30 / 17), "sfc": (256, 224, 4 / 3)}
 
 
