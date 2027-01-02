@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build arqATR, the Atari 2600 and Atari 7800 shelves' core on every aarch64 port (plorpos-lxzb.3.2; the Flip's is
-# mk/flip-cores/build-arq_atr.sh, the same source): Arqulation/arqATR v1.3 (bf944c7) with its arqulators at fdff99f, plus
+# mk/flip-cores/build-arq_atr.sh, the same source): Arqulation/arqATR v1.6 (bc4bdd4) with its arqulators at 35f32b2, plus
 #   mk/patches/arqatr-zip-name.patch   ours: a zipped 2600 game starts. The core tells the console by the file's extension and
 #                                      Diatom, which unpacks the zip, gives the zip's name. And a folder named for the
 #                                      2600 is believed over its guess, which takes Solaris for a 7800 game, also with
@@ -21,8 +21,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqatr}
 REPO=${ARQATR_REPO:-https://github.com/Arqulation/arqATR.git}
-PIN=bf944c764a36e4d9261ef7a36be070f6dc6d1c21 # v1.3 (2026-12-23); its arqulators submodule is fdff99f
-SHA=${ARQATR_SHA:-b55cf4c6aad25a5313eda2fb34680054c5162eb4303344550af6498786535670} # ARQATR_SHA=- builds unpinned
+PIN=bc4bdd44b6f04f1e4641f825d354ad6c6fd67211 # v1.6 (2027-01-01); its arqulators submodule is 35f32b2
+SHA=${ARQATR_SHA:-031a6054526e9c1b5a5aa0f490b8119cf06a16c5c643cc7ee0bd869aef1a67c4} # ARQATR_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -62,5 +62,5 @@ if [ "$SHA" != "-" ] && [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
-echo "  built  arqATR 1.3 for the aarch64 ports ($(stat -c %s "$SO") bytes)"
+echo "  built  arqATR 1.6 for the aarch64 ports ($(stat -c %s "$SO") bytes)"
 echo "  sha256 $GOT"
