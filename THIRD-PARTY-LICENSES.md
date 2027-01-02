@@ -107,12 +107,11 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 ## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
-release v1.12 (commit 5752f7e1e8cc6cbcaf61f3f708eefe2a9f2c5eeb) with its Arqulators submodule
-(https://github.com/Arqulation/Arqulators, commit 5c2fd727e48c9dae8c269ca5d0fcf24a515a4ab9), built by
-`mk/build-arqn64-core.sh` with eight changes of ours, applied as the patches
+release v1.14 (commit e6529f07dc62dd588e56c6be047f4dee5ac95e34) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit 140c3fd5f436ad69dac610edf258242c87191f1d), built by
+`mk/build-arqn64-core.sh` with seven changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-powervr-first-link.patch` (PowerVR fixes),
 `mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
-`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU),
 `mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise),
 `mk/patches/arqn64-powervr-k4-k5.patch` (full speed on PowerVR), and
 `mk/patches/arqulators-gl-host-programs.patch` with `mk/patches/arqn64-shader-packs.patch` (ready-made GPU programs per game);
