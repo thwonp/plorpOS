@@ -1387,7 +1387,11 @@ static void game_overrides(void)
 	n = go_rows(&u, rows, ids);
 	ck(n == 5 && ids[4] == GO_COLOR && !strcmp(rows[4].label, "Color Correction") && !strcmp(rows[4].value, GO_DEFAULT),
 	   "a Color game: Color Correction where Palette would be, the shelf's until it has its own");
-	u.color = "On";
+	u.scaling_shown = true; u.scaling = "Crisp";
+	n = go_rows(&u, rows, ids);
+	ck(n == 6 && ids[3] == GO_SCALING && !strcmp(rows[3].label, "Scaling") && !strcmp(rows[3].value, "Crisp"),
+	   "the Flip: Scaling under Shader (plorpos-c810)");
+	u.scaling_shown = false; u.color = "On";
 	go_rows(&u, rows, ids);
 	ck(!strcmp(rows[4].value, "On"), "then its own");
 
@@ -1508,8 +1512,8 @@ static void ingame_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(val(&rows[GM_SHADER]), "Real LCD"), "and carries the shader's name");
 	ck(rows[GM_SHADER].live, "and is reachable with a list");
-	ck(GM_PALETTE == GM_SHADER + 1 && !strcmp(rows[GM_PALETTE].label, "Palette"),
-	   "Palette is under Shader (plorpos-gkd.76)");
+	ck(GM_PALETTE == GM_SCALING + 1 && GM_SCALING == GM_SHADER + 1 && !rows[GM_SCALING].live && !strcmp(rows[GM_PALETTE].label, "Palette"),
+	   "Palette is under Shader (plorpos-gkd.76), Scaling between them not live off the Flip (plorpos-c810)");
 	ck(!strcmp(val(&rows[GM_PALETTE]), "GB Pocket"), "and carries the game's palette");
 	ck(rows[GM_PALETTE].live, "and is reachable on a Game Boy game");
 	ck(GM_COLOR == GM_PALETTE + 1 && !strcmp(rows[GM_COLOR].label, "Color Correction") &&
@@ -1528,7 +1532,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[GM_HOTKEYS].label, "Hotkeys"), "Hotkeys is there");
 	ck(rows[GM_HOTKEYS].live, "and is reachable");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 6, "every row but Stylus Stick, the DS's Display (not a DS game), Frame Skip, Type and Splore is a stop");
+	ck(k == GM_ROWS - 7, "every row but Stylus Stick, the DS's Display (not a DS game), Scaling, Frame Skip, Type and Splore is a stop");
 
 	u.earned = 0; u.total = 0;
 	n = gm_rows(&u, rows, &b);
@@ -1536,7 +1540,7 @@ static void ingame_rows(void)
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "none"), "Achievements says none");
 	ck(!rows[GM_CHEEVOS].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 7, "so the cursor steps over it");
+	ck(k == GM_ROWS - 8, "so the cursor steps over it");
 	ck(!holds(got, k, GM_CHEEVOS), "and never rests on it");
 	ck(holds(got, k, GM_QUIT) && holds(got, k, GM_CONTINUE),
 	   "the rows either side of it still work");
@@ -1571,7 +1575,7 @@ static void ingame_rows(void)
 		m = gm_compact(rows, n, ids);
 		/* Type, not drawn, is above all of these: a row stands one place before its number. */
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 11, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Cheats, Stylus Stick, Type, Splore are not drawn at all");
+		ck(m == GM_ROWS - 12, "Display (the DS's), Shader, Scaling, Palette, Color Correction, Frame Skip, Disc, Cheats, Stylus Stick, Type, Splore are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1588,37 +1592,37 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_PALETTE &&
-		   ids[GM_PALETTE - 2] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 10 && ids[GM_PALETTE - 4] == GM_PALETTE &&
+		   ids[GM_PALETTE - 3] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Color Correction, Frame Skip and Disc");
 
 		u.palette = NULL; u.color = "On";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_COLOR && ids[GM_PALETTE - 2] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 10 && ids[GM_PALETTE - 4] == GM_COLOR && ids[GM_PALETTE - 3] == GM_CHEEVOS,
 		   "a Color game draws Color Correction where Palette would be");
 		u.color = NULL;
 
 		u.skip = "2";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_SKIP && ids[GM_PALETTE - 2] == GM_CHEEVOS &&
-		   !strcmp(rows[GM_PALETTE - 3].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 3]), "2"),
+		ck(m == GM_ROWS - 10 && ids[GM_PALETTE - 4] == GM_SKIP && ids[GM_PALETTE - 3] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE - 4].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 4]), "2"),
 		   "a PSP game draws Frame Skip there (plorpos-5usn)");
 		u.skip = NULL;
 
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_DISC &&
-		   !strcmp(rows[GM_PALETTE - 3].label, "Disc"),
+		ck(m == GM_ROWS - 10 && ids[GM_PALETTE - 4] == GM_DISC &&
+		   !strcmp(rows[GM_PALETTE - 4].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
 
 		u.cheats = "Off";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_CHEATS && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
-		   !strcmp(rows[GM_PALETTE - 2].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_CHEATS && ids[GM_PALETTE - 2] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE - 3].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
 	}
 	u.bezel = "Wood";
 	gm_rows(&u, rows, &b);

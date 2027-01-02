@@ -242,6 +242,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 #endif
 	if (u->bezel_shown) { ids[n] = GO_BEZEL; out[n++] = (menu_row){ "Bezel", V(u->bezel), true }; }
 	if (u->shaders) { ids[n] = GO_SHADER; out[n++] = (menu_row){ SHADER_LABEL, u->shader ? SHADER_VALUE(u->shader) : GO_DEFAULT, true }; }
+	if (u->scaling_shown) { ids[n] = GO_SCALING; out[n++] = (menu_row){ "Scaling", V(u->scaling), true }; }
 	if (u->governors) { ids[n] = GO_GOVERNOR; out[n++] = (menu_row){ "Governor", V(u->governor), true }; }
 	/* Turbo Assignments is a row inside Hotkeys (plorpos-5tm.26). */
 	ids[n] = GO_HOTKEYS; out[n++] = (menu_row){ "Hotkeys", u->hotkeys || u->turbo ? "custom" : GO_DEFAULT, true };
@@ -255,7 +256,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
-		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", "Bezel", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
+		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", "Bezel", SHADER_LABEL, "Scaling", "Palette", "Color Correction", "Frame Skip", "Disc",
 		"Cheats", "Achievements", "Hotkeys", "Stylus Stick", "Reset", "Splore", "Save and Quit"
 	};
 	int i;
@@ -284,6 +285,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_BEZEL].live  = u->bezel != NULL;
 	out[GM_SHADER].value = SHADER_VALUE(u->shaders ? u->shader : "None");
 	out[GM_SHADER].live  = u->shaders;
+	out[GM_SCALING].value = u->scaling ? u->scaling : "None";
+	out[GM_SCALING].live  = u->scaling != NULL;
 	/* Under Shader, the same question again, and only a Game Boy game has
 	 * one, or a NES game - anything else says None and is passed over. */
 	out[GM_PALETTE].value = u->palette ? u->palette : "None";
@@ -324,7 +327,7 @@ int gm_compact(menu_row *rows, int n, int *ids)
 	int i, k = 0;
 
 	for (i = 0; i < n; i++) {
-		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_BEZEL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_CHEATS || i == GM_STYLUS) && !rows[i].live)
+		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_BEZEL || i == GM_SHADER || i == GM_SCALING || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_CHEATS || i == GM_STYLUS) && !rows[i].live)
 			continue;
 		if ((i == GM_SAVE || i == GM_LOAD || i == GM_TYPE || i == GM_SPLORE) && !rows[i].live) continue;
 		rows[k] = rows[i];

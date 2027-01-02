@@ -108,6 +108,12 @@ No shaders. **Scanline Filter** (shelf and in-game menu, in place of Shader)
 turns light scanlines on or off per system, at no speed cost. Needs the game at
 2x or larger. Not on native PICO-8.
 
+### Scaling
+
+**Scaling** (shelf Defaults, Game Overrides and in-game menu) is how the game is
+enlarged: **Soft** smooths the pixels, **Crisp** keeps hard edges. Soft is the
+default. Crisp costs a little speed, so go back to Soft if a heavy game stutters.
+
 ### Native PICO-8
 
 1. Copy `pico8_dyn` and `pico8.dat` from your PICO-8 **Raspberry Pi**
