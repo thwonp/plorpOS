@@ -42,6 +42,7 @@ typedef struct {
 	int edges;                         /* swipes in from an edge that is the launcher's... */
 	vr_edge edge;                      /* ...and where the last of them came from */
 	bool fast;                         /* playing, and wants the CPU at its full clock */
+	bool paused;                       /* failed: it was not to play */
 } vr_status;
 
 /* False (and *out as it was) when there is no whole status there: the player

@@ -6,6 +6,7 @@
  * A server on this machine answers with a status and a body, and ra_sign_in
  * asks it through the device's own route: net.c and curl.
  */
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -113,6 +114,30 @@ int main(void)
 	pthread_join(th, NULL);
 	close(g_listen);
 	sign_in("no server", "", false, "could not reach retroachievements.org");
+
+	/* A killed launcher's request files go at the next start; the rest of /tmp stays. */
+	{
+		static const char *const LEFT[] = { "tortos-ra-7-0.curl", "tortos-jf-cfg-7-1",
+		                                    "plorpos-ota.curl", "muse.sock", "tortos_btkey" };
+		char dir[] = "/tmp/rasignin-XXXXXX", p[128];
+		int i;
+
+		if (!mkdtemp(dir)) { perror("mkdtemp"); return 1; }
+		for (i = 0; i < 5; i++) {
+			snprintf(p, sizeof p, "%s/%s", dir, LEFT[i]);
+			close(open(p, O_WRONLY | O_CREAT, 0600));
+		}
+		net_sweep_tmp(dir);
+		for (i = 0; i < 5; i++) {
+			snprintf(p, sizeof p, "%s/%s", dir, LEFT[i]);
+			if ((access(p, F_OK) == 0) != (i >= 3)) {
+				printf("  FAIL: sweep: %s\n", LEFT[i]);
+				failures++;
+			}
+			unlink(p);
+		}
+		rmdir(dir);
+	}
 
 	if (failures) {
 		printf("\n%d failure%s\n", failures, failures == 1 ? "" : "s");

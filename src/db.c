@@ -35,6 +35,7 @@ static const unsigned char *(*sq_column_text)(sqlite3_stmt *, int);
 static void (*sq_free)(void *);
 
 #define SQ_OK    0
+#define SQ_BUSY  5
 #define SQ_ROW   100
 #define SQ_DONE  101
 #define SQ_OPEN_RW_CREATE 0x00000006      /* READWRITE | CREATE */
@@ -384,6 +385,7 @@ db *db_open(const char *path, db_scope scope)
 	db *d;
 	const db_default *def;
 	size_t n, i;
+	int rc;
 
 	if (!path || !*path || !db_available()) return NULL;
 	if (!(d = calloc(1, sizeof *d))) return NULL;
@@ -393,7 +395,20 @@ db *db_open(const char *path, db_scope scope)
 		free(d);
 		return NULL;
 	}
-	if (!run(d, SCHEMA)) { db_close(d); return NULL; }
+	/* A full card has no room for the -shm beside the database, and then not
+	 * even reading works: every setting and favorite looked lost. With the
+	 * database to itself sqlite keeps that part in memory (plorpos-0spp.67). */
+	rc = sq_exec(d->h, SCHEMA, NULL, NULL, NULL);
+	if (rc == SQ_BUSY) { db_close(d); return NULL; }   /* another process has it: not for this one alone */
+	if (rc != SQ_OK) {
+		sq_close(d->h);
+		d->h = NULL;
+		if (sq_open_v2(path, &d->h, SQ_OPEN_RW_CREATE, NULL) != SQ_OK ||
+		    !run(d, "PRAGMA locking_mode=EXCLUSIVE;") || !run(d, SCHEMA)) {
+			db_close(d);
+			return NULL;
+		}
+	}
 	if (scope == DB_LIBRARY && !run(d, GAMES_SCHEMA)) { db_close(d); return NULL; }
 	/* A card's database from before titles has no title column. Adding it is
 	 * the whole migration, and trying it on every open is simpler than asking

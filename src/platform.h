@@ -246,6 +246,8 @@ bool plat_resident_ready_wait(void);
 /* The last game's state is still on its way to the card: no start, no power off
  * before it is there (plorpos-0spp.60). */
 bool plat_resident_saving(void);
+/* STOP was sent, or Diatom ends the game itself: it draws nothing over it from then on. */
+bool plat_resident_leaving(void);
 /* A child's sound device, followed by native PICO-8's pico8sdl.so and by the
  * video player: NULL nothing, "" the default, else a PCM name with the
  * headset's link id (plorpos-7ny.35, the Brick's plorpos-cdd). */
@@ -462,7 +464,8 @@ bool plat_resident_sync_rect(int timeout_ms);
 bool plat_resident_audio_wait(const char *want, int timeout_ms);
 void plat_resident_audio_drain(void);   /* before that SETAUDIO: old answers out */   /* false: timed out, or ERROR */
 /* Read replies for up to timeout_ms until Diatom confirms the SAVE to path
- * (its SAVED line). False on an ERROR, a timeout, or no Diatom at all. */
+ * (its SAVED line). False on an ERROR: nothing was written, so the state's
+ * picture stays too. A timeout says nothing of the save, and is true. */
 bool plat_resident_saved(const char *path, int timeout_ms);
 /* Read replies for up to timeout_ms until Diatom's DISC line, the answer to a
  * DISC or a SETDISC (plorpos-gkd.47). index is 0-based; count 0 means the core
@@ -768,7 +771,8 @@ bool plat_resident_sleep_asked(void);
  * narrows to GESTURE_TIGHT_PX and a swipe must be GESTURE_IN_PX in within
  * GESTURE_TIGHT_MS, the window Diatom holds such a touch back from the core
  * for - the two sides decide the same way from the same numbers. */
-/* GESTURE_MENU: a finger held still over the game - the in-game menu (RG DS,
+/* GESTURE_MENU: the in-game menu - a three-finger tap over the game (the
+ * touch ports, plorpos-vnkw.2), or a finger held still (RG DS,
  * plorpos-rgds.24.4; the Rotate's diatom does its own). */
 /* GESTURE_SHELF: the Rotate's swivel opened with "main shelf" and the game
  * not kept (plorpos-5eq.23): the game ends and the shelf is next. */

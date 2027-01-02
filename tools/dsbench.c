@@ -2,8 +2,7 @@
 /* dsbench CORE ROM WARMUP FRAMES SHOT.ppm [key=value ...] - a libretro core run
  * unthrottled on the device, outside Diatom: per-frame retro_run percentiles,
  * scripted input, core options from the command line, a PPM of the last frame.
- * Written for the DS spike and the melonDS work (plorpos-3yv.44, .51); the PGO
- * profile is trained with it (tools/ds-pgo-train.sh).
+ * Written for the DS spike and the melonDS work (plorpos-3yv.44, .51).
  *
  * Environment:
  *   BENCH_NOINPUT=1   no input (attract modes)

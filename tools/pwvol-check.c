@@ -179,7 +179,8 @@ static unsigned plat_now_ms(void) { return g_clk; }
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int g_saved = -1;                    /* in the settings */
 static void levels_save(void) { g_saved = cur_vol; }
-static void plat_osd_show(int k, int v, int m) { (void)k; (void)v; (void)m; }
+static int g_bar;                           /* the volume bar, shown so often */
+static void plat_osd_show(int k, int v, int m) { (void)k; (void)v; (void)m; g_bar++; }
 static int plat_resident_volume(int *count) { if (count) *count = g_game < 0 ? 0 : PLAT_VOL_MAX + 1; return g_game; }
 static bool plat_resident_volume_set(int v) { g_asked = v; return true; }
 int plat_volume_get(void);
@@ -294,6 +295,28 @@ static void plug(int spk, int stored, int limit)
 	g_in = true; dac_put(stored); g_serial++; g_gate = PWVOL_GATE; g_loud = 0;
 	route_look(true);
 }
+
+/* platform.c's sleep, with what happens in the dark in its first wait. */
+static void (*g_dark)(void);
+static unsigned light_wakes, pwr_since, resume_at;
+static int g_terminating, cur_bright;
+static void plat_input_flush(void) { }
+static void backlight_off(void) { }
+static void apply_brightness(int b) { (void)b; }
+static void plat_resident_flush(unsigned ms) { (void)ms; }
+static bool plat_resident_saving(void) { return false; }
+static void plat_battery(int *pct, bool *charging) { (void)pct; *charging = true; }
+static bool plat_usb_host(void) { return false; }
+static bool plat_sleep(void) { return true; }
+static bool power_key_within(int ms, int fd) { (void)ms; (void)fd; settle(); if (g_dark) g_dark(); return true; }
+#define PLAT_SUSPEND_AFTER_S 120
+#define sync() ((void)0)
+#include "pwvol-sleep.inc"
+#undef sync
+
+static void out(void)  { g_in = g_def_dac = false; route_look(true); }
+static void in(void)   { g_in = true; g_serial++; g_gate = PWVOL_GATE; route_look(true); hold(6000); }
+static void out_in(void) { out(); in(); }
 
 typedef struct { int first, end, peak, back, level, loud; bool set; } result;
 
@@ -574,6 +597,62 @@ int main(void)
 		ck(same, "at the arrival level, or its own if that is quieter");
 	}
 
+	/* plorpos-lxzb.51: a DAC or headset goes, or comes, while the screen is dark. */
+	{
+		bool same = true, after = true, fresh = true, spk = true;
+
+		for (int n = 0; n < 2; n++) for (int lv = 1; lv <= 7; lv++) {
+			int back = lv < 6 ? lv : 6;     /* it comes as a new one */
+
+			g_name = NAME[n];
+			for (int late = 0; late < 2; late++) {
+				plug(17, 6, 80);
+				hold(6000);
+				second();
+				plat_volume_nudge(lv - plat_volume_get());
+				settle();
+				second();
+				g_dark = late ? out : out_in;
+				plat_light_sleep(0);
+				settle();
+				second();
+				if (late) { spk &= g_spk == 17 && plat_volume_get() == 17; in(); second(); }
+				*(late ? &after : &same) &= g_dac == back && plat_volume_get() == back;
+				out();
+				second();
+				spk &= g_spk == 17 && plat_volume_get() == 17;
+			}
+			dac_put(20);
+			g_loud = 0;
+			g_dark = in;
+			plat_light_sleep(0);
+			settle();
+			second();
+			fresh &= g_dac == 6 && g_loud <= 6 && plat_volume_get() == 6;
+		}
+		g_dark = NULL;
+		ck(same, "one that drops and returns in the dark keeps its level");
+		ck(after, "also when it returns after the wake");
+		ck(fresh, "a new one plugged in in the dark is at the arrival level");
+		ck(spk, "and the speaker has its own after it");
+	}
+
+	/* A game ends just as one came: its level, applied then, is the speaker's. */
+	{
+		bool kept = true;
+
+		for (int n = 0; n < 2; n++) {
+			g_name = NAME[n];
+			plug(17, 20, 80);
+			apply_volume(17);
+			settle();
+			hold(6000);
+			second();
+			kept &= g_dac == 6 && g_loud == 6 && plat_volume_get() == 6;
+		}
+		ck(kept, "a game that ends as one comes does not give it the speaker's level");
+	}
+
 	/* S1: headsets with few volume steps of their own. */
 	{
 		static const int N[] = { 8, 10, 15, 16, 20, 25, 30, 32 };
@@ -595,6 +674,30 @@ int main(void)
 			second();
 			if (LIMIT[l] == 100 && !g_split) key &= g_pct > was && plat_volume_get() == (g_pct * 20 + 50) / 100;
 		}
+		/* plorpos-lxzb.54: at a limit its step lies over, and left alone there. */
+		bool once = true, held = true;
+		int over = 0;
+
+		for (int v = 0; v < 2; v++) for (int lim = 10; lim < 100; lim += 10) for (int n = 0; n < 8; n++) {
+			int top = lim * 20 / 100, had;
+
+			g_steps = N[n]; g_up = v; g_split = false;
+			plug(17, 20, lim);
+			hold(6000);
+			for (int i = 0; i < 12; i++) second();
+			for (int k = 0; k < 20; k++) { plat_volume_nudge(1); settle(); route_look(false); }
+			had = g_pct;
+			over += (had * 20 + 50) / 100 > top;
+			g_bar = 0;
+			for (int i = 0; i < 10; i++) { second(); held &= g_pct <= had; }
+			once &= g_bar <= 1;
+			held &= plat_volume_get() <= top;
+			dac_put(20);                    /* its own button, past the limit: back */
+			second();
+			held &= g_pct <= had && plat_volume_get() <= top;
+		}
+		ck(once && over, "one whose step lies over the limit does not bring the bar back all the time");
+		ck(held, "and gets no louder, nor past the limit by its own buttons");
 		g_steps = 0; g_split = false;
 		ck(used, "a headset with coarse steps is used");
 		ck(cap, "at or under the cap");
@@ -777,6 +880,34 @@ int main(void)
 	g_asked = -1;
 	vlim_follow(AOUT_USB);
 	ck(g_asked == -1, "and leaves the game's level alone after");
+	/* plorpos-lxzb.60: the speaker at 0 or 3, then a DAC or headset with a limit. */
+	{
+		bool keeps = true, over = true, low = true, later = true;
+
+		for (int n = 0; n < 2; n++) for (int spk = 0; spk <= 3; spk += 3) for (int lv = 1; lv <= 16; lv++) {
+			g_game = spk;
+			__atomic_store_n(&sink_level, spk, __ATOMIC_RELAXED);
+			vlim_follow(AOUT_SPK);
+			g_asked = -1;
+			__atomic_store_n(&sink_level, lv, __ATOMIC_RELAXED);
+			vlim_follow(n ? AOUT_BT : AOUT_USB);
+			if (spk)          low   &= g_asked == (lv < spk ? lv : spk);
+			else if (lv <= 6) keeps &= g_asked == lv;
+			else              over  &= g_asked == 0;
+			/* A new limit on it, the output a step behind the keys. */
+			g_game = 2;
+			__atomic_store_n(&sink_level, 4, __ATOMIC_RELAXED);
+			aout_limit_set(n ? AOUT_BT : AOUT_USB, 50);
+			vlim_follow(n ? AOUT_BT : AOUT_USB);
+			later &= g_asked == 2;
+			aout_limit_set(n ? AOUT_BT : AOUT_USB, 80);
+			vlim_follow(n ? AOUT_BT : AOUT_USB);
+		}
+		ck(keeps, "a DAC or headset that comes in a game keeps its own level with the speaker at 0");
+		ck(low, "with the speaker at another, no louder than that");
+		ck(over, "but none over the arrival cap is taken");
+		ck(later, "and a new limit alone does not raise one in use");
+	}
 	return fails != 0;
 }
 #endif

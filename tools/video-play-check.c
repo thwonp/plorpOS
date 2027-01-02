@@ -41,6 +41,7 @@ typedef struct {
 	atomic_bool named, full;           /* the window: "plorpOS Video"; asked to be fullscreen */
 	atomic_int ao;                     /* 0 no output yet, 1 "null", 2 "alsa" */
 	atomic_int loads, sent, reloads, start;
+	atomic_int bar, bars;              /* the level bar: 1 up, 2 taken off; times asked */
 	atomic_int pid;
 } world;
 
@@ -176,7 +177,16 @@ void mpv_free(void *p) { free(p); }
 int mpv_set_option_string(mpv_handle *h, const char *k, const char *v) { (void)h; (void)k; (void)v; return 0; }
 int mpv_set_property_async(mpv_handle *h, uint64_t i, const char *k, mpv_format f, void *v)
 { (void)h; (void)i; (void)f; (void)v; if (!strcmp(k, "vid")) push(MPV_EVENT_SET_PROPERTY_REPLY); return 0; }
-int mpv_command_node_async(mpv_handle *h, uint64_t i, mpv_node *n) { (void)h; (void)i; (void)n; return 0; }
+int mpv_command_node_async(mpv_handle *h, uint64_t i, mpv_node *n)
+{
+	(void)h; (void)i;
+	/* osd-overlay, its id and format: the level bar's is 2. */
+	if (n->u.list->values[1].u.int64 == 2) {
+		atomic_store(&W->bar, strcmp(n->u.list->values[2].u.string, "none") ? 1 : 2);
+		atomic_fetch_add(&W->bars, 1);
+	}
+	return 0;
+}
 int mpv_request_log_messages(mpv_handle *h, const char *l) { (void)h; (void)l; return 0; }
 int mpv_render_context_create(mpv_render_context **r, mpv_handle *h, mpv_render_param *p)
 { (void)h; (void)p; *r = (mpv_render_context *)&F; return 0; }
@@ -263,7 +273,11 @@ static void begin(play *p, int n, long start_ms, bool converted, bool serve)
 	if ((p->pid = fork()) == 0) {
 		setpgid(0, 0);
 		W = p->w;
+		char level[100];
+
 		setenv("VIDEO_AUDIO", p->sound, 1);
+		snprintf(level, sizeof level, "%s.lvl", p->sound);
+		setenv("VIDEO_LEVEL", level, 1);
 		if (!freopen("/dev/null", "w", stderr)) _exit(9);
 		_exit(player_main(2, argv));
 	}
@@ -680,6 +694,27 @@ static void hangs(void)
 	g_more = "";
 }
 
+/* A level key the launcher took: the bar comes up, and goes by itself. */
+static void levels(void)
+{
+	static play p;
+	char path[100];
+	FILE *f;
+
+	begin(&p, 0, 500000, false, true);
+	OK(until(&p, VPL_PLAYING), "plays");
+	pass(&p, 100);
+	OK(!atomic_load(&p.w->bars), "a bar with no key pressed");
+	snprintf(path, sizeof path, "%s.lvl", p.sound);
+	if ((f = fopen(path, "w"))) { fputs("1 2 5 20\n", f); fclose(f); }
+	pass(&p, 100);
+	OK(atomic_load(&p.w->bar) == 1 && atomic_load(&p.w->bars) == 1, "not up, or drawn again and again: %d", atomic_load(&p.w->bars));
+	pass(&p, 1600);
+	OK(atomic_load(&p.w->bar) == 2 && atomic_load(&p.w->bars) == 2, "still up: %d", atomic_load(&p.w->bars));
+	unlink(path);
+	end(&p);
+}
+
 /* The number that failed; *n more were run. */
 int play_check(int *n)
 {
@@ -702,6 +737,7 @@ int play_check(int *n)
 	orphan(false);
 	orphan(true);
 	hangs();
+	levels();
 	snprintf(cmd, sizeof cmd, "rm -rf %s", where);
 	if (system(cmd) != 0) { }
 	*n += runs;

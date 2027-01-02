@@ -102,6 +102,10 @@ int net_fetch_from(const char *url, const char *const *headers, int nh, const ch
 bool net_post_async(const net_field *f, int n, const char *path, int timeout_s);
 int  net_async_poll(void);
 
+/* At start: removes what a launcher that was killed mid-request left in dir
+ * (/tmp). A request's scratch files can hold a token. */
+void net_sweep_tmp(const char *dir);
+
 /* A GET, for things that are not RetroAchievements - a catalog, a checksum
  * list, a cover - started and left running, reaped through net_async_poll.
  * Same certificate store, same timeout, same fork-and-execv.

@@ -45,6 +45,9 @@ export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$HOME/.asoundrc
 # headset. awk with fflush so the rest still lands line by line.
 logf() { awk '!/^\[[0-9]+\] D: /{ print; fflush() }' >> "$LOG"; }
 mkdir -p "$LOGS" "$SD/Bios" "$SD/Saves" "$SD/Roms" "$SD/.userdata/shared"
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 # Emptied first: this kernel's exFAT never frees a file that mv replaced (src/replace.h).
 [ -f "$LOG.1" ] && : > "$LOG.1"
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"

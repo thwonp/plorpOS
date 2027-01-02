@@ -74,8 +74,10 @@ RG DS, RG Rotate, Zero 40. Each install guide has the full touch table.
 - Swipe up from the bottom edge = MENU held (**Menu Hold (Bottom Swipe)** there).
 - Pinch two fingers together = the same as the bottom edge. Spread them apart to
   close the game switcher.
-- In a game: the two edge swipes and the pinch. Not the pinch in a DS game on
-  the RG Rotate and the Zero 40, where the fingers are the game's.
+- In a game: the two edge swipes, the pinch and the three-finger tap. Not the
+  pinch in a DS game on the RG Rotate and the Zero 40, where the fingers are the
+  game's; the three-finger tap works there too. On the RG DS in a DS game, tap
+  the top screen.
 - In a game, a long press opens the in-game menu on the RG DS and the RG Rotate
   (not in a PokeDaisy game; on the Rotate, not in a DS game either).
 
@@ -192,6 +194,8 @@ devices. Not on the Miyoo Mini Flip.
   isn't.
 - **B** stops a download. Unpacking can't be stopped.
 - Settings, saves, games and anything you added to `plorpOS/` stay.
+- A card that can no longer be written still starts, with default settings, and
+  nothing is saved: repair it on a computer.
 - If the new version won't start, the old one comes back and leaves a note in
   `plorpOS/update-failed.log`.
 - Miyoo Mini Flip: if the Miyoo logo stays for over 30 seconds, hold **POWER**
@@ -211,6 +215,7 @@ devices. Not on the Miyoo Mini Flip.
 | **Auto Sleep** | idle time before it sleeps, as a POWER tap. Counts only on the shelf and in menus, never during play |
 | **Shortcuts** | what START, MENU and SELECT open. See [Shortcuts](#shortcuts) |
 | **Swap A and B in Menus** | `on`: B confirms and A goes back (Xbox layout) on every plorpOS screen, Muse+ and the in-game menu included. Games keep their buttons (see Button Mapping). Off by default |
+| **Keyboard Layout** | the on-screen keyboard's letters: `QWERTY` (the default) or `ABC`, in alphabetical order |
 
 - Device rows (Mute Switch, USB Debugging, Sleep Poweroff, Lid Close, Rotate
   rows): see your install guide.
@@ -401,6 +406,8 @@ The fetch:
 - Fetched art is shrunk to screen size. Art you added is never touched.
 - Ports need no network: art and details come from PortMaster's
   `gameinfo.xml`.
+- A port copied in by hand may download a runtime at its first start: have Wi-Fi
+  on for that one.
 
 **Adding your own:** a PNG named like the ROM, in `Roms/<system>/.media/`
 (`Black Castle.gb` wants `Black Castle.png`). About 512 px on the long side; it
@@ -429,7 +436,10 @@ MENU in a game:
 | **Hotkeys** | below |
 | **Stylus Stick** | DS on a two-stick unit: which stick moves the stylus |
 | **Reset** | restart the game |
-| **Save and Quit** | write the autosave and go back to the shelf |
+| **Save and Quit** | write the autosave and go back to the shelf (“Saving…” if it takes over a second) |
+
+If the card is full or broken, a short message says the save did not work. The
+older save stays.
 
 <a id="render-settings"></a>
 **Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 360x204 / 480x272 / 960x544 / 1440x816,
@@ -640,6 +650,8 @@ Hotkeys**).
 - **Core**: DSperate-lr (default) or PokeDaisy DS. **Nintendo DS Defaults >
   Core** for the shelf, **Game Overrides > Core** for a game. PokeDaisy DS adds
   the Pokemon companion: Party, Dex, Map, Bag, Guide.
+  A Pokemon game's first start takes up to 15 seconds while it checks the ROM;
+  after that it starts right away.
 - **Layout** sets how the two screens sit: per shelf (**Nintendo DS Defaults >
   Layout**) or per game (in-game **Layout**). **Reset Overrides > Display
   Mode** puts every game back on the shelf's.
@@ -1167,6 +1179,8 @@ While a video plays:
 | **MENU** | Audio, Subtitles, Subtitle Delay, Aspect, Rotate (Zero 40), Next Episode, Start Over, Quit |
 | **B** | hides the bar; again, back to the list. The place is kept |
 
+The volume and brightness keys show their bar over the video, as in a game.
+
 **Rotate** turns the picture on the Zero 40, to fill its tall screen: `Left` or
 `Right` is where the top of the picture goes. The D-pad turns with it, and the
 choice is kept.
@@ -1224,6 +1238,7 @@ Plex and Jellyfin can convert a video while it plays.
 A converted video starts again at the same place, after a few seconds, when you
 change its audio or subtitles. On Plex the change is saved for that video, as in
 Plex's own apps, and they show it too. Jellyfin keeps its own choice.
+Leave before the new tracks have started and Plex does not get the choice.
 
 **Download Original** always takes the file as it is, whatever Convert Videos
 says. One that may stutter asks first; one the player cannot open can only be
@@ -1240,6 +1255,8 @@ done, failed or cancelled. Failed ones are in the Downloads tab.
 
 A download never replaces a file: with a `Film.mkv` there already it is saved as
 `Film (2).mkv`, and deleting it leaves your own files alone.
+Deleting a show's last episode, in Local too, takes the poster plorpOS saved for
+the show, and the folder if that leaves it empty.
 
 If `Videos/.parts/` holds a file ending in `.check-card`, the power went while a
 download was being put in place, and the card may have one file under two names.

@@ -516,7 +516,8 @@ static void count(const tab *t, bool walked)
 	pthread_mutex_unlock(&g_mx);
 }
 
-/* The kept library, for the count alone: Video has not been opened yet. */
+/* For the count alone, Video not opened yet: the kept library, then what the
+ * folders hold now. No file is opened. */
 static void *count_main(void *arg)
 {
 	size_t n;
@@ -527,6 +528,12 @@ static void *count_main(void *arg)
 	if (t) count(t, false);
 	tab_free(t);
 	free(b);
+	if (!(t = calloc(1, sizeof *t))) return NULL;
+	walk(t, ROOT_MOVIES, false, 0);
+	walk(t, ROOT_SHOWS, true, 0);
+	if (t->n) qsort(t->e, (size_t)t->n, sizeof *t->e, ent_cmp);
+	count(t, true);
+	tab_free(t);
 	return NULL;
 }
 
@@ -1102,6 +1109,9 @@ bool vid_local_sides(const vid_item *it)
 	return false;
 }
 
+/* vidsrv.c's, where the build has servers. */
+__attribute__((weak)) void vsrv_local_removed(const char *path) { (void)path; }
+
 /* Gigabytes on exFAT take a while to free: a thread's work. The files named
  * after the video go with it, unless another video has the name (Film.mkv
  * beside Film.mp4), and a folder left empty. */
@@ -1117,10 +1127,12 @@ static void *del_main(void *arg)
 			snprintf(p, sizeof p, "%.*s%s", (int)(dot - path), path, SIDE[i]);
 			(void)unlink(p);
 		}
+		snprintf(p, sizeof p, "%s", path);
 		if ((sl = strrchr(path, '/'))) {
 			*sl = '\0';
 			if (strcmp(base(path), ROOT_MOVIES) && strcmp(base(path), ROOT_SHOWS)) (void)rmdir(path);
 		}
+		vsrv_local_removed(p);
 	}
 	free(path);
 	scan();

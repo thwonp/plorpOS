@@ -205,6 +205,21 @@ static void draw_menu(buf *b, const vp_osd *o, int ux, int uy)
 	}
 }
 
+/* As in a game (Diatom's draw_gain_bar), in its colours: a scrim across the
+ * very top with a 6 px track in it, cyan for volume, warm for brightness. */
+void vp_osd_level(int w, int h, const vp_level *l, char *out, size_t n)
+{
+	buf b = { out, n, 0 };
+	int val = l->val < 0 ? 0 : l->val > l->max ? l->max : l->val;
+
+	(void)h;
+	out[0] = '\0';
+	rrect(&b, 0, 0, w, 12, 0, "000000", 0x7F);
+	rrect(&b, 0, 3, w, 6, 0, "483E3C", 0);
+	rrect(&b, 0, 3, l->max > 0 ? (int)((long long)w * val / l->max) : 0, 6, 0,
+	      l->kind == 1 ? "80CEFF" : "FFD63D", 0);
+}
+
 void vp_osd_draw(const vp_osd *o, char *out, size_t n)
 {
 	buf b = { out, n, 0 };
