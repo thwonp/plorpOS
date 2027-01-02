@@ -12,11 +12,7 @@
 #include "plat_tmp.h"
 
 #ifndef NOTSAVED_FILE
-#if defined(PLATFORM_ANDROID)
-#define NOTSAVED_FILE PLAT_TMP "/notsaved"   /* beside Diatom's "saving" there */
-#else
-#define NOTSAVED_FILE "/tmp/diatom.notsaved"
-#endif
+#define NOTSAVED_FILE PLAT_TMP "/diatom.notsaved"
 #endif
 
 static char  g_shot[1024], g_state[1024];

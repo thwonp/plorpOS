@@ -33279,6 +33279,7 @@ static const char *mb_label(long long bytes, char *out, size_t n)
  * manifest row that is not here yet shows its id, last. */
 static const struct { const char *id, *plays, *name; } CORE_NAME[] = {
 	{ "fbneo",             "Arcade, Neo Geo",   "FBNeo" },
+	{ "arq_atr",           "Atari 2600, 7800",  "arqATR" },
 	{ "fceumm",            "NES",               "FCEUmm" },
 	{ "snes9x2010",        "SNES",              "Snes9x 2010" },
 	{ "arq_snes",          "SNES",              "arqSNES" },
@@ -34094,6 +34095,8 @@ static void folder_roots(mf_job *j, const char *to, bool games, bool saves)
 	if (games) {
 		snprintf(j->root[j->nroot++], sizeof j->root[0], "Roms");
 		snprintf(j->root[j->nroot++], sizeof j->root[0], "Bios");
+		snprintf(j->root[j->nroot++], sizeof j->root[0], "Cheats");
+		snprintf(j->root[j->nroot++], sizeof j->root[0], "Bezels");
 		if (!saves) snprintf(j->skip, sizeof j->skip, FOLDER_VMU);
 	}
 	if (!saves) return;
