@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build arqN64, the Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1), for the A133P devices (Brick, Brick Pro,
-# Zero 40, Zero 28): Arqulation/arqN64 v1.12 (5752f7e) with its Arqulators at 5c2fd72, plus seven changes of ours:
+# Zero 40, Zero 28): Arqulation/arqN64 v1.12 (5752f7e) with its Arqulators at 5c2fd72, plus eight changes of ours:
 #   mk/patches/arqn64-powervr-draw-frag.patch      arqN64 4f712f2: draw.frag compiles on PowerVR Rogue (libusc
 #                                                  crashed on the program for any key)
 #   mk/patches/arqulators-gl-powervr-first-link.patch  ours (Arqulators): no links on the game's thread as programs are
@@ -13,6 +13,8 @@
 #                                                  field of an F-Zero X race (50 ms a field on the H700; plorpos-6co8)
 #   mk/patches/arqn64-boot-blank.patch             ours: a screen blanked before the game has a frame buffer is black, not
 #                                                  RDRAM as noise (Dr. Mario 64's first 3 s; plorpos-0spp.66)
+#   mk/patches/arqn64-powervr-k4-k5.patch          ours: two colour constants get their sign on the CPU. v1.12 does it per
+#                                                  pixel, which halved the speed on PowerVR (F-Zero X 31 fps, not 58)
 #   mk/patches/arqulators-gl-host-programs.patch  ours (Arqulators): the host can give GL programs it has ready
 #   mk/patches/arqn64-shader-packs.patch           ours: and those are one file per game beside the core,
 #                                                  cores/arqn64-shaders/, so a first start builds none (mk/n64-packs/)
@@ -31,7 +33,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
 PIN=5752f7e1e8cc6cbcaf61f3f708eefe2a9f2c5eeb # v1.12 (2026-12-30); its arqulators submodule is 5c2fd72
-SHA=${ARQN64_SHA:-5421423056dc8785064a49a892da90bb14fcbbd716a153407d58dc7c0f453f13} # ARQN64_SHA=- builds unpinned
+SHA=${ARQN64_SHA:-1e23c5c98facf7e255b5ab17fe979f3bf37f76cb826c4a175f8adf7bcb16a0ca} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -48,6 +50,7 @@ git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-powervr-first-lin
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-cache-userdata.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-halves.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-boot-blank.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-powervr-k4-k5.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-host-programs.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-shader-packs.patch"
 # PACKS=1: the core that makes the packs (mk/n64-packs/README.md). Never shipped.
