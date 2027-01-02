@@ -1,10 +1,10 @@
 #!/bin/sh
-# arqATR (Atari 2600, Atari 7800) for the Miyoo Mini Flip: v1.3 of Arqulation/arqATR with its arqulators
+# arqATR (Atari 2600, Atari 7800) for the Miyoo Mini Flip: v1.6 of Arqulation/arqATR with its arqulators
 # at the submodule's commit and ../patches/arqatr-*.patch, as mk/build-arqatr-core.sh builds it for
 # the other ports (plorpos-lxzb.3.2). CMake, zlib built in; no 6502 recompiler on ARM32, its interpreter.
 . "$(dirname "$0")/common.sh"
-fetch arq_atr Arqulation/arqATR bf944c764a36e4d9261ef7a36be070f6dc6d1c21 51a84de77695c52396280e0b74283b51c79604c0bb13e20d2bde9267396c41d6
-fetch arq_atr-arqulators Arqulation/Arqulators fdff99fe2fdef31cd3138cef0fa845e038821a63 2e6ba0ee8a71b7862f0893b4307aafa0327db9a565aa179d921022cead7040b3 arq_atr/arqulators
+fetch arq_atr Arqulation/arqATR bc4bdd44b6f04f1e4641f825d354ad6c6fd67211 7703ffb1b7ef5ec3ff22eb4dcf4588072d64fccbc97be80c901cdffb6c1893b8
+fetch arq_atr-arqulators Arqulation/Arqulators 35f32b23e4f87a937cf5c73b445849096279997d 2fb06381ebc2679bf87d899a6cc270141d5e95c192411d63d0f301ea64ca59c9 arq_atr/arqulators
 (cd "$R" && git apply --directory=build/flip-cores/src/arq_atr \
   mk/patches/arqatr-zip-name.patch mk/patches/arqatr-7800-ram.patch mk/patches/arqatr-tv-type.patch mk/patches/arqatr-damaged-files.patch)
 echo "build arq_atr: XFLAGS=$XFLAGS"

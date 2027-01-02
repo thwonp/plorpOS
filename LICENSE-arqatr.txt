@@ -337,3 +337,28 @@ proprietary programs.  If your program is a subroutine library, you may
 consider it more useful to permit linking proprietary applications with the
 library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
+
+----------------------------------------------------------------------
+
+AltirraOS 3.49 (src/a8/altirraos-xl.inc and altirraos-800.inc). Its start screen says Copyright (C)
+2012-2026 Avery Lee. The notice it is distributed under, with an older version's number:
+
+Altirra - Atari 800/800XL emulator
+Kernel ROM replacement, version 3.11
+Copyright (C) 2008-2018 Avery Lee
+
+Copying and distribution of this file, with or without modification,
+are permitted in any medium without royalty provided the copyright
+notice and this notice are preserved.  This file is offered as-is,
+without any warranty.
+
+Altirra BASIC 1.59 (src/a8/altirrabasic.inc). The notice it is distributed under, with an older
+version's number:
+
+Altirra BASIC, version 1.58
+Copyright (C) 2008-2022 Avery Lee
+
+Copying and distribution of this file, with or without modification,
+are permitted in any medium without royalty provided the copyright
+notice and this notice are preserved.  This file is offered as-is,
+without any warranty.

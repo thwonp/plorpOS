@@ -6036,6 +6036,9 @@ static void aout_retry_in_game(void)
 
 
 static bool battery_warn_tick(void);
+#if defined(PLATFORM_MIYOO)
+static void gm_warm_tick(void);
+#endif
 
 /* Save and Quit that takes long says so (plorpos-0qfy). Diatom drew nothing
  * after its pause and draws nothing now, so the display is still this
@@ -6068,6 +6071,9 @@ static void on_game_tick(void)
 	g_poll_in_game = false;
 	plat_resident_quiet(over_game_heard());
 	music_keys();
+#if defined(PLATFORM_MIYOO)
+	gm_warm_tick();
+#endif
 	/* A save the card refused (plorpos-0spp.67). In /tmp: the card may be full. Of an ending game the shelf says it. */
 	if (!plat_resident_leaving()) {
 		static const char p[] = "/tmp/notsaved.dtov";
@@ -10913,8 +10919,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	ui_pace pace = {0};
 	MENU_VIEW(mv);
 	/* A menu opened at the standard width keeps to it when a Fonts size
-	 * change remeasures it underneath (plorpos-bn9.6); cached, so free. */
-	const int std0 = st->fixed_w > 0 ? menu_std_width(a) : 0;
+	 * change remeasures it underneath (plorpos-bn9.6). That width was measured
+	 * for the caller, so unmeasured means this is not it: the in-game menu, whose
+	 * first opening spent 215-253 ms on it on the Flip (plorpos-prsg.13). */
+	const int std0 = st->fixed_w > 0 && a->menu_w ? menu_std_width(a) : 0;
 
 	while (a->running && !want_quit) {
 		n = build(ctx, rows, max, &heading);
@@ -26008,6 +26016,9 @@ static int gm_width(app *a)
 typedef struct gm_ctx {
 	app         *a;
 	SDL_Texture *bg;       /* the paused frame, as Diatom last wrote it */
+#if defined(PLATFORM_MIYOO)
+	SDL_Texture *dim;      /* the same as gm_backdrop shows it */
+#endif
 	gm_bufs      bufs;
 	menu_style   st;
 	bool         resume;
@@ -26032,6 +26043,9 @@ static void gm_backdrop(app *a, void *ctx)
 
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
 	SDL_RenderClear(a->r);
+#if defined(PLATFORM_MIYOO)
+	if (c->dim) { draw_paused_frame(a, c->dim); return; }
+#endif
 	draw_paused_frame(a, c->bg);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
@@ -27230,6 +27244,78 @@ static void gm_resume(app *a, SDL_Texture *bg)
 	notice_release();
 }
 
+#if defined(PLATFORM_MIYOO)
+/* gm_backdrop's picture, dimmed before it is scaled up, which is far fewer pixels: the blend over the whole panel took
+ * 10 ms of every frame of the menu. The same arithmetic as SDL's blend, so the same picture (plorpos-prsg.17). */
+static SDL_Texture *gm_dimmed(SDL_Renderer *r, SDL_Surface *sf)
+{
+	SDL_Surface *d = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ARGB8888, 0);
+	SDL_Texture *t;
+
+	if (!d) return NULL;
+	for (int y = 0; y < d->h; y++) {
+		Uint8 *p = (Uint8 *)d->pixels + (size_t)y * (size_t)d->pitch;
+
+		for (int x = 0; x < d->w; x++, p += 4) {
+			for (int k = 0; k < 3; k++) p[k] = (Uint8)(p[k] * (255 - 120) / 255);
+			p[3] = 255;
+		}
+	}
+	t = SDL_CreateTextureFromSurface(r, d);
+	SDL_FreeSurface(d);
+	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+	return t;
+}
+
+/* The menu drawn once into the launcher's own surface, never presented, a second into each game. Loading a game pushes
+ * 1.2 MB of what drawing it needs (SDL_ttf, SDL_image, parts of SDL and of this program) out of memory, and the first
+ * opening read it back from the card, 10-15 page faults of 5-10 ms each (plorpos-prsg.17). Nothing is locked: the
+ * kernel can still take the pages. */
+#define GM_WARM_MS 1000u
+static app *g_warm;            /* set by launch(), until it is done */
+static unsigned g_warm_at;
+
+static void gm_warm(app *a)
+{
+	static const Uint8 dot[58] = { 'B', 'M', 58, [10] = 54, [14] = 40, [18] = 1, [22] = 1, [26] = 1, [28] = 24 };
+	gm_ctx c = { .a = a };
+	menu_row rows[GM_ROWS];
+	const char *heading;
+	ui_pace pace = {0};
+	SDL_Surface *sf = IMG_Load_RW(SDL_RWFromConstMem(dot, sizeof dot), 1);
+	int w, n, sel = 0;
+
+	if (sf) {
+		c.dim = gm_dimmed(a->r, sf);
+		SDL_FreeSurface(sf);
+	}
+	bezel_forget(a);               /* as game_menu: the folders are read again */
+	w = gm_width(a);
+	n = gm_menu_build(&c, rows, GM_ROWS, &heading);
+	while (sel < n - 1 && !rows[sel].live) sel++;
+	screen_draw_due(a, &pace, menu_fingerprint(heading, rows, n, sel));
+	tick_tint(a);
+	gm_backdrop(a, &c);
+	menu_draw(a, heading, rows, n, sel, w, a->tint);
+	draw_chrome(a->r);
+	SDL_RenderFlush(a->r);
+	if (c.dim) SDL_DestroyTexture(c.dim);
+	/* The runner's own pages, 5 kB and a page's start: nothing above runs them. */
+	for (size_t i = 0; i <= 8192; i += 4096) (void)*(const volatile char *)((uintptr_t)menu_run + i);
+}
+
+static void gm_warm_tick(void)
+{
+	app *a = g_warm;
+
+	if (!a || !plat_resident_running()) return;
+	if (!g_warm_at) g_warm_at = plat_now_ms() + GM_WARM_MS;
+	if ((int)(plat_now_ms() - g_warm_at) < 0) return;
+	g_warm = NULL;
+	gm_warm(a);
+}
+#endif
+
 /* GMO_MUSE: an edge swipe over the game (plorpos-3yv.46) - Muse straight
  * over the paused frame, and closing it (B, Select, the swipe again) is
  * back to the game, not to this menu. GMO_TYPE: the keyboard the same way. */
@@ -27241,6 +27327,9 @@ static void game_menu(app *a, gm_open what)
 	const char *pv = plat_resident_last_preview();
 
 	c.a = a;
+#if defined(PLATFORM_MIYOO)
+	g_warm = NULL;            /* this is the first opening */
+#endif
 	bezel_forget(a);
 	/* What was pressed in the game is not for this menu. The launcher reads
 	 * no input while a game runs, so it all waits in the queues, and the
@@ -27255,6 +27344,9 @@ static void game_menu(app *a, gm_open what)
 
 		if (sf) {
 			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
+#if defined(PLATFORM_MIYOO)
+			c.dim = gm_dimmed(a->r, sf);
+#endif
 			SDL_FreeSurface(sf);
 		}
 	}
@@ -27295,6 +27387,10 @@ static void game_menu(app *a, gm_open what)
 		}
 	} else if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
+#if defined(PLATFORM_MIYOO)
+	if (c.dim) SDL_DestroyTexture(c.dim);
+	c.dim = NULL;
+#endif
 	g_menu_closing = false;
 	g_game_under = false;
 	/* SELECT set to the switcher, somewhere under this menu: the switcher
@@ -27897,8 +27993,13 @@ static bool p8_diatom(app *a, int sys, const char *file)
 	static const int here = 1;
 #else
 	/* Where the card has the core, its shim and the SDL2 PICO-8 runs on. P8N_LIBS is the launch script's, like the
-	 * rest of what the core reads and Diatom got at boot: without it (the Flip, a script from before) the core would
-	 * not find PICO-8's own folder. */
+	 * rest of what the core reads and Diatom got at boot: without it (a script from before) the core would not find
+	 * PICO-8's own folder. The Flip's PICO-8 is 32-bit, so is its shim. */
+#if defined(PLATFORM_MIYOO)
+	static const char shim[] = "pico8_native_shim32.so";
+#else
+	static const char shim[] = "pico8_native_shim64.so";
+#endif
 	static int here = -1;
 
 	if (here < 0) {
@@ -27906,7 +28007,7 @@ static bool p8_diatom(app *a, int sys, const char *file)
 		char p[3][CFG_STR * 2];
 
 		snprintf(p[0], sizeof p[0], "%s/cores/pico8_native_libretro.so", P_ROOT);
-		snprintf(p[1], sizeof p[1], "%s/cores/pico8_native_shim64.so", P_ROOT);
+		snprintf(p[1], sizeof p[1], "%s/cores/%s", P_ROOT, shim);
 		snprintf(p[2], sizeof p[2], "%s/libSDL2-2.0.so.0", libs ? libs : "");
 		here = libs && !access(p[0], R_OK) && !access(p[1], R_OK) && !access(p[2], R_OK);
 		fprintf(stderr, "pico8_64: runs %s\n", here ? "in Diatom" : "by itself");
@@ -29253,6 +29354,10 @@ static void launch_one(app *a)
 			 * shelf simply holds until the game's first frame replaces it. */
 			a->game_on = true;
 			sleep_timer_game(true);
+#if defined(PLATFORM_MIYOO)
+			g_warm = a;
+			g_warm_at = 0;
+#endif
 			for (;;) {
 				r = plat_resident_wait();
 				/* A tap mid-game: Diatom paused for it (platform.c), and

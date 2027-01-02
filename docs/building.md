@@ -29,7 +29,7 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/build-pcsx-rearmed.sh` | PlayStation | `vendor/cores` |
 | `mk/build-fbneo.sh` | Arcade, Neo Geo | `vendor/cores` |
 | `mk/build-fake08.sh` | PICO-8 (fake-08) | `vendor/cores` |
-| `mk/build-pico8-native-core.sh` | runs the user's own `pico8_64` in Diatom (pico8-native-libretro), with its shim | `vendor/cores-brick` |
+| `mk/build-pico8-native-core.sh` | runs the user's own `pico8_64` in Diatom (pico8-native-libretro), with its shim; not for the Flip, which has `mk/flip-cores/build-pico8_native.sh` | `vendor/cores-brick` |
 | `mk/build-pico8-sdl2.sh` | no core: the SDL2 without a screen that PICO-8 runs on there | `vendor/pico8-sdl2` |
 | `mk/build-gambatte-core.sh` | Game Boy, Color | `vendor/cores-brick` |
 | `mk/fetch-armgba-core.sh` | Game Boy Advance | `vendor/cores-brick` |

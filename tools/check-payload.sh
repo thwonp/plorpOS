@@ -166,6 +166,16 @@ for arg in "$@"; do
 		elif [ $need = 1 ]; then bad "$core core missing from payload (pin ${want:0:12}..)"
 		else ok "$core core not shipped (not required on $PORT)"; fi
 	done
+	# Native PICO-8 in Diatom on the Flip: without the core or its shim PICO-8 runs the old way, with no states, and nobody
+	# would notice (plorpos-prsg.12). PICO-8 itself is the owner's: in no zip.
+	if [ "$PORT" = miyoominiflip ]; then
+		for c in pico8_native:pico8_native_libretro.so pico8_native_shim32.so:pico8_native_shim32.so; do
+			lockmd5=$(awk -F'\t' -v c=${c%%:*} '$1==c{print $NF}' "$RC_DIR/mk/flip-cores/cores.lock"); got=$(md5sum "$P/cores/${c##*:}" 2>/dev/null | cut -d' ' -f1)
+			[ -n "$got" ] && [ "$got" = "$lockmd5" ] && ok "${c##*:} md5 $got = cores.lock" || bad "${c##*:} md5 ${got:-<not there>} != cores.lock ${lockmd5:-<none>}"
+		done
+	fi
+	own=$(find "$T" \( -name pico8_64 -o -name pico8_dyn -o -name pico8 -type f -o -name pico8.dat \) | head -3 | tr '\n' ' ')
+	[ -z "$own" ] && ok "no file of PICO-8's own" || bad "PICO-8's own files shipped: $own"
 	# every shipped core equals the vendor/ build it came from (drift / stray binary)
 	if [ "$PORT" = nano ]; then ok "skipped: vendor-drift check (Nano is out of scope, not laid out like a regular payload)"
 	elif [ -d "$P/cores" ] && [ -d "$RC_DIR/vendor" ]; then

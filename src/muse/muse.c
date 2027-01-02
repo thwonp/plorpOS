@@ -485,8 +485,18 @@ static void handle(const qcmd *q)
  * on `default`. Diatom holds it only while a game runs unquieted; Muse opens it
  * to play - waiting up to a second for Diatom to let go, as for a headset at
  * SINK - and closes it after IDLE_CLOSE_MS of anything but playing, which
- * covers PAUSE, STOP and the end of a list alike. Called locked. */
+ * covers PAUSE, STOP and the end of a list alike. Called locked.
+ *
+ * The A133P handhelds share their codec (dmix), but an open stream keeps the
+ * speaker's amplifier on, and it hisses (plorpos-duyr). So there the codec is
+ * let go as well, and only the codec: a headset or DAC stays open. */
+#ifdef MUSE_HANDOVER_CODEC
+#define IDLE_CLOSE_MS 1500
+static bool handed(void) { return !strcmp(g_dev, g_codec); }
+#else
 #define IDLE_CLOSE_MS 500
+static bool handed(void) { return true; }
+#endif
 
 static bool claim(void)
 {
@@ -510,6 +520,8 @@ static void *player(void *arg)
 	(void)arg;
 #ifndef MUSE_HANDOVER
 	if (!pcm_open(g_dev)) say("%s", pcm_error());
+#elif defined MUSE_HANDOVER_CODEC
+	if (!handed() && !pcm_open(g_dev)) say("%s", pcm_error());
 #endif
 	pthread_mutex_lock(&S.mu);
 	while (!g_quit) {
@@ -517,11 +529,12 @@ static void *player(void *arg)
 		bool lost = false;
 
 #ifdef MUSE_HANDOVER
-		while (q_len == 0 && S.state != ST_PLAYING && !g_quit && pcm_is_open()) {
+		while (q_len == 0 && S.state != ST_PLAYING && !g_quit && pcm_is_open() && handed()) {
 			struct timespec t;
 
 			clock_gettime(CLOCK_REALTIME, &t);
-			t.tv_nsec += IDLE_CLOSE_MS * 1000000L;
+			t.tv_sec += IDLE_CLOSE_MS / 1000;
+			t.tv_nsec += IDLE_CLOSE_MS % 1000 * 1000000L;
 			if (t.tv_nsec >= 1000000000L) { t.tv_sec++; t.tv_nsec -= 1000000000L; }
 			if (pthread_cond_timedwait(&S.cv, &S.mu, &t) == ETIMEDOUT &&
 			    q_len == 0 && S.state != ST_PLAYING)
@@ -540,7 +553,7 @@ static void *player(void *arg)
 		}
 		if (S.state != ST_PLAYING || !g_dec) continue;
 #ifdef MUSE_HANDOVER
-		if (!pcm_is_open()) {
+		if (!pcm_is_open() && handed()) {
 			if (!claim()) {
 				fail(pcm_error());
 				dec_close(g_dec);

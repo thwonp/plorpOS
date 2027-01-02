@@ -1125,7 +1125,12 @@ void ui_round_rect(SDL_Renderer *r, const SDL_Rect *q, int radius, SDL_Color col
 	if (radius * 2 > q->h) radius = q->h / 2;
 	if (radius < 0) radius = 0;
 
+#if defined(PLATFORM_MIYOO)
+	/* No GPU: an opaque fill costs a fraction of a blend, and is the same. */
+	SDL_SetRenderDrawBlendMode(r, col.a == 255 ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
+#else
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+#endif
 	SDL_SetRenderDrawColor(r, col.r, col.g, col.b, col.a);
 	SDL_RenderFillRect(r, &(SDL_Rect){ q->x, q->y + radius, q->w, q->h - radius * 2 });
 	for (y = 0; y < radius; y++) {
@@ -1135,6 +1140,9 @@ void ui_round_rect(SDL_Renderer *r, const SDL_Rect *q, int radius, SDL_Color col
 		SDL_RenderFillRect(r, &(SDL_Rect){ q->x + dx, q->y + q->h - 1 - y,
 		                                   q->w - dx * 2, 1 });
 	}
+#if defined(PLATFORM_MIYOO)
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);   /* what callers go on with */
+#endif
 }
 
 /* The border is the system's color at full strength, not a wash of it. At
@@ -1157,7 +1165,15 @@ void ui_panel(SDL_Renderer *r, const SDL_Rect *q, int radius, unsigned border)
 	 * list, which at 95% it did. Lifted off the background's own near-black:
 	 * at 10,11,16 the panel was a hole in the screen rather than a surface on
 	 * it, and every row drawn on it inherited that as looking unlit. */
+#if defined(PLATFORM_MIYOO)
+	/* What SDL's blend makes of that over the border, which is under all of it: 9 ms a menu frame less on the Flip,
+	 * which has no GPU (plorpos-prsg.17). */
+#define OVER(c, b) (Uint8)((c) * 252 / 255 + 3 * ((b) & 255) / 255)
+	ui_round_rect(r, &in, radius - bw, (SDL_Color){ OVER(22, border >> 16), OVER(24, border >> 8), OVER(32, border), 255 });
+#undef OVER
+#else
 	ui_round_rect(r, &in, radius - bw, (SDL_Color){ 22, 24, 32, 252 });
+#endif
 }
 
 unsigned ui_mix(unsigned a, unsigned b, float t)

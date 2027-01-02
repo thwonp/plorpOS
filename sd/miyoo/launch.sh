@@ -72,6 +72,10 @@ MOTOR=/sys/class/gpio/gpio48
 echo high > $MOTOR/direction
 
 export TORTOS_DIATOM_SOCKET=/tmp/diatom.sock
+# Native PICO-8 in Diatom (pico8_native_libretro.so reads these at each start; plorpos-prsg.12): the owner's 32-bit
+# build, also where pico8_64 is in Bios/ too; its own folder, which fake08 shares here (main.c p8_home); the carts'
+# root, wget, our SDL2. Before Diatom and the launcher start: both need them.
+export P8N_BIN="$SD/Bios/pico8_dyn" P8N_HOME="$SD/Saves/Pico-8" P8N_ROOT="$SD/Roms/Pico-8" P8N_PATH="$DIR/pico8" P8N_LIBS="$DIR/lib"
 start_resident() {
 	pidof diatom > /dev/null && return
 	# No resident: one that died mid-rumble left the motor on. Stock main
