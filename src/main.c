@@ -10810,8 +10810,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	ui_pace pace = {0};
 	MENU_VIEW(mv);
 	/* A menu opened at the standard width keeps to it when a Fonts size
-	 * change remeasures it underneath (plorpos-bn9.6); cached, so free. */
-	const int std0 = st->fixed_w > 0 ? menu_std_width(a) : 0;
+	 * change remeasures it underneath (plorpos-bn9.6). That width was measured
+	 * for the caller, so unmeasured means this is not it: the in-game menu, whose
+	 * first opening spent 215-253 ms on it on the Flip (plorpos-prsg.13). */
+	const int std0 = st->fixed_w > 0 && a->menu_w ? menu_std_width(a) : 0;
 
 	while (a->running && !want_quit) {
 		n = build(ctx, rows, max, &heading);
