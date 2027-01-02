@@ -332,14 +332,15 @@ On Favorites the menu is only Sort By and Layout.
 |---|---|
 | **Core** | a choice on Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS (and some systems on some devices); PICO-8: fake-08 or native. Elsewhere it names the core |
 | **Display Mode** | `Stretch`, `Aspect`, `Integer` (and `Integer Overscale` on square screens). Nintendo DS: **Layout** and **Display** |
-| **Bezel** | a picture in the black bars around the game: `Off` (the default), `Built-in`, or [your own PNG](bezels.md). Left/Right steps, A opens the list. Not on the DS, Ports or PokeDaisy, or where the game fills the screen |
+| **Bezel** | a picture in the black bars around the game: `Off` (the default), `Built-in`, or [your own PNG](bezels.md). Left/Right steps, A opens the list. Not on Ports or PokeDaisy, or where the game fills the screen |
 | **Shader** | Left/Right steps, A opens the list |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
 | **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list. A Game Boy game on arqGBA has four: `Grayscale`, `DMG Green`, `GB Pocket`, `GB Light` |
 | **Color Correction** | Game Boy Color and Game Boy Advance games, on cores that have it (PokeDaisy's Game Boy core does not): `On` draws the softer colors of the console's own screen. `Off` by default |
 | **Resolution**, **Edge Coverage** | under Display Mode: Dreamcast, PSP, Nintendo 64 and, on the RG DS and GKD, PlayStation (Edge Coverage: N64 only) - [below](#render-settings) |
-| **Frame Skip** | PSP, under Resolution: `Off`, `1` or `2` frames left out after each one drawn. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed, and while you go for achievements: with it on, some take longer or are missed |
+| **30 FPS Limit** | PSP, under Resolution: holds a heavy game to 30 pictures a second, so it runs closer to full speed. `Auto` (the default) does it for God of War (both), Silent Hill: Origins and Syphon Filter: Logan's Shadow; `On` for every game, `Off` for none. From the next time you start the game |
+| **Frame Skip** | PSP, under 30 FPS Limit: `Off`, `1` or `2` frames left out after each one drawn. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed, and while you go for achievements: with it on, some take longer or are missed |
 
 Changes save at once. A game with its own value keeps it whatever the default
 does later.
@@ -358,7 +359,7 @@ X on a game:
 | **Delete Game** | asked first. Removes the file; saves stay. On Ports, PortMaster's uninstall, saves included |
 
 **Game Overrides** lists Core, Display Mode (Layout and Display on the DS),
-Resolution, Edge Coverage and Frame Skip (below Display Mode, where the system
+Resolution, Edge Coverage, 30 FPS Limit and Frame Skip (below Display Mode, where the system
 has them - [below](#render-settings)), Controller (PlayStation), Bezel, Shader,
 Governor, Hotkeys, Palette and Color Correction.
 
@@ -432,10 +433,10 @@ MENU in a game:
 
 <a id="render-settings"></a>
 **Resolution** (Dreamcast 320x240 / 640x480 / 960x720, PSP 360x204 / 480x272 / 960x544 / 1440x816,
-Nintendo 64 0.75x / Native / 2x / 3x, PlayStation Native / 2x on the RG DS and GKD) trades
-sharpness for speed; pick a lower one if a game stutters. PSP 360x204 and Nintendo 64 0.75x
-are below the console's own size, and off by default: a softer picture, faster in some PSP
-games (God of War) and in Perfect Dark. **Edge Coverage** (Nintendo 64,
+Nintendo 64 Native / 2x / 3x, PlayStation Native / 2x on the RG DS and GKD) trades
+sharpness for speed; pick a lower one if a game stutters. PSP 360x204
+is below the console's own size, and off by default: a softer picture, faster in some
+games (God of War). **Edge Coverage** (Nintendo 64,
 Off / On, Off by default) smooths polygon edges the way the console did, and
 costs speed. Both sit under Display Mode in the game shelf's X menu > Game
 Overrides (one game) and in the shelf menu > Defaults (the whole shelf). A game's

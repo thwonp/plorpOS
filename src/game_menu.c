@@ -115,10 +115,9 @@ static const core_setting CORE_SETTINGS[] = {
 	  { "disabled", "enabled" }, { "Native", "2x" }, true, false },
 #endif
 	/* arqN64's GL scale (arq_n64_resolution; its Auto fits the display, which is not a number to pick). Native is its own
-	 * default and nothing is shipped over it. 0.75 is ours (arqn64-scale-below-native.patch), for games the GPU holds
-	 * back: Perfect Dark's intro goes from 46 to 50 % of full speed on the H700, 68 to 74 % on the GKD (plorpos-0spp.28). */
-	{ "N64", "Resolution", "coreopt..arq_n64_resolution", "1", 4,
-	  { "0.75", "1", "2", "3" }, { "0.75x", "Native", "2x", "3x" }, true, false },
+	 * default and nothing is shipped over it. */
+	{ "N64", "Resolution", "coreopt..arq_n64_resolution", "1", 3,
+	  { "1", "2", "3" }, { "Native", "2x", "3x" }, true, false },
 	/* On, Auto of arqN64's own list is left out: it is Native only and not the player's question. Global key, seeded
 	 * "disabled" (db.c), so no row is added. */
 	{ "N64", "Edge Coverage", "coreopt..arq_n64_gl_coverage", "disabled", 2,
@@ -129,6 +128,10 @@ static const core_setting CORE_SETTINGS[] = {
 	 * 54 to 81 % (plorpos-0spp.28). */
 	{ "PSP", "Resolution", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 4,
 	  { "360x204", "480x272", "960x544", "1440x816" }, { "360x204", "480x272", "960x544", "1440x816" }, true, false },
+	/* The game's pictures held back to one in two refreshes (ppsspp-limit-30fps.patch). Auto is the list in compat.ini: both
+	 * God of War games, Silent Hill: Origins and Syphon Filter: Logan's Shadow (plorpos-0spp.77). */
+	{ "PSP", "30 FPS Limit", "coreopt.PSP.ppsspp_limit_30fps", "auto", 3,
+	  { "auto", "enabled", "disabled" }, { "Auto", "On", "Off" }, false, false },
 	/* Frames not drawn after each drawn one. Measured on the Brick Pro (plorpos-5usn): God of War 53 % of full speed, 74 %
 	 * with 1, 82 % with 2; 3 adds 4 for a quarter fewer pictures, and PPSSPP's Auto also skips in games at full speed. */
 	{ "PSP", "Frame Skip", "coreopt.PSP.ppsspp_frameskip", "disabled", 3,
@@ -224,7 +227,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 	ids[n] = GO_CORE;    out[n++] = (menu_row){ "Core", V(u->core), u->core_live };
 	ids[n] = GO_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", V(u->dmode), true };
 	if (u->res_shown) { ids[n] = GO_RES; out[n++] = (menu_row){ "Resolution", V(u->res), true }; }
-	if (u->edge_shown) { ids[n] = GO_EDGE; out[n++] = (menu_row){ "Edge Coverage", V(u->edge), true }; }
+	if (u->edge_shown) { ids[n] = GO_EDGE; out[n++] = (menu_row){ u->edge_label, V(u->edge), true }; }
 	if (u->skip_shown) { ids[n] = GO_SKIP; out[n++] = (menu_row){ "Frame Skip", V(u->skip), true }; }
 	if (u->pad_shown) { ids[n] = GO_PAD; out[n++] = (menu_row){ "Controller", u->dualshock ? "DualShock" : "Standard", true }; }
 	if (u->fill_shown) { ids[n] = GO_FILL; out[n++] = (menu_row){ "Display", V(u->fill), true }; }

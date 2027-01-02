@@ -353,7 +353,8 @@ typedef struct {
 	const char *palette;     /* a Game Boy or NES shelf's Default Palette; NULL elsewhere */
 	const char *color;       /* a Game Boy, Color or Advance shelf's Color Correction, "Off"|"On"; NULL elsewhere */
 	const char *res;         /* the shelf's Resolution (game_menu.h core_setting_res); NULL elsewhere */
-	const char *edge;        /* N64's Edge Coverage (core_setting_other); NULL elsewhere */
+	const char *edge;        /* core_setting_other: N64's Edge Coverage, PSP's 30 FPS Limit; NULL elsewhere */
+	const char *edge_label;  /* its row's name */
 	const char *skip;        /* PSP's Frame Skip (core_setting_skip); NULL elsewhere */
 	bool        pad;         /* PlayStation on a unit with a stick: its games have a Controller row */
 	bool        overrides;   /* diatom plays this shelf: Reset Overrides, Hotkeys and Turbo are listed */

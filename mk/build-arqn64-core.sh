@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build arqN64, the Nintendo 64 shelf's core (plorpos-0spp.12.1.3.1), for the A133P devices (Brick, Brick Pro,
-# Zero 40, Zero 28): Arqulation/arqN64 v1.11 (4ca3198) with its Arqulators at b617d81, plus six changes of ours:
+# Zero 40, Zero 28): Arqulation/arqN64 v1.14 (e6529f0) with its Arqulators at 140c3fd, plus seven changes of ours:
 #   mk/patches/arqn64-powervr-draw-frag.patch      arqN64 4f712f2: draw.frag compiles on PowerVR Rogue (libusc
 #                                                  crashed on the program for any key)
 #   mk/patches/arqulators-gl-powervr-first-link.patch  ours (Arqulators): no links on the game's thread as programs are
@@ -8,20 +8,18 @@
 #   mk/patches/arqn64-cache-userdata.patch         ours: the compiled-program cache goes to the device's own
 #                                                  $USERDATA_PATH/arqn64 (every plorpOS launch script exports it), not
 #                                                  Bios/arqN64/cache: programs are GPU-specific, Bios/ is synced
-#   mk/patches/arqn64-fill-halves.patch            ours: a 16-bit fill with two different halves is drawn on the GPU
-#                                                  instead of in RDRAM, which read the whole picture back in every
-#                                                  field of an F-Zero X race (50 ms a field on the H700; plorpos-6co8)
 #   mk/patches/arqn64-boot-blank.patch             ours: a screen blanked before the game has a frame buffer is black, not
 #                                                  RDRAM as noise (Dr. Mario 64's first 3 s; plorpos-0spp.66)
-#   mk/patches/arqulators-gl-mali-g52-samplers.patch  ours (Arqulators): Arm's Mali-G52 driver (GKD) lost blocks of the
-#                                                  picture when two draws in a row had the same program, textures and
-#                                                  samplers; each sampler has an equal twin there to alternate with
-#                                                  (plorpos-0spp.52)
-# Not applied: mk/patches/arqn64-scale-below-native.patch (0.75x and 0.5x) is for v1.9.3 and does not fit v1.11;
-# until it is redone the 0.75x setting draws at native size.
-# Upstream has the rest of what v1.9.3 needed from us (plorpos-b94k.59): programs link on a thread where the driver has
+#   mk/patches/arqn64-powervr-k4-k5.patch          ours: two colour constants get their sign on the CPU. upstream does it per
+#                                                  pixel, which halved the speed on PowerVR (F-Zero X 31 fps, not 58)
+#   mk/patches/arqulators-gl-host-programs.patch  ours (Arqulators): the host can give GL programs it has ready
+#   mk/patches/arqn64-shader-packs.patch           ours: and those are one file per game beside the core,
+#                                                  cores/arqn64-shaders/, so a first start builds none (mk/n64-packs/)
+# Upstream has the rest of what earlier ones needed from us: the lost picture blocks on Arm's Mali-G52 driver (GKD,
+# plorpos-0spp.52; Arqulators da3852c), programs link on a thread where the driver has
 # no parallel compile (Arqulators 1a1579e), closing drops the ones not begun (ee2c939), and a fill below the scissor and
-# rows drawn below a CPU write (574636e). Release build as upstream's package/cores/build.sh
+# rows drawn below a CPU write (574636e), and a 16-bit fill
+# of two halves on the GPU (F-Zero X; 0de7aa2, ours). Release build as upstream's package/cores/build.sh
 # (GPU renderer on GLES, aarch64 JIT), zlib built in, stripped, in the tortos-toolchain image plus a host compiler
 # (mk/toolchain-arqn64.Dockerfile). GPL-2.0-or-later (THIRD-PARTY-LICENSES.md). Installed to vendor/cores-brick.
 #
@@ -30,8 +28,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-arqn64}
 REPO=${ARQN64_REPO:-https://github.com/Arqulation/arqN64.git}
-PIN=4ca3198e4b00b84b5d15a6025c842a2675d545f0 # v1.11 (2026-12-28); its arqulators submodule is b617d81
-SHA=${ARQN64_SHA:-08f1c794906a9fed876556e719c9b866ba358a560467bbd952b6ed57d43f47bd} # ARQN64_SHA=- builds unpinned
+PIN=e6529f07dc62dd588e56c6be047f4dee5ac95e34 # v1.14 (2027-01-01); its arqulators submodule is 140c3fd
+SHA=${ARQN64_SHA:-5cc5f3a203180140ebae6aea49da75a480c6fcf5c56f6a57a06d2494a0330c92} # ARQN64_SHA=- builds unpinned
 IMAGE=tortos-toolchain-arqn64
 GLIBC_MAX=31 # bullseye's; the Brick has 2.33
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -46,9 +44,12 @@ git -C "$SRC/arqulators" clean -qfdx
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-powervr-draw-frag.patch"
 git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-powervr-first-link.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-cache-userdata.patch"
-git -C "$SRC" apply "$ROOT/mk/patches/arqn64-fill-halves.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/arqn64-boot-blank.patch"
-git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-mali-g52-samplers.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-powervr-k4-k5.patch"
+git -C "$SRC/arqulators" apply "$ROOT/mk/patches/arqulators-gl-host-programs.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/arqn64-shader-packs.patch"
+# PACKS=1: the core that makes the packs (mk/n64-packs/README.md). Never shipped.
+[ "${PACKS:-}" != 1 ] || git -C "$SRC" apply "$ROOT/mk/n64-packs/making-build.patch"
 
 docker run --rm -e GLIBC_MAX=$GLIBC_MAX -v "$SRC:/w:z" -w /w $IMAGE sh -c '
 set -e
@@ -77,5 +78,5 @@ if [ "$SHA" != "-" ] && [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores-brick"
 cp "$SO" "$ROOT/vendor/cores-brick/"
-echo "  built  arqN64 1.11 + our patches"
+echo "  built  arqN64 1.14 + our patches"
 echo "  sha256 $GOT"
