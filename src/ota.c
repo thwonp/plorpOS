@@ -5,6 +5,7 @@
 #ifdef OTA_PORT
 #include <errno.h>
 #include <fcntl.h>
+#include <glob.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -240,6 +241,39 @@ static void os_verify(ota_job *j)
 	j->phase = OTA_STAGING;
 }
 
+/* The update file off the card's root, under the names BasedOS gives one it
+ * won't install too. False if it may still be there. */
+static bool os_clear(const char *to)
+{
+	static const char *const end[] = { "", ".skipped", ".refused", ".failed" };
+	char path[620];
+	bool ok = true;
+
+	for (size_t i = 0; i < sizeof end / sizeof *end; i++) {
+		snprintf(path, sizeof path, "%s%s", to, end[i]);
+		if (unlink(path) == 0) fprintf(stderr, "ota: removed %s\n", path);
+		else if (errno != ENOENT) ok = false;
+	}
+	return ok;
+}
+
+#if defined(PLATFORM_BASEDOS)
+/* BasedOS picks among the files on the root itself: ours has to be the only one. */
+static bool os_others(const char *to)
+{
+	char pat[600];
+	glob_t g;
+	bool other = false;
+
+	snprintf(pat, sizeof pat, "%s/*.based", P_CARD);
+	if (glob(pat, 0, NULL, &g) != 0) return false;
+	for (size_t i = 0; i < g.gl_pathc; i++)
+		if (strcmp(g.gl_pathv[i], to)) other = true;
+	globfree(&g);
+	return other;
+}
+#endif
+
 /* .ota/os names the file while it may be on the card's root. */
 bool ota_os_install(ota_job *j)
 {
@@ -251,6 +285,9 @@ bool ota_os_install(ota_job *j)
 	os_part(j, part, sizeof part);
 	dir_path(mark, sizeof mark, "os");
 	snprintf(to, sizeof to, "%s/%s", P_CARD, j->name);
+#if defined(PLATFORM_BASEDOS)
+	if (os_others(to)) { ota_cancel(j); fail(j, "others"); return false; }
+#endif
 	ok = (f = fopen(mark, "w")) && fprintf(f, "%s\n", j->name) > 0;
 	if (f && fclose(f) != 0) ok = false;
 	sync();
@@ -260,8 +297,7 @@ bool ota_os_install(ota_job *j)
 	ok = ok && system("/usr/sbin/basedos-update request") == 0;
 #endif
 	if (!ok) {
-		unlink(to);
-		unlink(mark);
+		if (os_clear(to)) unlink(mark);
 		ota_cancel(j);
 		fail(j, "failed");
 	}
@@ -275,6 +311,7 @@ static void os_boot(void)
 {
 	char mark[600], part[620], to[600];
 	ota_job j = {0};
+	bool gone = true;
 	FILE *f;
 
 	dir_path(mark, sizeof mark, "os");
@@ -283,11 +320,12 @@ static void os_boot(void)
 	fclose(f);
 	if (j.name[0] && !strchr(j.name, '/')) {
 		snprintf(to, sizeof to, "%s/%s", P_CARD, j.name);
-		if (unlink(to) == 0) fprintf(stderr, "ota: %s was not installed; removed\n", j.name);
+		gone = os_clear(to);
 		os_part(&j, part, sizeof part);
 		unlink(part);
 	}
 	sync();                        /* the file is gone before its name is forgotten */
+	if (!gone) return;
 	unlink(mark);
 	dir_path(mark, sizeof mark, "");
 	rmdir(mark);

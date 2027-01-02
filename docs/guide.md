@@ -212,7 +212,7 @@ an update of the system under it (BaseOS or BasedOS).
 - **Restart** installs it: a few minutes, and the device may restart more than
   once. Keep it on. **Cancel** deletes the download.
 - If the system doesn't accept the update, you stay on the version you had.
-  Check again to retry.
+  It won't install that same version again: wait for a newer one.
 
 ### System Settings
 

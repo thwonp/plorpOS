@@ -223,6 +223,7 @@ Details: [guide](guide.md#check-for-update).
 
 **Over Wi-Fi:** once plorpOS is up to date, **Check for update** also offers the
 BaseOS version we have approved. Charge to 50% or plug in first.
+If you are on BaseOS 1.2.1 or older, it may offer nothing: update by hand.
 
 **By hand:** put the `.bosupd` file for your model on the root of the plorpOS
 card and restart.

@@ -11131,6 +11131,8 @@ static const char *ota_error_text(const ota_job *j, char *buf, size_t n)
 		snprintf(buf, n, "Not enough free space (needs %d MB)", ota_need_mb(j));
 	else if (!strcmp(j->err, "battery"))
 		snprintf(buf, n, "Charge to 50%% or plug in first");
+	else if (!strcmp(j->err, "others"))
+		snprintf(buf, n, "Remove the other .based files from the card first");
 	else if (!strcmp(j->err, "checksum"))
 		snprintf(buf, n, "The download was damaged. Try again.");
 	else if (!strcmp(j->err, "fetch"))
