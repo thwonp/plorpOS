@@ -165,14 +165,14 @@ at the commits the fork pins, built by `mk/build-pokedaisy-ds-core.sh`. The DS s
 ## arqATR (`arq_atr_libretro.so`, `vendor/cores-brick/`; the Flip's in its own core set; every device but the RG Nano)
 
 A libretro core for Atari's consoles, loaded by Diatom and never linked into the launcher: arqATR,
-https://github.com/Arqulation/arqATR, release v1.3 (tag v1.3, commit bf944c764a36e4d9261ef7a36be070f6dc6d1c21, its `arqulators`
-submodule https://github.com/Arqulation/Arqulators at fdff99fe2fdef31cd3138cef0fa845e038821a63), built by `mk/build-arqatr-core.sh`
+https://github.com/Arqulation/arqATR, release v1.6 (tag v1.6, commit bc4bdd44b6f04f1e4641f825d354ad6c6fd67211, its `arqulators`
+submodule https://github.com/Arqulation/Arqulators at 35f32b23e4f87a937cf5c73b445849096279997d), built by `mk/build-arqatr-core.sh`
 (aarch64 ports) and `mk/flip-cores/build-arq_atr.sh` (the Flip) with four patches, `mk/patches/arqatr-zip-name.patch` (a zipped
 2600 game starts, and the 2600's folder is believed), `mk/patches/arqatr-7800-ram.patch` (the cartridge RAM old headers
 leave out), `mk/patches/arqatr-tv-type.patch` (a PAL 2600 game is told before it starts) and
 `mk/patches/arqatr-damaged-files.patch` (damaged games and states), GPL-2.0-or-later as the core.
 **GPL-2.0-or-later**: its README says so and its `LICENSE` is the GPL-2.0 text, which every card with an Atari shelf ships as
-`LICENSE-arqatr.txt`. zlib, built in, is under the zlib licence. The Atari 2600 and Atari 7800 shelves' core
+`LICENSE-arqatr.txt`, followed by the notices of Avery Lee's AltirraOS and Altirra BASIC, built in and all-permissive. zlib, built in, is under the zlib licence. The Atari 2600 and Atari 7800 shelves' core
 (plorpos-lxzb.3.2). The source is at those commits plus the four patches.
 
 ## Yabanjin (`yabanjin_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip and RG Nano)
@@ -515,7 +515,7 @@ GPL core is that tarball plus the patches named there), by
 |------|--------|-------------------|---------|
 | `fceumm_libretro.so` | NES | libretro/libretro-fceumm @ e0f3086 | GPL-2.0 |
 | `picodrive_libretro.so` | Master System, Game Gear, Genesis, Sega CD, 32X | libretro/picodrive @ 1890c29 (+ its submodules at the commits it pins) | **Non-commercial** (PicoDrive's own licence) |
-| `arq_atr_libretro.so` | Atari 2600, Atari 7800 | Arqulation/arqATR @ bf944c7 (+ Arqulators @ fdff99f) + `mk/patches/arqatr-*.patch` | GPL-2.0-or-later (`LICENSE-arqatr.txt`) |
+| `arq_atr_libretro.so` | Atari 2600, Atari 7800 | Arqulation/arqATR @ bc4bdd4 (+ Arqulators @ 35f32b2) + `mk/patches/arqatr-*.patch` | GPL-2.0-or-later (`LICENSE-arqatr.txt`) |
 | `mgba_libretro.so` | Game Boy, Game Boy Color | libretro/mgba @ 7a12d6d | MPL-2.0 |
 | `gpsp_libretro.so` | Game Boy Advance | libretro/gpsp @ 5819380 | GPL-2.0 |
 | `mednafen_pce_fast_libretro.so` | TurboGrafx-16 | libretro/beetle-pce-fast-libretro @ 2de1ce1 | GPL-2.0 |
