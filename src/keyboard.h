@@ -62,6 +62,11 @@ kb_result kb_prompt_back(SDL_Renderer *r, in_state *in, const char *title,
                          char *buf, int cap, unsigned accent,
                          kb_backdrop backdrop, kb_power power, void *ctx);
 
+/* System Settings > Keyboard Layout (plorpos-ztc4): the letters in alphabetical
+ * order; off, the default, QWERTY. */
+void kb_abc_set(bool on);
+bool kb_abc(void);
+
 /* One frame, no loop, for the --keyboard shot harness. The panel is dense
  * enough that laying it out against a screenshot beats laying it out against
  * a device, and the same argument already justifies --menu and --slots.

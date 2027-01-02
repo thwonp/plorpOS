@@ -117,6 +117,7 @@ typedef enum {
 #endif
 	ST_SHORTCUTS,               /* a door: Shortcuts (plorpos-b94k.64) */
 	ST_ABSWAP,                  /* Swap A and B in Menus (plorpos-ip8t) */
+	ST_KEYBOARD,                /* Keyboard Layout (plorpos-ztc4) */
 #if defined(PLATFORM_ROTATE)
 	ST_SW_CLOSED, ST_SW_OPEN,   /* what a turn of the swivel does (plorpos-5eq.1) */
 	ST_SW_GAME,                 /* opening never leaves a running game (5eq.23) */
@@ -330,6 +331,7 @@ typedef struct {
 	int         sc[SCB_COUNT]; /* Shortcuts, sc_actions by sc_button (b94k.64) */
 	bool        right_videos; /* RG DS: Right Swipe opens Videos (b94k.40) */
 	bool        ab_swap;     /* Swap A and B in Menus (ip8t) */
+	bool        kb_abc;      /* Keyboard Layout: ABC, else QWERTY (ztc4) */
 
 	/* Bluetooth: the name of the connected headset, or NULL. The row used to
 	 * read "not yet" and be dead, which was true of the pairing screen and

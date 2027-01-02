@@ -318,6 +318,12 @@ static void tortos_menu_offline(void)
 	sys_menu_system_build(&u, rows, &b, &heading);
 	ck(!strcmp(val(&rows[ST_ABSWAP]), "on"), "and on when set");
 	u.ab_swap = false;
+	ck(ST_KEYBOARD == ST_ABSWAP + 1 && !strcmp(rows[ST_KEYBOARD].label, "Keyboard Layout")
+	   && !strcmp(val(&rows[ST_KEYBOARD]), "QWERTY"), "Keyboard Layout after it, QWERTY");
+	u.kb_abc = true;
+	sys_menu_system_build(&u, rows, &b, &heading);
+	ck(!strcmp(val(&rows[ST_KEYBOARD]), "ABC"), "and ABC when set");
+	u.kb_abc = false;
 	u.vlim[AOUT_BT] = 100; u.vlim[AOUT_USB] = 40; u.vlim[AOUT_WIRED] = 10;
 	n = sys_menu_vollimit_build(&u, rows, &b, &heading);
 	ck(n == 3 && !strcmp(heading, "Volume Limiter"), "Volume Limiter: three outputs on the Brick");

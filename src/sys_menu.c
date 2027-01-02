@@ -262,6 +262,7 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	out[ST_SHORTCUTS] = (menu_row){ "Shortcuts", NULL, true };
 	/* The launcher's screens only; a game's buttons are Button Mapping's. */
 	out[ST_ABSWAP]   = (menu_row){ "Swap A and B in Menus", u->ab_swap ? "on" : "off", true };
+	out[ST_KEYBOARD] = (menu_row){ "Keyboard Layout", u->kb_abc ? "ABC" : "QWERTY", true };
 #if defined(PLATFORM_ROTATE)
 	{
 		/* In SWC_ / SWO_ order (platform.h). Opening always wakes a sleeping
