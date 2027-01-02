@@ -23,6 +23,7 @@ for f in tortos.elf diatom tailscaled syncthing plorpos-video; do echo "$f" >"$P
 mkdir -p "$P/bezels/gb"; echo art >"$P/bezels/gb/side.bez"; echo who >"$P/bezels/CREDITS.md"
 mkdir -p "$P/LICENSES/video"; echo LGPL >"$P/LICENSES/video/COPYING.LGPLv3"
 for f in compat.ini font_atlas.zim ppge_atlas.zim gamecontrollerdb.txt flash0/f lang/l shaders/s; do echo "$f" >"$V/ppsspp-assets/$f"; done
+echo "[LimitFlipsTo30]" >"$V/ppsspp-assets/compat.ini"
 mkdir -p "$C/Bios"; cp -r "$V/ppsspp-assets" "$C/Bios/PPSSPP"
 mkdir -p "$P/lib" "$P/lib32"; echo "libSDL2 SDL_PANEL_CCW" >"$P/lib/libSDL2-2.0.so.0"; echo "libSDL2 SDL_PANEL_CCW 32" >"$P/lib32/libSDL2-2.0.so.0"
 sha() { sha256sum "$P/cores/${1}_libretro.so" | cut -d' ' -f1; }
@@ -78,6 +79,9 @@ mv "$T/pv" "$P/plorpos-video"
 mv "$P/bezels" "$T/bz"
 expect 1 "dropped bezels fail" "$CHK" h700="$C"
 mv "$T/bz" "$P/bezels"
+echo "[ForceMax60FPS]" >"$C/Bios/PPSSPP/compat.ini"
+expect 1 "an older PPSSPP's compat.ini fails" "$CHK" h700="$C"
+cp "$V/ppsspp-assets/compat.ini" "$C/Bios/PPSSPP/"
 sed -i '/Dreamcast/d' "$P/systems.cfg"
 expect 1 "dropped shelf fails" "$CHK" h700="$C"
 rm -rf "$T/rc/vendor"; unset SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS SHA_SDL_H700 SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08 SHA_ARQATR
