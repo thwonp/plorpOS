@@ -676,7 +676,9 @@ bool net_online(void)
 	for (p = ifa; p; p = p->ifa_next) {
 		if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
 		if (!(p->ifa_flags & IFF_UP)) continue;
-		if (p->ifa_flags & IFF_LOOPBACK) continue;
+		/* Tailscale's is point-to-point, and keeps its address with Wi-Fi off
+		 * (plorpos-hkgy). */
+		if (p->ifa_flags & (IFF_LOOPBACK | IFF_POINTOPOINT)) continue;
 		up = true;
 		break;
 	}
