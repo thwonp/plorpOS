@@ -158,6 +158,26 @@ releases by these rules, so every release follows them:
   release keeps its line only while a device may still be older than it.
   Without the line nothing changes. It only reaches devices already on 2.0.2 or
   later; 2.0.2 itself carries none.
+- **The approved BaseOS and BasedOS versions** (plorpos-1g08). With plorpOS up
+  to date, the same check offers the system's update on the H700s and the GKD,
+  but only the version this line names. One line near the top of the release
+  description, after `plorpos-warn` if there is one:
+
+  ```
+  <!-- plorpos-os: baseos=v1.7.2 basedos=v0.1.0-rc.2 -->
+  ```
+
+  The values are the exact release tags of
+  [BaseOS](https://github.com/pvaibhav/BaseOS/releases) and
+  [BasedOS](https://github.com/theycallmeboxy/BasedOS/releases), pre-releases
+  included. Only the newest full release is read, so every release repeats the
+  line; without it, or without a system's name in it, nothing is offered. To
+  approve a version later, or withdraw one, edit that release's description.
+  The system's release must have a file for the device, with GitHub's sha256
+  `digest`.
+
+  To test before publishing: `.ota-url` on the card's root. Line 1 replaces the
+  address of our release list, line 2 (optional) that of the system's release.
 - A port that needs a new card image for this release (a new kernel, say)
   gets no zip in it, so no device updates to it over Wi-Fi.
 - Other downloads keep names outside that pattern: the card images
@@ -203,7 +223,8 @@ releases by these rules, so every release follows them:
 6. **Zips and tag:** the rules above (names, `SHA256SUMS`, tag, pre-release).
    Does this release change what older saves or save states can do (a core
    swap, a state format, a new core version)? Then its description starts with
-   the `plorpos-warn` line (see Releases above).
+   the `plorpos-warn` line (see Releases above). Every full release has the
+   `plorpos-os` line, with the BaseOS and BasedOS versions tested with it.
 7. **Docs.** `THIRD-PARTY-LICENSES.md` names every patch in `mk/patches/`;
    release notes say which beads shipped.
 

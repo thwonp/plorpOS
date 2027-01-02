@@ -248,7 +248,11 @@ From `v0.0.1-pre.8.plorpos.1`:
 3. Choose **Install update** and confirm. It restarts twice: keep it on until
    the shelf is back.
 
-Later updates: hold **Select** at power-on > **Update BasedOS**, then
+Later updates, from 0.1.0 on: once plorpOS is up to date, **Check for update**
+also offers the BasedOS version we have approved. Charge to 50% or plug in
+first. It installs during the restart: leave it on.
+
+Or hold **Select** at power-on > **Update BasedOS**, then
 
 - **Install from SD card**: the release's `.based` file on the card's root, or
 - **Install from OTA (release)**: over Wi-Fi. **OTA (preview)** also offers
