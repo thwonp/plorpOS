@@ -204,6 +204,16 @@ devices. Not on the Miyoo Mini Flip.
 - A release that needs a new card image isn't offered: flash it (see your
   install guide).
 
+**H700 devices and the GKD:** with plorpOS up to date, the same row also offers
+an update of the system under it (BaseOS or BasedOS).
+
+- Only versions we have approved, and never an older one than you have.
+- Needs the battery at 50% or more, or the charger.
+- **Restart** installs it: a few minutes, and the device may restart more than
+  once. Keep it on. **Cancel** deletes the download.
+- If the system doesn't accept the update, you stay on the version you had.
+  Check again to retry.
+
 ### System Settings
 
 | Row | Does |

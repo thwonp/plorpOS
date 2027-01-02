@@ -221,10 +221,14 @@ Details: [guide](guide.md#check-for-update).
 
 ### BaseOS
 
-BaseOS updates (`.bosupd` files, the one for your model) go on the root of the
-plorpOS card. BaseOS installs them on the next start, restarts by itself and
-deletes the file. This takes a few minutes: leave it on. plorpOS, games and
-saves are not touched.
+**Over Wi-Fi:** once plorpOS is up to date, **Check for update** also offers the
+BaseOS version we have approved. Charge to 50% or plug in first.
+
+**By hand:** put the `.bosupd` file for your model on the root of the plorpOS
+card and restart.
+
+BaseOS installs it during the start, restarts by itself and deletes the file.
+This takes a few minutes: leave it on. plorpOS, games and saves are not touched.
 
 # Removing plorpOS
 

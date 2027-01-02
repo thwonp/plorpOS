@@ -29,7 +29,7 @@ SSH := sshpass -p 'tina' ssh -o StrictHostKeyChecking=no \
         check check-all check-cheevos check-hare check-httpd check-idle check-rahash \
         check-cheats check-raset check-rasignin check-xfer check-menus check-artscrape check-artrun check-audioout check-childvol \
         check-db check-stats check-sort check-bt check-backlog check-ss check-shortcut check-hkbind check-btnmap check-shaderlist check-battery \
-        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-notsaved check-statemig check-chdread check-vscroll hooks storeprobe deploy restart logs
+        check-gbpal check-titles check-clock check-gpufloor check-sysorder check-ota-names check-otawarn check-osupd check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-notsaved check-statemig check-chdread check-vscroll hooks storeprobe deploy restart logs
 
 ifeq ($(PLATFORM),gkd)
 all: build/gkd/tortos.elf build/gkd/muse build/gkd/musectl build/gkd/portfullscreen.so
@@ -70,7 +70,7 @@ CHECKS = check-jellyfin check-plex check-vid check-cheevos check-hare check-http
          check-db check-stats check-sort check-bt check-backlog check-ss \
          check-muselib check-musequeue check-museart check-controls check-shortcut check-hkbind check-btnmap check-shaderlist check-battery check-gbpal \
          check-gamelist check-logpack check-titles check-clock check-gpufloor check-sysorder check-paused \
-         check-playlist check-podfeed check-ota check-ota-names check-otawarn check-emptywrap check-rg check-eq \
+         check-playlist check-podfeed check-ota check-ota-names check-otawarn check-osupd check-emptywrap check-rg check-eq \
          check-libscan check-abswap check-autoeq check-lyrics check-procwait check-chldwait check-relnotes check-coreopt check-h700seed check-payload-selftest check-replace check-samefile check-notsaved check-statemig check-cardslice check-chdread \
          check-video check-vscroll check-musemove check-cheats check-bezel
 
@@ -1390,6 +1390,16 @@ build-native/otawarn-check: tools/otawarn-check.c src/otawarn.c src/otawarn.h FO
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/otawarn-check.c src/otawarn.c
+
+# The system's update: the approved line, versions, the right file, and every
+# way out of a download leaving nothing on the card's root (plorpos-1g08)
+check-osupd: build-native/osupd-check
+	@./build-native/osupd-check
+
+build-native/osupd-check: tools/osupd-check.c src/ota.c src/ota.h src/osupd.c src/osupd.h src/otawarn.c src/rajson.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/osupd-check.c src/osupd.c src/otawarn.c src/rajson.c
 
 # tools/check-payload.sh against a tiny good and a corrupted payload
 check-payload-selftest:

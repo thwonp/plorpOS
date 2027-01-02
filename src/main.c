@@ -11121,13 +11121,16 @@ static void ts_signin_screen(app *a)
 #if OTA_ROWS
 /* Check for update (plorpos-koo): ask GitHub, offer what it has, download
  * it, have ota.sh unpack it, and restart into it. Every way out but the
- * restart says how it ended in a toast on Network Services. B stops the check
+ * restart says how it ended in a toast on Network Services. With plorpOS up to
+ * date it may offer the system's update the same way (ota.h). B stops the check
  * and the download; unpacking runs to its end (a minute or two on the Brick's
  * card) and says so. */
 static const char *ota_error_text(const ota_job *j, char *buf, size_t n)
 {
 	if (!strcmp(j->err, "space"))
 		snprintf(buf, n, "Not enough free space (needs %d MB)", ota_need_mb(j));
+	else if (!strcmp(j->err, "battery"))
+		snprintf(buf, n, "Charge to 50%% or plug in first");
 	else if (!strcmp(j->err, "checksum"))
 		snprintf(buf, n, "The download was damaged. Try again.");
 	else if (!strcmp(j->err, "fetch"))
@@ -11208,7 +11211,17 @@ static void ota_screen(app *a)
 		if (j.phase == OTA_UPTODATE) { muse_toast("No updates available"); break; }
 		if (j.phase == OTA_ERROR) { muse_toast(ota_error_text(&j, err, sizeof err)); break; }
 		if (j.phase == OTA_FOUND) {
-			snprintf(msg, sizeof msg, "Install v%s (%lld MB)?", j.ver, (j.size + 524288) / 1048576);
+			if (j.os) {
+				static const char ask[] = "Update %s %s%cto %s (%lld MB)?";
+				long long mb = (j.size + 524288) / 1048576;
+
+				snprintf(msg, sizeof msg, ask, j.what, j.from, ' ', j.ver, mb);
+				/* Two lines where a pre-release's name makes it too wide. */
+				if (ui_text_width(ui_font(UI_F_MENU), msg) > menu_std_width(a))
+					snprintf(msg, sizeof msg, ask, j.what, j.from, '\n', j.ver, mb);
+			} else {
+				snprintf(msg, sizeof msg, "Install v%s (%lld MB)?", j.ver, (j.size + 524288) / 1048576);
+			}
 			if (j.warn[0]) {
 				/* A release warns first (a changed save format, say), before any download. */
 				if (!ota_warn_confirm(a, j.warn, msg)) break;
@@ -11217,6 +11230,19 @@ static void ota_screen(app *a)
 			}
 			ota_download(&j);
 			continue;
+		}
+		if (j.phase == OTA_READY && j.os) {
+			/* Nothing is left on the card unless the answer is Restart. */
+			snprintf(msg, sizeof msg, "Restart to install %s %s?\nIt takes a few minutes. Keep it on.", j.what, j.ver);
+			if (!confirm_panel(a, head, msg, "Restart")) {
+				ota_cancel(&j);
+				muse_toast("Update cancelled");
+			} else if (ota_os_install(&j)) {
+				ota_restart(a);
+			} else {
+				muse_toast(ota_error_text(&j, err, sizeof err));
+			}
+			break;
 		}
 		if (j.phase == OTA_READY) {
 			snprintf(msg, sizeof msg, "Restart to install v%s?", j.ver);
@@ -11228,13 +11254,13 @@ static void ota_screen(app *a)
 		plat_input_poll(&a->in);
 		if (a->in.quit_requested) { ota_cancel(&j); a->running = false; break; }
 		if (power_check(a) == PWR_POWEROFF) {
-			if (j.phase != OTA_STAGING) ota_cancel(&j);
+			if (j.phase != OTA_STAGING || j.os) ota_cancel(&j);
 			power_off(a);
 			break;
 		}
 		vol_keys(&a->in);
-		if (j.phase != OTA_STAGING && menu_leaving(a)) {
-			bool dl = j.phase == OTA_FETCHING;
+		if ((j.phase != OTA_STAGING || j.os) && menu_leaving(a)) {
+			bool dl = j.phase != OTA_CHECKING;
 
 			ota_cancel(&j);
 			if (dl) muse_toast("Update cancelled");
@@ -11245,7 +11271,7 @@ static void ota_screen(app *a)
 		if (j.phase == OTA_CHECKING) {
 			rows[n++] = MENU_NOTE("Checking for updates...");
 		} else if (j.phase == OTA_FETCHING) {
-			snprintf(l1, sizeof l1, "Downloading plorpOS v%s", j.ver);
+			snprintf(l1, sizeof l1, "Downloading %s %s%s", j.what, j.os ? "" : "v", j.ver);
 			snprintf(l2, sizeof l2, "%lld of %lld MB", j.got / 1048576, (j.size + 524288) / 1048576);
 			rows[n++] = MENU_NOTE(l1);
 			rows[n++] = MENU_NOTE(l2);
@@ -11255,7 +11281,7 @@ static void ota_screen(app *a)
 			rows[n++] = MENU_NOTE(l1);
 		}
 		rows[n++] = MENU_RULE;
-		rows[n++] = MENU_NOTE(j.phase == OTA_STAGING ? "Please wait" : ab_text("B: cancel"));
+		rows[n++] = MENU_NOTE(j.phase == OTA_STAGING && !j.os ? "Please wait" : ab_text("B: cancel"));
 		if (!screen_draw_due(a, &pace, menu_fingerprint(head, rows, n, -1))) {
 			SDL_Delay(IDLE_POLL_MS);
 			continue;
