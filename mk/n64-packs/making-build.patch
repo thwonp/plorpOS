@@ -1,0 +1,93 @@
+diff --git a/libretro/packs.c b/libretro/packs.c
+index 908356d..849805e 100644
+--- a/libretro/packs.c
++++ b/libretro/packs.c
+@@ -64,6 +64,16 @@ void packOpen(const uint8_t* rom, size_t size) {
+ 
+ const void* packFind(void* user, uint64_t key, size_t* size) {
+ 	(void) user;
++	// Making packs: which key each line of the list has (none for the renderer's own programs), and nothing given.
++	extern char packMaking[128];
++	char path[4096];
++	snprintf(path, sizeof path, "%s/arqn64/packs.map", getenv("USERDATA_PATH") ? getenv("USERDATA_PATH") : ".");
++	FILE* map = fopen(path, "a");
++	if (map) {
++		fprintf(map, "%016llx %s\n", (unsigned long long) key, packMaking[0] ? packMaking : "-");
++		fclose(map);
++	}
++	return NULL;
+ 	for (size_t at = 0; at + 12 <= packSize;) {
+ 		uint64_t k;
+ 		uint32_t n;
+diff --git a/src/glr.c b/src/glr.c
+index f04834e..c969e5c 100644
+--- a/src/glr.c
++++ b/src/glr.c
+@@ -265,6 +265,9 @@ struct Glr {
+ 	bool preloading;
+ 	struct ProgramKey* pending;
+ 	int pendingCount, pendingDone;
++	// glrPrecompile: how many of the programs are ready, and when the last one became so.
++	int pendingReady;
++	double pendingAt;
+ 	// Framebuffer Effects Fast: texture loads from images the GPU drew don't wait for its pixels.
+ 	bool fastEffects;
+ 	// Shader Accuracy Fast (N64_GL_SHADERS=fast): the combiner and perspective in the GPU's floats, and
+@@ -556,6 +559,7 @@ static void keyState(const struct Glr* g, const struct Program* pr, struct GfxSt
+ // Returns a key's program, making it the first time. Its pipeline is requested in the background, and the
+ // key is added to the game's keys file for the next run. Returns NULL when there are PROGRAMS already,
+ // and the program for any key draws it instead.
++char packMaking[128];
+ static struct Program* program(struct Glr* g, struct ProgramKey key) {
+ 	for (int i = 0; i < g->programCount; ++i) {
+ 		struct Program* pr = &g->programs[i];
+@@ -573,7 +577,9 @@ static struct Program* program(struct Glr* g, struct ProgramKey key) {
+ 	pr->specs[4] = (uint32_t) readsCombined(key.combine, (int) (key.modes & MODE_CYCLE)) | (key.flags & 3) << 1 | (key.compareNoise ? 8u : 0u) | (key.flags & ~15u);
+ 	struct GfxState s;
+ 	keyState(g, pr, &s);
++	snprintf(packMaking, sizeof packMaking, "%016llx %08x %08x %08x %d", (unsigned long long) key.combine, key.modes, key.lod, key.flags, key.compareNoise);
+ 	gfxPrepare(g->device, drawProgram(g, key.modes, false), &s, layoutOf(g));
++	packMaking[0] = 0;
+ 	if (!g->preloading && g->keysPath[0]) {
+ 		FILE* f = fopen(g->keysPath, "a");
+ 		if (f) {
+@@ -3295,6 +3301,8 @@ struct Glr* glrCreate(struct N64* n) {
+ 	return g;
+ }
+ 
++enum { PENDING_WAIT = 15 };
++
+ bool glrPrecompile(struct N64* n, double ms, int* done, int* total) {
+ 	if (n->rdpGl && !n->glr) {
+ 		n->glr = glrCreate(n);
+@@ -3304,9 +3312,28 @@ bool glrPrecompile(struct N64* n, double ms, int* done, int* total) {
+ 		return false;
+ 	}
+ 	makePending(g, ms);
+-	*done = g->pendingDone;
++	// Asked for isn't made: where the driver links on a thread the game would start with all of them still to
++	// come, and share the processor and the driver with that thread. So they're waited for, unless one takes
++	// PENDING_WAIT seconds (it doesn't link, or the thread is stuck).
++	struct timespec t;
++	clock_gettime(CLOCK_MONOTONIC, &t);
++	double const now = (double) t.tv_sec + (double) t.tv_nsec / 1e9;
++	g->pendingAt = g->pendingAt != 0 ? g->pendingAt : now;
++	bool const asked = g->pendingDone == g->pendingCount;
++	while (g->pendingReady < g->programCount) {
++		struct Program* pr = &g->programs[g->pendingReady];
++		struct GfxState s;
++		keyState(g, pr, &s);
++		if (!gfxPrepared(g->device, drawProgram(g, pr->key.modes, false), &s, layoutOf(g))) {
++			break;
++		}
++		g->pendingReady++, g->pendingAt = now;
++	}
++	bool const over = asked && (g->pendingReady >= g->programCount || now - g->pendingAt > PENDING_WAIT);
+ 	*total = g->pendingCount;
+-	if (g->pendingDone == g->pendingCount) {
++	*done = over ? g->pendingCount : g->pendingReady < g->pendingCount ? g->pendingReady : g->pendingCount - 1;
++	if (over) {
++		fprintf(stderr, "PACKS %d of %d ready\n", g->pendingReady, g->programCount);
+ 		free(g->pending);
+ 		g->pending = NULL;
+ 	}

@@ -188,6 +188,9 @@ for arg in "$@"; do
 			if [ -d "$A" ]; then
 				miss=""; for x in compat.ini font_atlas.zim ppge_atlas.zim flash0 lang shaders gamecontrollerdb.txt; do [ -e "$A/$x" ] || miss="$miss $x"; done
 				[ -z "$miss" ] && ok "Bios/PPSSPP present ($(find "$A" -type f | wc -l) files)" || bad "Bios/PPSSPP missing:$miss"
+				# The core's own compat.ini, not an older core's left in vendor/: 30 FPS Limit's Auto is this list.
+				grep -q '^\[LimitFlipsTo30\]' "$A/compat.ini" 2>/dev/null && ok "compat.ini has the 30 fps games" ||
+					bad "compat.ini is an older PPSSPP's (no LimitFlipsTo30): mk/build-ppsspp-core.sh makes vendor/ppsspp-assets"
 				if [ -d "$RC_DIR/vendor/ppsspp-assets" ]; then
 					a=$(cd "$RC_DIR/vendor/ppsspp-assets" && find . -type f | wc -l); b=$(cd "$A" && find . -type f | wc -l)
 					[ "$a" = "$b" ] && ok "Bios/PPSSPP file count = vendor/ppsspp-assets ($a)" || bad "Bios/PPSSPP has $b files, vendor/ppsspp-assets $a"
