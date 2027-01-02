@@ -80,6 +80,20 @@ expect 1 "dropped bezels fail" "$CHK" h700="$C"
 mv "$T/bz" "$P/bezels"
 sed -i '/Dreamcast/d' "$P/systems.cfg"
 expect 1 "dropped shelf fails" "$CHK" h700="$C"
+# PICO-8: never its own files, and on the Flip the core with its shim, as cores.lock has them
+mkdir -p "$T/flip/plorpOS/cores" "$T/flip/plorpOS/bezels/gb" "$T/rc/mk/flip-cores"; F=$T/flip/plorpOS
+echo 'sys|Game Boy|x|gambatte' >"$F/systems.cfg"
+for f in tortos.elf diatom bezels/gb/side.bez bezels/CREDITS.md cores/gambatte_libretro.so cores/pico8_native_libretro.so cores/pico8_native_shim32.so; do echo "$f" >"$F/$f"; done
+for c in pico8_native:pico8_native_libretro.so pico8_native_shim32.so:pico8_native_shim32.so; do
+	printf '%s\t%s\n' "${c%%:*}" "$(md5sum <"$F/cores/${c##*:}" | cut -d' ' -f1)"
+done >"$T/rc/mk/flip-cores/cores.lock"
+export DIATOM_ELF_miyoominiflip=$F/diatom
+expect 0 "the Flip with native PICO-8's core and shim passes" "$CHK" miyoominiflip="$T/flip"
+mv "$F/cores/pico8_native_shim32.so" "$T/shim"
+expect 1 "the Flip without the shim fails" "$CHK" miyoominiflip="$T/flip"
+mv "$T/shim" "$F/cores/pico8_native_shim32.so"
+mkdir -p "$T/flip/Bios"; echo x >"$T/flip/Bios/pico8_dyn"
+expect 1 "PICO-8 itself in a payload fails" "$CHK" miyoominiflip="$T/flip"
 rm -rf "$T/rc/vendor"; unset SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS SHA_SDL_H700 SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08 SHA_ARQATR
 # every pin must parse from the real mk/: exit 1 (artifact missing), never 2 (no pin)
 MK_DIR=$ROOT/mk expect 1 "all pins parse from mk/" "$CHK" h700="$T/none"

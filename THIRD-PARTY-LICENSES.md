@@ -70,14 +70,15 @@ Core source: the libretro organization and each core's upstream repository
 
 ---
 
-## pico8-native-libretro (`pico8_native_libretro.so`, `pico8_native_shim64.so`, `vendor/cores-brick/`; not on the Miyoo Flip or RG Nano)
+## pico8-native-libretro (`pico8_native_libretro.so`, `pico8_native_shim64.so`, `vendor/cores-brick/`; the Flip's, with `pico8_native_shim32.so`, in its own core set; not on the RG Nano)
 
 A libretro core, loaded by Diatom and never linked into the launcher, that runs the user's own copy of PICO-8; its shim is
 preloaded into that program. **MIT**, copyright Thwonp, https://github.com/thwonp/pico8-native-libretro, at the
-commit `mk/build-pico8-native-core.sh` names. PICO-8 is Lexaloffle Games' and is not part of plorpOS: nothing of it ships.
+commit `mk/build-pico8-native-core.sh` names (the Flip's: `mk/flip-cores/cores.lock`). The licence text is `LICENSE`'s,
+which names the same holder. PICO-8 is Lexaloffle Games' and is not part of plorpOS: nothing of it ships.
 
 PICO-8 runs there on its own SDL2 (`plorpOS/pico8/libSDL2-2.0.so.0`): SDL 2.32.10, unmodified, built by
-`mk/build-pico8-sdl2.sh` with the dummy drivers and the software renderer only. **zlib licence**, `LICENSE.SDL2.txt` beside it.
+`mk/build-pico8-sdl2.sh` with the dummy drivers and the software renderer only. **zlib licence**, `LICENSE.SDL2.txt` beside it. On the Flip it runs on the SDL2 the launcher uses, in `plorpOS/lib/`.
 
 ## Gambatte (`gambatte_libretro.so`, `vendor/cores-brick/`; the Flip's in its own core set)
 

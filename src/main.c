@@ -27686,8 +27686,13 @@ static bool p8_diatom(app *a, int sys, const char *file)
 	static const int here = 1;
 #else
 	/* Where the card has the core, its shim and the SDL2 PICO-8 runs on. P8N_LIBS is the launch script's, like the
-	 * rest of what the core reads and Diatom got at boot: without it (the Flip, a script from before) the core would
-	 * not find PICO-8's own folder. */
+	 * rest of what the core reads and Diatom got at boot: without it (a script from before) the core would not find
+	 * PICO-8's own folder. The Flip's PICO-8 is 32-bit, so is its shim. */
+#if defined(PLATFORM_MIYOO)
+	static const char shim[] = "pico8_native_shim32.so";
+#else
+	static const char shim[] = "pico8_native_shim64.so";
+#endif
 	static int here = -1;
 
 	if (here < 0) {
@@ -27695,7 +27700,7 @@ static bool p8_diatom(app *a, int sys, const char *file)
 		char p[3][CFG_STR * 2];
 
 		snprintf(p[0], sizeof p[0], "%s/cores/pico8_native_libretro.so", P_ROOT);
-		snprintf(p[1], sizeof p[1], "%s/cores/pico8_native_shim64.so", P_ROOT);
+		snprintf(p[1], sizeof p[1], "%s/cores/%s", P_ROOT, shim);
 		snprintf(p[2], sizeof p[2], "%s/libSDL2-2.0.so.0", libs ? libs : "");
 		here = libs && !access(p[0], R_OK) && !access(p[1], R_OK) && !access(p[2], R_OK);
 		fprintf(stderr, "pico8_64: runs %s\n", here ? "in Diatom" : "by itself");

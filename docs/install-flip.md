@@ -106,7 +106,7 @@ Two cores: a **Core** row in the shelf menu, also per game.
 
 No shaders. **Scanline Filter** (shelf and in-game menu, in place of Shader)
 turns light scanlines on or off per system, at no speed cost. Needs the game at
-2x or larger. Not on native PICO-8.
+2x or larger.
 
 ### Native PICO-8
 
@@ -120,8 +120,9 @@ turns light scanlines on or off per system, at no speed cost. Needs the game at
 - **Start**: PICO-8's pause menu. **B** is O, **A** is X.
 - Settings, cart data and Splore downloads: `Saves/Pico-8/`, shared with
   fake-08.
-- No save states, rewind, fast-forward or Scanline Filter. Menu: see
-  [guide](guide.md).
+- Save states, resume, hotkeys, the switcher and Scanline Filter work as in any
+  other game. No rewind, and no states in Splore. More in the
+  [guide](guide.md#in-game-menu).
 
 ### SSH
 
@@ -284,7 +285,3 @@ to fake-08.
 ### Splore shows no carts
 
 Wi-Fi is off or not connected.
-
-### A Display change did nothing in native PICO-8
-
-Choose Reset in its menu.

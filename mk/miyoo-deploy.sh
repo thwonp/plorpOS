@@ -92,7 +92,8 @@ flip_cards() { # staging dir
 # systems.cfg names only each shelf's default core (plorpos-f1p.84).
 # FBNeo's family cores are not named there either: the launcher picks one per
 # set from res/maps/fbneo-family.txt (shelf_core, plorpos-f1p.95.13).
-FLIP_ALT_CORES="mednafen_ngp mednafen_supafaust fbneo_cps12 fbneo_neogeo"
+# pico8_native runs the owner's own PICO-8 (main.c p8_diatom); its shim goes beside it.
+FLIP_ALT_CORES="mednafen_ngp mednafen_supafaust fbneo_cps12 fbneo_neogeo pico8_native"
 stage_cores() { # systems.cfg dir: every core it names and the alternatives, from FLIP_CORES
 	mkdir -p "$2"
 	for c in $(cfg_cores "$1") $FLIP_ALT_CORES; do
@@ -100,6 +101,9 @@ stage_cores() { # systems.cfg dir: every core it names and the alternatives, fro
 			{ echo "no core $c in $FLIP_CORES (mk/flip-cores/build-all.sh)" >&2; exit 1; }
 		cp "$FLIP_CORES/${c}_libretro.so" "$2/"
 	done
+	[ -f "$FLIP_CORES/pico8_native_shim32.so" ] ||
+		{ echo "no pico8_native_shim32.so in $FLIP_CORES (mk/flip-cores/build-pico8_native.sh)" >&2; exit 1; }
+	cp "$FLIP_CORES/pico8_native_shim32.so" "$2/"
 }
 stage_all() {
 	cp "$B/tortos.elf" "$B/muse" "$B/musectl" "$B/flip-pico8.so" "$S/"

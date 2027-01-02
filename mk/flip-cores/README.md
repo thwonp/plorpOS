@@ -62,6 +62,11 @@ Notes:
   `#error` for `-Ofast`. Its renderer is always the multi-threaded one (`retro_load_game`
   sets it, whatever `supafaust_renderer` says), so it uses both cores: about 1.4-1.7 of
   them in `lrbench`, and ~18 MB more RAM than snes9x2005_plus.
+- `pico8_native` (`build-pico8_native.sh`): runs the owner's own `pico8_dyn` in Diatom. One build gives the core and
+  its shim, `pico8_native_shim32.so`; each has its line in `cores.lock`. The pin is the commit in the `pico8_native`
+  line: change it there, build, and put the two md5s the build prints in both lines. A git clone, not a tarball;
+  `P8N_SRC` (a path or URL) and `P8N_PIN` build another. `-O2`, as `-Ofast` would change PICO-8's float mode. The
+  64-bit ports have a pin of their own, in `mk/build-pico8-native-core.sh`.
 - Patches are applied with `git apply --directory=...` from the repo root: a
   plain `git apply` inside this repo's `build/` silently skips every file.
 - `build-curl.sh` (static curl + Mbed TLS, `plorpOS/curl`) is separate.
