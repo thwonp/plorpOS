@@ -15,8 +15,6 @@
 #   mk/patches/arqulators-gl-host-programs.patch  ours (Arqulators): the host can give GL programs it has ready
 #   mk/patches/arqn64-shader-packs.patch           ours: and those are one file per game beside the core,
 #                                                  cores/arqn64-shaders/, so a first start builds none (mk/n64-packs/)
-# Not applied: mk/patches/arqn64-scale-below-native.patch (0.75x and 0.5x) is for v1.9.3 and does not fit v1.14;
-# until it is redone the 0.75x setting draws at native size.
 # Upstream has the rest of what earlier ones needed from us: the lost picture blocks on Arm's Mali-G52 driver (GKD,
 # plorpos-0spp.52; Arqulators da3852c), programs link on a thread where the driver has
 # no parallel compile (Arqulators 1a1579e), closing drops the ones not begun (ee2c939), and a fill below the scissor and
