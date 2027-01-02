@@ -49,9 +49,9 @@ carries its own; see Runtime libraries.
 | `picodrive_libretro.so` | Genesis, 32X, Sega CD, Master System, Game Gear | **Non-commercial** (PicoDrive's own MAME-style license) |
 | `mednafen_ngp_libretro.so` | Neo Geo Pocket, Neo Geo Pocket Color | GPL-2.0 (Beetle NeoPop, Mednafen-derived) |
 | `pcsx_rearmed_libretro.so` | PlayStation | GPL-2.0 (built from libretro/pcsx_rearmed source, `mk/build-pcsx-rearmed.sh`) |
-| `fake08_libretro.so` | PICO-8 | MIT, with components under their own terms (Lua MIT, Zepto 8 WTFPL 2, LodePNG custom, an oval routine CC BY-SA 3.0, others); full text in `LICENSE-fake08.md` (built from jtothebell/fake-08 source with three patches of ours, `mk/build-fake08.sh`; the patches are MIT) |
-| `fbneo_libretro.so` | Arcade, Neo Geo | **Non-commercial**, FBNeo's own license plus MAME's; full text in `LICENSE-FBNeo.txt` (built from libretro/FBNeo source with one patch, `mk/build-fbneo.sh`) |
-| `dsperate_libretro.so` | Nintendo DS | GPL-3.0 (DSperate, https://github.com/beebono/DSperate, in our libretro wrapper https://github.com/thwonp/dsperate-lr, pinned in `mk/build-dsperate-brick.sh`, v4.6.0-lr.1, the one build every port ships; the frame skip (`dsperate_frameskip`) is nelynes's slotPlus design, https://github.com/nelynes/slotPlus, `cores/dsperate/wrapper-0001-frameskip.patch`, folded into the wrapper) |
+| `fake08_libretro.so` | PICO-8 | MIT, with components under their own terms (Lua MIT, Zepto 8 WTFPL 2, LodePNG custom, an oval routine CC BY-SA 3.0, others); full text in `LICENSE-fake08.md` (built from jtothebell/fake-08 source with eight patches of ours, `mk/build-fake08.sh`; the patches are MIT) |
+| `fbneo_libretro.so` | Arcade, Neo Geo | **Non-commercial**, FBNeo's own license plus MAME's; full text in `LICENSE-FBNeo.txt` (built from libretro/FBNeo source with the patches in `mk/build-fbneo.sh`) |
+| `dsperate_libretro.so` | Nintendo DS | GPL-3.0 (DSperate, https://github.com/beebono/DSperate, in our libretro wrapper https://github.com/thwonp/dsperate-lr, pinned in `mk/build-dsperate-brick.sh`, v4.6.0-lr.1 with cheats connected in the wrapper, the one build every port ships; the frame skip (`dsperate_frameskip`) is nelynes's slotPlus design, https://github.com/nelynes/slotPlus, `cores/dsperate/wrapper-0001-frameskip.patch`, folded into the wrapper) |
 
 Every card ships all of them, with `LICENSE-fake08.md` and `LICENSE-FBNeo.txt`
 beside them.
@@ -62,7 +62,7 @@ redistribution outright, which constrains what a card carrying them may be
 sold as - hobby redistribution is what every firmware shipping them relies
 on. The reasoning is worked through in diatom's ADR-0023. FBNeo's license also
 requires its full text on the card, verbatim (`LICENSE-FBNeo.txt`), and its
-source changes published (`mk/patches/fbneo-rotate.patch`). A card built
+source changes published (`mk/patches/fbneo-*.patch`). A card built
 without SNES, the Sega systems, Arcade and Neo Geo carries no such restriction.
 
 Core source: the libretro organization and each core's upstream repository
@@ -94,7 +94,7 @@ A libretro core, loaded by Diatom and never linked into the launcher: arqGBA, ht
 57068b11427f6853af44c013e96106e15f68880c), upstream's own aarch64 build (`arq_gba_libretro.so`), unmodified, installed
 under the old file name and hash-pinned by `mk/fetch-armgba-core.sh`. **GPL-2.0** (the repository's licence, and
 upstream's `arq_gba_libretro.info`: `license = "GPLv2"`). The Game Boy Advance shelf's default core (plorpos-9i7,
-plorpos-lxzb.1). The source is at that tag.
+plorpos-lxzb.1), and a choice on the Game Boy and Color shelves (plorpos-ov4a). The source is at that tag.
 
 ## arqSNES (`arq_snes_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip)
 
@@ -107,14 +107,14 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 ## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
-release v1.11 (commit 4ca3198e4b00b84b5d15a6025c842a2675d545f0) with its Arqulators submodule
-(https://github.com/Arqulation/Arqulators, commit b617d8100ea7ad6113ec232e21874c277905497b), built by
-`mk/build-arqn64-core.sh` with six changes of ours, applied as the patches
+release v1.14 (commit e6529f07dc62dd588e56c6be047f4dee5ac95e34) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit 140c3fd5f436ad69dac610edf258242c87191f1d), built by
+`mk/build-arqn64-core.sh` with seven changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-powervr-first-link.patch` (PowerVR fixes),
 `mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
-`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU),
-`mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise) and
-`mk/patches/arqulators-gl-mali-g52-samplers.patch` (no lost picture blocks on Arm's Mali-G52 driver);
+`mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise),
+`mk/patches/arqn64-powervr-k4-k5.patch` (full speed on PowerVR), and
+`mk/patches/arqulators-gl-host-programs.patch` with `mk/patches/arqn64-shader-packs.patch` (ready-made GPU programs per game);
 all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
 `LICENSE-arqn64.txt`. Bundled code keeps its own licence, as its README's Credits list: mupen64plus-rsp-hle
@@ -162,6 +162,19 @@ A libretro core, loaded by Diatom and never linked into the launcher: the same P
 (https://github.com/beebono/DSperate, GPL-3.0) in our libretro wrapper https://github.com/thwonp/dsperate-lr,
 at the commits the fork pins, built by `mk/build-pokedaisy-ds-core.sh`. The DS shelf's Core row offers it per game.
 
+## arqATR (`arq_atr_libretro.so`, `vendor/cores-brick/`; the Flip's in its own core set; every device but the RG Nano)
+
+A libretro core for Atari's consoles, loaded by Diatom and never linked into the launcher: arqATR,
+https://github.com/Arqulation/arqATR, release v1.3 (tag v1.3, commit bf944c764a36e4d9261ef7a36be070f6dc6d1c21, its `arqulators`
+submodule https://github.com/Arqulation/Arqulators at fdff99fe2fdef31cd3138cef0fa845e038821a63), built by `mk/build-arqatr-core.sh`
+(aarch64 ports) and `mk/flip-cores/build-arq_atr.sh` (the Flip) with four patches, `mk/patches/arqatr-zip-name.patch` (a zipped
+2600 game starts, and the 2600's folder is believed), `mk/patches/arqatr-7800-ram.patch` (the cartridge RAM old headers
+leave out), `mk/patches/arqatr-tv-type.patch` (a PAL 2600 game is told before it starts) and
+`mk/patches/arqatr-damaged-files.patch` (damaged games and states), GPL-2.0-or-later as the core.
+**GPL-2.0-or-later**: its README says so and its `LICENSE` is the GPL-2.0 text, which every card with an Atari shelf ships as
+`LICENSE-arqatr.txt`. zlib, built in, is under the zlib licence. The Atari 2600 and Atari 7800 shelves' core
+(plorpos-lxzb.3.2). The source is at those commits plus the four patches.
+
 ## Yabanjin (`yabanjin_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Flip and RG Nano)
 
 A Sega Saturn libretro core, loaded by Diatom and never linked into the launcher: Yabanjin, https://github.com/PitiBatou/yabanjin,
@@ -198,11 +211,12 @@ The Dreamcast shelf's core (plorpos-0spp.11, plorpos-0spp.23). The source is at 
 ## PPSSPP (`ppsspp_libretro.so`, `vendor/cores-brick/`; its assets as `Bios/PPSSPP`; H700, Brick family, Rotate, GKD, RG DS)
 
 A PSP libretro core, loaded by Diatom and never linked into the launcher: PPSSPP, https://github.com/hrydgard/ppsspp,
-release v2.0.1 (tag v2.0.1, commit 267700baf996270cbc17dc8df31d6f817f6a25b2), built from that tag by
-`mk/build-ppsspp-core.sh` with four patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
+release v2.0.2 (tag v2.0.2, commit facf1f401c5fe1cf56c66463352c80ec1f2f7419), built from that tag by
+`mk/build-ppsspp-core.sh` with six patches (`mk/patches/ppsspp-context-destroy.patch`: a null check in the libretro
 port's `context_destroy`; `mk/patches/ppsspp-paths.patch`: the firmware goes to `Bios/PPSSPP/NAND` and the shader cache to
 `.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`;
-`mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
+`mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up;
+`mk/patches/ppsspp-scale-below-native.patch`: drawing at 0.75 or 0.5 of the PSP's size), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
 "GPL 2.0 (and later)". Its `LICENSE.TXT` (the GPL-2.0 text, after the PSPSDK's BSD-style notice) ships on every card
 with the PSP shelf as `LICENSE-ppsspp.txt`. Bundled code built into the core keeps its own licence, as the repository's
 `ext/` folders state: FFmpeg's decoders (LGPL-2.1-or-later), glslang, SPIRV-Cross, libchdr, Zstandard, zlib, libpng,
@@ -210,7 +224,8 @@ libzip, libdeflate, Snappy, xxHash, the LZMA SDK, rcheevos, Lua, basis_universal
 xBRZ (GPL, per its header), udis86, cpu_features, Vulkan Memory Allocator, gason, kirk-engine, aemu_postoffice. `Bios/PPSSPP` is the
 repository's `assets/` folder at that tag without its web debugger: fonts, flash0, `compat.ini`, the system dialogs'
 atlases and translations, all PPSSPP's own distribution. The PSP shelf's core (plorpos-0spp.20, plorpos-0spp.24). The
-source is at that tag plus those three patches.
+source is at that tag plus those six patches. `mk/patches/ppsspp-limit-30fps.patch` (the 30 fps limit, and its list of games in
+`compat.ini`) is jokubasver's work, from https://github.com/lcdyk0517/3326_cores_builds/pull/5: GPL-2.0-or-later, as PPSSPP.
 
 ---
 
@@ -288,7 +303,11 @@ its Vulkan support is off. SDL2, ALSA and the C library are the device's, shared
 
 FFmpeg is configured with `--enable-version3 --enable-mbedtls` and nothing GPL
 or nonfree, and the build fails unless it reports "LGPL version 3 or later". The
-LGPL applies to those four components; plorpOS stays MIT. Portions of this
+LGPL applies to those four components; plorpOS stays MIT. On the Brick and
+Brick Pro its libavcodec has one file more, `mk/cedardec.c` (LGPL 2.1 or later,
+ours): it loads the video decoder in TrimUI's firmware (Allwinner's CedarC,
+closed, `/usr/lib/libvdecoder.so` and what it needs) while a film plays. plorpOS
+ships nothing of that decoder. Portions of this
 software are copyright The FreeType Project (www.freetype.org).
 
 **Relinking.** The LGPL gives you the right to run this program with your own
@@ -496,16 +515,17 @@ GPL core is that tarball plus the patches named there), by
 |------|--------|-------------------|---------|
 | `fceumm_libretro.so` | NES | libretro/libretro-fceumm @ e0f3086 | GPL-2.0 |
 | `picodrive_libretro.so` | Master System, Game Gear, Genesis, Sega CD, 32X | libretro/picodrive @ 1890c29 (+ its submodules at the commits it pins) | **Non-commercial** (PicoDrive's own licence) |
+| `arq_atr_libretro.so` | Atari 2600, Atari 7800 | Arqulation/arqATR @ bf944c7 (+ Arqulators @ fdff99f) + `mk/patches/arqatr-*.patch` | GPL-2.0-or-later (`LICENSE-arqatr.txt`) |
 | `mgba_libretro.so` | Game Boy, Game Boy Color | libretro/mgba @ 7a12d6d | MPL-2.0 |
 | `gpsp_libretro.so` | Game Boy Advance | libretro/gpsp @ 5819380 | GPL-2.0 |
 | `mednafen_pce_fast_libretro.so` | TurboGrafx-16 | libretro/beetle-pce-fast-libretro @ 2de1ce1 | GPL-2.0 |
 | `snes9x2005_plus_libretro.so` | SNES | libretro/snes9x2005 @ a79dfe9, built with `USE_BLARGG_APU=1` | **Non-commercial** (Snes9x licence, `copyright` in the repo; its ndssfc port layer GPL-2.0-or-later, libretro glue MIT) |
 | `race_libretro.so` | Neo Geo Pocket (Color) | libretro/RACE @ c7810dd | GPL-2.0-or-later |
-| `mednafen_supafaust_libretro.so` | SNES, per-game alternative to Snes9x 2005 Plus | libretro/supafaust @ 642d1d1 | GPL-2.0 |
+| `mednafen_supafaust_libretro.so` | SNES, per-game alternative to Snes9x 2005 Plus | libretro/supafaust @ 642d1d1 + `mk/flip-cores/patches/supafaust-work-ram.patch` | GPL-2.0 |
 | `mednafen_ngp_libretro.so` | Neo Geo Pocket (Color), per-game alternative to RACE | libretro/beetle-ngp-libretro @ a50d5ac | GPL-2.0 |
-| `fbneo_libretro.so`, `fbneo_cps12_libretro.so`, `fbneo_neogeo_libretro.so` | Arcade, Neo Geo (the launcher picks the build per set) | finalburnneo/FBNeo @ a836e52 + `mk/flip-cores/patches/fbneo-lazy-cpu-maps.patch` | **Non-commercial** (FBNeo's licence plus MAME's; full text in `LICENSE-FBNeo.txt`) |
+| `fbneo_libretro.so`, `fbneo_cps12_libretro.so`, `fbneo_neogeo_libretro.so` | Arcade, Neo Geo (the launcher picks the build per set) | finalburnneo/FBNeo @ a836e52 + `mk/flip-cores/patches/fbneo-*.patch`, `mk/patches/fbneo-cheats.patch` | **Non-commercial** (FBNeo's licence plus MAME's; full text in `LICENSE-FBNeo.txt`) |
 | `pcsx_rearmed_libretro.so` | PlayStation | libretro/pcsx_rearmed @ 7b0e8f8 + `mk/patches/pcsx-rearmed-flip-tc.patch` | GPL-2.0 |
-| `fake08_libretro.so` | PICO-8 | jtothebell/fake-08 @ 814991a + `mk/patches/fake08-{load,states,bound-lua}.patch` | MIT, components under their own terms (`LICENSE-fake08.md`) |
+| `fake08_libretro.so` | PICO-8 | jtothebell/fake-08 @ 814991a + `mk/patches/fake08-{load,states,bound-lua,stderr,cheats,env,fast-states,sin}.patch` | MIT, components under their own terms (`LICENSE-fake08.md`) |
 
 ## Network tools (Miyoo Mini Flip; Dropbear on the Zero 40 and Zero 28, Tailscale and Syncthing on every Wi-Fi device but the Flip, unzip on the Brick and Rotate)
 
@@ -568,6 +588,25 @@ GPL core is that tarball plus the patches named there), by
 - **License:** **CC BY-SA 3.0**, https://creativecommons.org/licenses/by-sa/3.0/
 - **Changes:** background removed, rotated and scaled. The changed picture is
   under the same license.
+
+## Bezels (`res/bezels/`, shipped as `plorpOS/bezels/`)
+
+Art by others, scaled and trimmed by `tools/bezels.py`; a `.bez` file keeps the
+license of the art it is made from. The originals are in `res/bezels/src/`, and
+`CREDITS.md` (on the card too) says which file is whose and what was changed.
+
+- **mugwomp93**, **KugelFanger** and **chrizzo-hb**, from
+  https://github.com/chrizzo-hb/knulli-bezels.
+  **CC BY-SA 4.0**, https://creativecommons.org/licenses/by-sa/4.0/
+- **SkyWalker541**, from
+  https://github.com/SkyWalker541/TrimUI-Brick-Overlays and
+  https://github.com/SkyWalker541/Retroid-Pocket-Classic-Overlays. **CC0 1.0**,
+  https://creativecommons.org/publicdomain/zero/1.0/
+- **NyNy77**, from https://github.com/libretro/overlay-borders. **MIT**, full
+  text in `LICENSES/overlay-borders-MIT.txt`.
+- **The FBNeo team**: the FBNeo logo, from
+  https://github.com/finalburnneo/FBNeo. FBNeo's own license, non-commercial:
+  `LICENSE-FBNeo.txt`.
 
 ## Fonts
 

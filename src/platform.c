@@ -716,6 +716,11 @@ void plat_child_audio_reset(void)
 static bool own_menu_next, run_own_menu;
 void plat_run_own_menu(void) { own_menu_next = true; }
 
+/* A level key while the video player runs: nothing of the launcher's is on
+ * the screen then, so the player is told and draws the bar (plorpos-lxzb.45).
+ * tmpfs; video/audio.c reads it. */
+#define VIDEO_LEVEL "/tmp/plorpos-video-level"
+
 #if !defined(PLAT_PIPEWIRE)
 /* Before the menu freezes it: a headset PICO-8 holds is let go first, so Muse
  * started from the menu can have it - a bluealsa PCM takes one opener, and a
@@ -1078,6 +1083,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	run_own_menu = own_menu_next;
 	own_menu_next = false;
 	if (!env) return -1;
+	if (run_own_menu) unlink(VIDEO_LEVEL);   /* the last run's */
 #if defined(PLATFORM_RGDS)
 	/* A video over the whole screen: never two players. */
 	if (bs.pid > 0 && !strcmp(bs.prog, argv[0])) plat_beside_stop(true);
@@ -1628,6 +1634,24 @@ static void dclose(void)
 	dused = 0;
 }
 
+/* Diatom owes an answer, and since when: the limits are diatom_wait's. On
+ * Android also how long a process may hold the save lock; and a panel asks
+ * there where elsewhere Menu is held, for a held Back is Home on some devices. */
+#if defined(PLATFORM_ANDROID)
+#define HANG_MS       3000u
+#else
+#define HANG_MS       15000u
+#define HANG_HOLD_MS  2000u
+#endif
+#define HANG_STOP_MS  30000u
+#define HANG_ASK_MS   500u      /* past a tap: its answer must not land in the menu */
+
+static bool     d_owed;
+static unsigned d_owed_at;
+static bool     d_gave_up;      /* it never came, and the player ended the game */
+
+static void d_owe(void) { d_owed = true; d_owed_at = plat_now_ms(); }
+
 /* This game was told to end, by whatever asked: Quit, a power hold, a TERM. */
 static bool d_told_stop;
 
@@ -1846,12 +1870,6 @@ void plat_resident_on_saving(bool (*fn)(bool first)) { d_on_saving = fn; }
 static bool (*d_on_slow)(bool first);
 void plat_resident_on_slow(bool (*fn)(bool first)) { d_on_slow = fn; }
 
-/* How long an answer may be owed, and one to STOP or by a process that holds
- * the lock. plorpOS's own (plorpos-0spp.58) ends a game when Menu is held; here
- * a panel asks, for a held Back is Home on some devices. */
-#define HANG_MS       3000u
-#define HANG_STOP_MS  30000u
-#define HANG_ASK_MS   500u      /* past a tap: its answer must not land in the menu */
 static bool (*d_on_hung)(bool first);
 void plat_resident_on_hung(bool (*fn)(bool first)) { d_on_hung = fn; }
 
@@ -2137,12 +2155,16 @@ bool plat_resident_ready_wait(void)
 #endif
 }
 
-#if !defined(PLATFORM_ANDROID)   /* there: d_save_wait, and Android does sleep and power */
 /* Diatom's EXIT comes before the game's state is on the card. It holds this lock
  * (its save.c) from before the EXIT until the state is written and, where it
- * starts itself again (N64, PSP, Dreamcast), its old socket is gone. */
+ * starts itself again (N64, PSP, Dreamcast), its old socket is gone. So the
+ * socket says nothing here: one still there may be about to close, and a RUN
+ * sent into it was taken for a dead emulator, killed while it wrote. */
 bool plat_resident_saving(void)
 {
+#if defined(PLATFORM_ANDROID)
+	return d_saving(NULL) != SAVE_NONE;
+#else
 	bool held;
 	int fd;
 
@@ -2150,8 +2172,8 @@ bool plat_resident_saving(void)
 	held = flock(fd, LOCK_EX | LOCK_NB) != 0;
 	close(fd);
 	return held;
-}
 #endif
+}
 
 
 
@@ -2163,6 +2185,8 @@ static void (*d_on_shot)(bool ok, const char *path);
 void plat_resident_on_shot(void (*fn)(bool ok, const char *path)) { d_on_shot = fn; }
 static void (*d_on_notice)(const char *code);
 void plat_resident_on_notice(void (*fn)(const char *code)) { d_on_notice = fn; }
+static void (*d_on_progress)(int percent);
+void plat_resident_on_progress(void (*fn)(int percent)) { d_on_progress = fn; }
 static void (*d_on_toggle)(const char *name, bool on);
 void plat_resident_on_toggle(void (*fn)(const char *name, bool on)) { d_on_toggle = fn; }
 
@@ -2274,39 +2298,39 @@ void plat_resident_flush(unsigned timeout_ms)
  * button; its EXIT is on the way. Until then the game is not handed the
  * screen back (screen_yield): Quit's last frame stays up instead. */
 static bool d_stopping;
+static bool d_ending;   /* and so Diatom says itself (STOPPING), Save and Quit on a hotkey too */
 #if defined(PLATFORM_ANDROID)
 static unsigned d_run_at, d_stop_at;   /* RUN sent, STOP sent */
 #define SLOW_START_MS 8000   /* the longest healthy start measured: 5.2 s, an N64 game building its shaders */
-
-/* Diatom owes an answer, and since when (as plorpos-0spp.58). */
-static bool     d_owed;
-static unsigned d_owed_at;
-static bool     d_gave_up;      /* none to STOP: the game was ended */
-static void d_owe(void) { d_owed = true; d_owed_at = plat_now_ms(); }
-bool plat_resident_gave_up(void) { return d_gave_up; }
 #endif
 
 bool plat_resident_stopping(void) { return d_stopping; }
+bool plat_resident_leaving(void) { return d_stopping || d_ending; }
+
+/* Diatom's last CHEATS line in a game that nobody waited for. */
+static char d_cheats_line[900];
 
 bool plat_resident_send(const plat_game *g)
 {
 	const char *tag = g->tag;
 #if defined(PLATFORM_RGDS)
-	extern bool rgds_game_top;
+	extern bool rgds_game_top, rgds_game_touch;
 
 	rgds_game_top = tag && !strcmp(tag, "NDS");   /* a DS game keeps the top panel */
 #endif
 
 	run_power_pressed = false;
-	d_stopping = false;
+	d_stopping = d_ending = false;
 	d_told_stop = false;
+	d_gave_up = d_owed = false;
 #if defined(PLATFORM_ANDROID)
-	d_gave_up = d_owed = app_left = false;
+	app_left = false;
 #endif
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
 	d_got_running = 0;
+	d_cheats_line[0] = '\0';   /* the last game's: this one may end before RUNNING */
 
 	{
 		char *l;
@@ -2417,15 +2441,15 @@ bool plat_resident_send(const plat_game *g)
 #endif
 		if (!dsend("RUN\tcore=%s\trom=%s\ttag=%s\tmode=%s"
 		           "\tresume=%s\tolder=%s\texit_state=%s\tpreview=%s\tsave=%s"
-		           "\tconsole=%d\tcheevos=%s%s%s%s\tshots=%s/Screenshots\texit_preview=%s",
+		           "\tconsole=%d\tcheevos=%s\tcheats=%s%s%s%s\tshots=%s/Screenshots\texit_preview=%s\tbezel=%s",
 		           g->core, g->rom, tag, mode,
 		           g->resume ? g->resume : "", g->older ? g->older : "",
 		           g->exit_state ? g->exit_state : "",
 		           g->preview ? g->preview : "", g->save ? g->save : "",
-		           g->console, g->cheevos ? g->cheevos : "", disc, fill,
+		           g->console, g->cheevos ? g->cheevos : "", g->cheats ? g->cheats : "", disc, fill,
 		           /* only when on: absent is the plain pad, which is also what an older Diatom gives */
 		           g->dualshock ? "\tpad=dualshock" : g->analog ? "\tpad=analog" : "", P_CARD,
-		           g->exit_preview ? g->exit_preview : ""))
+		           g->exit_preview ? g->exit_preview : "", g->bezel ? g->bezel : ""))
 			return false;
 
 		/* Turbo Assign's map (plorpos-tkh), empty at every RUN.
@@ -2528,9 +2552,18 @@ bool plat_resident_send(const plat_game *g)
 		 * which here means a game started with the switch already down comes
 		 * up loud. Diatom's ADR-0031. */
 		dsend("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
-#if defined(PLATFORM_ANDROID)
 		/* Answered from the first turn of the game's loop: see diatom_wait. */
 		if (dsend("SPEED")) d_owe();
+#if defined(PLATFORM_RGDS)
+		/* Once the game is sent: plat_resident_wait takes it back. */
+		{
+			const char *core = g->core ? strrchr(g->core, '/') : NULL;
+
+			core = core ? core + 1 : g->core;
+			rgds_game_touch = core && !strncmp(core, "pokedaisy", 9);
+		}
+#endif
+#if defined(PLATFORM_ANDROID)
 		d_game = true;
 #endif
 		return true;
@@ -3064,7 +3097,7 @@ bool plat_resident_saved(const char *path, int timeout_ms)
 	unsigned t0 = SDL_GetTicks();
 	char *l;
 
-	if (dsock < 0) return false;
+	if (dsock < 0) return true;
 	for (;;) {
 		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
 
@@ -3073,12 +3106,12 @@ bool plat_resident_saved(const char *path, int timeout_ms)
 		 * its own SAVED unread on this socket. */
 		if (strncmp(l, "SAVED\tpath=", 11) == 0 && !strcmp(l + 11, path))
 			return true;
-		if (strncmp(l, "ERROR\t", 6) == 0) return false;
+		if (strncmp(l, "ERROR\tcode=save_failed\tmsg=", 27) == 0 && !strcmp(l + 27, path)) return false;
 		if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
 		else if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 	}
-	return false;
+	return true;
 }
 
 /* Lines a wait read but is not the one to act on, put back in front of the
@@ -3115,34 +3148,62 @@ static void d_put_back(void)
 	d_back_n = 0;
 }
 
-bool plat_resident_disc(int *index, int *count, int timeout_ms)
+/* Diatom's next line that starts with `want`, or NULL when none came in time. */
+static char *d_answer(const char *want, int timeout_ms)
 {
 	unsigned t0 = SDL_GetTicks();
-	bool got = false;
-	char *l;
+	char *l = NULL;
 
-	if (dsock < 0) return false;
-	for (;;) {
+	while (dsock >= 0) {
 		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
 
-		if (left <= 0 || !(l = dline(left))) break;
+		l = left > 0 ? dline(left) : NULL;
+		if (!l || strncmp(l, want, strlen(want)) == 0) break;
 		/* A refused SETDISC says ERROR and then DISC anyway, so the ERROR
 		 * is logged and the wait goes on for the state it leaves. */
-		if (strncmp(l, "DISC\t", 5) == 0) {
-			const char *i = strstr(l, "\tindex="), *n = strstr(l, "\tcount=");
-			*index = i ? atoi(i + 7) : 0;
-			*count = n ? atoi(n + 7) : 0;
-			got = true;
-			break;
-		}
 		if (strncmp(l, "ERROR\t", 6) == 0) fprintf(stderr, "resident: %s\n", l);
 		else if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
 		else if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 		else d_keep_back(l);
+		l = NULL;
 	}
 	d_put_back();
-	return got;
+	return l;
+}
+
+bool plat_resident_disc(int *index, int *count, int timeout_ms)
+{
+	const char *l = d_answer("DISC\t", timeout_ms), *i, *n;
+
+	if (!l) return false;
+	i = strstr(l, "\tindex=");
+	n = strstr(l, "\tcount=");
+	*index = i ? atoi(i + 7) : 0;
+	*count = n ? atoi(n + 7) : 0;
+	return true;
+}
+
+static bool d_cheats(const char *l, char *failed, char *stopped, size_t n)
+{
+	const char *f = strstr(l, "\tfailed="), *s = strstr(l, "\tstopped=");
+
+	snprintf(failed, n, "%s", f ? f + 8 : "");
+	snprintf(stopped, n, "%s", s ? s + 9 : "");
+	return true;
+}
+
+bool plat_resident_cheats(char *failed, char *stopped, size_t n, int timeout_ms)
+{
+	const char *l = d_answer("CHEATS\t", timeout_ms);
+
+	d_cheats_line[0] = '\0';   /* counted over the list before this one */
+	return l && d_cheats(l, failed, stopped, n);
+}
+
+bool plat_resident_cheats_end(char *failed, char *stopped, size_t n)
+{
+	return d_cheats_line[0] && d_cheats(d_cheats_line, failed, stopped, n);
 }
 
 static void d_apply_levels(void)
@@ -3220,6 +3281,47 @@ bool plat_resident_cleared(void)
 	return false;
 }
 
+/* A core that hangs - loading, in its first frame, in the game or ending -
+ * leaves Diatom silent, and nothing may be drawn over it to say so. The way
+ * out is Menu, held HANG_HOLD_MS once Diatom has owed an answer for
+ * HANG_MS: the game is killed and the shelf comes back (plorpos-0spp.58).
+ * Never by the clock alone.
+ *
+ * SPEED is the question: Diatom answers it from its frame loop only, and
+ * nothing else asks it. RUN is followed by one, because RUNNING is said
+ * BEFORE the first frame, and an N64 game compiles its shaders in that. In
+ * the game a held Menu asks. The longest healthy starts seen on the Brick
+ * are 10.1 s (DS) and 13.9 s (N64, no shader cache); the longest exit save is
+ * 10.4 s, and one gets the 30 s a STOP allows it below. */
+bool plat_resident_gave_up(void) { return d_gave_up; }
+
+#if !defined(PLATFORM_ANDROID)   /* there: pd_menu_pressed */
+/* Menu's level, asked of the kernel through a descriptor of its own: asking
+ * empties the asker's queue, and the pad's own descriptor has readers during
+ * a game (the RG DS's swap_tick). Kept open: closing one costs a game's
+ * exit an RCU wait. */
+static bool menu_down(void)
+{
+#ifdef __linux__
+	static int fd = -1;
+	unsigned char bits[KEY_MAX / 8 + 1] = { 0 };
+	int code = 0, pad = menu_key(&code);
+
+	if (pad < 0) return false;
+	if (fd < 0) {
+		char path[32];
+
+		snprintf(path, sizeof path, "/proc/self/fd/%d", pad);
+		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) return false;
+	}
+	if (ioctl(fd, EVIOCGKEY(sizeof bits), bits) >= 0) return bits[code / 8] >> (code % 8) & 1;
+	close(fd);
+	fd = -1;
+#endif
+	return false;
+}
+#endif
+
 static int diatom_wait(void)
 {
 	int sent_stop = 0;
@@ -3237,6 +3339,11 @@ static int diatom_wait(void)
 	 * (pdroid-e3k.55). */
 	if (d_stopping) sent_stop = 1;
 	pd_menu_pressed();       /* from before */
+#else
+	bool menu_was = false, asked = false;
+	unsigned menu_at = 0;
+
+	if (d_stopping) d_owe();   /* back from the menu's Quit: EXIT is due */
 #endif
 
 	d_peer_pid = diatom_pid();
@@ -3298,14 +3405,16 @@ static int diatom_wait(void)
 			}
 			else if (strcmp(l, "STATES\ton=0") == 0) d_no_states = true;
 			else if (strcmp(l, "TEXTBOX\ton=0") == 0) d_no_textbox = true;
-			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_no_states = false; }
+			else if (strncmp(l, "CHEATS\t", 7) == 0) snprintf(d_cheats_line, sizeof d_cheats_line, "%s", l);
 #if defined(PLATFORM_ANDROID)
+			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = d_ending = true; d_no_states = false; }
 			else if (strncmp(l, "SPEED\t", 6) == 0) { d_owed = false; menu_at = 0; }
+#else
+			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = d_ending = true; d_no_states = false; d_owe(); }
+			else if (strncmp(l, "SPEED\t", 6) == 0) d_owed = stopping || d_stopping;
 #endif
 			else if (strncmp(l, "PAUSED", 6) == 0) {
-#if defined(PLATFORM_ANDROID)
 				d_owed = false;
-#endif
 				/* A sleep's PAUSE overtaken by a hold's STOP: the game is
 				 * ending, and its EXIT is what to wait for. */
 				if (d_sleep_asked && sent_stop) { d_sleep_asked = false; continue; }
@@ -3334,6 +3443,12 @@ static int diatom_wait(void)
 			else if (strncmp(l, "SHOT\t", 5) == 0) d_note_shot(l);
 			else if (strncmp(l, "TOGGLE\t", 7) == 0) d_note_toggle(l);
 			else if (strncmp(l, "NOTICE\t", 7) == 0) d_note_notice(l);
+			else if (strncmp(l, "PROGRESS\tpercent=", 17) == 0) {
+				if (d_on_progress) d_on_progress(atoi(l + 17));
+#if defined(PLATFORM_ANDROID)
+				d_owed_at = plat_now_ms();   /* at work, so not hung */
+#endif
+			}
 			else if (strncmp(l, "EXIT", 4) == 0) {
 				/* A crash and a quit arrive on the SAME line, and only the
 				 * reason tells them apart. This threw the line away and
@@ -3477,6 +3592,33 @@ static int diatom_wait(void)
 			}
 		}
 
+#if !defined(PLATFORM_ANDROID)   /* below, there */
+		/* Not once a hold or a TERM sent STOP: that ends on its own clock. */
+		if (!sent_stop) {
+			unsigned now = plat_now_ms();
+			bool down = menu_down();
+			bool saving = stopping || d_stopping;
+
+			if (down && !menu_was) { menu_at = now; asked = false; }
+			menu_was = down;
+			if (down && !d_owed && !asked && now - menu_at >= HANG_ASK_MS) {
+				asked = true;
+				if (dsend("SPEED")) d_owe();
+			}
+			if (down && d_owed && now - menu_at >= HANG_HOLD_MS &&
+			    now - d_owed_at >= (saving ? HANG_STOP_MS : HANG_MS) &&
+			    (now - d_owed_at >= HANG_STOP_MS || !plat_resident_saving())) {
+				fprintf(stderr, "diatom: silent for %u ms and Menu held, ending it\n",
+				        now - d_owed_at);
+				/* As if told to stop, so it is not started again. */
+				d_gave_up = d_told_stop = true;
+				if (d_peer_pid > 0) kill(d_peer_pid, SIGKILL);
+				dclose();
+				return RES_DEAD;
+			}
+		}
+#endif
+
 		/* A termination arriving mid-game. Without this the loop waits for a
 		 * game that nobody is going to end, and the process cannot be
 		 * signaled out of it - which is how `killall tortos.elf` came to do
@@ -3561,11 +3703,11 @@ static int diatom_wait(void)
 		 * state took 2.4 s on the Brick's card, and the TERM at 2.5 s then
 		 * ended the RESIDENT after the game, so the next one ran as a
 		 * one-shot (plorpos-44vk). A save that never finishes still ends
-		 * in the KILL, later. */
+		 * in the KILL, later. The lock is a save it began without saying. */
 		if (sent_stop && stop_at) {
 			unsigned waited = plat_now_ms() - stop_at;
 			pid_t pid = diatom_pid();
-			if (waited > (stopping ? 30000u : 5000u)) {
+			if (waited > 30000u || (waited > 5000u && !stopping && !plat_resident_saving())) {
 				if (pid > 0) kill(pid, SIGKILL);
 				dclose();
 				return RES_DEAD;
@@ -3592,7 +3734,7 @@ int plat_resident_wait(void)
 	if (r != RES_PAUSED) d_game = false;
 #endif
 	d_wake_fd = -1;
-	d_stopping = false;
+	d_stopping = d_ending = false;
 	/* RES_DEAD sends the launcher to the one-shot fallback, which must not
 	 * run beside the first emulator: a TERM or KILL is a request, and one
 	 * still writing its exit save (or already EOF'd, mid-teardown) holds the
@@ -3608,8 +3750,9 @@ int plat_resident_wait(void)
 	if (d_dead) pw_kill_wait(d_peer_pid, 1000);
 #if defined(PLATFORM_RGDS)
 	{
-		extern bool rgds_game_top;
+		extern bool rgds_game_top, rgds_game_touch;
 
+		if (r != RES_PAUSED) rgds_game_touch = false;   /* a port's hold is Menu again */
 		if (r != RES_PAUSED && rgds_game_top) {
 			rgds_game_top = false;   /* over: the launcher's panels again */
 			/* And a secondary kept dark lit only for the DS game goes dark
@@ -3937,7 +4080,7 @@ bool plat_light_sleep(unsigned waited_ms)
 
 	plat_input_flush();                   /* PAD_reset */
 	backlight_off();
-#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_BASEDOS)
+#if !defined(PLAT_PIPEWIRE)
 	if (mixer_fd >= 0) apply_volume(0);
 #endif
 	/* Dark first: the SRAM write can take a second or two on a slow card, and
@@ -3989,12 +4132,12 @@ bool plat_light_sleep(unsigned waited_ms)
 	if (awake)    /* going on to power off: stay dark, no flash of the shelf */
 #endif
 	apply_brightness(cur_bright);
-#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_BASEDOS)
+#if !defined(PLAT_PIPEWIRE)
 	if (mixer_fd >= 0 && saved_vol >= 0) apply_volume(saved_vol);
 #else
-	/* Not on the Rotate, nor the GKD on the BasedOS fork (plorpos-gkd.94.18,
-	 * the WF-C510 came back at 0 after a sleep in a game): its volume is a
-	 * PipeWire sink's, which WirePlumber
+	/* Not under PipeWire: on the GKD the WF-C510 came back at 0 after a sleep
+	 * in a game (plorpos-gkd.94.18), on the RG DS one that dropped and came
+	 * back in the dark (plorpos-lxzb.51). Its volume is a sink's, which WirePlumber
 	 * saves - the 0 became a headset's stored level - and the default sink
 	 * here can be another than at the mute, a headset gone across the
 	 * suspend, so the speaker took the headset's level (plorpos-3yv.76).
@@ -4125,6 +4268,14 @@ void plat_osd_show(int kind, int val, int max)
 	osd_max = max > 0 ? max : 1;
 	osd_val = val < 0 ? 0 : (val > osd_max ? osd_max : val);
 	osd_shown_at = SDL_GetTicks();
+	if (run_own_menu && g_run_pid > 0) {
+		static unsigned n;
+		FILE *f = fopen(VIDEO_LEVEL ".tmp", "w");
+
+		if (!f) return;
+		fprintf(f, "%u %d %d %d\n", ++n, osd_kind, osd_val, osd_max);
+		if (fclose(f) == 0) rename(VIDEO_LEVEL ".tmp", VIDEO_LEVEL);
+	}
 }
 
 /* One past the last tick plat_draw_osd still draws it on, since that test is

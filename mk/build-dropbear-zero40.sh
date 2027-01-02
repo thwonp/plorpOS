@@ -6,7 +6,7 @@
 set -e
 R=$(cd "$(dirname "$0")/.." && pwd)
 W=$R/build/zero40/dropbear-src
-DL=${DL:-$HOME/projects/misc/coding-team/plorpos-miyoo-mini-flip/dist-inputs/src}
+DL=${DL:-$HOME/projects/plorpos/context/work/plorpos-miyoo-mini-flip/dist-inputs/src}
 REV=28216cd9af822732a1549b78621c2ea9a76a0fe5
 SUM=e3dbb92dfe44a439ff6d371eaf0120410e23e0d0aae0c6c365c3489a54b55165
 F=$DL/dropbear-$REV.tar.gz

@@ -18,6 +18,9 @@ LOGS=$TORTOS_USERDATA/logs
 LOG=$LOGS/tortos.log
 export TORTOS_DIR=$DIR USERDATA_PATH=$TORTOS_USERDATA LOGS_PATH=$LOGS
 mkdir -p "$LOGS" "$SD/Bios" "$SD/Saves" "$SD/Roms" "$SD/.userdata/shared"
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
 echo "plorpOS on the Miyoo Mini Flip, uptime $(cut -d' ' -f1 /proc/uptime)" > "$LOG"
 # The install folder's rename (plorpos-nzi): what is left of TortOS/ moves in.

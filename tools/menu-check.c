@@ -581,6 +581,18 @@ static void system_menu(void)
 
 		u.ports = true;
 		dn = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		{
+			sys_ui gba = { .sys_name = "Game Boy Advance", .dmode = "Aspect", .bezel = "Off" };
+			menu_row br[SD_ROWS]; sd_row bi[SD_ROWS];
+			int bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
+
+			ck(bn == 4 && bi[1] == SD_DISPLAY && bi[2] == SD_BEZEL && bi[3] == SD_SHADER &&
+			   br[2].live && !strcmp(br[2].label, "Bezel") && !strcmp(br[2].value, "Off"),
+			   "GBA Defaults: Bezel between Display Mode and Shader (plorpos-nxyf)");
+			gba.bezel = NULL;
+			bn = sys_menu_defaults_build(&gba, br, bi, &b, &heading);
+			ck(bn == 3 && bi[2] == SD_SHADER, "nothing to choose: no Bezel row");
+		}
 		ck(dn == 2 && ids[0] == SD_CORE && ids[1] == SD_GOVERNOR,
 		   "Ports Defaults: Core and Governor - no Display Mode or Shader, which never reach a port");
 		u.governor = NULL;
@@ -663,7 +675,7 @@ static void system_menu(void)
 
 		/* A system's core settings (plorpos-0spp.27, .18, .27 follow-up): directly under Display Mode, Resolution
 		 * then Edge Coverage, and no "(next launch)" - nothing is running when they are edited. */
-		u.res = "Native"; u.edge = "Off";
+		u.res = "Native"; u.edge = "Off"; u.edge_label = "Edge Coverage";
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		ck(n == 6 && ids[1] == SD_DISPLAY && ids[2] == SD_RES && ids[3] == SD_EDGE && ids[4] == SD_SHADER &&
 		   rows[2].live && !strcmp(rows[2].label, "Resolution") && !strcmp(val(&rows[2]), "Native") &&
@@ -676,7 +688,11 @@ static void system_menu(void)
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		ck(n == 6 && ids[2] == SD_RES && ids[3] == SD_SKIP && ids[4] == SD_SHADER && !strcmp(rows[3].label, "Frame Skip") &&
 		   !strcmp(val(&rows[3]), "Off") && rows[3].live, "a PSP shelf has Frame Skip under Resolution (plorpos-5usn)");
-		u.skip = NULL;
+		u.edge = "Auto"; u.edge_label = "30 FPS Limit";
+		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
+		ck(n == 7 && ids[2] == SD_RES && ids[3] == SD_EDGE && ids[4] == SD_SKIP && !strcmp(rows[3].label, "30 FPS Limit") &&
+		   !strcmp(val(&rows[3]), "Auto") && rows[3].live, "and 30 FPS Limit between the two (plorpos-0spp.77)");
+		u.skip = u.edge = NULL;
 		u.nds = true; u.fill = "Stretch"; u.res = "Native";
 		n = sys_menu_defaults_build(&u, rows, ids, &b, &heading);
 		ck(ids[1] == SD_DISPLAY && ids[2] == SD_RES && ids[3] == SD_FILL, "PS1 on the RG DS: Resolution directly under Layout");
@@ -700,18 +716,22 @@ static void system_menu(void)
 	/* The core settings: what a database row says, and the step to the next. */
 	{
 		const core_setting *dc = core_setting_for("DC", 0), *n64 = core_setting_for("N64", 1), *psp = core_setting_for("PSP", 0),
-		                   *skip = core_setting_skip("PSP");
+		                   *skip = core_setting_skip("PSP"), *lim = core_setting_other("PSP");
 
 		printf("core settings:\n");
 		ck(dc && n64 && psp && !core_setting_for("PS", 0) && !core_setting_for(NULL, 0) && !core_setting_for("DC", 1) &&
 		   core_setting_for("N64", 0) && !core_setting_for("N64", 2), "Dreamcast has one, N64 two; nothing else");
-		ck(skip && skip == core_setting_for("PSP", 1) && !core_setting_for("PSP", 2) && !skip->res && !core_setting_skip("N64") &&
-		   !core_setting_skip("DC") && !core_setting_skip("PS") && !core_setting_skip(NULL), "PSP: Resolution and Frame Skip, which no other system has");
+		ck(skip && skip == core_setting_for("PSP", 2) && !core_setting_for("PSP", 3) && !skip->res && !core_setting_skip("N64") &&
+		   !core_setting_skip("DC") && !core_setting_skip("PS") && !core_setting_skip(NULL), "PSP: Resolution, 30 FPS Limit and Frame Skip, which no other system has");
+		ck(lim && lim == core_setting_for("PSP", 1) && !strcmp(lim->label, "30 FPS Limit") && !strcmp(core_setting_name(lim, NULL), "Auto") &&
+		   !strcmp(core_setting_step(lim, NULL, 1), "enabled") && !strcmp(core_setting_step(lim, "enabled", 1), "disabled") &&
+		   !strcmp(core_setting_step(lim, "disabled", 1), "auto"), "30 FPS Limit: Auto, On, Off");
 		ck(!strcmp(core_setting_name(skip, NULL), "Off") && !strcmp(core_setting_step(skip, NULL, 1), "1") &&
 		   !strcmp(core_setting_step(skip, "1", 1), "2") && !strcmp(core_setting_step(skip, "2", 1), "disabled") &&
 		   !strcmp(core_setting_step(skip, NULL, -1), "2"), "Frame Skip: Off, 1, 2");
-		ck(!strcmp(core_setting_name(psp, NULL), "480x272") && !strcmp(core_setting_step(psp, NULL, 1), "960x544"),
-		   "PSP: 1x, 2x, 3x");
+		ck(!strcmp(core_setting_name(psp, NULL), "480x272") && !strcmp(core_setting_step(psp, NULL, 1), "960x544") &&
+		   !strcmp(core_setting_step(psp, NULL, -1), "360x204") && !strcmp(core_setting_step(psp, "360x204", -1), "1440x816"),
+		   "PSP: 1x unless picked; 0.75x below it, 2x and 3x above");
 		ck(!strcmp(core_setting_name(dc, NULL), "640x480"), "no row: the core's own 640x480");
 		ck(!strcmp(core_setting_name(dc, "320x240"), "320x240"), "a row says its own");
 		ck(!strcmp(core_setting_step(dc, NULL, 1), "960x720") && !strcmp(core_setting_step(dc, "960x720", 1), "320x240") &&
@@ -723,9 +743,9 @@ static void system_menu(void)
 		   "and turns over");
 		ck(!strcmp(core_setting_name(n64, "auto"), "auto"), "an Auto set by hand still reads as itself");
 		ck(core_setting_res("N64") == core_setting_for("N64", 0) && core_setting_res("N64")->res &&
-		   core_setting_other("N64") == n64 && !n64->res && !core_setting_other("DC") && !core_setting_other("PSP") &&
+		   core_setting_other("N64") == n64 && !n64->res && !core_setting_other("DC") &&
 		   core_setting_res("DC") == dc && core_setting_res("PSP") == psp && !core_setting_res("NES") &&
-		   !core_setting_res(NULL), "Resolution on N64/DC/PSP; Edge Coverage on N64 only");
+		   !core_setting_res(NULL), "Resolution on N64/DC/PSP; Edge Coverage is N64's other one");
 		ck(!strcmp(core_setting_res("N64")->label, "Resolution") && !strcmp(n64->label, "Edge Coverage"),
 		   "labels carry no (next launch)");
 	}
@@ -755,6 +775,8 @@ static void system_menu(void)
 		ck(core_setting_game_opt(dc, "320x240", o, sizeof o) && !strcmp(o, "reicast_internal_resolution=320x240"),
 		   "Dreamcast: the core's own option name and value");
 		ck(core_setting_game_opt(n64r, "2", o, sizeof o) && !strcmp(o, "arq_n64_resolution=2"), "N64 Resolution: a global-tag key");
+		ck(!strcmp(core_setting_name(n64r, NULL), "Native") && !core_setting_game_opt(n64r, "0.75", o, sizeof o) &&
+		   !strcmp(core_setting_step(n64r, "1", -1), "3"), "Native unless picked, and nothing below it");
 		ck(core_setting_game_opt(n64e, "enabled", o, sizeof o) && !strcmp(o, "arq_n64_gl_coverage=enabled"), "N64 Edge Coverage");
 		strcpy(o, "keep");
 		ck(!core_setting_game_opt(dc, NULL, o, sizeof o) && !core_setting_game_opt(dc, "", o, sizeof o) &&
@@ -769,6 +791,8 @@ static void system_menu(void)
 			ck(core_setting_skip_opt(sk, "disabled", "1", o, sizeof o) && !strcmp(o, "ppsspp_frameskip=disabled"),
 			   "and a game's Off is said where the shelf skips");
 		}
+		ck(core_setting_game_opt(core_setting_other("PSP"), "disabled", o, sizeof o) && !strcmp(o, "ppsspp_limit_30fps=disabled"),
+		   "30 FPS Limit: the core's option, and a game's Off");
 		ck(core_setting_index(dc, "640x480") == 1 && core_setting_index(dc, NULL) == -1 && core_setting_index(NULL, "x") == -1,
 		   "index into the list, -1 for default");
 	}
@@ -776,7 +800,7 @@ static void system_menu(void)
 	/* The governor table (plorpos-6u0z): ondemand where every core measured
 	 * clean, performance for the DS, PlayStation and anything not measured. */
 	{
-		static const char *const on[] = { "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD",
+		static const char *const on[] = { "A2600", "A7800", "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD",
 		                                  "PCE", "NGP", "NGPC", "NEOGEO", "ARCADE" };
 		static const char *const perf[] = { "NDS", "PS", "SEGACD", "32X", "SATURN", "DC", "PSP", "PORTS", "PICO8", "N64", "" };
 		bool ok = true;
@@ -836,6 +860,16 @@ static void system_menu(void)
 		ck(n == 6 && ids[5] == SR_PAD && !strcmp(rows[5].label, "Controller") && !strcmp(val(&rows[5]), "1") &&
 		   rows[5].live && rows[0].live, "PlayStation: Controller counted; Reset All covers it");
 		u.pad = false; memset(cnt, 0, sizeof cnt);
+		u.bezel = "Built-in"; cnt[SR_BEZEL] = 2;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(ids[2] == SR_BEZEL && !strcmp(rows[2].label, "Bezel") &&
+		   !strcmp(val(&rows[2]), "2") && rows[2].live && rows[0].live,
+		   "Reset Overrides counts bezels and enables Reset All");
+		u.bezel = NULL;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(ids[2] == SR_BEZEL && rows[2].live, "leftover bezel overrides can be cleared where there is no row");
+		memset(cnt, 0, sizeof cnt);
+
 	}
 
 	/* Favorites, which is not a system: no core and no folder, so four of the
@@ -1310,6 +1344,15 @@ static void game_overrides(void)
 	ck(!rows[0].live && !strcmp(rows[0].value, GO_DEFAULT), "one core: greyed");
 	for (int i = 0; i < n; i++) ck(!strcmp(rows[i].value, GO_DEFAULT), "every row the shelf's default");
 
+	u.bezel_shown = u.shaders = true;
+	n = go_rows(&u, rows, ids);
+	ck(n == 5 && ids[2] == GO_BEZEL && ids[3] == GO_SHADER && rows[2].live &&
+	   !strcmp(rows[2].value, GO_DEFAULT), "Bezel over Shader, the shelf's default until the game has its own");
+	u.bezel = "Off";
+	go_rows(&u, rows, ids);
+	ck(!strcmp(rows[2].value, "Off"), "a game's own Off is not the shelf's default");
+	memset(&u, 0, sizeof u);
+
 	u.core_live = true; u.core = "PokeDaisy"; u.shaders = true; u.shader = "Scanlines";
 	u.palette_shown = true; u.hotkeys = true; u.dmode = "Aspect";
 	n = go_rows(&u, rows, ids);
@@ -1335,7 +1378,7 @@ static void game_overrides(void)
 	   "Layout, then Display");
 
 	memset(&u, 0, sizeof u);
-	u.dmode = "Aspect"; u.res_shown = true; u.edge_shown = true; u.edge = "On";
+	u.dmode = "Aspect"; u.res_shown = true; u.edge_shown = true; u.edge = "On"; u.edge_label = "Edge Coverage";
 	n = go_rows(&u, rows, ids);
 	printf("game overrides, an N64 game:\n");
 	ck(n == 5 && ids[1] == GO_DISPLAY && ids[2] == GO_RES && ids[3] == GO_EDGE && ids[4] == GO_HOTKEYS &&
@@ -1408,7 +1451,7 @@ static void ingame_rows(void)
 	u.dmode = "Native"; u.earned = 12; u.total = 40;
 	u.nds = false; u.fill = NULL;
 	u.shader = "Real LCD"; u.shaders = true; u.palette = "GB Pocket"; u.color = "Off";
-	u.disc = "Disc 2"; u.stylus = NULL;
+	u.disc = "Disc 2"; u.stylus = NULL; u.cheats = "2 on";
 	n = gm_rows(&u, rows, &b);
 
 	printf("in-game menu, a game with a set:\n");
@@ -1425,7 +1468,7 @@ static void ingame_rows(void)
 	n = gm_rows(&u, rows, &b);
 	ck(!strcmp(rows[GM_CONTINUE].label, "Continue"), "Continue leads");
 	ck(!strcmp(val(&rows[GM_DISPLAY]), "Native"), "Display carries the mode");
-	ck(GM_FILL == GM_DISPLAY + 1 && GM_SHADER == GM_FILL + 1 && !strcmp(rows[GM_SHADER].label, "Shader"),
+	ck(GM_FILL == GM_DISPLAY + 1 && GM_BEZEL == GM_FILL + 1 && GM_SHADER == GM_BEZEL + 1 && !strcmp(rows[GM_SHADER].label, "Shader"),
 	   "Shader is under Display (plorpos-gkd.72.4), the DS's Display between them");
 	ck(!rows[GM_FILL].live && !strcmp(rows[GM_DISPLAY].label, "Display Mode"),
 	   "not a DS: Display is the mode, no second Display row");
@@ -1455,6 +1498,8 @@ static void ingame_rows(void)
 	   "Disc is under both (plorpos-gkd.47)");
 	ck(!strcmp(val(&rows[GM_DISC]), "Disc 2"), "and carries the disc in the drive");
 	ck(rows[GM_DISC].live, "and is reachable on an .m3u game");
+	ck(GM_CHEATS == GM_DISC + 1 && !strcmp(rows[GM_CHEATS].label, "Cheats") &&
+	   !strcmp(val(&rows[GM_CHEATS]), "2 on") && rows[GM_CHEATS].live, "Cheats is under Disc and says how many are on (plorpos-4a6l)");
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "12 / 40"), "Achievements counts the set");
 	ck(rows[GM_CHEEVOS].live, "and is reachable");
 	ck(!strcmp(rows[GM_CHEEVOS + 1].label, "Hotkeys"),
@@ -1462,7 +1507,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[GM_HOTKEYS].label, "Hotkeys"), "Hotkeys is there");
 	ck(rows[GM_HOTKEYS].live, "and is reachable");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 5, "every row but Stylus Stick, the DS's Display (not a DS game), Frame Skip, Type and Splore is a stop");
+	ck(k == GM_ROWS - 6, "every row but Stylus Stick, the DS's Display (not a DS game), Frame Skip, Type and Splore is a stop");
 
 	u.earned = 0; u.total = 0;
 	n = gm_rows(&u, rows, &b);
@@ -1470,7 +1515,7 @@ static void ingame_rows(void)
 	ck(!strcmp(val(&rows[GM_CHEEVOS]), "none"), "Achievements says none");
 	ck(!rows[GM_CHEEVOS].live, "and does nothing");
 	k = reachable(rows, n, got, GM_ROWS);
-	ck(k == GM_ROWS - 6, "so the cursor steps over it");
+	ck(k == GM_ROWS - 7, "so the cursor steps over it");
 	ck(!holds(got, k, GM_CHEEVOS), "and never rests on it");
 	ck(holds(got, k, GM_QUIT) && holds(got, k, GM_CONTINUE),
 	   "the rows either side of it still work");
@@ -1497,14 +1542,15 @@ static void ingame_rows(void)
 	{
 		int ids[GM_ROWS], i, m, shader = 0, palette = 0, disc = 0;
 
-		u.disc = NULL;
+		u.disc = NULL; u.cheats = NULL;
 		n = gm_rows(&u, rows, &b);
+		ck(!rows[GM_CHEATS].live, "Cheats does nothing on a game with no file of them");
 		ck(!strcmp(val(&rows[GM_DISC]), "None") && !rows[GM_DISC].live,
 		   "Disc says None and does nothing on a game not launched from an .m3u");
 		m = gm_compact(rows, n, ids);
 		/* Type, not drawn, is above all of these: a row stands one place before its number. */
 		printf("in-game menu as drawn, a Brick's Game Boy-less, one-disc game:\n");
-		ck(m == GM_ROWS - 9, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Stylus Stick, Type, Splore are not drawn at all");
+		ck(m == GM_ROWS - 11, "Display (the DS's), Shader, Palette, Color Correction, Frame Skip, Disc, Cheats, Stylus Stick, Type, Splore are not drawn at all");
 		for (i = 0; i < m; i++) {
 			if (!strcmp(rows[i].label, "Shader")) shader = 1;
 			if (!strcmp(rows[i].label, "Palette")) palette = 1;
@@ -1521,32 +1567,44 @@ static void ingame_rows(void)
 		u.shaders = true; u.palette = "Auto";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_PALETTE &&
-		   ids[GM_PALETTE - 1] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_PALETTE &&
+		   ids[GM_PALETTE - 2] == GM_CHEEVOS,
 		   "a Game Boy game on the GKD draws every row but Color Correction, Frame Skip and Disc");
 
 		u.palette = NULL; u.color = "On";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_COLOR && ids[GM_PALETTE - 1] == GM_CHEEVOS,
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_COLOR && ids[GM_PALETTE - 2] == GM_CHEEVOS,
 		   "a Color game draws Color Correction where Palette would be");
 		u.color = NULL;
 
 		u.skip = "2";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_SKIP && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
-		   !strcmp(rows[GM_PALETTE - 2].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 2]), "2"),
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_SKIP && ids[GM_PALETTE - 2] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE - 3].label, "Frame Skip") && !strcmp(val(&rows[GM_PALETTE - 3]), "2"),
 		   "a PSP game draws Frame Skip there (plorpos-5usn)");
 		u.skip = NULL;
 
 		u.palette = NULL; u.disc = "Disc 1";
 		n = gm_rows(&u, rows, &b);
 		m = gm_compact(rows, n, ids);
-		ck(m == GM_ROWS - 7 && ids[GM_PALETTE - 2] == GM_DISC &&
-		   !strcmp(rows[GM_PALETTE - 2].label, "Disc"),
+		ck(m == GM_ROWS - 9 && ids[GM_PALETTE - 3] == GM_DISC &&
+		   !strcmp(rows[GM_PALETTE - 3].label, "Disc"),
 		   "an .m3u PlayStation game draws Disc where Palette would be");
+
+		u.cheats = "Off";
+		n = gm_rows(&u, rows, &b);
+		m = gm_compact(rows, n, ids);
+		ck(m == GM_ROWS - 8 && ids[GM_PALETTE - 2] == GM_CHEATS && ids[GM_PALETTE - 1] == GM_CHEEVOS &&
+		   !strcmp(rows[GM_PALETTE - 2].label, "Cheats"), "a game with a cheat file draws Cheats above Achievements");
 	}
+	u.bezel = "Wood";
+	gm_rows(&u, rows, &b);
+	ck(rows[GM_BEZEL].live && !strcmp(val(&rows[GM_BEZEL]), "Wood"), "Bezel is a stop where there is art, and says what it is");
+	u.bezel = NULL;
+	gm_rows(&u, rows, &b);
+	ck(!holds(got, gm_compact(rows, GM_ROWS, got), GM_BEZEL), "and not drawn where there is none");
 }
 
 /* Native PICO-8 in Diatom (plorpos-prsg.3): the in-game menu of any game, on a core without save states. */

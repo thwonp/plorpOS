@@ -31,6 +31,7 @@ typedef struct {
 	vp_track atrack[VP_ATRACKS], strack[VP_STRACKS];
 	int natrack, nstrack;
 	char next[256];              /* second: offered at the end */
+	bool hw;                     /* the video engine may be used */
 	bool second;                 /* on the RG DS's secondary, by touch */
 #ifdef PLATFORM_ANDROID
 	bool soft;                   /* not in MediaCodec */
@@ -63,6 +64,8 @@ typedef struct {
 	bool swap;                   /* left for them */
 	int touches, edges;          /* second: fingers put down, edge swipes */
 	int edge;                    /* the last of those: VP_T_TOP, _BOTTOM or _RIGHT_EDGE */
+	bool fast;                   /* wants the CPU at its full clock */
+	bool paused;                 /* failed: it was not to play */
 } vp_status;
 
 bool vp_status_write(const char *path, const vp_status *s);
@@ -108,6 +111,10 @@ void vp_turn_end(int w, int h, vp_turn t);
 
 #define VP_MENU_MAX 9
 
+/* A level as the launcher says it (platform.c): `n` counts the changes, kind 1
+ * brightness, 2 volume, at `val` of `max`. */
+typedef struct { unsigned n; int kind, val, max; } vp_level;
+
 typedef struct {
 	int w, h;                    /* the window, in pixels */
 	bool bar;                    /* title, bar and times */
@@ -126,10 +133,15 @@ void vp_osd_size(int w, int h, int *ux, int *uy);
 int  vp_osd_row(const vp_osd *o, float x, float y);
 /* One ASS event per line, for mpv's osd-overlay. "" when nothing shows. */
 void vp_osd_draw(const vp_osd *o, char *out, size_t n);
+/* The bar the volume and brightness keys bring up, as a game's, in the
+ * window's own pixels: an overlay of its own, with res w x h. */
+void vp_osd_level(int w, int h, const vp_level *l, char *out, size_t n);
 
 /* ---- audio.c: where the launcher says the sound is ---- */
 
 typedef struct { bool none, named; char dev[160]; } vp_sink;
+/* False when no level key has been pressed in this run (no file). */
+bool vp_level_read(vp_level *out);
 /* False when it has not said (no file). */
 bool vp_sink_read(vp_sink *out, char *raw, size_t n);
 bool vp_sink_parse(const char *line, vp_sink *out);

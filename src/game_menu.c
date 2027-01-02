@@ -123,9 +123,15 @@ static const core_setting CORE_SETTINGS[] = {
 	{ "N64", "Edge Coverage", "coreopt..arq_n64_gl_coverage", "disabled", 2,
 	  { "disabled", "enabled" }, { "Off", "On" }, false, false },
 	/* PPSSPP's own default is 1x (480x272); no row is shipped over it. Named by the size: "3x (1440x816)" is wider than
-	 * the panel on a 1024-unit screen (menu_std_width), and the value would be cut. */
-	{ "PSP", "Resolution", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 3,
-	  { "480x272", "960x544", "1440x816" }, { "480x272", "960x544", "1440x816" }, true, false },
+	 * the panel on a 1024-unit screen (menu_std_width), and the value would be cut. 360x204 is ours
+	 * (ppsspp-scale-below-native.patch): on the H700 God of War goes from 48 to 54 % of full speed, Ghost of Sparta from
+	 * 54 to 81 % (plorpos-0spp.28). */
+	{ "PSP", "Resolution", "coreopt.PSP.ppsspp_internal_resolution", "480x272", 4,
+	  { "360x204", "480x272", "960x544", "1440x816" }, { "360x204", "480x272", "960x544", "1440x816" }, true, false },
+	/* The game's pictures held back to one in two refreshes (ppsspp-limit-30fps.patch). Auto is the list in compat.ini: both
+	 * God of War games, Silent Hill: Origins and Syphon Filter: Logan's Shadow (plorpos-0spp.77). */
+	{ "PSP", "30 FPS Limit", "coreopt.PSP.ppsspp_limit_30fps", "auto", 3,
+	  { "auto", "enabled", "disabled" }, { "Auto", "On", "Off" }, false, false },
 	/* Frames not drawn after each drawn one. Measured on the Brick Pro (plorpos-5usn): God of War 53 % of full speed, 74 %
 	 * with 1, 82 % with 2; 3 adds 4 for a quarter fewer pictures, and PPSSPP's Auto also skips in games at full speed. */
 	{ "PSP", "Frame Skip", "coreopt.PSP.ppsspp_frameskip", "disabled", 3,
@@ -221,7 +227,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 	ids[n] = GO_CORE;    out[n++] = (menu_row){ "Core", V(u->core), u->core_live };
 	ids[n] = GO_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", V(u->dmode), true };
 	if (u->res_shown) { ids[n] = GO_RES; out[n++] = (menu_row){ "Resolution", V(u->res), true }; }
-	if (u->edge_shown) { ids[n] = GO_EDGE; out[n++] = (menu_row){ "Edge Coverage", V(u->edge), true }; }
+	if (u->edge_shown) { ids[n] = GO_EDGE; out[n++] = (menu_row){ u->edge_label, V(u->edge), true }; }
 	if (u->skip_shown) { ids[n] = GO_SKIP; out[n++] = (menu_row){ "Frame Skip", V(u->skip), true }; }
 	if (u->pad_shown) { ids[n] = GO_PAD; out[n++] = (menu_row){ "Controller", u->dualshock ? "DualShock" : "Standard", true }; }
 	if (u->fill_shown) { ids[n] = GO_FILL; out[n++] = (menu_row){ "Display", V(u->fill), true }; }
@@ -229,6 +235,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 	/* Both panels, always, on the RG DS: nothing to lay out or fit (plorpos-rgds.18.1). */
 	if (u->nds) for (int i = 1; i < n; i++) out[i].live = false;
 #endif
+	if (u->bezel_shown) { ids[n] = GO_BEZEL; out[n++] = (menu_row){ "Bezel", V(u->bezel), true }; }
 	if (u->shaders) { ids[n] = GO_SHADER; out[n++] = (menu_row){ SHADER_LABEL, u->shader ? SHADER_VALUE(u->shader) : GO_DEFAULT, true }; }
 	if (u->governors) { ids[n] = GO_GOVERNOR; out[n++] = (menu_row){ "Governor", V(u->governor), true }; }
 	/* Turbo Assignments is a row inside Hotkeys (plorpos-5tm.26). */
@@ -243,8 +250,8 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
-		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
-		"Achievements", "Hotkeys", "Stylus Stick", "Reset", "Splore", "Save and Quit"
+		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", "Bezel", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
+		"Cheats", "Achievements", "Hotkeys", "Stylus Stick", "Reset", "Splore", "Save and Quit"
 	};
 	int i;
 
@@ -268,6 +275,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	/* Under Display, because it is more of the same question - how the game
 	 * looks. Where there is nothing to pick from it says None and is passed
 	 * over, as Cheevos is with no set. */
+	out[GM_BEZEL].value = u->bezel ? u->bezel : "None";
+	out[GM_BEZEL].live  = u->bezel != NULL;
 	out[GM_SHADER].value = SHADER_VALUE(u->shaders ? u->shader : "None");
 	out[GM_SHADER].live  = u->shaders;
 	/* Under Shader, the same question again, and only a Game Boy game has
@@ -283,6 +292,9 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	 * anything that cannot have a second disc. */
 	out[GM_DISC].value = u->disc ? u->disc : "None";
 	out[GM_DISC].live  = u->disc != NULL;
+	/* Only for a game with a file of them on the card. */
+	out[GM_CHEATS].value = u->cheats ? u->cheats : "None";
+	out[GM_CHEATS].live  = u->cheats != NULL;
 	/* Under Hotkeys, where Stylus Mode is bound: which stick is the stylus. */
 	out[GM_STYLUS].value = u->stylus ? u->stylus : "None";
 	out[GM_STYLUS].live  = u->stylus != NULL;
@@ -307,7 +319,7 @@ int gm_compact(menu_row *rows, int n, int *ids)
 	int i, k = 0;
 
 	for (i = 0; i < n; i++) {
-		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_STYLUS) && !rows[i].live)
+		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_BEZEL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_CHEATS || i == GM_STYLUS) && !rows[i].live)
 			continue;
 		if ((i == GM_SAVE || i == GM_LOAD || i == GM_TYPE || i == GM_SPLORE) && !rows[i].live) continue;
 		rows[k] = rows[i];

@@ -82,6 +82,7 @@ stage() {
 	plorpos_tailscale "$S" "$B"
 	plorpos_syncthing "$S"
 	plorpos_pico8 "$S" || exit 1
+	plorpos_bezels "$S" || exit 1
 	plorpos_unzip "$S"    # the update check's (plorpos-koo): Debian's image has none
 }
 if [ "$MODE" = stage ]; then

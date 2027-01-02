@@ -29,6 +29,8 @@
  *   abswap=0|1          Swap A and B in Menus (../abswap.h)
  *   second=0|1          on the RG DS's secondary beside the shelf or a game: a
  *                       window sway places, no pad, touch alone (vp_finger)
+ *   hw=0|1              the A133P's video engine may decode it (../vidhw.h); what
+ *                       it does not take is decoded in software
  *   status=             where the player writes its own file
  *
  * The player's status file, replaced whole by rename once a second and at
@@ -45,12 +47,21 @@
  *   touches=            second: fingers put down so far
  *   edges=  edge=top|bottom|right   second: swipes in from an edge, which are the
  *                       launcher's, so far; and the last one's
+ *   fast=0|1            wants the CPU at its full clock: more than 720 lines at 50 or
+ *                       60 fps in the video engine
  *   gone=0|1            failed: `url` is of no more use, as a conversion's after
  *                       a sleep. The launcher asks for a new one, from at_ms
+ *   paused=0|1          failed: it was paused, not asked to play
  *
- * plorp (Android) also has soft=0|1 in the session: not in MediaCodec.
+ * plorp (Android) also has soft=0|1 in the session: not in MediaCodec, which hung
+ * in it. VP_X_HUNG is that there.
  *
- * Exit status: 0 left or ended, 1 failed (state says which), or this one: */
-#define VP_X_HUNG 3    /* plorp: MediaCodec does not come back, nor mpv with it. To be gone on with, soft */
+ * Exit status: 0 left or ended, 1 failed (state says which), or one of these:
+ * the video engine did not answer any more, and mpv with it. at_ms is up to a
+ * second old. The launcher keeps the video from the engine, as after a crash. */
+enum {
+	VP_X_HUNG = 3,       /* to be gone on with in software */
+	VP_X_HUNG_LEFT = 4,  /* B was pressed, or it was told to end, meanwhile */
+};
 
 #endif

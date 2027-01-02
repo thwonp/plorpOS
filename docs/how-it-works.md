@@ -266,6 +266,7 @@ makers|Arcade|Nintendo|Sega|...
 | Core | `engine.<TAG>` | `engine.<TAG>/<rom>` | device |
 | Resolution (N64, DC, PSP, PS1 on RG DS/GKD) | `coreopt.<TAG>.<option>` (library) | `res.<TAG>.<rom>` = the core's value | device |
 | Edge Coverage (N64) | `coreopt..arq_n64_gl_coverage` (library) | `edge.<TAG>.<rom>` = the core's value | device |
+| 30 FPS Limit (PSP) | `coreopt.PSP.ppsspp_limit_30fps` (library; no row = Auto) | `limit30.<TAG>.<rom>` = the core's value | device |
 | Frame Skip (PSP) | `coreopt.PSP.ppsspp_frameskip` (library; no row = Off) | `frameskip.<TAG>.<rom>` = the core's value | device |
 | Controller (PS1, devices with a stick) | - (Standard) | `pad.PS.<rom>` = `dualshock` | device |
 | Hotkeys + Button Mapping | `hotkey.<TAG>`, `btnmap.<TAG>` | `ghotkey.<TAG>/<rom>` + `gbtnmap.<TAG>/<rom>` (written together) | library |
@@ -284,8 +285,10 @@ makers|Arcade|Nintendo|Sega|...
 
 - **Palette** (GB, and original-GB games on the Color shelf): labels are one
   list for every core; each launch sends Gambatte's
-  `gambatte_gb_colorization`/`gambatte_gb_internal_palette` or mGBA's
-  `mgba_gb_colors_preset`/`mgba_gb_colors` after the core options. Auto = what
+  `gambatte_gb_colorization`/`gambatte_gb_internal_palette`, mGBA's
+  `mgba_gb_colors_preset`/`mgba_gb_colors` or arqGBA's `arq_gba_gb_screen`
+  after the core options. arqGBA lists only Grayscale, DMG Green, GB Pocket and
+  GB Light; any other choice stays stored and draws as Grayscale there. Auto = what
   a GBC does: boot-ROM colours, else Dark Green. Save states don't carry it.
 - **NES Palette** sets `fceumm_palette`; **Color Correction** (GBA games, and
   Color games on both Game Boy shelves) sets the core's own option
@@ -295,7 +298,8 @@ makers|Arcade|Nintendo|Sega|...
   Game Boy shelf (`mgba_gb_model` = Game Boy: Color games run as original ones).
 - **Core per game:** GB, GBC, GBA and DS shelves (and the Flip's SNES and Neo
   Geo Pocket) have several: Gambatte (GB/GBC) or arqGBA (GBA) by default,
-  PokeDaisy, mGBA. Native PICO-8's states are in `<shelf>/pico8_native`, fake-08's in `<shelf>`. `.srm` is shared by every core; states are per core (load on the old
+  PokeDaisy, mGBA, and arqGBA on GB/GBC too (`ALT_CORES`; its states are in
+  `<shelf>/arqgba`). Native PICO-8's states are in `<shelf>/pico8_native`, fake-08's in `<shelf>`. `.srm` and a cartridge clock's `.rtc` are shared by every core; states are per core (load on the old
   core, save in-game, switch back).
 - **Multi-disc:** a folder with the discs and an `.m3u` (one name per line)
   shows as one game. A **Disc** row appears under Palette when the core reports

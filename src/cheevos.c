@@ -7,6 +7,7 @@
 
 #include "atomic.h"
 #include "cheevos.h"
+#include "config.h"
 #include "db.h"
 
 static cheevo g_ach[CHV_MAX];
@@ -26,7 +27,7 @@ static bool g_earned_dirty;
 void chv_path(const char *roms_root, const char *folder, const char *name,
               char *out, size_t n)
 {
-	snprintf(out, n, "%s/%s/.cheevos/%s.set", roms_root, folder, name);
+	snprintf(out, n, "%s/%s/.cheevos/%s.set", roms_root, cfg_romdir(folder), name);
 }
 
 static bool is_earned(int game, int id)

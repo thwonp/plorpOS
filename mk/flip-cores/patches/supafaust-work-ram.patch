@@ -1,0 +1,64 @@
+diff --git a/libretro.cpp b/libretro.cpp
+index f8bca7a..23160ce 100644
+--- a/libretro.cpp
++++ b/libretro.cpp
+@@ -786,15 +786,20 @@ RETRO_API unsigned retro_get_region(void)
+ namespace MDFN_IEN_SNES_FAUST
+ {
+  MDFN_COLD uint8* GetNV(uint32* size);
++ MDFN_COLD uint8* GetWRAM(uint32* size);
+ }
+ 
+ RETRO_API void* retro_get_memory_data(unsigned id)
+ {
+  assert(cgi);
++ uint32 size;
++
++ if(id == RETRO_MEMORY_SYSTEM_RAM)
++  return MDFN_IEN_SNES_FAUST::GetWRAM(&size);
++
+  if(/*!cgi->GetNV ||*/ id != RETRO_MEMORY_SAVE_RAM)
+   return nullptr;
+  //
+- uint32 size;
+ 
+  return MDFN_IEN_SNES_FAUST::GetNV(&size); //cgi->GetNV(&size);
+ }
+@@ -802,11 +807,17 @@ RETRO_API void* retro_get_memory_data(unsigned id)
+ RETRO_API size_t retro_get_memory_size(unsigned id)
+ {
+  assert(cgi);
++ uint32 size = 0;
++
++ if(id == RETRO_MEMORY_SYSTEM_RAM)
++ {
++  MDFN_IEN_SNES_FAUST::GetWRAM(&size);
++  return size;
++ }
++
+  if(/*!cgi->GetNV ||*/ id != RETRO_MEMORY_SAVE_RAM)
+   return 0;
+  //
+- uint32 size = 0;
+-
+  MDFN_IEN_SNES_FAUST::GetNV(&size); //cgi->GetNV(&size);
+ 
+  return size;
+diff --git a/mednafen/snes_faust/snes.cpp b/mednafen/snes_faust/snes.cpp
+index 10db70e..1e00e55 100644
+--- a/mednafen/snes_faust/snes.cpp
++++ b/mednafen/snes_faust/snes.cpp
+@@ -1016,6 +1016,13 @@ MDFN_COLD uint8* GetNV(uint32* size)
+  return CART_GetRAMPointer();
+ }
+ 
++MDFN_COLD uint8* GetWRAM(uint32* size)
++{
++ *size = sizeof(WRAM);
++
++ return WRAM;
++}
++
+ uint32 SNES_GetRegister(const unsigned int id, char* special, const uint32 special_len)
+ {
+  uint32 ret = 0xDEADBEEF;

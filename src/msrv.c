@@ -918,8 +918,8 @@ static void manifest_set(msrv *m, int key, char reason, bool on)
 		fclose(in);
 	}
 	if (on && !had) fprintf(out, "%d\t%c\n", key, reason);
-	fclose(out);
-	rename_changed(tmp, p);
+	had = ferror(out) != 0;                 /* a full card: the old list stays */
+	if (fclose(out) != 0 || had || rename_changed(tmp, p) != 0) unlink(tmp);
 	pthread_mutex_unlock(&m->man_mu);
 }
 

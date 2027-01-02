@@ -16,6 +16,9 @@ GAVE_UP=/run/plorpos-gave-up
 
 SD=/mnt/SDCARD
 DIR=$SD/plorpOS
+# Power cut between the update's two renames: the old version goes back, and
+# the update starts over (plorpos-0spp.71, ota.sh).
+[ -d "$SD/plorpOS" ] || mv "$SD/plorpOS.prev" "$SD/plorpOS" 2> /dev/null
 # Check for update's download goes in before anything in plorpOS/ starts, and
 # this script starts again as the update has it (plorpos-koo, ota.sh).
 [ -f "$SD/.ota/ready" ] && sh "$DIR/ota.sh" apply "$SD" && exec /bin/sh "$0" "$@"
@@ -29,6 +32,9 @@ export TORTOS_DIR=$DIR USERDATA_PATH=$TORTOS_USERDATA LOGS_PATH=$LOGS
 mkdir -p "$LOGS" "$SD/Bios" "$SD/Saves" "$SD/Roms" "$SD/.userdata/shared"
 # Ten boots kept, newest first, as on ROCKNIX (sd/gkd/launch.sh).
 LOG=$LOGS/tortos.log
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 i=9
 while [ $i -gt 1 ]; do
 	[ -f "$LOG.$((i - 1))" ] && mv -f "$LOG.$((i - 1))" "$LOG.$i"

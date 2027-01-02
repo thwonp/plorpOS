@@ -19,6 +19,7 @@
 #endif
 #include "abswap.h"
 #include "atomic.h"
+#include "cheats.h"
 #include "cheevos.h"
 #include "config.h"
 #include "bt.h"
@@ -69,6 +70,7 @@
 #include "muse_empty.h"
 #include "textwrap.h"
 #include "playlist.h"
+#include "notsaved.h"
 #include "touch.h"
 #include "edge.h"
 #include "ss.h"
@@ -81,16 +83,19 @@
 #include "hkbind.h"
 #include "btnmap.h"
 #include "shaderlist.h"
+#include "bezel.h"
 #include "clock.h"
 #include "gpufloor.h"
 #include "gbpal.h"
 #include "ui.h"
 #include "wifi_menu.h"
 #include "usbkeys.h"
+#include "vidhw.h"
 #include "vidmark.h"
 #include "vidmenu.h"
 #include "vidplay.h"
 #include "vidrun.h"
+#include "video/session.h"
 #include "replace.h"
 
 #include <SDL.h>
@@ -439,6 +444,8 @@ typedef struct {
 	/* plorpOS/shaders/shaders.cfg; None alone where there is no such file,
 	 * which is every Brick - and then nothing about shaders is ever sent. */
 	sl_list shaders;
+	bezel_list bezels;      /* system bezels_of - 1's (bezels()); 0: none read */
+	int bezels_of;
 
 	SDL_Texture *sys_tex[CFG_MAX_SYSTEMS];
 	int sys_w[CFG_MAX_SYSTEMS], sys_h[CFG_MAX_SYSTEMS];
@@ -584,6 +591,7 @@ static bool is_splore(const system_cfg *s, const char *file);
 static bool p8_diatom(app *a, int sys, const char *file);
 static bool is_portmaster(const system_cfg *s, const char *file);
 static bool is_ports(const system_cfg *s);
+static bool bezel_system(const system_cfg *s);
 static void pm_here(char *out, size_t n, const char *leaf);
 /* Game Settings (plorpos-pyz): read where they act, so a change holds from
  * the next launch on without anything to reload. */
@@ -823,9 +831,12 @@ static void game_dmode_save(app *a, int sys, const game_entry *g, int k)
 }
 
 /* A core setting's per-game key, before ".<TAG>.<rom>". */
-static const char *coreset_kind(const core_setting *cs) { return cs->res ? "res" : cs->skip ? "frameskip" : "edge"; }
+static const char *coreset_kind(const core_setting *cs)
+{
+	return cs->res ? "res" : cs->skip ? "frameskip" : !strcmp(cs->tag, "PSP") ? "limit30" : "edge";
+}
 
-/* A game's own Resolution, Edge Coverage or Frame Skip (coreset_kind's key, device db): the core's value, kept only
+/* A game's own Resolution, Edge Coverage, 30 FPS Limit or Frame Skip (coreset_kind's key, device db): the core's value, kept only
  * while the list knows it. NULL: the shelf's. Launch sends it after the shelf's rows (core_setting_game_opt), so it wins. */
 static const char *game_res_value(app *a, int sys, const game_entry *g, const core_setting *cs)
 {
@@ -943,14 +954,25 @@ static bool gb_palette_tag(const char *tag)
 static bool nes_palette_tag(const char *tag) { return !strcmp(tag, "NES"); }
 static bool palette_tag(const char *tag) { return gb_palette_tag(tag) || nes_palette_tag(tag); }
 
-/* Each of these reads the list of the shelf that `tag` names. */
-static int pal_count(const char *tag) { return nes_palette_tag(tag) ? NESPAL_COUNT : GBPAL_COUNT; }
+/* Each of these reads the list of the shelf that `tag` names. pal_range is the part of it that `core` has, from *first;
+ * a palette outside it is stored as chosen, for the cores that have it, and reads as the first here. */
+static int pal_range(const char *tag, const char *core, int *first)
+{
+	*first = 0;
+	return nes_palette_tag(tag) ? NESPAL_COUNT : gbpal_range(core, first);
+}
+static int pal_shown(const char *tag, const char *core, int i)
+{
+	int first, n = pal_range(tag, core, &first);
+
+	return i >= first && i < first + n ? i : first;
+}
 static const char *pal_label(const char *tag, int i) { return nes_palette_tag(tag) ? nespal_label(i) : gbpal_label(i); }
 static int pal_find(const char *tag, const char *name) { return nes_palette_tag(tag) ? nespal_find(name) : gbpal_find(name); }
-static int pal_opts(const char *tag, int i, int gambatte, char *p, size_t pcap, char *col, size_t ccap)
+static int pal_opts(const char *tag, int i, const char *core, char *p, size_t pcap, char *col, size_t ccap)
 {
 	if (nes_palette_tag(tag)) { col[0] = '\0'; return nespal_opt(i, p, pcap); }
-	return gbpal_opts(i, gambatte, p, pcap, col, ccap);
+	return gbpal_opts(i, core, p, pcap, col, ccap);
 }
 
 /* A Game Boy Color game colors itself: byte 0x143 of its ROM is 0x80 or 0xC0. */
@@ -982,7 +1004,7 @@ static cgb_kind game_cgb(const app *a, int sys, const game_entry *g)
 	static cgb_kind kind;
 	char rom[LIB_PATH * 2];
 
-	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, a->sys.systems[sys].folder, g->file);
+	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, cfg_romdir(a->sys.systems[sys].folder), g->file);
 	if (strcmp(rom, seen)) {
 		kind = rom_cgb(rom);
 		snprintf(seen, sizeof seen, "%s", rom);
@@ -1004,14 +1026,16 @@ static const char *coreopt_value(const char *tag, const char *opt)
 	return NULL;
 }
 
-static int palette_default_of(const char *tag)
+static const char *shelf_core(app *a, int sys, const char *file);
+
+static int palette_default_of(const char *tag, const char *core)
 {
 	char key[40], name[CFG_STR];
 
 	snprintf(key, sizeof key, "palettedef.%s", tag);
-	if (db_get_str(db_lib(), key, name, sizeof name, NULL)) return pal_find(tag, name);
+	if (db_get_str(db_lib(), key, name, sizeof name, NULL)) return pal_shown(tag, core, pal_find(tag, name));
 	/* Nothing chosen: what a coreopt row somebody added by hand has the core draw (launch_one leaves it alone). */
-	return nes_palette_tag(tag) ? nespal_value(coreopt_value(tag, "fceumm_palette")) : 0;
+	return nes_palette_tag(tag) ? nespal_value(coreopt_value(tag, "fceumm_palette")) : pal_shown(tag, core, 0);
 }
 
 /* Whether game `g` or its shelf has a `kind` row ("palette": palette.<TAG>.<file>, palettedef.<TAG>). */
@@ -1043,13 +1067,13 @@ static const char *coreset_stored(const core_setting *cs)
 	return db_get_str(db_lib(), cs->key, v, sizeof v, NULL) ? v : NULL;
 }
 
-/* A stored value the list does not know is returned as it is, from a buffer: one per row, since a menu holds both of an
- * N64 shelf's values at once (Resolution, Edge Coverage) and the second read must not overwrite the first. */
+/* A stored value the list does not know is returned as it is, from a buffer: one per row, since a menu holds all of a
+ * shelf's values at once (PSP has three) and one read must not overwrite another. */
 static const char *coreset_value(const core_setting *cs)
 {
-	static char keep[2][32];
+	static char keep[3][32];
 	const char *stored = coreset_stored(cs), *name = core_setting_name(cs, stored);
-	int slot = cs->res ? 0 : 1;
+	int slot = cs->res ? 0 : cs->skip ? 1 : 2;
 
 	if (name != stored) return name;
 	snprintf(keep[slot], sizeof keep[slot], "%s", stored);
@@ -1068,14 +1092,16 @@ static void coreset_step(const core_setting *cs, int d)
 static int palette_of(app *a, int sys, const game_entry *g)
 {
 	char key[LIB_PATH + 32], name[CFG_STR];
-	const char *base, *tag = a->sys.systems[sys].tag;
+	const char *base, *tag = a->sys.systems[sys].tag, *core;
 
 	if (!palette_tag(tag)) return -1;
 	/* Only a game with no colors of its own has a palette to pick (a zipped ROM is taken to be one). */
 	if (gb_palette_tag(tag) && game_cgb(a, sys, g) == CGB_PLAIN) return -1;
 	base = strrchr(g->file, '/');
 	snprintf(key, sizeof key, "palette.%s.%s", tag, base ? base + 1 : g->file);
-	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? pal_find(tag, name) : palette_default_of(tag);
+	core = shelf_core(a, sys, g->file);
+	return db_get_str(db_lib(), key, name, sizeof name, NULL) ? pal_shown(tag, core, pal_find(tag, name))
+	                                                          : palette_default_of(tag, core);
 }
 
 static void palette_save(const char *tag, const game_entry *g, int i)
@@ -1123,6 +1149,30 @@ static void disc_save(app *a, int sys, const game_entry *g, int i)
 /* What diatom said when the in-game menu opened: count 0 = no Disc row. */
 static struct { int index, count; char label[24]; } g_disc;
 
+/* The running game's cheats (plorpos-4a6l): the file read, and which are on.
+ * `path` is empty with no file or a core that takes no codes, which is no
+ * Cheats row. The file's time and size say whether it must be read again. */
+static struct {
+	cheat_list list;
+	char       path[LIB_PATH * 2], key[LIB_PATH + CFG_STR + 16], label[16];
+	time_t     mtime;
+	off_t      size;
+	bool       unsent;   /* the file for Diatom would not write: none is on */
+} g_cht;
+
+static void cheats_label(void)
+{
+	const cheat_list *l = &g_cht.list;
+	int i, n = 0, bad = 0;
+
+	for (i = 0; i < l->n; i++) {
+		n   += l->e[i].on && !l->e[i].failed;
+		bad += l->e[i].failed;
+	}
+	if (n) snprintf(g_cht.label, sizeof g_cht.label, "%d on", n);
+	else   snprintf(g_cht.label, sizeof g_cht.label, bad ? "Error" : "Off");
+}
+
 /* Shelves with a second libretro core the owner can pick in the system
  * menu's Core row (plorpos-3yv.80), the shelf's own core first. Only cores
  * that ship are listed: PokeDaisy beside mGBA on every port's three Game Boy
@@ -1168,9 +1218,10 @@ static const struct { const char *core, *label, *alt, *alt_label, *bare; int on;
 	/* Gambatte is the Game Boy and Color shelves' core (plorpos-ssa), half mGBA's cost per frame on the Flip
 	 * (plorpos-f1p.77). mGBA stays a third choice, so a game can load the state it left there and save in-game before
 	 * moving on: a state is its emulator's, and mGBA's is the one in the shelf's own folder (`bare`). A game never
-	 * turned has no row, so every one of them plays on Gambatte now. */
+	 * turned has no row, so every one of them plays on Gambatte now. arqGBA is a fourth, the file the Advance shelf
+	 * plays on (plorpos-ov4a); its states are in arqgba here too. */
 	{ "gambatte", "Gambatte", "pokedaisy_gbc", "PokeDaisy", "mgba", ALT_ON_ALL, true, NULL, "pokedaisy", "pokedaisy",
-	  "mgba", "mGBA" },
+	  "mgba", "mGBA", "armgba", "arqGBA" },
 	/* The Flip's Neo Geo Pockets: RACE by default (2.6-2.9x cheaper per frame), Beetle NeoPop
 	 * for a game RACE does not draw (Cool Cool Jam; plorpos-f1p.85). Each keeps its own flash
 	 * save beside the other (RACE .ngf, Beetle .flash): neither reads the other's. */
@@ -1314,8 +1365,9 @@ static void states_move(const app *a)
 
 /* A Saves folder for every shelf that keeps its saves there, so saves from another device have somewhere to go before a game
  * has run here: a new card has them (mk/plorpos-files.sh), one updated from an older version does not (plorpos-me34). PSP
- * saves go one deeper, in SAVEDATA, which PPSSPP makes only when a game saves. */
-static void save_dirs_ensure(const app *a)
+ * saves go one deeper, in SAVEDATA, which PPSSPP makes only when a game saves. And a Cheats folder for every shelf whose
+ * core takes any and a Bezels folder for every one that can have them, on a new card too. */
+static void card_dirs_ensure(const app *a)
 {
 	char d[LIB_PATH * 2];
 
@@ -1333,6 +1385,10 @@ static void save_dirs_ensure(const app *a)
 #endif
 	snprintf(d, sizeof d, "%s/Saves", P_CARD);
 	mkdir(d, 0755);
+	snprintf(d, sizeof d, "%s/Cheats", P_CARD);
+	mkdir(d, 0755);
+	snprintf(d, sizeof d, "%s/Bezels", P_CARD);
+	mkdir(d, 0755);
 	for (int i = 0; i < a->sys.count; i++) {
 		const system_cfg *s = &a->sys.systems[i];
 
@@ -1344,6 +1400,14 @@ static void save_dirs_ensure(const app *a)
 #endif
 		snprintf(d, sizeof d, "%s/Saves/%s", P_CARD, s->folder);
 		mkdir(d, 0755);
+		if (bezel_system(s)) {
+			snprintf(d, sizeof d, "%s/Bezels/%s", P_CARD, s->folder);
+			mkdir(d, 0755);
+		}
+		if (cheats_core(s->core, s->tag)) {
+			snprintf(d, sizeof d, "%s/Cheats/%s", P_CARD, s->folder);
+			mkdir(d, 0755);
+		}
 		if (strcmp(s->tag, "PSP")) continue;
 		snprintf(d, sizeof d, "%s/Saves/%s/SAVEDATA", P_CARD, s->folder);
 		mkdir(d, 0755);
@@ -1420,6 +1484,96 @@ static const char *shelf_core(app *a, int sys, const char *file)
  * decides, and the row reads what it does. */
 static const char *colorcorr_label(int on) { return on < 0 ? NULL : on ? "On" : "Off"; }
 
+static const char *on_off(bool on) { return on ? "On" : "Off"; }
+
+/* Bezel (plorpos-nxyf): bezel.<TAG>.<file>, else the shelf's bezel.<TAG>, else off, in the device database beside
+ * display.<TAG>. Its values are bezel.h's. Sent on RUN, and from the in-game menu as SETBEZEL. */
+
+/* What the row is measured with in the menus: a PNG's name is any length, and one too long is cut and scrolled. */
+#define BEZEL_WIDE "Built-in"
+
+/* Where a player puts PNGs for a system: Bezels/, by the same folder name as in Roms/. */
+static void bezel_png_dir(char *out, size_t n, const system_cfg *s) { snprintf(out, n, "%s/Bezels/%s", P_CARD, s->folder); }
+
+/* Whether a system's games can have one: what Diatom draws. */
+static bool bezel_system(const system_cfg *s)
+{
+	return s->folder[0] && !is_ports(s) && !is_muse(s) && !is_video(s) && strcmp(s->tag, "FAV");
+}
+
+static void bezel_read(app *a, int sys, bezel_list *l)
+{
+	char art[CFG_STR * 2], png[CFG_STR * 3];
+
+	bezel_dir(art, sizeof art, P_ROOT, a->sys.systems[sys].tag);
+	bezel_png_dir(png, sizeof png, &a->sys.systems[sys]);
+	bezel_scan(l, art, png);
+}
+
+/* The system's choices. Kept for the menus, which ask every frame; bezel_forget when one opens, so that a PNG just
+ * copied to the card is there. The labels last until the next system's list or that. */
+static const bezel_list *bezels(app *a, int sys)
+{
+	if (a->bezels_of != sys + 1) {
+		bezel_read(a, sys, &a->bezels);
+		a->bezels_of = sys + 1;
+	}
+	return &a->bezels;
+}
+
+static void bezel_forget(app *a) { a->bezels_of = 0; }
+
+/* The stored choice: the game's own, or the shelf's with g NULL. */
+static int bezel_of(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 48], v[BEZEL_NAME];
+
+	if (g) {
+		ovr_key(key, sizeof key, "bezel", a, sys, g);
+		if (db_get_str(db_dev(), key, v, sizeof v, NULL)) return bezel_find(bezels(a, sys), v);
+	}
+	snprintf(key, sizeof key, "bezel.%s", a->sys.systems[sys].tag);
+	db_get_str(db_dev(), key, v, sizeof v, BEZEL_OFF);
+	return bezel_find(bezels(a, sys), v);
+}
+
+/* value NULL: a game's goes back to the shelf's. */
+static void bezel_save(app *a, int sys, const game_entry *g, const char *value)
+{
+	char key[LIB_PATH + 48];
+
+	if (g) ovr_key(key, sizeof key, "bezel", a, sys, g);
+	else snprintf(key, sizeof key, "bezel.%s", a->sys.systems[sys].tag);
+	if (value) db_set_str(db_dev(), key, value);
+	else db_del(db_dev(), key);
+}
+
+/* Whether there is a Bezel row for the shelf (file NULL) or the game: something to choose, and bars to put it in.
+ * PokeDaisy draws into the bars itself. */
+static bool bezel_shown(app *a, int sys, const char *file)
+{
+	const system_cfg *s = &a->sys.systems[sys];
+
+	return bezel_system(s) && bezel_bars(s->tag, plat_panel_w, plat_panel_h) &&
+	       !(is_pico8(s) && !p8_diatom(a, sys, file) && (a->view[sys].native || (file && is_splore(s, file)))) &&
+	       !strstr(shelf_core(a, sys, file), "pokedaisy") && bezel_count(bezels(a, sys)) > 1;
+}
+
+/* The folder Diatom is given for a value, "" for none. A PNG is converted here, the first time and when it has changed. */
+static void bezel_path(app *a, int sys, const char *value, char *out, size_t n)
+{
+	const system_cfg *s = &a->sys.systems[sys];
+	char png[CFG_STR * 3 + BEZEL_NAME];
+
+	out[0] = '\0';
+	if (!strcmp(value, BEZEL_OFF)) return;
+	if (!strcmp(value, BEZEL_BUILTIN)) { bezel_dir(out, n, P_ROOT, s->tag); return; }
+	bezel_png_dir(png, CFG_STR * 3, s);
+	snprintf(png + strlen(png), sizeof png - strlen(png), "/%s", value);
+	snprintf(out, n, "%s/bezels/%s/%s", P_SHARED, s->tag, value);
+	if (!bezel_convert(png, out)) out[0] = '\0';
+}
+
 static void colorcorr_key(char *out, size_t n, const char *tag, const game_entry *g)
 {
 	const char *base = strrchr(g->file, '/');
@@ -1427,22 +1581,11 @@ static void colorcorr_key(char *out, size_t n, const char *tag, const game_entry
 	snprintf(out, n, "colorcorr.%s.%s", tag, base ? base + 1 : g->file);
 }
 
-/* colorcorr_opt's answer for `core` on shelf `tag`. */
-static const char *cc_opt(const char *tag, const char *core, int on)
-{
-#if defined(PLATFORM_ANDROID)
-	if (gb_palette_tag(tag) && !strcmp(core, "armgba")) core = "armgba GB";
-#else
-	(void)tag;
-#endif
-	return colorcorr_opt(core, on);
-}
-
 /* 0 or 1; -1 for a core with no such option, or where it can do nothing: mGBA told to be an original Game Boy, as it is
  * on the Game Boy shelf (db.c's mgba_gb_model), runs even a Color game as one. */
 static int colorcorr_default_of(const char *tag, const char *core)
 {
-	const char *off = cc_opt(tag, core, 0), *v;
+	const char *off = colorcorr_opt(tag, core, 0), *v;
 	char key[40];
 	int on;
 
@@ -3470,7 +3613,7 @@ static bool playing_no_states(app *a)
  * and draw another. */
 static void box_art_path(const char *folder, const char *name, char *out, size_t n)
 {
-	snprintf(out, n, "%s/%s/.media/%s.png", P_ROMS, folder, name);
+	snprintf(out, n, "%s/%s/.media/%s.png", P_ROMS, cfg_romdir(folder), name);
 }
 
 /* Whether it is there. An empty file is not art - the rule the info screen
@@ -3511,7 +3654,7 @@ static bool card_art_path(const system_cfg *s, const game_entry *g, char *out, s
 	if (!box && port_art(s, g, out, n)) return true;
 
 	if (!box && fl > 7 && !strcasecmp(g->file + fl - 7, ".p8.png")) {
-		snprintf(out, n, "%s/%s/%s", P_ROMS, folder, g->file);
+		snprintf(out, n, "%s/%s/%s", P_ROMS, cfg_romdir(folder), g->file);
 		return true;
 	}
 	box_art_path(folder, g->name, out, n);
@@ -4974,6 +5117,15 @@ static void vlim_follow(aout_dest d)
 	 * (plorpos-bn9.20). */
 	static int told = PLAT_VOL_MAX, told_jack = PLAT_VOL_MAX;
 	int count = 0, level, jack;
+#if defined(PLAT_PIPEWIRE)
+	static aout_dest last = AOUT_SPK;
+	bool came = d != last && (d == AOUT_USB || d == AOUT_BT);   /* a DAC or headset has the sound now */
+
+#ifdef PLATFORM_RGDS
+	came |= d != last && d == AOUT_WIRED;                       /* an output of its own there */
+#endif
+	if (g_game_ticking) last = d;   /* one that came under the menu is new to the game still */
+#endif
 
 	jack = aout_limit_level(AOUT_WIRED, PLAT_VOL_MAX);   /* a cable's, before it has the sound (plorpos-lxzb.56) */
 	g_vlim_top = aout_limit_level(d, PLAT_VOL_MAX);
@@ -5004,8 +5156,14 @@ static void vlim_follow(aout_dest d)
 			told_jack = jack;
 #if defined(PLAT_PIPEWIRE)
 			/* A new DAC plays below the game's level until plat_sink_follow
-			 * has told Diatom: a limit does not raise it (plorpos-lxzb.44). */
-			if (plat_sink_level() >= 0 && plat_sink_level() < level) level = plat_sink_level();
+			 * has told Diatom: a limit does not raise it (plorpos-lxzb.44).
+			 * Nor does a speaker at 0 silence it: it keeps the level it
+			 * came at, never over the arrival cap or a cable's limit (plorpos-lxzb.60). */
+			{
+				int out = plat_sink_level(), cap = plat_headphones_present() && jack < PLAT_OUT_CAP ? jack : PLAT_OUT_CAP;
+
+				if (out >= 0 && (out < level || (came && !level && out <= cap))) level = out;
+			}
 #endif
 			if (level >= 0) plat_resident_volume_set(level > g_vlim_top ? g_vlim_top : level);
 		}
@@ -6013,8 +6171,17 @@ static void aout_retry_in_game(void)
 
 static bool battery_warn_tick(void);
 
+/* Save and Quit that takes long says so (plorpos-0qfy). Diatom drew nothing
+ * after its pause and draws nothing now, so the display is still this
+ * process's, and until this the menu stood there with nothing said. */
+#define QUIT_SLOW_MS 1000
+static struct { app *a; SDL_Texture *bg; unsigned at; bool armed; } g_quit_wait;
+static void quit_slow_draw(void);
+
 static void on_game_tick(void)
 {
+	if (g_quit_wait.armed && plat_now_ms() - g_quit_wait.at >= QUIT_SLOW_MS) quit_slow_draw();
+
 #if defined(PLATFORM_RGDS)
 	plat_rgds_game_tick();
 	muse_panel_game_tick(on_game_tick);
@@ -6035,6 +6202,15 @@ static void on_game_tick(void)
 	g_poll_in_game = false;
 	plat_resident_quiet(over_game_heard());
 	music_keys();
+	/* A save the card refused (plorpos-0spp.67). In /tmp: the card may be full. Of an ending game the shelf says it. */
+	if (!plat_resident_leaving()) {
+		static const char p[] = PLAT_TMP "/notsaved.dtov";
+		bool state;
+		const char *why = notsaved_take(&state);
+
+		if (why && notice_render(state ? "State not saved" : "Game not saved", why, p))
+			plat_resident_line("OVERLAY\tpath=%s\tms=4000", p);
+	}
 	/* The low-battery warning over the game, as an unlock is (plorpos-gmsm). */
 	if (battery_warn_tick()) {
 		char p[CFG_STR * 2];
@@ -6200,7 +6376,25 @@ static bool g_refused;           /* the state of the game last sent did not load
  * (plorpos-0spp.53). save_newer: the game's save changed after the resume point was made (another device, a power loss),
  * so the game started from the save and the point is in the slot offered at the launch; save_newer_kept: every slot was
  * taken, so the next save sets it aside as .kept (plorpos-lxzb.17). The same overlay as the others. Any other code is
- * ignored. */
+ * ignored.
+ *
+ * A game relaunched after a crash loads with its menu coming up (PAUSE right behind the RUN), and an overlay's time ran out
+ * under the menu: there it is held and sent when the game is resumed (plorpos-v3dv). */
+static bool g_notice_hold;
+static char g_notice_line[CFG_STR * 2 + 32];
+
+static void notice_send(const char *path, int ms)
+{
+	snprintf(g_notice_line, sizeof g_notice_line, "OVERLAY\tpath=%s\tms=%d", path, ms);
+	if (!g_notice_hold) plat_resident_line("%s", g_notice_line);
+}
+
+static void notice_release(void)
+{
+	if (g_notice_hold && g_notice_line[0]) plat_resident_line("%s", g_notice_line);
+	g_notice_hold = false;
+}
+
 static void on_notice(const char *code)
 {
 	char p[CFG_STR * 2];
@@ -6214,7 +6408,7 @@ static void on_notice(const char *code)
 		else      snprintf(body, sizeof body, "Old point set aside");
 		snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
 		if (notice_render("Started from newer save", body, p))
-			plat_resident_line("OVERLAY\tpath=%s\tms=4000", p);
+			notice_send(p, 4000);
 		return;
 	}
 
@@ -6224,7 +6418,21 @@ static void on_notice(const char *code)
 #endif
 	snprintf(p, sizeof p, "%s/notice.dtov", P_USERDATA);
 	if (notice_render("Save state", kept ? "Not loaded, but kept" : "Old state not loaded", p))
-		plat_resident_line("OVERLAY\tpath=%s\tms=3500", p);
+		notice_send(p, 3500);
+}
+
+/* A core works before the game's first picture and says how far it is: arqN64 makes the shaders the game used before again
+ * when an update changed them, 20 s on the H700 (plorpos-0spp.72). A new notice for each value, gone at 100; its own time
+ * is for a core that stops saying. */
+#define PROGRESS_HEAD "Preparing graphics"
+static void on_progress(int percent)
+{
+	const char *p = PLAT_TMP "/tortos_progress.dtov";   /* not the card: one for every value */
+	char body[16];
+
+	snprintf(body, sizeof body, "%d%%", percent);
+	if (percent >= 100) plat_resident_line("OVERLAY\tpath=\tms=0");
+	else if (notice_render(PROGRESS_HEAD, body, p)) plat_resident_line("OVERLAY\tpath=%s\tms=5000", p);
 }
 
 /* The Screenshot hotkey's file reached the card (plorpos-gkd.86.2). Like an
@@ -9169,7 +9377,7 @@ static void menu_draw_ex(app *a, const char *heading, const menu_row *rows,
 
 	for (i = 0; i < n; i++)
 		if (rows[i].value && !ROW_IS_NOTE(rows[i])) two_col = true;
-	for (i = 0; i < n; i++) {
+	for (i = 0; i < n && fixed_w <= 0; i++) {
 		int w;
 
 		if (!rows[i].label) continue;          /* a rule measures nothing */
@@ -10212,7 +10420,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.dmode      = DMODES[a->view[sys].dmode].label;
 		u.nds        = is_nds_tag(sc->tag);
 		u.fill       = ds_fill_shown(sc->tag) ? ds_fill_label() : NULL;
-		u.palette    = palette_tag(sc->tag) ? pal_label(sc->tag, palette_default_of(sc->tag)) : NULL;
+		u.palette    = palette_tag(sc->tag) ? pal_label(sc->tag, palette_default_of(sc->tag, shelf_core(a, sys, NULL))) : NULL;
 		u.color      = colorcorr_label(colorcorr_default_of(sc->tag, shelf_core(a, sys, NULL)));
 		{
 			const core_setting *res = core_setting_res(sc->tag), *edge = core_setting_other(sc->tag),
@@ -10220,6 +10428,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 
 			u.res  = res ? coreset_value(res) : NULL;
 			u.edge = edge ? coreset_value(edge) : NULL;
+			u.edge_label = edge ? edge->label : NULL;
 			u.skip = skip ? coreset_value(skip) : NULL;
 		}
 		u.pad        = pad_shown(sc);
@@ -10227,6 +10436,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.ports      = is_ports(sc);
 		u.core_game  = alt_core(sc) >= 0;
 		u.engine     = engine_label(a, sys);
+		u.bezel      = bezel_shown(a, sys, NULL) ? bezel_label(bezels(a, sys), bezel_of(a, sys, NULL)) : NULL;
 		u.shader     = a->shaders.e[a->view[sys].shader].name;
 		u.shader_live = a->shaders.count > 1 && (!(is_pico8(sc) && a->view[sys].native) || p8_diatom(a, sys, NULL));
 #if !defined(PLATFORM_ANDROID)
@@ -10469,6 +10679,7 @@ static int pick_panel(app *a, const char *heading, const char *msg,
 static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_ROWS] = {
 	[SR_CORE]    = { { "engine" }, '/', false },
 	[SR_DISPLAY] = { { "display", "dsfill", "dsswap" }, '.', false },
+	[SR_BEZEL]   = { { "bezel" }, '.', false },
 	[SR_SHADER]  = { { "shader" }, '.', false },
 	[SR_GOVERNOR] = { { "governor" }, '.', false },
 	[SR_HOTKEYS] = { { "ghotkey", "gbtnmap" }, '/', true },
@@ -10476,7 +10687,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_TURBO]   = { { "turbomap" }, '/', true },
 	[SR_RES]     = { { "res", "edge" }, '.', false },
 	[SR_COLOR]   = { { "colorcorr" }, '.', true },
-	[SR_SKIP]    = { { "frameskip" }, '.', false },
+	[SR_SKIP]    = { { "frameskip", "limit30" }, '.', false },
 	[SR_PAD]     = { { "pad" }, '.', false },
 };
 
@@ -10684,6 +10895,11 @@ typedef struct {
 	bool     toasts;
 	/* START is this screen's own (its key handler's), not a shortcut. */
 	bool     own_start;
+	/* The most rows the build makes, when that is more than MENU_RUN_ROWS. */
+	int      max_rows;
+	/* Left and right (and L1 and R1) move this many rows, for a long list
+	 * whose rows do not use them; 0: they go to the screen. */
+	int      page;
 } menu_style;
 
 /* SELECT: Muse, over whatever is on screen. Declared here, after menu_style,
@@ -10867,6 +11083,9 @@ static Uint32 menu_fingerprint(const char *heading, const menu_row *rows,
 	int i;
 
 	for (i = 0; i < n; i++) {
+		/* A list of thousands (Cheats): what is near the cursor, and the
+		 * footer. The rest is not on the screen. */
+		if (n > 512 && sel >= 0 && abs(i - sel) > 64 && i < n - 2) continue;
 		h = fnv_str(h, rows[i].label);
 		h = fnv_str(h, rows[i].value);
 		h = (h ^ (rows[i].live ? 1u : 2u)) * 16777619u;
@@ -10876,11 +11095,23 @@ static Uint32 menu_fingerprint(const char *heading, const menu_row *rows,
 
 static int menu_std_width(app *a);
 
+/* Left and right, or L1 and R1, `page` rows at a time and no further than
+ * either end. L2 and R2 a twentieth of the list, where that is more. */
+static int menu_page(const menu_row *rows, int n, int sel, int page, in_state *in)
+{
+	int d = in_repeat(in, IN_RIGHT) || in_repeat(in, IN_R1) ? +1
+	      : in_repeat(in, IN_LEFT) || in_repeat(in, IN_L1) ? -1 : 0, i;
+
+	if (page && !d && (d = in_repeat(in, IN_R2) - in_repeat(in, IN_L2)) && n / 20 > page) page = n / 20;
+	for (i = sel + d; d && page > 0 && i >= 0 && i < n; i += d)
+		if (rows[i].live) { sel = i; page--; }
+	return sel;
+}
+
 static menu_exit menu_run_body(app *a, const menu_style *st,
                                menu_build_fn build, menu_key_fn on_key,
-                               void *ctx)
+                               void *ctx, menu_row *rows, int max)
 {
-	menu_row rows[MENU_RUN_ROWS];
 	const char *heading = NULL;
 	int sel = st->start, n = 0, b;
 	ui_pace pace = {0};
@@ -10890,8 +11121,8 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	const int std0 = st->fixed_w > 0 ? menu_std_width(a) : 0;
 
 	while (a->running && !want_quit) {
-		n = build(ctx, rows, MENU_RUN_ROWS, &heading);
-		if (n > MENU_RUN_ROWS) n = MENU_RUN_ROWS;
+		n = build(ctx, rows, max, &heading);
+		if (n > max) n = max;
 		if (n <= 0) return MENU_LEFT_GONE;
 
 		/* The list is rebuilt every frame and can shrink under the cursor -
@@ -10934,6 +11165,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 
 		if (in_repeat(&a->in, IN_UP))   sel = menu_step_sel(rows, n, sel, -1);
 		if (in_repeat(&a->in, IN_DOWN)) sel = menu_step_sel(rows, n, sel, +1);
+		if (st->page) sel = menu_page(rows, n, sel, st->page, &a->in);
 
 		/* Volume and brightness keep working here, as they do everywhere.
 		 *
@@ -10951,10 +11183,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * row whose value cycles can be held down. Everything else is edge
 		 * triggered: holding A on a row that opens a screen should open it
 		 * once. Sent before the press loop below, which skips them. */
-		if (on_key && in_repeat(&a->in, IN_LEFT))
+		if (on_key && !st->page && in_repeat(&a->in, IN_LEFT))
 			if ((g_snap_dirty = true, on_key(a, ctx, IN_LEFT, sel)) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
-		if (on_key && in_repeat(&a->in, IN_RIGHT))
+		if (on_key && !st->page && in_repeat(&a->in, IN_RIGHT))
 			if ((g_snap_dirty = true, on_key(a, ctx, IN_RIGHT, sel)) == MENU_DONE)
 				return MENU_LEFT_SCREEN;
 		if (!a->running) return MENU_LEFT_GONE;
@@ -11017,6 +11249,11 @@ static menu_exit menu_run(app *a, const menu_style *st,
                           menu_build_fn build, menu_key_fn on_key, void *ctx)
 {
 	menu_exit how;
+	menu_row few[MENU_RUN_ROWS], *rows = few;
+	int max = MENU_RUN_ROWS;
+
+	if (st->max_rows > max && (rows = malloc((size_t)st->max_rows * sizeof *rows))) max = st->max_rows;
+	if (!rows) rows = few;
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -11024,7 +11261,8 @@ static menu_exit menu_run(app *a, const menu_style *st,
 #if defined(PLATFORM_MIYOO)
 	g_snap_depth++;
 #endif
-	how = menu_run_body(a, st, build, on_key, ctx);
+	how = menu_run_body(a, st, build, on_key, ctx, rows, max);
+	if (rows != few) free(rows);
 #if defined(PLATFORM_MIYOO)
 	if (--g_snap_depth == 0 && g_snap) { SDL_DestroyTexture(g_snap); g_snap = NULL; }
 #endif
@@ -12237,7 +12475,7 @@ static void art_work(app *a, const char *only, const bool *pick, const char *one
 
 		for (i = 0; i < a->sys.count; i++)
 			if (!strcmp(a->sys.systems[i].folder, only)) { sys = &a->sys.systems[i]; break; }
-		snprintf(dir, sizeof dir, "%s/%s", P_ROMS, only);
+		snprintf(dir, sizeof dir, "%s/%s", P_ROMS, cfg_romdir(only));
 		if (sys && ss_run_begin(only, one_file, stem, dir, sys->exts)) {
 			bool ss_working = true;
 
@@ -12510,7 +12748,7 @@ static void ra_sets_screen(app *a)
 				chv_path(P_ROMS, s->folder, g->name, set, sizeof set);
 				if (access(set, R_OK) == 0) { cached++; continue; }
 
-				snprintf(g_rs.rom, sizeof g_rs.rom, "%s/%s/%s", P_ROMS, s->folder, g->file);
+				snprintf(g_rs.rom, sizeof g_rs.rom, "%s/%s/%s", P_ROMS, cfg_romdir(s->folder), g->file);
 				snprintf(g_rs.tag, sizeof g_rs.tag, "%s", s->tag);
 				ui_fit_text(ui_font(UI_F_LABEL), g->name, fit, sizeof fit,
 				            TORTOS_SCREEN_W * 3 / 4);
@@ -12669,6 +12907,8 @@ static void hotkeys_screen(app *a, SDL_Texture *bg, const char *tag, const char 
                            unsigned accent);
 static void game_settings_screen(app *a);
 static void shelf_shader_screen(app *a, int sys);
+typedef struct gm_ctx gm_ctx;
+static void bezel_screen(app *a, gm_ctx *gm, int sys, const game_entry *g);
 static void default_palette_screen(app *a, int sys);
 static void turbo_screen(app *a, SDL_Texture *bg, const char *tag, const char *file, bool live,
                          unsigned accent);
@@ -12721,10 +12961,10 @@ static void game_delete(app *a, int owner, const game_entry *g)
 	bool ok;
 
 	if (slash)
-		snprintf(path, sizeof path, "%s/%s/%.*s", P_ROMS, s->folder,
+		snprintf(path, sizeof path, "%s/%s/%.*s", P_ROMS, cfg_romdir(s->folder),
 		         (int)(slash - g->file), g->file);
 	else
-		snprintf(path, sizeof path, "%s/%s/%s", P_ROMS, s->folder, g->file);
+		snprintf(path, sizeof path, "%s/%s/%s", P_ROMS, cfg_romdir(s->folder), g->file);
 	wait_panel(a, "Delete Game", "Deleting...");
 	if (!slash && is_ports(s)) port_uninstall(path);
 	ok = slash ? nftw(path, rm_one, 8, FTW_DEPTH | FTW_PHYS) == 0
@@ -12783,7 +13023,7 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, res, edge, skip, fill, shader, gov, pal, color;
+	int core, dmode, res, edge, skip, fill, bezel, shader, gov, pal, color;
 	bool hotkeys, turbo, pal_shown, color_shown, dualshock;
 	go_row ids[GO_ROWS];
 } go_ctx;
@@ -12825,6 +13065,8 @@ static void go_refresh(go_ctx *c)
 	c->fill = v >= 0 ? game_fill(a, c->owner, g) : -1;
 	ovr_key(key, sizeof key, "shader", a, c->owner, g);
 	c->shader = db_has(db_dev(), key) ? game_shader(a, c->owner, g) : -1;
+	ovr_key(key, sizeof key, "bezel", a, c->owner, g);
+	c->bezel = db_has(db_dev(), key) ? bezel_of(a, c->owner, g) : -1;
 	c->gov = game_gov_own(a, c->owner, g);
 	c->pal = palette_of(a, c->owner, g);
 	c->pal_shown = c->pal >= 0;
@@ -12860,6 +13102,7 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 		u.res = cs && c->res >= 0 ? cs->name[c->res] : NULL;
 		cs = core_setting_other(s->tag);
 		u.edge_shown = cs != NULL;
+		u.edge_label = cs ? cs->label : NULL;
 		u.edge = cs && c->edge >= 0 ? cs->name[c->edge] : NULL;
 		cs = core_setting_skip(s->tag);
 		u.skip_shown = cs != NULL;
@@ -12869,6 +13112,8 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.dualshock = c->dualshock;
 	u.fill_shown = ds_fill_shown(s->tag);
 	u.fill = c->fill >= 0 ? FILL_LABEL[c->fill] : NULL;
+	u.bezel_shown = bezel_shown(a, c->owner, c->g->file);
+	u.bezel = c->bezel >= 0 ? bezel_label(bezels(a, c->owner), c->bezel) : NULL;
 	u.shaders = a->shaders.count > 1;
 	u.shader = c->shader >= 0 ? a->shaders.e[c->shader].name : NULL;
 #if !defined(PLATFORM_ANDROID)
@@ -12961,6 +13206,13 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		else { ovr_key(key_, sizeof key_, "dsfill", a, c->owner, g); db_del(db_dev(), key_); }
 		break;
 	}
+	case GO_BEZEL:
+		/* Left and right step, A opens the list - as Shader on the shelf. */
+		if (key == IN_ACCEPT) { bezel_screen(a, NULL, c->owner, g); break; }
+		n = bezel_count(bezels(a, c->owner)) + 1;             /* Shelf Default first */
+		v = (c->bezel + 1 + d + n) % n - 1;
+		bezel_save(a, c->owner, g, v < 0 ? NULL : bezel_value(bezels(a, c->owner), v));
+		break;
 	case GO_SHADER:
 		for (n = 0; n < a->shaders.count && n < SL_MAX; n++) opts[n] = n;
 		v = go_step(opts, n, c->shader, d);
@@ -12976,9 +13228,9 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	case GO_PALETTE: {
 		const char *b = strrchr(g->file, '/');
-		int pc = pal_count(s->tag);
+		int first, pc = pal_range(s->tag, shelf_core(a, c->owner, g->file), &first);
 
-		for (n = 0; n < pc; n++) opts[n] = n;
+		for (n = 0; n < pc; n++) opts[n] = first + n;
 		v = go_step(opts, n, c->pal, d);
 		if (v >= 0) palette_save(s->tag, g, v);
 		else {
@@ -13008,6 +13260,7 @@ static void game_overrides_screen(app *a, int owner, const game_entry *g, const 
 {
 	go_ctx c = { .a = a, .owner = owner, .g = g };
 
+	bezel_forget(a);
 	go_refresh(&c);
 	menu_run(a, st, go_build, go_key, &c);
 }
@@ -13980,13 +14233,14 @@ static int menu_shelf_width(app *a)
 			int dn, j, mw, c = alt_core(&a->sys.systems[i]);
 
 			menu_ui(a, SCREEN_GAMES, i, &u, ss, sizeof ss);
+			if (u.bezel) u.bezel = BEZEL_WIDE;
 			dn = sys_menu_defaults_build(&u, d, ids, &bufs, &dh);
 			mw = menu_measure(d, dn, dh);
 			if (mw > w) w = mw;
 			for (j = 0; j < dn; j++) {
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
 				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
-				      : ids[j] == SD_PALETTE ? pal_count(a->sys.systems[i].tag) : ids[j] == SD_FILL ? 3
+				      : ids[j] == SD_PALETTE ? (nes_palette_tag(a->sys.systems[i].tag) ? NESPAL_COUNT : GBPAL_COUNT) : ids[j] == SD_FILL ? 3
 				      : ids[j] == SD_COLOR ? 2
 				      : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->n
@@ -14779,9 +15033,10 @@ static menu_result eq_ed_save(app *a, eq_ed *e)
 		if (muse_pick_run(a, "Replace the profile?", OW, 2) != 0) return MENU_STAY;
 	}
 	mkdir(dir, 0755);
-	if (!(f = fopen(path, "w"))) { muse_toast("Could not save"); return MENU_STAY; }
+	if (!(f = atomic_open(path, 0644))) { muse_toast("Could not save"); return MENU_STAY; }
 	k = fputs(text, f);
-	if (fclose(f) || k < 0) { muse_toast("Could not save"); return MENU_STAY; }
+	if (k < 0) atomic_abort(f, path);
+	if (k < 0 || !atomic_commit(f, path)) { muse_toast("Could not save"); return MENU_STAY; }
 	muse_toast("Profile saved");
 	return MENU_DONE;
 }
@@ -15613,8 +15868,6 @@ static void muse_offline_set(muse_src s, bool on)
 	else if (s == MSRC_ABS) { abs_sync_start(false); abs_progress_refresh(); abs_unsent_retry(); }
 	else pod_sync_start();
 }
-
-static const char *on_off(bool on) { return on ? "On" : "Off"; }
 
 /* An address as its row shows it: no "http://", which only took room. */
 static const char *abs_addr_shown(const char *addr)
@@ -17661,6 +17914,14 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 	case SD_FILL:
 		ds_fill_step(d ? d : 1);
 		break;
+	case SD_BEZEL: {
+		const bezel_list *l = bezels(a, sys);
+		int k = bezel_count(l);
+
+		if (d) bezel_save(a, sys, NULL, bezel_value(l, (bezel_of(a, sys, NULL) + d + k) % k));
+		else bezel_screen(a, NULL, sys, NULL);
+		break;
+	}
 	case SD_SHADER:
 		/* Shader (plorpos-8xu): left and right step through the list; A
 		 * opens it, as the in-game row does. */
@@ -17689,8 +17950,9 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 	case SD_PALETTE:
 		/* Left and right step the list, A opens it. */
 		if (d) {
-			int pc = pal_count(sc->tag);
-			palette_default_save(sc->tag, (palette_default_of(sc->tag) + d + pc) % pc);
+			const char *core = shelf_core(a, sys, NULL);
+			int first, pc = pal_range(sc->tag, core, &first);
+			palette_default_save(sc->tag, first + (palette_default_of(sc->tag, core) - first + d + pc) % pc);
 		} else default_palette_screen(a, sys);
 		break;
 	case SD_COLOR:
@@ -17718,6 +17980,7 @@ static void shelf_defaults_screen(app *a, int sys)
 {
 	sd_ctx c = { .a = a, .sys = sys };
 
+	bezel_forget(a);
 	menu_run(a, &(menu_style){ .accent = MENU_ACCENT, .follow_tint = true,
 	                           .fixed_w = menu_std_width(a) },
 	         sd_build, sd_key, &c);
@@ -18014,19 +18277,23 @@ static void draw_paused_frame(app *a, SDL_Texture *bg)
  * replace. Harmless while the only caller copied a preview a pause had just
  * written; not harmless once the Auto card is written this way, where the
  * thing being overwritten is the last good picture of a save. */
-static void copy_file(const char *from, const char *to)
+/* All of it or nothing: on a full card what was there stays (plorpos-0spp.67). */
+static bool copy_file(const char *from, const char *to)
 {
 	FILE *a, *b;
 	char buf[16384];
 	size_t n;
+	bool ok = true;
 
-	if (!from || !*from || !to || !*to) return;
-	if (!(a = fopen(from, "rb"))) return;
-	if (!(b = fopen(to, "wb"))) { fclose(a); return; }
+	if (!from || !*from || !to || !*to) return false;
+	if (!(a = fopen(from, "rb"))) return false;
+	if (!(b = atomic_open(to, 0644))) { fclose(a); return false; }
 
-	while ((n = fread(buf, 1, sizeof buf, a)) > 0) fwrite(buf, 1, n, b);
+	while (ok && (n = fread(buf, 1, sizeof buf, a)) > 0) ok = fwrite(buf, 1, n, b) == n;
+	if (ferror(a)) ok = false;
 	fclose(a);
-	fclose(b);
+	if (!ok) { atomic_abort(b, to); return false; }
+	return atomic_commit_lazy(b, to);
 }
 
 /* The slot carousel: Auto plus the manual slots for Load, the manual slots for
@@ -18778,6 +19045,8 @@ static void game_switch(app *a)
  * Per-Game Overrides off (plorpos-bn9.4): -1 = nothing, the saved one shows.
  * Emptied at every launch. The display mode needs no slot: diatom says it. */
 static struct { int fill, shader, pal, color, skip; } g_sess = { -1, -1, -1, -1, -1 };
+/* The bezel the game is drawn with now, as last sent, whatever the saved settings say since. */
+static char g_bezel_now[BEZEL_NAME] = BEZEL_OFF;
 
 /* Change the mode, keep it, tell the running game, and take back the rect so
  * the backdrop behind the menu redraws where the game is about to be. */
@@ -18810,7 +19079,7 @@ static void gm_cycle_display(app *a, int d)
 	k = dmode_step(a->sys.systems[sys].tag, gm_dmode_now(a), d);
 	if (plat_save_overrides()) game_dmode_save(a, sys, g, k);
 	plat_resident_line("SETDISPLAY\tmode=%s", DMODES[k].name);
-	plat_resident_sync_rect(150);
+	plat_resident_sync_rect(2000);   /* a bezel is fitted again first */
 }
 
 /* The DS's Display for this game alone, sent to it at once. */
@@ -18840,7 +19109,7 @@ static void gm_color_step(app *a)
 	int sys;
 	const game_entry *g = playing(a, &sys);
 	int on = !gm_color_now(a, sys, g);
-	const char *opt = cc_opt(a->sys.systems[sys].tag, shelf_core(a, sys, g->file), on), *eq = strchr(opt, '=');
+	const char *opt = colorcorr_opt(a->sys.systems[sys].tag, shelf_core(a, sys, g->file), on), *eq = strchr(opt, '=');
 	char key[LIB_PATH + 32];
 
 	plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - opt), opt, eq + 1);
@@ -18899,6 +19168,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		u.splore = playing_p8(a) && !is_splore(&a->sys.systems[sys], g->file);
 		u.type   = playing_p8(a) && (u.splore || plat_resident_no_textbox());
 		u.dmode  = DMODES[gm_dmode_now(a)].label;
+		u.bezel  = bezel_shown(a, sys, g->file) ? bezel_label(bezels(a, sys), bezel_find(bezels(a, sys), g_bezel_now)) : NULL;
 		u.nds    = is_nds_tag(a->sys.systems[sys].tag);
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
 		           ? FILL_LABEL[g_sess.fill >= 0 ? g_sess.fill : game_fill(a, sys, g)] : NULL;
@@ -18929,6 +19199,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 	}
 #endif
 	u.disc   = g_disc.count > 1 ? g_disc.label : NULL;
+	u.cheats = g_cht.path[0] ? g_cht.label : NULL;
 	u.earned = chv_earned();
 	u.total  = chv_count();
 	return gm_rows(&u, out, b);
@@ -26007,6 +26278,7 @@ static int gm_width(app *a)
 	int w = 0, k;
 
 	gm_build(a, rows, &b);
+	if (rows[GM_BEZEL].live) rows[GM_BEZEL].value = BEZEL_WIDE;
 	for (k = 0; k < DMODE_COUNT; k++) {
 		int mw;
 		rows[GM_DISPLAY].value = DMODES[k].label;
@@ -26035,10 +26307,11 @@ static int gm_width(app *a)
 	}
 	{
 		int sys;
-		const char *tag = (playing(a, &sys), a->sys.systems[sys].tag);
-		int pc = pal_count(tag);
+		const game_entry *g = playing(a, &sys);
+		const char *tag = a->sys.systems[sys].tag;
+		int first, pc = pal_range(tag, shelf_core(a, sys, g->file), &first);
 
-		for (k = 0; k < pc && rows[GM_PALETTE].live; k++) {
+		for (k = first; k < first + pc && rows[GM_PALETTE].live; k++) {
 			int mw;
 			rows[GM_PALETTE].value = pal_label(tag, k);
 			mw = gm_measure(rows);
@@ -26059,12 +26332,18 @@ static int gm_width(app *a)
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
+	if (rows[GM_CHEATS].live) {
+		int mw;
+		rows[GM_CHEATS].value = "888 on";
+		mw = gm_measure(rows);
+		if (mw > w) w = mw;
+	}
 	return w;
 }
 
 /* The in-game menu's context. `resume` is what the epilogue turns on: whether
  * the player is going back to the game or the game is over. */
-typedef struct {
+typedef struct gm_ctx {
 	app         *a;
 	SDL_Texture *bg;       /* the paused frame, as Diatom last wrote it */
 	gm_bufs      bufs;
@@ -26095,6 +26374,21 @@ static void gm_backdrop(app *a, void *ctx)
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
 	SDL_RenderFillRect(a->r, NULL);
+}
+
+/* Once: the wait is the game's to end, not this screen's to animate. */
+static void quit_slow_draw(void)
+{
+	app *a = g_quit_wait.a;
+	gm_ctx c = { 0 };
+
+	g_quit_wait.armed = false;
+	c.bg = g_quit_wait.bg;
+	gm_backdrop(a, &c);
+	toast_draw(a, "Saving\xE2\x80\xA6", MENU_ACCENT);
+	draw_chrome(a->r);
+	plat_present(a->r);
+	fprintf(stderr, "quit: still saving after %u ms\n", plat_now_ms() - g_quit_wait.at);
 }
 
 /* Power here stops the GAME. The device is not going anywhere, and the wait
@@ -26133,8 +26427,7 @@ static void checkpoint_game(app *a)
 	                  pp, sizeof pp);
 	/* The picture after the state: Diatom may move the old one away with its
 	 * own state first (plorpos-0spp.53). */
-	plat_resident_saved(sp, 3000);
-	copy_file(plat_resident_last_preview(), pp);
+	if (plat_resident_saved(sp, 3000)) copy_file(plat_resident_last_preview(), pp);
 }
 
 /* END PolyForm-Noncommercial-1.0.0 */
@@ -26216,6 +26509,11 @@ static dark_end music_dark(app *a, unsigned *waited)
 			else if (grace && now - stopped >= grace) break;
 		}
 		plat_input_poll(&a->in);
+		/* SIGTERM ends the dark as a wake does, so the screen's brightness
+		 * is back and the caller's loop sees quit_requested on its next
+		 * poll. Music would otherwise hold the launcher here until the
+		 * SIGKILL (plorpos-lxzb.33). */
+		if (a->in.quit_requested) { end = DARK_WOKE; break; }
 		{
 			bool down = a->in.down[IN_POWER];
 #if defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE) && !defined(PLATFORM_MIYOO)
@@ -26523,6 +26821,108 @@ static void shelf_shader_screen(app *a, int sys)
 	menu_run(a, &st, sh_build, shs_key, &c);
 }
 
+/* The Bezel list (plorpos-nxyf), the Shader list's shape: a shelf's default (g NULL), a game's own from Game Overrides,
+ * which has Shelf Default on top, or the paused game's (gm). Its own read of the folder, as the rows of the menu under
+ * it point into the one the menus share. */
+typedef struct {
+	app              *a;
+	gm_ctx           *gm;
+	int               sys, cur, n;
+	const game_entry *g;
+	bezel_list        l;
+} bz_ctx;
+
+/* The choice a row is: -1 is Shelf Default. */
+static int bz_at(const bz_ctx *c, int row) { return c->g && !c->gm ? row - 1 : row; }
+
+static int bz_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	bz_ctx *c = ctx;
+	int i, n = c->n < max ? c->n : max;
+
+	for (i = 0; i < n; i++)
+		rows[i] = (menu_row){ bz_at(c, i) < 0 ? GO_DEFAULT : bezel_label(&c->l, bz_at(c, i)),
+		                      i == c->cur ? "Current" : NULL, true };
+	*heading = c->g ? "Bezel" : "Default Bezel";
+	return n;
+}
+
+/* Diatom answers with DISPLAY, as it does a SETDISPLAY; one that does not know the verb says nothing, and costs the
+ * wait. bezel_switch sends "" first, which is quick; the art is fitted before its answer, which can take a while, and
+ * an answer not waited for would be taken for the next request's. */
+static void bz_send(const char *dir)
+{
+	static bool known;
+
+	plat_resident_line("SETBEZEL\tpath=%s", dir);
+	if (!*dir) known = plat_resident_sync_rect(150);
+	else if (known) plat_resident_sync_rect(2000);
+}
+
+/* A PNG is converted here only for the paused game; the others wait for their launch. The paused game's own choice can
+ * be picked again, for a PNG that has changed. */
+static menu_result bz_key(app *a, void *ctx, in_button key, int sel)
+{
+	bz_ctx *c = ctx;
+	const char *v;
+
+	if (key != IN_ACCEPT) return MENU_STAY;
+	if (sel == c->cur && !c->gm) return MENU_DONE;
+	v = bz_at(c, sel) < 0 ? NULL : bezel_value(&c->l, bz_at(c, sel));
+	if (c->gm) {
+		char dir[CFG_STR * 2 + BEZEL_NAME];
+
+		bezel_path(a, c->sys, v, dir, sizeof dir);
+		bezel_switch(dir, bz_send);
+		snprintf(g_bezel_now, sizeof g_bezel_now, "%s", v);
+		if (sel == c->cur || !plat_save_overrides()) return MENU_DONE;
+	}
+	bezel_save(a, c->sys, c->g, v);
+	return MENU_DONE;
+}
+
+static void bz_backdrop(app *a, void *ctx) { gm_backdrop(a, ((bz_ctx *)ctx)->gm); }
+static menu_result bz_power(app *a, void *ctx) { return gm_power(a, ((bz_ctx *)ctx)->gm); }
+
+static void bezel_screen(app *a, gm_ctx *gm, int sys, const game_entry *g)
+{
+	bz_ctx c = { .a = a, .gm = gm, .sys = sys, .g = g };
+	menu_style st = { .accent = MENU_ACCENT, .follow_tint = true };
+	menu_row *rows;
+	const char *heading;
+	char key[LIB_PATH + 48];
+
+	bezel_read(a, sys, &c.l);
+	c.n = bezel_count(&c.l);
+	if (gm) {
+		st = gm->st;
+		st.backdrop = bz_backdrop;
+		st.on_power = bz_power;
+		c.cur = bezel_find(&c.l, g_bezel_now);
+	} else {
+		c.cur = bezel_find(&c.l, bezel_value(bezels(a, sys), bezel_of(a, sys, g)));
+		if (g) {
+			c.n++;
+			ovr_key(key, sizeof key, "bezel", a, sys, g);
+			c.cur = db_has(db_dev(), key) ? c.cur + 1 : 0;
+		}
+	}
+	st.start    = c.cur;
+	st.max_rows = c.n;
+	st.page     = 8;
+	/* Measured once: a few hundred names are too many to measure every frame. */
+	st.fixed_w  = 0;
+	if ((rows = malloc((size_t)c.n * sizeof *rows))) {
+		int n = bz_build(&c, rows, c.n, &heading);
+
+		st.fixed_w = menu_measure(rows, n, heading);
+		free(rows);
+	}
+	menu_run(a, &st, bz_build, bz_key, &c);
+	bezel_scan(&c.l, "", "");      /* frees it */
+	bezel_forget(a);
+}
+
 /* The in-game Palette list (plorpos-gkd.76), a Game Boy game's own. Same
  * shape as the Shader list above, but kept per game. */
 typedef struct {
@@ -26530,16 +26930,16 @@ typedef struct {
 	const game_entry *g;
 	int               cur;
 	const char       *tag;
-	bool              gambatte; /* the game's core, whose options carry the palette */
+	const char       *core;     /* the game's, whose options carry the palette */
 } pal_ctx;
 
 static int pal_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	pal_ctx *c = ctx;
-	int i, pc = pal_count(c->tag), n = pc < max ? pc : max;
+	int i, first, pc = pal_range(c->tag, c->core, &first), n = pc < max ? pc : max;
 
 	for (i = 0; i < n; i++)
-		rows[i] = (menu_row){ pal_label(c->tag, i), i == c->cur ? "Current" : NULL, true };
+		rows[i] = (menu_row){ pal_label(c->tag, first + i), first + i == c->cur ? "Current" : NULL, true };
 	*heading = "Palette";
 	return n;
 }
@@ -26553,11 +26953,14 @@ static menu_result pal_key(app *a, void *ctx, in_button key, int sel)
 {
 	pal_ctx *c = ctx;
 	char p[64], col[64];
+	int first;
 
 	(void)a;
 	if (key != IN_ACCEPT) return MENU_STAY;
+	pal_range(c->tag, c->core, &first);
+	sel += first;
 	/* Kept even when it is the one showing: a game that has chosen keeps it when the shelf's default changes. */
-	if (sel != c->cur && pal_opts(c->tag, sel, c->gambatte, p, sizeof p, col, sizeof col)) {
+	if (sel != c->cur && pal_opts(c->tag, sel, c->core, p, sizeof p, col, sizeof col)) {
 		char *eq;
 		eq = strchr(p, '=');   plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - p), p, eq + 1);
 		if (col[0]) { eq = strchr(col, '='); plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - col), col, eq + 1); }
@@ -26575,8 +26978,9 @@ static void palette_screen(app *a, gm_ctx *gm)
 	sysview *sv = &a->view[a->sys_cursor];
 	int o = shelf_owner(a, a->sys_cursor, sv->cursor);
 	pal_ctx c = { gm, &sv->list.items[sv->cursor], 0, a->sys.systems[o].tag,
-	              !strcmp(shelf_core(a, o, sv->list.items[sv->cursor].file), GBPAL_OTHER) };
+	              shelf_core(a, o, sv->list.items[sv->cursor].file) };
 	menu_style st = gm->st;
+	int first;
 
 	c.cur = palette_of(a, o, c.g);
 	if (c.cur < 0) return;
@@ -26584,7 +26988,8 @@ static void palette_screen(app *a, gm_ctx *gm)
 	st.fixed_w  = 0;
 	st.backdrop = pal_backdrop;
 	st.on_power = pal_power;
-	st.start    = c.cur;
+	pal_range(c.tag, c.core, &first);
+	st.start    = c.cur - first;
 	menu_run(a, &st, pal_build, pal_key, &c);
 }
 
@@ -26596,11 +27001,11 @@ typedef struct { app *a; int sys; } dp_ctx;
 static int dp_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	dp_ctx *c = ctx;
-	const char *tag = c->a->sys.systems[c->sys].tag;
-	int i, cur = palette_default_of(tag), pc = pal_count(tag), n = pc < max ? pc : max;
+	const char *tag = c->a->sys.systems[c->sys].tag, *core = shelf_core(c->a, c->sys, NULL);
+	int i, first, cur = palette_default_of(tag, core), pc = pal_range(tag, core, &first), n = pc < max ? pc : max;
 
 	for (i = 0; i < n; i++)
-		rows[i] = (menu_row){ pal_label(tag, i), i == cur ? "Current" : NULL, true };
+		rows[i] = (menu_row){ pal_label(tag, first + i), first + i == cur ? "Current" : NULL, true };
 	*heading = "Default Palette";
 	return n;
 }
@@ -26608,17 +27013,23 @@ static int dp_build(void *ctx, menu_row *rows, int max, const char **heading)
 static menu_result dp_key(app *a, void *ctx, in_button key, int sel)
 {
 	dp_ctx *c = ctx;
+	int first;
 
 	if (key != IN_ACCEPT) return MENU_STAY;
-	palette_default_save(a->sys.systems[c->sys].tag, sel);
+	pal_range(a->sys.systems[c->sys].tag, shelf_core(a, c->sys, NULL), &first);
+	palette_default_save(a->sys.systems[c->sys].tag, first + sel);
 	return MENU_DONE;
 }
 
 static void default_palette_screen(app *a, int sys)
 {
 	dp_ctx c = { a, sys };
-	menu_style st = { .accent = MENU_ACCENT, .follow_tint = true,
-	                  .start = palette_default_of(a->sys.systems[sys].tag) };
+	const char *tag = a->sys.systems[sys].tag, *core = shelf_core(a, sys, NULL);
+	menu_style st = { .accent = MENU_ACCENT, .follow_tint = true };
+	int first;
+
+	pal_range(tag, core, &first);
+	st.start = palette_default_of(tag, core) - first;
 
 	menu_run(a, &st, dp_build, dp_key, &c);
 }
@@ -26706,6 +27117,202 @@ static void disc_screen(app *a, gm_ctx *gm)
 	st.on_power = disc_power;
 	st.start    = g_disc.index;
 	menu_run(a, &st, disc_build, disc_key_cb, &c);
+}
+
+/* What Diatom is handed: the codes that are on, rewritten at each change.
+ * Runtime scratch, as cheevos-active.set is. */
+static void cheats_active_path(char *out, size_t n)
+{
+	snprintf(out, n, "%s/cheats-active.txt", P_USERDATA);
+}
+
+/* Writes them. False: none is on, or the file would not write. */
+static bool cheats_active(char *out, size_t n)
+{
+	cheats_active_path(out, n);
+	g_cht.unsent = cheats_on(&g_cht.list) > 0 && !cheats_write(&g_cht.list, out);
+	return cheats_on(&g_cht.list) > 0 && !g_cht.unsent;
+}
+
+/* The game's file and the choices kept for it, by file name in the library
+ * database as its disc and palette are; read again only when the file is
+ * another one. At a launch `only_on`: a game with nothing on is not even
+ * looked for on the card. True: what is on may have changed. */
+static bool cheats_read(app *a, int sys, const game_entry *g, bool only_on)
+{
+	const system_cfg *s = &a->sys.systems[sys];
+	const char *core = shelf_core(a, sys, g->file), *base = strrchr(g->file, '/');
+	char key[sizeof g_cht.key], path[sizeof g_cht.path], dir[LIB_PATH], *saved;
+	struct stat st;
+	unsigned t0 = plat_now_ms();
+
+	snprintf(key, sizeof key, "cheats.%s.%s", s->tag, base ? base + 1 : g->file);
+	snprintf(dir, sizeof dir, "%s/Cheats", P_CARD);
+	if (only_on && !db_has(db_lib(), key)) path[0] = '\0';
+	else if (!cheats_core(core, s->tag) ||
+	         !cheats_find(dir, s->folder, g->file, path, sizeof path) || stat(path, &st) != 0) path[0] = '\0';
+	if (!only_on && !strcmp(path, g_cht.path) && !strcmp(key, g_cht.key) &&
+	    (!path[0] || (st.st_mtime == g_cht.mtime && st.st_size == g_cht.size))) return false;
+
+	cheats_free(&g_cht.list);
+	snprintf(g_cht.key, sizeof g_cht.key, "%s", key);
+	snprintf(g_cht.path, sizeof g_cht.path, "%s", path);
+	if (path[0]) {
+		g_cht.mtime = st.st_mtime;
+		g_cht.size  = st.st_size;
+		cheats_load(&g_cht.list, path, core, s->tag);
+		if ((saved = malloc(CHEATS_ON_MAX * 9 + 1))) {
+			db_get_str(db_lib(), key, saved, CHEATS_ON_MAX * 9 + 1, "");
+			cheats_restore(&g_cht.list, saved);
+			free(saved);
+		}
+		fprintf(stderr, "cheats: %s: %d, %d on, %d not for %s (%u ms)\n", path, g_cht.list.n,
+		        cheats_on(&g_cht.list), g_cht.list.skipped, core, plat_now_ms() - t0);
+	}
+	cheats_label();
+	return true;
+}
+
+/* The choices for this game. */
+static void cheats_keep(void)
+{
+	char *saved;
+
+	if (!plat_save_overrides() || !(saved = cheats_saved(&g_cht.list))) return;
+	if (*saved) db_set_str(db_lib(), g_cht.key, saved);
+	else db_del(db_lib(), g_cht.key);
+	free(saved);
+}
+
+/* A PICO-8 cheat is a line of Lua the player wrote, and only running it shows
+ * a mistake in it; the core then turns it off and Diatom says which. One that
+ * ran for too long is not on at the next start: it held the game up. */
+static void cheats_mark(const char *failed, const char *stopped)
+{
+	if (cheats_failed(&g_cht.list, failed, stopped)) cheats_keep();
+	cheats_label();
+}
+
+static void cheats_hear(void)
+{
+	char failed[512], stopped[512];
+
+	/* With none on as well: an answer left unread is taken for the next one's. */
+	if (!g_cht.list.core || g_cht.list.core->kind != CHT_LUA ||
+	    !plat_resident_cheats(failed, stopped, sizeof failed, 150)) return;
+	cheats_mark(failed, stopped);
+}
+
+/* The game has ended, maybe without a menu since a cheat was stopped. */
+static void cheats_end(void)
+{
+	char failed[512], stopped[512];
+
+	if (g_cht.list.core && g_cht.list.core->kind == CHT_LUA &&
+	    plat_resident_cheats_end(failed, stopped, sizeof failed)) cheats_mark(failed, stopped);
+}
+
+static void cheats_send(void)
+{
+	char active[LIB_PATH * 2];
+
+	/* The whole list again, or none: with none on Diatom tells the core
+	 * nothing more. */
+	plat_resident_line("SETCHEATS\tpath=%s", cheats_active(active, sizeof active) ? active : "");
+	cheats_hear();
+}
+
+/* As the in-game menu opens: a file put on the card since the launch is
+ * found, and one gone or replaced takes its codes with it. */
+static void cheats_look(app *a)
+{
+	sysview *sv = &a->view[a->sys_cursor];
+	int had = cheats_on(&g_cht.list);
+
+	if (!sv->list.count) return;
+	if (cheats_read(a, shelf_owner(a, a->sys_cursor, sv->cursor), &sv->list.items[sv->cursor], false)) {
+		if (had || cheats_on(&g_cht.list)) cheats_send();
+	} else if (cheats_on(&g_cht.list) && g_cht.list.core->kind == CHT_LUA) {
+		plat_resident_line("CHEATS");
+		cheats_hear();
+	}
+}
+
+/* The in-game Cheats list (plorpos-4a6l): the game's .cht file, a cheat a row,
+ * A turns one on or off in the paused game. A file can have thousands, so the
+ * rows are made again only after a change. */
+typedef struct {
+	gm_ctx *gm;
+	int    *order;         /* row -> cheat: those on as the list opened first. NULL: the file's */
+	int     rows;          /* made; 0: make them */
+	bool    full;          /* the last one asked for did not fit */
+	char    note[64];
+} cht_ctx;
+
+static int cht_build(void *ctx, menu_row *rows, int max, const char **heading)
+{
+	cht_ctx *c = ctx;
+	const cheat_list *l = &g_cht.list;
+	int i, n = 0, bad = 0;
+
+	*heading = "Cheats";
+	if (c->rows) return c->rows;
+	for (i = 0; i < l->n && n < max - 2; i++) {
+		const cheat *e = &l->e[c->order ? c->order[i] : i];
+
+		rows[n++] = (menu_row){ e->desc, e->failed ? "Error" : e->on ? "On" : "Off", true };
+		bad += e->failed;
+	}
+	c->note[0] = '\0';
+	if (c->full) snprintf(c->note, sizeof c->note, "No more fit: turn one off first");
+	else if (g_cht.unsent) snprintf(c->note, sizeof c->note, "None is on: the card is full or read-only");
+	else if (!l->n) snprintf(c->note, sizeof c->note, "None of this file's cheats work here");
+	else if (bad) snprintf(c->note, sizeof c->note, "Error: a mistake in it keeps it off");
+	else if (l->skipped) snprintf(c->note, sizeof c->note, "%d more do not work here", l->skipped);
+	if (c->note[0]) {
+		if (n) rows[n++] = MENU_RULE;
+		rows[n++] = MENU_NOTE(c->note);
+	}
+	return c->rows = n;
+}
+
+static menu_result cht_key(app *a, void *ctx, in_button key, int sel)
+{
+	cht_ctx *c = ctx;
+
+	(void)a;
+	if (key != IN_ACCEPT || sel >= g_cht.list.n) return MENU_STAY;
+	c->full = !cheats_toggle(&g_cht.list, c->order ? c->order[sel] : sel);
+	c->rows = 0;
+	if (c->full) return MENU_STAY;
+	cheats_label();
+	cheats_send();
+	/* Kept at once: a game can end from here by the power button. */
+	cheats_keep();
+	return MENU_STAY;
+}
+
+static void cht_backdrop(app *a, void *ctx) { gm_backdrop(a, ((cht_ctx *)ctx)->gm); }
+static menu_result cht_power(app *a, void *ctx) { return gm_power(a, ((cht_ctx *)ctx)->gm); }
+
+static void cheats_screen(app *a, gm_ctx *gm)
+{
+	const cheat_list *l = &g_cht.list;
+	cht_ctx c = { .gm = gm, .order = malloc((size_t)(l->n + 1) * sizeof(int)) };
+	menu_style st = gm->st;
+	int i, on, n = 0;
+
+	for (on = 1; c.order && on >= 0; on--)
+		for (i = 0; i < l->n; i++)
+			if (l->e[i].on == on) c.order[n++] = i;
+
+	st.fixed_w  = menu_std_width(a);
+	st.backdrop = cht_backdrop;
+	st.on_power = cht_power;
+	st.max_rows = l->n + 2;
+	st.page     = 8;
+	menu_run(a, &st, cht_build, cht_key, &c);
+	free(c.order);
 }
 
 static void type_backdrop(void *ctx) { gm_backdrop(((gm_ctx *)ctx)->a, ctx); }
@@ -26809,10 +27416,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 				 * wrote it as the pause preview: copy it beside the state so
 				 * the strip can show what is inside the slot. After SAVED, as
 				 * in checkpoint_game; the game waits for the save anyway. */
-				plat_resident_saved(sp, 3000);
 				slot_preview_path(a, o, &sv->list.items[sv->cursor],
 				                  slot, pp, sizeof pp);
-				copy_file(plat_resident_last_preview(), pp);
+				if (plat_resident_saved(sp, 3000))
+					copy_file(plat_resident_last_preview(), pp);
 			} else {
 				plat_resident_line("LOAD\tpath=%s", sp);
 			}
@@ -26845,11 +27452,21 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		shader_screen(a, c);
 #endif
 		break;
+	case GM_BEZEL: {
+		int sys;
+		const game_entry *g = playing(a, &sys);
+
+		bezel_screen(a, c, sys, g);
+		break;
+	}
 	case GM_PALETTE:
 		palette_screen(a, c);
 		break;
 	case GM_DISC:
 		disc_screen(a, c);
+		break;
+	case GM_CHEATS:
+		cheats_screen(a, c);
 		break;
 	case GM_CHEEVOS:
 		cheevos_screen(a, c->bg, false);
@@ -26885,6 +27502,12 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		/* The one stop that may leave the exit state to a thread behind the
 		 * shelf (plorpos-2wl.12). Power and sleep stops stay in line. */
 		plat_resident_line("STOP\tlazy=1");
+#if !defined(PLATFORM_ANDROID)   /* there saving_panel comes up in the wait */
+		g_quit_wait.a = a;
+		g_quit_wait.bg = c->bg;   /* kept for the notice: game_menu leaves it */
+		g_quit_wait.at = plat_now_ms();
+		g_quit_wait.armed = true;
+#endif
 		return MENU_DONE;
 	default: break;
 	}
@@ -26955,6 +27578,7 @@ static void gm_resume(app *a, SDL_Texture *bg)
 	 * a tick after it. */
 	plat_resident_quiet(over_game_heard());
 	plat_resident_line("RESUME");
+	notice_release();
 }
 
 /* GMO_MUSE: an edge swipe over the game (plorpos-3yv.46) - Muse straight
@@ -26968,6 +27592,7 @@ static void game_menu(app *a, gm_open what)
 	const char *pv = plat_resident_last_preview();
 
 	c.a = a;
+	bezel_forget(a);
 	/* What was pressed in the game is not for this menu. The launcher reads
 	 * no input while a game runs, so it all waits in the queues, and the
 	 * first frame here replayed it: a stale MENU closed the menu before it
@@ -26985,6 +27610,7 @@ static void game_menu(app *a, gm_open what)
 		}
 	}
 	disc_query(a);
+	cheats_look(a);
 	/* Measured across every mode label, so cycling Display does not resize
 	 * the panel underneath the cursor. */
 	c.st.fixed_w     = gm_width(a);
@@ -27061,7 +27687,7 @@ static void game_menu(app *a, gm_open what)
 #endif
 
 #if !defined(PLATFORM_H700)
-	if (c.bg) SDL_DestroyTexture(c.bg);
+	if (c.bg && c.bg != g_quit_wait.bg) SDL_DestroyTexture(c.bg);
 #endif
 
 	/* Asked to quit with the menu open. Leaving here without saying anything
@@ -27075,7 +27701,7 @@ static void game_menu(app *a, gm_open what)
 
 	if (c.resume) gm_resume(a, c.bg);
 #if defined(PLATFORM_H700)
-	if (c.bg) SDL_DestroyTexture(c.bg);   /* drawn above, before RESUME */
+	if (c.bg && c.bg != g_quit_wait.bg) SDL_DestroyTexture(c.bg);   /* drawn above, before RESUME */
 #endif
 	/* Nothing presents from here: the next frame on screen is the game's. */
 }
@@ -27228,11 +27854,12 @@ static void respawn_resident(app *a)
 	char *argv[10];
 	(void)a;
 
-	if (plat_resident_ready()) return;
 #if defined(PLATFORM_ANDROID)
+	if (plat_resident_ready()) return;
 	pd_game_service_start();
 	return;
 #endif
+	if (plat_resident_ready() || plat_resident_saving()) return;   /* saving: it comes back itself */
 
 	/* The resident is Diatom. It maps every core in the directory it is given
 	 * and keeps them (its ADR-0006), so the directory is the only thing handed
@@ -27255,7 +27882,12 @@ static void respawn_resident(app *a)
 	argv[7] = (char *)"--system"; argv[8] = bios;
 	argv[9] = NULL;
 	fprintf(stderr, "resident emulator is gone, starting diatom\n");
+	/* The display is this side's: a Diatom starting wipes and pans it unless
+	 * told it follows another, as when it restarts itself. The shelf went
+	 * black under it (plorpos-0spp.58). */
+	setenv("DIATOM_RECYCLED", "1", 1);
 	plat_spawn_detached(argv, child_env, P_ROOT);
+	unsetenv("DIATOM_RECYCLED");
 }
 
 /* Hand the display to a child and take it back when it ends: the one-shot
@@ -27570,6 +28202,10 @@ static run_sound native_tick(void *ctx)
 {
 	(void)ctx;
 	muse_poll();
+	/* A launcher screen over the child left the shelf's governor (aout_apply);
+	 * back to the game's, as on_game_tick does. Written on a change only
+	 * (plorpos-ak87). */
+	cpu_gov_follow(true);
 #if defined(PLATFORM_RGDS)
 	plat_rgds_child_tick();
 	muse_panel_game_tick(native_tick_sec);
@@ -28269,11 +28905,72 @@ static void whats_new(app *a)
 	}
 }
 
+static void shelf_notice(app *a, const char *msg);
+
+/* Whether the port's script asks PortMaster for a runtime that is not here yet:
+ * its first start is then a black screen for the download, and offline it ends
+ * with nothing said (plorpos-0spp.57). Read as ports write it, NAMEruntime=value;
+ * one name given a value per CPU is here when any of them is. */
+static bool port_needs_download(const char *script)
+{
+	struct { char name[32]; bool here; } want[4];
+	char line[512], val[128], name[32], rel[192], path[LIB_PATH * 2];
+	bool asks = false;
+	int n = 0, i;
+	FILE *f = fopen(script, "r");
+
+	if (!f) return false;
+	while (fgets(line, sizeof line, f)) {
+		char *ext;
+
+		asks |= strstr(line, "harbourmaster") != NULL;
+		if (sscanf(line, " %31[A-Za-z0-9_]=%*1[\"']%127[A-Za-z0-9._+-]", name, val) != 2 &&
+		    sscanf(line, " %31[A-Za-z0-9_]=%127[A-Za-z0-9._+-]", name, val) != 2) continue;
+		if (strlen(name) < 7 || strcmp(name + strlen(name) - 7, "runtime")) continue;
+		if ((ext = strstr(val, ".squashfs"))) *ext = '\0';
+		for (i = 0; i < n && strcmp(want[i].name, name); i++) {}
+		if (i == n) {
+			if (n == 4) continue;
+			snprintf(want[n].name, sizeof want[n].name, "%s", name);
+			want[n++].here = false;
+		}
+		snprintf(rel, sizeof rel, "PortMaster/libs/%s.squashfs", val);
+		pm_data(path, sizeof path, rel);
+		want[i].here |= access(path, F_OK) == 0;
+		/* Dust Racing asks for qt6-...-aarch64, kept without the CPU. */
+		if ((ext = strstr(path, "-aarch64.squashfs"))) {
+			memcpy(ext, ".squashfs", sizeof ".squashfs");
+			want[i].here |= access(path, F_OK) == 0;
+		}
+	}
+	fclose(f);
+	for (i = 0; asks && i < n; i++)
+		if (!want[i].here) return true;
+	return false;
+}
+
+/* A way out to the internet, as pm-runtimes.py asks it. Not net_online():
+ * Tailscale's address stays with Wi-Fi off. */
+static bool has_default_route(void)
+{
+	char line[256], dest[16];
+	bool found = false;
+	FILE *f = fopen("/proc/net/route", "r");
+
+	if (!f) return net_online();
+	while (!found && fgets(line, sizeof line, f))
+		found = sscanf(line, "%*s %15s", dest) == 1 && !strcmp(dest, "00000000");
+	fclose(f);
+	return found;
+}
+
 #define PORT_NO_LOOP 90   /* pm-run.sh (sd/oakmoss/portmaster): nothing to mount PortMaster's files with */
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
 	char run[LIB_PATH], script[LIB_PATH * 2];
 	char *argv[] = { (char *)"/bin/sh", run, script, NULL, NULL, NULL };
+	unsigned t0;
+	bool needs;
 	int r;
 
 	pm_here(run, sizeof run, "pm-run.sh");
@@ -28284,6 +28981,8 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 	} else {
 		snprintf(script, sizeof script, "%s/%s/%s", P_ROMS, s->folder, file);
 	}
+	needs = strcmp(file, PORTMASTER) && port_needs_download(script);
+	if (needs && has_default_route()) shelf_notice(a, "Downloading, then it starts");
 	a->in_port = true;
 	a->pico8_splore = false;
 #if !defined(PLAT_PIPEWIRE)
@@ -28314,12 +29013,16 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 		port_sound(&as, child_volume(&as));
 	}
 #endif
+	t0 = plat_now_ms();
 	r = run_alone(a, argv, native_menu, native_tick);
 #if !defined(PLAT_PIPEWIRE)
 	portsnd_end();
 	g_pico8_runs = false;
 #endif
 	a->in_port = false;
+	/* Back soon and still without it: it gave up for want of a network. */
+	if (needs && a->running && plat_now_ms() - t0 < 60000u && !has_default_route() && port_needs_download(script))
+		shelf_notice(a, "Needs Wi-Fi the first time");
 	/* PortMaster may have installed or removed ports: the shelf again, on
 	 * PortMaster's own entry, where it came back to. */
 	if (!strcmp(file, PORTMASTER)) {
@@ -28502,31 +29205,42 @@ static void disc_bios_for(const system_cfg *s, const char *rom, char *out, size_
 	         head[0x20B] == 0x64 ? 'E' : head[0x20B] == 0xA1 ? 'J' : 'U');
 }
 
-/* arqN64 has compiled nothing on this device yet: its first start takes seconds
- * before the first frame (9 s on the H700), a later one half a second
- * (plorpos-0spp.31). The folder is mk/patches/arqn64-cache-userdata.patch's. */
+/* The first start with this build of arqN64: the GPU programs every game needs are not made for it yet, and the load
+ * takes seconds before the first frame (H700: 9 s with none, 5 s after an update, else 2; plorpos-0spp.31, .72). The
+ * folder is mk/patches/arqn64-cache-userdata.patch's; core.id in it names the core that was started last. A game's own
+ * programs come after the load, with a count: on_progress. */
 #define N64_FIRST_MSG "First start: preparing graphics"
-static bool n64_cache_empty(void)
+static bool n64_first_start(const char *core)
 {
-	char p[LIB_PATH];
-	struct dirent *e;
-	bool empty = true;
-	DIR *d;
+	char p[LIB_PATH], now[64] = "", was[64] = "";
+	struct stat st;
+	FILE *f;
 
+	if (stat(core, &st) == 0)
+		snprintf(now, sizeof now, "%lld %lld\n", (long long)st.st_size, (long long)st.st_mtime);
+	/* On Android GameService gives the cores the folder above. */
 #if defined(PLATFORM_ANDROID)
-	snprintf(p, sizeof p, "%s/../arqn64", P_USERDATA); /* GameService gives the cores the folder above */
+	snprintf(p, sizeof p, "%s/../arqn64/core.id", P_USERDATA);
 #else
-	snprintf(p, sizeof p, "%s/arqn64", P_USERDATA);
+	snprintf(p, sizeof p, "%s/arqn64/core.id", P_USERDATA);
 #endif
-	if (!(d = opendir(p))) return true;
-	while (empty && (e = readdir(d))) empty = strncmp(e->d_name, "gl-program-", 11) != 0;
-	closedir(d);
-	return empty;
+	if ((f = fopen(p, "r"))) {
+		if (!fgets(was, sizeof was, f)) was[0] = '\0';
+		fclose(f);
+		if (!strcmp(was, now)) return false;
+	}
+	*strrchr(p, '/') = '\0';
+	mkdir(p, 0755);
+	strcat(p, "/core.id");
+	if ((f = fopen(p, "w"))) { fputs(now, f); fclose(f); }
+	return true;
 }
 
 static void launch_one(app *a);
 #if defined(PLATFORM_ANDROID)
 static bool g_again;             /* launch_one: the same game once more, its process ended while we were away */
+#else
+static bool last_save_wait(app *a);
 #endif
 
 /* A game, and then each game the switcher picked from inside it, in turn
@@ -28548,7 +29262,16 @@ static void launch(app *a)
 		bool ds = v->list.count > 0 &&
 		          is_nds_tag(a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)].tag);
 
-		if (ds) { vid2_stop(); plat_bottom_off(); }
+		if (ds) {
+			/* First: B here gives up the start, and the video goes on. */
+			if (!last_save_wait(a)) {
+				plat_input_flush();
+				memset(&a->in, 0, sizeof a->in);
+				return;
+			}
+			vid2_stop();
+			plat_bottom_off();
+		}
 	}
 #endif
 	launch_one(a);
@@ -28573,6 +29296,75 @@ static void launch(app *a)
 	}
 	gpuf_follow(false, 0);   /* the game is over, however it ended: no grace period */
 }
+
+/* A line over the shelf for two seconds. */
+static void shelf_notice(app *a, const char *msg)
+{
+	unsigned t0 = plat_now_ms();
+	ui_pace pace = {0};
+
+	while (a->running && plat_now_ms() - t0 < 2000) {
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested) break;
+		if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		draw_shelf(a);
+		toast_draw(a, msg, MENU_ACCENT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+}
+
+/* What the last game could not save is said on the shelf, once its state's write is over (plorpos-0spp.67). */
+static void notsaved_shelf(app *a)
+{
+	const char *why;
+	char msg[64];
+	bool state;
+
+	if (plat_resident_saving()) return;
+	why = notsaved_take(&state);
+	notsaved_shot_done();
+	if (!why) return;
+	snprintf(msg, sizeof msg, "%s not saved: %s", state ? "State" : "Game", why);
+	shelf_notice(a, msg);
+}
+
+#if !defined(PLATFORM_ANDROID)   /* there: plat_resident_ready_wait, under saving_panel */
+/* The last game's state is still on its way to the card and Diatom comes back
+ * after it: started now, a game would run in a second one, and the same game
+ * from the state before (plorpos-0spp.60). Said after a second; B gives up the
+ * start. False: do not start. */
+static bool last_save_wait(app *a)
+{
+	unsigned t0 = plat_now_ms();
+	ui_pace pace = {0};
+
+	/* A Power press begun here ends here: the game would read its end as a tap. */
+	while (plat_resident_saving() || a->in.down[IN_POWER]) {
+		unsigned el, t1;
+
+		plat_input_poll(&a->in);
+		if (a->in.quit_requested || a->in.pressed[IN_BACK]) return false;
+		t1 = plat_now_ms();
+		if (power_check(a) == PWR_POWEROFF) { power_off(a); return false; }
+		t0 += plat_now_ms() - t1;   /* time asleep is not time waited */
+		el = plat_now_ms() - t0;
+		if (el > 60000u) {
+			fprintf(stderr, "resident emulator still saving after %u ms, not starting a second\n", el);
+			shelf_notice(a, "Game would not close");
+			return false;
+		}
+		if (el < 1000u || !screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
+		draw_shelf(a);
+		toast_draw(a, "Saving the last game…", MENU_ACCENT);
+		draw_chrome(a->r);
+		plat_present(a->r);
+	}
+	if (plat_now_ms() - t0 >= 100) fprintf(stderr, "launch: waited %u ms for the last game's state\n", plat_now_ms() - t0);
+	notsaved_shelf(a);
+	return true;
+}
+#endif
 
 #if defined(PLATFORM_ANDROID)
 static app *g_droid;             /* main's, for the hooks without one */
@@ -28649,15 +29441,19 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[22 + 2 * PLAT_COREOPT_MAX + 12];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
-	                                * Color Correction and --disc (plorpos-gkd.47) */
+	char *argv[24 + 2 * PLAT_COREOPT_MAX + 14];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	                                * Color Correction, --disc (plorpos-gkd.47) and --bezel */
+	char bezel[CFG_STR * 2 + BEZEL_NAME];   /* the art's folder, "" for none */
 	const char *ccp = NULL;   /* the game's Color Correction */
-	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "";   /* resp: the game's own Resolution (res.<TAG>.<rom>) */
+	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "", skpp[96] = "";   /* the game's own
+	                                * Resolution (res.<TAG>.<rom>), Edge Coverage or 30 FPS Limit, and Frame Skip */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
 	bool resident = false, ended = false, want_menu, native;
 #if defined(PLATFORM_ANDROID)
 	bool sent = false, refused = false;
+#else
+	bool gave_up = false;
 #endif
 	char pico8[CFG_STR * 2];
 	int n = 0;
@@ -28682,7 +29478,7 @@ static void launch_one(app *a)
 	 * further down would be reading it at a different moment. */
 	const char *romfile = v->list.items[v->cursor].file;
 
-	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, s->folder, romfile);
+	snprintf(rom, sizeof rom, "%s/%s/%s", P_ROMS, cfg_romdir(s->folder), romfile);
 	/* A Game Boy game always says its palette, Auto included, so a value an
 	 * older card stored for the whole system cannot decide it. A NES game says one only once
 	 * it or its shelf has chosen: until then the core draws as it always has. */
@@ -28690,10 +29486,10 @@ static void launch_one(app *a)
 		const game_entry *g = &v->list.items[v->cursor];
 		int pal = palette_of(a, o, g);
 		if (pal >= 0 && (!nes_palette_tag(s->tag) || shelf_or_game_has("palette", s->tag, g)))
-			pal_opts(s->tag, pal, !strcmp(shelf_core(a, o, romfile), GBPAL_OTHER),
+			pal_opts(s->tag, pal, shelf_core(a, o, romfile),
 			         palp, sizeof palp, palc, sizeof palc);
 		pal = colorcorr_of(a, o, g);
-		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = cc_opt(s->tag, shelf_core(a, o, romfile), pal);
+		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = colorcorr_opt(s->tag, shelf_core(a, o, romfile), pal);
 	}
 	{
 		const core_setting *cs = core_setting_res(s->tag);
@@ -28701,10 +29497,9 @@ static void launch_one(app *a)
 		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), resp, sizeof resp);
 		cs = core_setting_other(s->tag);
 		if (cs) core_setting_game_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs), edgp, sizeof edgp);
-		/* Frame Skip goes in the same place: no system has both. */
 		cs = core_setting_skip(s->tag);
 		if (cs) core_setting_skip_opt(cs, game_res_value(a, o, &v->list.items[v->cursor], cs),
-		                              coreopt_value(s->tag, strrchr(cs->key, '.') + 1), edgp, sizeof edgp);
+		                              coreopt_value(s->tag, strrchr(cs->key, '.') + 1), skpp, sizeof skpp);
 	}
 	disc = disc_of(a, o, &v->list.items[v->cursor]);
 	/* Each shelf's saves in a folder named as its Roms folder, so the same
@@ -28788,6 +29583,13 @@ static void launch_one(app *a)
 		return;
 	}
 	native |= is_ports(s);   /* run by the launcher too, never the resident */
+#if !defined(PLATFORM_ANDROID)   /* there: plat_resident_ready_wait */
+	if (!native && !last_save_wait(a)) {
+		plat_input_flush();
+		memset(&a->in, 0, sizeof a->in);
+		return;
+	}
+#endif
 
 	/* It needs both screens: a video on the other one ends, its place kept.
 	 * From the switcher in a game too, which does not pass launch(). */
@@ -28908,12 +29710,19 @@ static void launch_one(app *a)
 #if defined(PLATFORM_MIYOO)
 	flip_trim_for_launch(a, o);
 #endif
+	bezel_forget(a);
+	snprintf(g_bezel_now, sizeof g_bezel_now, "%s", bezel_shown(a, o, v->list.items[v->cursor].file)
+	         ? bezel_value(bezels(a, o), bezel_of(a, o, &v->list.items[v->cursor])) : BEZEL_OFF);
+	bezel_path(a, o, g_bezel_now, bezel, sizeof bezel);
 	t_prep = plat_now_ms();
 #if defined(PLATFORM_ANDROID)
 	pd_game_service_start();   /* bound already, unless it died a moment ago */
 	g_gave_up = false;
 #endif
 	if (!native && plat_resident_ready_wait()) {
+#if defined(PLATFORM_ANDROID)
+		notsaved_shelf(a);   /* of the save it waited for */
+#endif
 		t_ready = plat_now_ms();
 		/* The emulator is already up, holding its context and every core,
 		 * so this is ~200ms rather than ~1100. Nothing here is torn
@@ -28925,7 +29734,9 @@ static void launch_one(app *a)
 		 * the in-game menu, which is drawn HERE now, over the frame the
 		 * emulator hands us on the way into its pause. */
 		aout_before_launch();
-		char shf[1024];
+		char shf[1024], chts[LIB_PATH * 2];
+		/* Before RUN, so nothing of the last game's is left to send. */
+		cheats_read(a, o, &v->list.items[v->cursor], true);
 		preview_path(a, o, &v->list.items[v->cursor], apv, sizeof apv);
 		plat_game g = {
 			.tag = s->tag, .core = core, .rom = rom,
@@ -28934,9 +29745,12 @@ static void launch_one(app *a)
 			.resume = gs_auto_resume() ? st : NULL, .older = older, .exit_state = st,
 			.preview = pv, .exit_preview = apv, .save = save,
 			.console = console, .cheevos = active[0] ? active : NULL,
-			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL, ccp },
+			.cheats = cheats_active(chts, sizeof chts) ? chts : NULL,
+			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL,
+			          skpp[0] ? skpp : NULL, ccp },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
+			.bezel = bezel,
 			/* The mode is Diatom's own global and survives from the last
 			 * game, so a system never set would otherwise inherit whatever
 			 * the previous one chose; on RUN so the first frame has it. */
@@ -28948,7 +29762,7 @@ static void launch_one(app *a)
 		};
 		/* The last frame drawn here stays up until the game's first. On every
 		 * page of the display: Diatom's GPU start shows another one of them. */
-		if (!strcmp(s->tag, "N64") && n64_cache_empty()) {
+		if (!strcmp(s->tag, "N64") && n64_first_start(core)) {
 			for (int page = 0; page < 3; page++) {
 				draw_shelf(a);
 				toast_draw(a, N64_FIRST_MSG, MENU_ACCENT);
@@ -29009,6 +29823,8 @@ static void launch_one(app *a)
 			 * may not have meant to resume. Ordered on the same socket, so it
 			 * lands before the first frame the player could act on. */
 			if (want_menu) plat_resident_line("PAUSE");
+			g_notice_hold = want_menu;
+			g_notice_line[0] = '\0';
 			/* No launch animation, and it is a display-safety rule, not a
 			 * taste call: Diatom presents through fbdev, this process
 			 * through GL, and the handoff spike's one invariant is that
@@ -29092,6 +29908,10 @@ static void launch_one(app *a)
 				break;
 			}
 			a->game_on = false;
+			g_notice_hold = false;
+			if (g_quit_wait.bg) SDL_DestroyTexture(g_quit_wait.bg);
+			memset(&g_quit_wait, 0, sizeof g_quit_wait);
+			cheats_end();
 			sleep_timer_game(false);
 			resident = (r == RES_EXIT);
 
@@ -29105,7 +29925,8 @@ static void launch_one(app *a)
 
 				preview_path(a, o, &v->list.items[v->cursor],
 				             ap, sizeof ap);
-				copy_file(plat_resident_last_preview(), ap);
+				notsaved_shot_keep(ap, st);
+				notsaved_shot_new(copy_file(plat_resident_last_preview(), ap));
 			}
 
 			/* The game is over, so this is the one write that is synced -
@@ -29152,6 +29973,9 @@ static void launch_one(app *a)
 			 * as though it had run. */
 			if (!resident) {
 				ended = plat_resident_told_stop();
+#if !defined(PLATFORM_ANDROID)
+				gave_up = plat_resident_gave_up();
+#endif
 				fprintf(stderr, "resident emulator stopped answering, %s\n",
 				        ended ? "the game was ending anyway" : "falling back");
 				/* The old emulator is SIGKILLed but may not be gone yet (a
@@ -29179,17 +30003,8 @@ static void launch_one(app *a)
 						plat_present(a->r);
 					}
 					if (!gone) {
-						t0 = plat_now_ms();
 						fprintf(stderr, "resident emulator will not die, not starting a second game\n");
-						while (a->running && plat_now_ms() - t0 < 2000) {
-							plat_input_poll(&a->in);
-							if (a->in.quit_requested) break;
-							if (!screen_draw_due(a, &pace, 0)) { SDL_Delay(IDLE_POLL_MS); continue; }
-							draw_shelf(a);
-							toast_draw(a, "Game would not close", MENU_ACCENT);
-							draw_chrome(a->r);
-							plat_present(a->r);
-						}
+						shelf_notice(a, "Game would not close");
 					}
 				}
 				replace_restore(P_USERDATA);   /* what it was saving when it was killed */
@@ -29332,6 +30147,7 @@ static void launch_one(app *a)
 		 * because a pause writes the preview too; this one does not. */
 		preview_path(a, o, &v->list.items[v->cursor], apv, sizeof apv);
 		argv[n++] = (char *)"--preview-on-exit"; argv[n++] = apv;
+		if (bezel[0]) { argv[n++] = (char *)"--bezel"; argv[n++] = bezel; }
 		if (game_dualshock(a, o, &v->list.items[v->cursor])) {
 			argv[n++] = (char *)"--pad";         argv[n++] = (char *)"dualshock";
 		} else if (stick_tag(a->sys.systems[o].tag)) {
@@ -29341,7 +30157,7 @@ static void launch_one(app *a)
 		 * the same whether the resident was up or the fallback ran it. */
 		{
 			int ci;
-			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 12; ci++) {   /* room for the five pairs below and NULL, whichever way n falls */
+			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 14; ci++) {   /* room for the six pairs below and NULL, whichever way n falls */
 				argv[n++] = (char *)"--core-option";
 				argv[n++] = (char *)plat_coreopt(s->tag, ci);
 			}
@@ -29355,6 +30171,7 @@ static void launch_one(app *a)
 		if (ccp) { argv[n++] = (char *)"--core-option"; argv[n++] = (char *)ccp; }
 		if (resp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = resp; }
 		if (edgp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = edgp; }   /* after the shelf's: the game's own wins */
+		if (skpp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = skpp; }
 		argv[n] = NULL;
 		vid2_stop();                 /* nothing ticks it in there */
 		fprintf(stderr, "diatom exited %d\n", run_alone(a, argv, NULL, ALONE_TICK));
@@ -29450,6 +30267,14 @@ static void launch_one(app *a)
 	 * port (plorpos-bbw.2). Rotate: 14 ms either way, so no gain there, no cost. */
 	playing_clear();
 	plat_leds_off();
+#if !defined(PLATFORM_ANDROID)   /* said above there */
+	/* It hung and Menu ended it: a new resident for the next game, which is
+	 * up before the notice is over (plorpos-0spp.58). */
+	if (gave_up && plat_resident_cleared()) {
+		respawn_resident(a);
+		shelf_notice(a, "Game stopped responding");
+	}
+#endif
 }
 
 /* ---------- input --------------------------------------------------------- */
@@ -30688,6 +31513,34 @@ static void scanlog_add(scanlog *l, const char *fmt, ...)
 	if (n > 0) l->len += (size_t)n < sizeof l->buf - l->len ? (size_t)n : sizeof l->buf - l->len - 1;
 }
 
+/* A shelf's games: from its own folder, or with none there from the first of
+ * its aliases that has some (cfg_romdir). Another folder with games in it is
+ * not read, and the log says so: they look lost otherwise. What our own folder
+ * left out stays in the log too when no other has games (plorpos-lxzb.3.2). */
+static void shelf_scan(const system_cfg *s, game_list *l, scanlog *sl)
+{
+	char dir[CFG_STR];
+
+	lib_scan(P_ROMS, s->folder, s->exts, l);
+	cfg_romdir_set(s->folder, s->folder);
+	for (int n = 0; cfg_alias(s, n, dir, sizeof dir); n++) {
+		game_list other = {0};
+
+		if (!lib_scan(P_ROMS, dir, s->exts, &other)) {
+			lib_free(&other);
+		} else if (!l->count) {
+			lib_free(l);
+			*l = other;
+			cfg_romdir_set(s->folder, dir);
+			scanlog_add(sl, "scan: %-16s read from %s\n", s->folder, dir);
+		} else {
+			scanlog_add(sl, "scan: %-16s %d game%s in %s not read: the shelf's are in %s, put them there too\n",
+			        s->folder, other.count, other.count == 1 ? "" : "s", dir, cfg_romdir(s->folder));
+			lib_free(&other);
+		}
+	}
+}
+
 static void scan_all(app *a, bool bg)
 {
 	scanlog sl = { .len = 0 };
@@ -30705,7 +31558,7 @@ static void scan_all(app *a, bool bg)
 		if (is_apps(&a->sys.systems[i])) { apps_fill_view(v); continue; }
 #endif
 		t1 = SDL_GetTicks();
-		lib_scan(P_ROMS, a->sys.systems[i].folder, a->sys.systems[i].exts, &v->list);
+		shelf_scan(&a->sys.systems[i], &v->list, &sl);
 		t_lib += SDL_GetTicks() - t1;
 		t1 = SDL_GetTicks();
 		ports_titles(&a->sys.systems[i], &v->list);
@@ -33511,7 +34364,7 @@ static void android_shelf_tick(app *a)
 			if ((g_droid_files = allowed)) {
 				fprintf(stderr, "files: %s\n", P_CARD);
 				wait_panel(a, "Files", "Reading your games...");
-				save_dirs_ensure(a);
+				card_dirs_ensure(a);
 				rescan_all(a);
 				vid_local_rescan();
 			}
@@ -33946,6 +34799,9 @@ int main(int argc, char *argv[])
 	{
 		char dev[CFG_STR * 2], lib[CFG_STR * 2], env[CFG_STR * 2];
 		replace_restore(P_USERDATA);   /* before anything reads a file on the card */
+#if !defined(PLATFORM_ANDROID)   /* requests_tidy, there */
+		net_sweep_tmp("/tmp");         /* plorpos-7aaa */
+#endif
 		db_paths_ready(dev, sizeof dev, lib, sizeof lib, env, sizeof env);
 		/* NOT fatal, and the reason is what "fatal" costs here. launch.sh
 		 * restarts the launcher when it exits, and five exits inside five
@@ -34031,6 +34887,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_shot(on_shot);
 		plat_resident_on_toggle(on_toggle);
 		plat_resident_on_notice(on_notice);
+		plat_resident_on_progress(on_progress);
 		plat_resident_on_tick(on_game_tick);
 #if defined(PLATFORM_ANDROID)
 		plat_resident_on_slow(slow_start);
@@ -34173,7 +35030,7 @@ int main(int argc, char *argv[])
 #if defined(PLATFORM_ANDROID)
 	android_begin(&a);
 #endif
-	save_dirs_ensure(&a);   /* before the scan, which drops the shelves with no games */
+	card_dirs_ensure(&a);   /* before the scan, which drops the shelves with no games */
 	scan_all(&a, true);
 	lib_cache_use(false);
 	t_mark("library scan");
@@ -34523,6 +35380,11 @@ int main(int argc, char *argv[])
 #if defined(PLATFORM_ANDROID)
 		android_shelf_tick(&a);
 #endif
+		{
+			static unsigned last;
+
+			if (plat_now_ms() - last >= 500) { last = plat_now_ms(); notsaved_shelf(&a); }
+		}
 		if (g_sw_shelf) {
 			g_sw_shelf = false;
 			if (!g_go_apps) a.screen = SCREEN_SYSTEMS;   /* Apps goes back to the game's list */
@@ -34576,6 +35438,12 @@ int main(int argc, char *argv[])
 #if defined(PLATFORM_ANDROID) && OTA_ROWS
 				/* Letting plorp install apps ended it: the update goes on. */
 				if (ota_kept(pd_update_allowed())) ota_screen(&a);
+#endif
+#if defined(PLATFORM_RGDS)
+				/* Details' own first draw waits for the cursor to rest, and
+				 * What's new holds the loop: the other panel stayed off
+				 * under it (plorpos-lxzb.40). */
+				details_once(&a);
 #endif
 				whats_new(&a);
 			}

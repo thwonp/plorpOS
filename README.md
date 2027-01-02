@@ -69,6 +69,7 @@ has grown into its own project.
 - **Game switcher** for recent games from any screen.
 - **Auto-save and resume**, **rewind**, **fast-forward**, **turbo**, hotkeys and
   per-game settings.
+- **[Cheats](docs/guide.md#cheats)** from RetroArch and FBNeo cheat files.
 - **Sixteen shader presets** (not on the Mini Flip), Game Boy palettes, and Aspect, Stretch or Integer
   scaling (plus Integer Overscale on the square GKD and RG Rotate screens).
 - **RetroAchievements**, signed in on the device. Sets download once and work
@@ -100,8 +101,10 @@ is in the [main guide](docs/guide.md).
 |---|---|---|---|---|
 | PICO-8 | `Roms/Pico-8` | `.p8` `.png` | fake-08, or native PICO-8 | `pico8.dat`, `pico8_64` (Mini Flip: `pico8_dyn`) |
 | Arcade | `Roms/Arcade` | `.zip` `.7z` | FBNeo | Per game; non-merged ROMs recommended |
-| Game Boy | `Roms/Game Boy` | `.gb` `.dmg` `.zip` | Gambatte, or PokeDaisy or mGBA (per game) | - |
-| Game Boy Color | `Roms/Game Boy Color` | `.gbc` `.cgb` `.zip` | Gambatte, or PokeDaisy or mGBA (per game) | - |
+| Atari 2600 | `Roms/Atari 2600` | `.a26` `.bin` `.zip` | arqATR | - |
+| Atari 7800 | `Roms/Atari 7800` | `.a78` `.bin` `.zip` | arqATR | - |
+| Game Boy | `Roms/Game Boy` | `.gb` `.dmg` `.zip` | Gambatte, or PokeDaisy, mGBA or arqGBA (per game; the Miyoo Flip and RG Nano have Gambatte alone) | - |
+| Game Boy Color | `Roms/Game Boy Color` | `.gbc` `.cgb` `.zip` | Gambatte, or PokeDaisy, mGBA or arqGBA (per game; the Miyoo Flip and RG Nano have Gambatte alone) | - |
 | Game Boy Advance | `Roms/Game Boy Advance` | `.gba` `.agb` `.zip` | arqGBA, or PokeDaisy over arqGBA, or mGBA (per game) | Optional: `gba_bios.bin` |
 | Nintendo DS | `Roms/Nintendo DS` | `.nds` | DSperate-lr, or PokeDaisy DS (per game) | `bios7.bin`, `bios9.bin`, `firmware.bin` (encrypted ROMs only) |
 | Nintendo 64 | `Roms/Nintendo 64` | `.z64` `.n64` `.v64` | arqN64 (every device but the Miyoo Mini Flip and RG Nano). Heavy scenes may run below full speed | - |

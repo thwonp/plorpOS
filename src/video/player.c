@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* The video player (plorpos-b94k.2): a program of its own, run by the
  * launcher the way a port is, with a session file as its only argument
- * (session.h). libmpv decodes in software and draws through its OpenGL render
+ * (session.h). libmpv decodes in software (on TrimUI's
+ * Bricks in the video engine: session.h, hw) and draws through its OpenGL render
  * API into a window of the device's own SDL2.
  *
  * On the RG DS it can also play on the second screen, beside the shelf or a
@@ -45,9 +46,7 @@
 #include "../outgate.h"
 #include "../platform.h"
 #include "player.h"
-#ifdef PLATFORM_ANDROID
 #include "session.h"
-#endif
 #ifdef VIDEO_HOST
 #include "host.h"
 #endif
@@ -58,6 +57,7 @@
 
 #define OSD_MS      3000
 #define TOAST_MS    2000
+#define LEVEL_MS    1500       /* the volume and brightness bar, as in a game */
 #define REST_MS     1500       /* X and Y: no other press for this long takes the track */
 #define OFFER_MS    10000      /* the next episode, as the launcher's own Up Next */
 #define GIVE_UP_MS  30000      /* to load, or to come back after a drop */
@@ -65,6 +65,14 @@
 #define QUIET_SEEK_MS 5000     /* a conversion that sends nothing: see quiet() */
 #define QUIET_MS    10000
 #define NUDGE_MS    8000       /* more than the segments servers make */
+#ifndef PLATFORM_ANDROID
+#define HUNG_MS     4000       /* one picture in the video engine: 0.01 s, and at most 1 s with a damaged file */
+#define HUNG_B_MS   1000
+#endif
+
+/* mk/cedardec.c, in the players that have it: since when it is in the engine's library, in ms_now's time; 0 not. */
+extern atomic_llong cedar_since __attribute__((weak));
+extern atomic_int cedar_given __attribute__((weak));   /* packets it has been given */
 
 static vp_session ses;
 static mpv_handle *mpv;
@@ -223,13 +231,13 @@ static int served_new(bool sub)
 static void finish(vp_state s, vp_err why)
 {
 	vp_status st = { s, c.want >= 0 ? c.want : c.at, c.len, NULL, c.next, "", "", false, atomic_load(&turn), 0,
-	                 served_new(false), served_new(true), c.swap, c.touches, c.edges, c.edge };
+	                 served_new(false), served_new(true), c.swap, c.touches, c.edges, c.edge, false };
 
 	if (c.over) return;
 	c.over = true;
 	/* A file cut off half way ends too, but where it stopped. */
 	if (s == VP_ENDED && c.len > 0 && !vp_cut_short(c.at, c.len)) st.at_ms = c.len;
-	if (s == VP_FAILED) { st.why = vp_err_text(why); st.gone = why == VP_E_GONE; }
+	if (s == VP_FAILED) { st.why = vp_err_text(why); st.gone = why == VP_E_GONE; st.paused = c.paused; }
 	snprintf(st.alang, sizeof st.alang, "%s", c.alang);
 	snprintf(st.slang, sizeof st.slang, "%s", c.slang);
 	vp_status_write(ses.status, &st);
@@ -896,6 +904,28 @@ static void on_thaw(long asleep)
 
 /* The clocks: position, loads and stalls that take too long. `now` is from
  * before the thaw was looked for: a freeze since then does not count. */
+static void thin_out(void);
+static bool thin_wanted;               /* lighten() */
+
+#ifndef PLATFORM_ANDROID                           /* now_soft, there */
+/* The video engine did not take it, or gave up: what software needs then. mpv is
+ * in software by itself. Told so, it opens the decoder again and seeks to the
+ * place, for the packets the engine had are gone: not where it never had any,
+ * as with VP9, or 10 bits, which plays on as it began. */
+static void in_software(void)
+{
+	char *by = mpv_get_property_string(mpv, "hwdec-current");
+
+	if (by && !strcmp(by, "no")) {
+		fprintf(stderr, "video: not in the video engine\n");
+		ses.hw = false;
+		if (thin_wanted || (&cedar_given && atomic_load(&cedar_given))) set("hwdec", "no");
+		if (thin_wanted) thin_out();
+	}
+	mpv_free(by);
+}
+#endif
+
 static void watch(long long now)
 {
 	double at = pd("time-pos"), len = pd("duration");
@@ -915,6 +945,8 @@ static void watch(long long now)
 	}
 #ifdef PLATFORM_ANDROID
 	if (hard) now_soft();
+#else
+	if (ses.hw) in_software();
 #endif
 	if (!isnan(at) && !c.seeking) c.at = (long)(at * 1000);
 	c.drops[0] = pi("decoder-frame-drop-count", 0);
@@ -952,6 +984,8 @@ static bool sub_is_text(void)
 	mpv_free(k);
 	return text;
 }
+
+static void overlay(int id, const char *text, int rx, int ry);
 
 static void draw(void)
 {
@@ -1041,22 +1075,57 @@ static void draw(void)
 	last_w = o.w;
 	last_h = o.h;
 	vp_osd_size(o.w, o.h, &ux, &uy);
-	{
-		char *keys[] = { "name", "id", "format", "data", "res_x", "res_y" };
-		mpv_node v[6] = {
-			{ .u.string = "osd-overlay", .format = MPV_FORMAT_STRING },
-			{ .u.int64 = 1, .format = MPV_FORMAT_INT64 },
-			{ .u.string = text[0] ? "ass-events" : "none", .format = MPV_FORMAT_STRING },
-			{ .u.string = text, .format = MPV_FORMAT_STRING },
-			{ .u.int64 = ux, .format = MPV_FORMAT_INT64 },
-			{ .u.int64 = uy, .format = MPV_FORMAT_INT64 },
-		};
-		mpv_node_list l = { 6, v, keys };
-		mpv_node cmd = { .u.list = &l, .format = MPV_FORMAT_NODE_MAP };
+	overlay(1, text, ux, uy);
+}
 
-		mpv_command_node_async(mpv, 0, &cmd);
+static void overlay(int id, const char *text, int rx, int ry)
+{
+	char *keys[] = { "name", "id", "format", "data", "res_x", "res_y" };
+	mpv_node v[6] = {
+		{ .u.string = "osd-overlay", .format = MPV_FORMAT_STRING },
+		{ .u.int64 = id, .format = MPV_FORMAT_INT64 },
+		{ .u.string = text[0] ? "ass-events" : "none", .format = MPV_FORMAT_STRING },
+		{ .u.string = (char *)text, .format = MPV_FORMAT_STRING },
+		{ .u.int64 = rx, .format = MPV_FORMAT_INT64 },
+		{ .u.int64 = ry, .format = MPV_FORMAT_INT64 },
+	};
+	mpv_node_list l = { 6, v, keys };
+	mpv_node cmd = { .u.list = &l, .format = MPV_FORMAT_NODE_MAP };
+
+	mpv_command_node_async(mpv, 0, &cmd);
+}
+
+/* The bar of a level key the launcher took (vp_level_read), on an overlay of
+ * its own: nothing is drawn, and nothing asked of mpv, while it is not up. */
+static void level_tick(void)
+{
+	static unsigned seen;
+	static long long until;
+	static int drawn_w, drawn_h;
+	static vp_level l;
+	vp_level now;
+	char text[1024];
+	int w = atomic_load(&win_w), h = atomic_load(&win_h);
+	bool changed = vp_level_read(&now) && now.n != seen;
+
+	if (changed) {
+		l = now;
+		seen = now.n;
+		until = ms_now() + LEVEL_MS;
+	}
+	if (until && ms_now() >= until) {
+		until = 0;
+		overlay(2, "", 0, 0);
+	}
+	if (until && w > 0 && h > 0 && (changed || w != drawn_w || h != drawn_h)) {
+		vp_osd_level(w, h, &l, text, sizeof text);
+		overlay(2, text, w, h);
+		drawn_w = w;
+		drawn_h = h;
 	}
 }
+
+static bool sixty;                     /* lighten(): above 720 lines at 50 or 60 fps */
 
 static void say(void)
 {
@@ -1064,14 +1133,15 @@ static void say(void)
 	static long long next;
 	vp_status s = { c.t_offer ? VP_ENDED : c.st != PLAYING ? VP_LOADING : c.paused ? VP_PAUSED : VP_PLAYING,
 	                c.want >= 0 ? c.want : c.at, c.len, NULL, false, "", "", false, atomic_load(&turn), 0,
-	                served_new(false), served_new(true), false, c.touches, c.edges, c.edge };
+	                served_new(false), served_new(true), false, c.touches, c.edges, c.edge, false };
 
 	if (!c.paused || !c.t_touch) c.t_touch = ms_now();
 	s.idle_ms = (long)(ms_now() - c.t_touch);
+	s.fast = sixty && ses.hw && s.state == VP_PLAYING;
 	snprintf(s.alang, sizeof s.alang, "%s", c.alang);
 	snprintf(s.slang, sizeof s.slang, "%s", c.slang);
 	if (ms_now() < next && s.state == last.state && !strcmp(s.alang, last.alang) &&
-	    !strcmp(s.slang, last.slang) && s.touches == last.touches && s.edges == last.edges) return;
+	    !strcmp(s.slang, last.slang) && s.touches == last.touches && s.edges == last.edges && s.fast == last.fast) return;
 	vp_status_write(ses.status, &s);
 	last = s;
 	next = ms_now() + 1000;
@@ -1152,6 +1222,7 @@ static void *control(void *arg)
 		if (c.over) break;
 		sound_tick();
 		draw();
+		level_tick();
 		say();
 	}
 	return NULL;
@@ -1224,7 +1295,8 @@ static void mpv_setup(void)
 #ifdef PLATFORM_ANDROID
 	opt("hwdec", ses.soft ? "no" : "mediacodec");      /* and what that cannot, on the CPU */
 #else
-	opt("hwdec", "no");
+	/* mk/cedardec.c. What it refuses or fails with mpv decodes in software: in_software. */
+	opt("hwdec", ses.hw ? "cedar-copy" : "no");
 #endif
 	opt("profile", "fast");
 	opt("idle", "yes");
@@ -1310,29 +1382,39 @@ static void mpv_setup(void)
  * The Brick is at its limit in the busy scenes once it is warm (63 C: 1.6 GHz
  * of 2.0): 24 pictures ahead (75 MB) and the drawing thread, the process's
  * first, before the decoders: none lost in five runs, not 101 (2026-12-22).
- * Asked before the decoder starts; anything lighter is left as it was. */
+ * Asked before the decoder starts; anything lighter is left as it was.
+ * The Bricks' video engine has time to spare for all of it, but not for every
+ * picture by itself: of the above it needs the last two. */
 #if (defined(PLATFORM_H700) && !defined(PLATFORM_ROTATE)) || defined(PLATFORM_BRICK) || defined(PLATFORM_OAKMOSS) || defined(PLATFORM_RGDS)
 #define FOUR_A53 1
 #else
 #define FOUR_A53 0
 #endif
+static void thin_out(void)
+{
+	set("vd-lavc-thin", pd("file-size") * 8 / pd("duration") > 13e6 ? "half" : "yes");
+	set("vd-lavc-skiploopfilter", "nonkey");
+}
+
 static void lighten(void)
 {
 	for (int i = 0, n = (int)pi("track-list/count", 0); FOUR_A53 && i < n; i++) {
 		char key[64], *type, *codec;
-		bool h264;
+		bool h264, hevc;
 
 #define KEY(f) (snprintf(key, sizeof key, "track-list/%d/" f, i), key)
 		type = mpv_get_property_string(mpv, KEY("type"));
 		codec = mpv_get_property_string(mpv, KEY("codec"));
 		h264 = type && codec && !strcmp(type, "video") && !strcmp(codec, "h264");
+		hevc = type && codec && !strcmp(type, "video") && !strcmp(codec, "hevc");
 		mpv_free(type);
 		mpv_free(codec);
-		if (!h264 || !(pd(KEY("demux-fps")) > 31)) continue;
+		if (!(h264 || (hevc && ses.hw)) || !(pd(KEY("demux-fps")) > 31)) continue;
 		if (pi(KEY("demux-h"), 0) <= 736 && pi(KEY("demux-w"), 0) <= 1296) continue;
 #undef KEY
-		set("vd-lavc-thin", pd("file-size") * 8 / pd("duration") > 13e6 ? "half" : "yes");
-		set("vd-lavc-skiploopfilter", "nonkey");
+		thin_wanted = h264;
+		sixty = true;
+		if (h264 && !ses.hw) thin_out();
 		set("vd-queue-enable", "yes");
 #ifdef PLATFORM_BRICK
 		set("vd-queue-max-samples", "24");
@@ -1561,6 +1643,26 @@ static void picture_off(void)
 	}
 }
 
+#ifndef PLATFORM_ANDROID                           /* watch_control, there */
+/* A video engine that does not come back holds up its decoder's thread, and with
+ * it everything that asks mpv for something: `control`, so all the buttons. No
+ * thread can be got out of there, so the process goes, and the launcher starts
+ * another without the engine. `awake`: since the last freeze or sleep, which may
+ * have come in the middle of a picture. */
+static void watch_engine(long long now, long long awake, bool back)
+{
+	long long t = &cedar_since ? atomic_load(&cedar_since) : 0;
+	bool left = back || got_term;
+
+	if (!t) return;
+	if (t < awake) t = awake;
+	if (now - t < (left ? HUNG_B_MS : HUNG_MS)) return;
+	fprintf(stderr, "video: the video engine hangs\n");
+	vp_sink_forget();
+	_exit(left ? VP_X_HUNG_LEFT : VP_X_HUNG);
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	struct sigaction sa = { .sa_handler = on_term };
@@ -1578,6 +1680,9 @@ int main(int argc, char **argv)
 #ifdef PLATFORM_ANDROID
 	bool held = false;
 	long long held_at = 0;
+#else
+	long long awake = 0;
+	bool back = false;                 /* B, while the engine had a picture */
 #endif
 
 	if (argc != 2) { fprintf(stderr, "usage: plorpos-video SESSION\n"); return 1; }
@@ -1685,6 +1790,7 @@ int main(int argc, char **argv)
 			fing.down = false;
 			q_put((vp_event){ E_THAW, IN_NONE, 0, (long)(now - atomic_load(&last_beat)) });
 		}
+		if (now - atomic_load(&last_beat) > 500) awake = now;
 #endif
 		atomic_store(&last_beat, now);
 		while (SDL_PollEvent(&e)) {
@@ -1705,6 +1811,10 @@ int main(int argc, char **argv)
 		if (held) continue;                /* nobody sees it, and a frame may never be taken */
 #else
 		if (!ses.second) pad(&st);
+		if (ses.hw) {
+			back = &cedar_since && atomic_load(&cedar_since) && (back || st.pressed[IN_BACK]);
+			watch_engine(now, awake, back);
+		}
 #endif
 		/* Asked every time: under sway the window gets its size later. */
 		SDL_GL_GetDrawableSize(w, &ww, &wh);

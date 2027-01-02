@@ -32,6 +32,7 @@ typedef struct {
 	atomic_bool drop;                  /* the stream breaks, once */
 	atomic_bool eof;                   /* or ends, once */
 	atomic_bool dry;                   /* nothing comes: buffering */
+	atomic_bool hang;                  /* the video engine's library does not come back */
 	atomic_int pos;                    /* the place, s */
 	atomic_int key;                    /* pressed next, + 1 */
 	atomic_int touch;                  /* SDL's type of a finger's event, 0 none; where, in thousandths */
@@ -40,6 +41,7 @@ typedef struct {
 	atomic_bool named, full;           /* the window: "plorpOS Video"; asked to be fullscreen */
 	atomic_int ao;                     /* 0 no output yet, 1 "null", 2 "alsa" */
 	atomic_int loads, sent, reloads, start;
+	atomic_int bar, bars;              /* the level bar: 1 up, 2 taken off; times asked */
 	atomic_int pid;
 } world;
 
@@ -133,9 +135,15 @@ int mpv_set_property_string(mpv_handle *h, const char *k, const char *v)
 	return 0;
 }
 
+atomic_llong cedar_since;
 int mpv_get_property(mpv_handle *h, const char *k, mpv_format f, void *out)
 {
 	(void)h;
+	if (atomic_load(&W->hang)) {
+		atomic_store(&cedar_since, ms_now());
+		while (atomic_load(&W->hang)) usleep(2000);
+		atomic_store(&cedar_since, 0);
+	}
 	if (!strcmp(k, "time-pos") && atomic_load(&W->pos) >= 0) { *(double *)out = atomic_load(&W->pos); return 0; }
 	if (!strcmp(k, "paused-for-cache") && f == MPV_FORMAT_FLAG) { *(int *)out = atomic_load(&W->dry); return 0; }
 	return -1;
@@ -169,7 +177,16 @@ void mpv_free(void *p) { free(p); }
 int mpv_set_option_string(mpv_handle *h, const char *k, const char *v) { (void)h; (void)k; (void)v; return 0; }
 int mpv_set_property_async(mpv_handle *h, uint64_t i, const char *k, mpv_format f, void *v)
 { (void)h; (void)i; (void)f; (void)v; if (!strcmp(k, "vid")) push(MPV_EVENT_SET_PROPERTY_REPLY); return 0; }
-int mpv_command_node_async(mpv_handle *h, uint64_t i, mpv_node *n) { (void)h; (void)i; (void)n; return 0; }
+int mpv_command_node_async(mpv_handle *h, uint64_t i, mpv_node *n)
+{
+	(void)h; (void)i;
+	/* osd-overlay, its id and format: the level bar's is 2. */
+	if (n->u.list->values[1].u.int64 == 2) {
+		atomic_store(&W->bar, strcmp(n->u.list->values[2].u.string, "none") ? 1 : 2);
+		atomic_fetch_add(&W->bars, 1);
+	}
+	return 0;
+}
 int mpv_request_log_messages(mpv_handle *h, const char *l) { (void)h; (void)l; return 0; }
 int mpv_render_context_create(mpv_render_context **r, mpv_handle *h, mpv_render_param *p)
 { (void)h; (void)p; *r = (mpv_render_context *)&F; return 0; }
@@ -256,7 +273,11 @@ static void begin(play *p, int n, long start_ms, bool converted, bool serve)
 	if ((p->pid = fork()) == 0) {
 		setpgid(0, 0);
 		W = p->w;
+		char level[100];
+
 		setenv("VIDEO_AUDIO", p->sound, 1);
+		snprintf(level, sizeof level, "%s.lvl", p->sound);
+		setenv("VIDEO_LEVEL", level, 1);
 		if (!freopen("/dev/null", "w", stderr)) _exit(9);
 		_exit(player_main(2, argv));
 	}
@@ -643,6 +664,57 @@ static void offer(void)
 	g_more = "";
 }
 
+/* The video engine hangs, and mpv's calls with it: over by itself, or with B,
+ * and not for the time asleep. */
+static void hangs(void)
+{
+	enum { BY_ITSELF, WITH_B, TOLD, ASLEEP, KINDS };
+	static play p[KINDS];
+
+	g_more = "hw=1\n";
+	for (int i = 0; i < KINDS; i++) begin(&p[i], i, 500000, false, true);
+	for (int i = 0; i < KINDS; i++) OK(until(&p[i], VPL_PLAYING), "plays");
+	for (int i = 0; i < KINDS; i++) atomic_store(&p[i].w->hang, true);
+	usleep(300000);
+	press_key(&p[WITH_B], IN_BACK);
+	kill(p[TOLD].pid, SIGTERM);
+	freeze(&p[ASLEEP]);
+	usleep(100000);
+	OK(!over(&p[WITH_B]), "B alone is no sign of it");
+	thaw(&p[ASLEEP], 36000);
+	OK(until_over(&p[WITH_B]) && WEXITSTATUS(p[WITH_B].rc) == VP_X_HUNG_LEFT, "with B: %x", p[WITH_B].rc);
+	OK(until_over(&p[TOLD]) && WEXITSTATUS(p[TOLD].rc) == VP_X_HUNG_LEFT, "told to end: %x", p[TOLD].rc);
+	OK(!over(&p[ASLEEP]), "the time asleep counted");
+	atomic_store(&p[ASLEEP].w->hang, false);
+	OK(!over(&p[BY_ITSELF]), "given up too soon");
+	OK((until_over(&p[BY_ITSELF]) || until_over(&p[BY_ITSELF])) && WEXITSTATUS(p[BY_ITSELF].rc) == VP_X_HUNG &&
+	   p[BY_ITSELF].s.state == VPL_PLAYING && p[BY_ITSELF].s.at_ms == 500000, "by itself: %x at %ld", p[BY_ITSELF].rc, p[BY_ITSELF].s.at_ms);
+	OK(until(&p[ASLEEP], VPL_PAUSED), "slept in a picture: paused after it");
+	for (int i = 0; i < KINDS; i++) end(&p[i]);
+	g_more = "";
+}
+
+/* A level key the launcher took: the bar comes up, and goes by itself. */
+static void levels(void)
+{
+	static play p;
+	char path[100];
+	FILE *f;
+
+	begin(&p, 0, 500000, false, true);
+	OK(until(&p, VPL_PLAYING), "plays");
+	pass(&p, 100);
+	OK(!atomic_load(&p.w->bars), "a bar with no key pressed");
+	snprintf(path, sizeof path, "%s.lvl", p.sound);
+	if ((f = fopen(path, "w"))) { fputs("1 2 5 20\n", f); fclose(f); }
+	pass(&p, 100);
+	OK(atomic_load(&p.w->bar) == 1 && atomic_load(&p.w->bars) == 1, "not up, or drawn again and again: %d", atomic_load(&p.w->bars));
+	pass(&p, 1600);
+	OK(atomic_load(&p.w->bar) == 2 && atomic_load(&p.w->bars) == 2, "still up: %d", atomic_load(&p.w->bars));
+	unlink(path);
+	end(&p);
+}
+
 /* The number that failed; *n more were run. */
 int play_check(int *n)
 {
@@ -664,6 +736,8 @@ int play_check(int *n)
 	offer();
 	orphan(false);
 	orphan(true);
+	hangs();
+	levels();
 	snprintf(cmd, sizeof cmd, "rm -rf %s", where);
 	if (system(cmd) != 0) { }
 	*n += runs;

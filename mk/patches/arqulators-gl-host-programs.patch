@@ -1,0 +1,33 @@
+diff --git a/gfx/gfx-gl.h b/gfx/gfx-gl.h
+index cb4c859..6fb48cb 100644
+--- a/gfx/gfx-gl.h
++++ b/gfx/gfx-gl.h
+@@ -29,6 +29,9 @@ struct GfxGlOptions {
+ 	// The folder where linked programs are kept between runs, as the driver gives them back for this GPU
+ 	// and driver. NULL or "" for none.
+ 	const char* cacheDirectory;
++	// Programs the host has ready, by the key the cache names its files with: what such a file holds, or NULL.
++	// Asked before the cache, on any thread. What it returns stays until the device is destroyed.
++	const void* (*program)(void* user, uint64_t key, size_t* size);
+ 	// Keep clip space's depth from 0 to 1 where the context can (GfxCaps' depthZeroToOne). It's set for
+ 	// each pass and put back after it, so a frontend's own drawing isn't changed.
+ 	bool zeroToOne;
+diff --git a/gfx/gl/commands.c b/gfx/gl/commands.c
+index 28c74b0..c325b8f 100644
+--- a/gfx/gl/commands.c
++++ b/gfx/gl/commands.c
+@@ -245,6 +249,14 @@ static void cachePath(struct GglDev* d, uint64_t key, char* path, size_t size) {
+ 
+ // Gives the driver the program's binary from the cache. Returns false if there's none.
+ static bool cacheRead(struct GglDev* d, GLuint program, uint64_t key) {
++	size_t given = 0;
++	const uint8_t* ready = d->options.program ? d->options.program(d->options.user, key, &given) : NULL;
++	if (ready && given > sizeof(uint32_t)) {
++		uint32_t kind;
++		memcpy(&kind, ready, sizeof kind);
++		d->gl.ProgramBinary(program, kind, ready + sizeof kind, (GLsizei) (given - sizeof kind));
++		return true;
++	}
+ 	char path[4200];
+ 	cachePath(d, key, path, sizeof path);
+ 	FILE* f = fopen(path, "rb");

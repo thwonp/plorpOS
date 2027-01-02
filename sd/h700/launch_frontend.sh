@@ -8,6 +8,9 @@
 # launcher ends in a sleep, with the reason in the log.
 SD=/mnt/SDCARD
 DIR=$SD/plorpOS
+# Power cut between the update's two renames: the old version goes back, and
+# the update starts over (plorpos-0spp.71, ota.sh).
+[ -d "$SD/plorpOS" ] || mv "$SD/plorpOS.prev" "$SD/plorpOS" 2> /dev/null
 # TortOS/ on a card the rename has not reached yet (plorpos-nzi).
 [ -d "$DIR" ] || DIR=$SD/TortOS
 # Check for update's download goes in before anything in plorpOS/ starts, and
@@ -42,6 +45,9 @@ export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$HOME/.asoundrc
 # headset. awk with fflush so the rest still lands line by line.
 logf() { awk '!/^\[[0-9]+\] D: /{ print; fflush() }' >> "$LOG"; }
 mkdir -p "$LOGS" "$SD/Bios" "$SD/Saves" "$SD/Roms" "$SD/.userdata/shared"
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 # Emptied first: this kernel's exFAT never frees a file that mv replaced (src/replace.h).
 [ -f "$LOG.1" ] && : > "$LOG.1"
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"

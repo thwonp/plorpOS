@@ -418,7 +418,7 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	if (!u->ports) { ids[n] = SD_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", u->dmode, true }; }
 	/* N64, Dreamcast, PSP and the RG DS/GKD's PS1: the core's render size, read at the game's next launch. */
 	if (u->res) { ids[n] = SD_RES; out[n++] = (menu_row){ "Resolution", u->res, true }; }
-	if (u->edge) { ids[n] = SD_EDGE; out[n++] = (menu_row){ "Edge Coverage", u->edge, true }; }
+	if (u->edge) { ids[n] = SD_EDGE; out[n++] = (menu_row){ u->edge_label, u->edge, true }; }
 	if (u->skip) { ids[n] = SD_SKIP; out[n++] = (menu_row){ "Frame Skip", u->skip, true }; }
 	/* The DS's Display, only where the panel has more than one. */
 	if (u->fill) { ids[n] = SD_FILL; out[n++] = (menu_row){ "Display", u->fill, true }; }
@@ -430,6 +430,7 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 		if (u->fill) out[2] = (menu_row){ "Display", "full panel", false };
 	}
 #endif
+	if (u->bezel) { ids[n] = SD_BEZEL; out[n++] = (menu_row){ "Bezel", u->bezel, true }; }
 	if (!u->ports) { ids[n] = SD_SHADER;  out[n++] = (menu_row){ SHADER_LABEL, SHADER_VALUE(u->shader ? u->shader : "None"),
 	                                                             u->shader_live }; }
 	if (u->governor) { ids[n] = SD_GOVERNOR; out[n++] = (menu_row){ "Governor", u->governor, true }; }
@@ -446,7 +447,7 @@ cpu_gov gov_builtin(const char *tag)
 	/* Full speed on tuned ondemand, measured per device (plorpos-6u0z on the
 	 * RG SP, plorpos-4ikp.3 on the rest). The rest stays on performance. */
 	static const char *const LIGHT[] = {
-		"NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD", "PCE", "NGP", "NGPC",
+		"A2600", "A7800", "NES", "GB", "GBC", "GBA", "SFC", "SMS", "GG", "MD", "PCE", "NGP", "NGPC",
 #ifndef PLATFORM_MIYOO          /* the Flip's 1.2 GHz: arcade sits at max anyway */
 		"NEOGEO",
 #endif
@@ -480,12 +481,12 @@ int sys_menu_reset_build(const sys_ui *u, const int *count, menu_row *out, sr_ro
                          menu_bufs *b, const char **heading)
 {
 	static const char *const L[SR_ROWS] = {
-		"Core", "Display Mode", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments", "Resolution",
+		"Core", "Display Mode", "Bezel", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments", "Resolution",
 		"Color Correction", "Frame Skip", "Controller"
 	};
 	/* A kind that can never be set here is left out, unless a card from
 	 * another build or an older one left rows of it behind. */
-	bool can[SR_ROWS] = { u->core_game, true, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL, u->skip != NULL, u->pad };
+	bool can[SR_ROWS] = { u->core_game, true, u->bezel != NULL, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL, u->skip != NULL, u->pad };
 	int n = 0, k;
 
 	/* A shelf diatom does not play (Ports) resets its games' governors only. */

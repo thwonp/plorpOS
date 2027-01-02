@@ -15,20 +15,22 @@ expect() { # want-exit description command...
 # fixture: a card for the h700 port with the three shelves, DS cores and PSP assets
 C=$T/card; P=$C/plorpOS; V=$T/rc/vendor
 mkdir -p "$P/cores" "$V/cores-brick" "$V/ppsspp-assets/flash0" "$V/ppsspp-assets/lang" "$V/ppsspp-assets/shaders" "$T/mk"
-for c in arq_n64 flycastrophe ppsspp dsperate pokedaisy_ds; do
+for c in arq_n64 arq_atr flycastrophe ppsspp dsperate pokedaisy_ds; do
 	echo "core $c" >"$P/cores/${c}_libretro.so"; cp "$P/cores/${c}_libretro.so" "$V/cores-brick/"
 done
-printf 'sys|Nintendo 64|arq_n64\nsys|Dreamcast|flycastrophe\nsys|PSP|ppsspp\n' | awk -F'|' '{print $1"|"$2"|x|"$3}' >"$P/systems.cfg"
+printf 'sys|Nintendo 64|arq_n64\nsys|Dreamcast|flycastrophe\nsys|PSP|ppsspp\nsys|Atari 2600|arq_atr\n' | awk -F'|' '{print $1"|"$2"|x|"$3}' >"$P/systems.cfg"
 for f in tortos.elf diatom tailscaled syncthing plorpos-video; do echo "$f" >"$P/$f"; done
+mkdir -p "$P/bezels/gb"; echo art >"$P/bezels/gb/side.bez"; echo who >"$P/bezels/CREDITS.md"
 mkdir -p "$P/LICENSES/video"; echo LGPL >"$P/LICENSES/video/COPYING.LGPLv3"
 for f in compat.ini font_atlas.zim ppge_atlas.zim gamecontrollerdb.txt flash0/f lang/l shaders/s; do echo "$f" >"$V/ppsspp-assets/$f"; done
+echo "[LimitFlipsTo30]" >"$V/ppsspp-assets/compat.ini"
 mkdir -p "$C/Bios"; cp -r "$V/ppsspp-assets" "$C/Bios/PPSSPP"
 mkdir -p "$P/lib" "$P/lib32"; echo "libSDL2 SDL_PANEL_CCW" >"$P/lib/libSDL2-2.0.so.0"; echo "libSDL2 SDL_PANEL_CCW 32" >"$P/lib32/libSDL2-2.0.so.0"
 sha() { sha256sum "$P/cores/${1}_libretro.so" | cut -d' ' -f1; }
 export RC_DIR=$T/rc MK_DIR=$T/mk WORK=$T/work DIATOM_ELF_h700=$P/diatom
 export SHA_ARQN64=$(sha arq_n64) SHA_FLYCASTROPHE=$(sha flycastrophe) SHA_PPSSPP=$(sha ppsspp)
 export SHA_SDL_H700=$(sha256sum "$P/lib/libSDL2-2.0.so.0" | cut -d' ' -f1)
-export SHA_POKEDAISY_DS=$(sha pokedaisy_ds) SHA_DSPERATE_BRICK=$(sha dsperate) SHA_FAKE08=$(sha dsperate)
+export SHA_POKEDAISY_DS=$(sha pokedaisy_ds) SHA_DSPERATE_BRICK=$(sha dsperate) SHA_FAKE08=$(sha dsperate) SHA_ARQATR=$(sha arq_atr)
 
 pmtools() { # libSDL2.so's target: the h700 tools image
 	rm -rf "$T/pm"; mkdir -p "$T/pm/lib" "$P/h700/portmaster"; ln -s "$1" "$T/pm/lib/libSDL2.so"
@@ -74,9 +76,15 @@ expect 0 "zero40 restored passes" "$CHK" zero40="$C"
 mv "$P/plorpos-video" "$T/pv"
 expect 1 "dropped video player fails" "$CHK" h700="$C"
 mv "$T/pv" "$P/plorpos-video"
+mv "$P/bezels" "$T/bz"
+expect 1 "dropped bezels fail" "$CHK" h700="$C"
+mv "$T/bz" "$P/bezels"
+echo "[ForceMax60FPS]" >"$C/Bios/PPSSPP/compat.ini"
+expect 1 "an older PPSSPP's compat.ini fails" "$CHK" h700="$C"
+cp "$V/ppsspp-assets/compat.ini" "$C/Bios/PPSSPP/"
 sed -i '/Dreamcast/d' "$P/systems.cfg"
 expect 1 "dropped shelf fails" "$CHK" h700="$C"
-rm -rf "$T/rc/vendor"; unset SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS SHA_SDL_H700 SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08
+rm -rf "$T/rc/vendor"; unset SHA_ZERO_LIB32 SHA_ZERO_PMTOOLS SHA_SDL_H700 SHA_ARQN64 SHA_FLYCASTROPHE SHA_PPSSPP SHA_POKEDAISY_DS SHA_DSPERATE_BRICK SHA_FAKE08 SHA_ARQATR
 # every pin must parse from the real mk/: exit 1 (artifact missing), never 2 (no pin)
 MK_DIR=$ROOT/mk expect 1 "all pins parse from mk/" "$CHK" h700="$T/none"
 [ $FAIL = 0 ] && echo "ok: check-payload self-test passed" || { echo "check-payload self-test FAILED" >&2; exit 1; }

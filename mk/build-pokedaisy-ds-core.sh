@@ -16,9 +16,9 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${POKEDAISY_SRC:-$HOME/.cache/tortos-pokedaisy-ds-core}
 REPO=${POKEDAISY_PLORP:-https://gitlab.com/thwonp/pokedaisy-lr.git}
-PD=${PD_COMMIT:-18049311efc043624452b41b8fdb3d7df91d5231} # fork commit, pushed to gitlab thwonp/pokedaisy-lr as branch plorpos-v202-dsperate46: plorp 1cc3e4f4 + DSperate v4.6.0-lr.1 (submodule), GLES build fix, PD_LTO, dsperate_threads=free default (plorpos-oe0.53). Needs diatom b4033e5
+PD=${PD_COMMIT:-71e39fa8e9fc8fd2d46f42b40c191008e85ef45f} # fork commit: plorpos-v202-dsperate46 (18049311) and dsperate-lr with cheats (plorpos-4k08.2), then the dsperate-lr of build-dsperate-brick.sh and a ROM hashed once, not at every start (plorpos-ns3); that one is plorp 1cc3e4f4 + DSperate v4.6.0-lr.1 (submodule), GLES build fix, PD_LTO, dsperate_threads=free default (plorpos-oe0.53). Needs diatom b4033e5
 PD_LTO=${PD_LTO-1}
-SHA=${PD_SHA:-0db05af110ec86aeeb0241359ffab35c6065b512b3c8cdac16e536e9022672f7} # sha256 of the stripped core; PD_SHA=- builds an unpinned tree
+SHA=${PD_SHA:-1f4b4a6e24e7abbfa78f7d88e2c716e95e45c6291bc89fce009f84a920411bb8} # sha256 of the stripped core; PD_SHA=- builds an unpinned tree
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }

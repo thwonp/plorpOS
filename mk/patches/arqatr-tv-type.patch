@@ -1,0 +1,92 @@
+diff --git a/src/a26/a26.c b/src/a26/a26.c
+index 6bbfd38..ea7e98e 100644
+--- a/src/a26/a26.c
++++ b/src/a26/a26.c
+@@ -445,7 +445,22 @@ static bool nameHas(const char* name, const char* word) {
+ 	return false;
+ }
+ 
+-static void* create(const struct AtrGame* game, char* error, size_t errorSize) {
++// The first frames tell a PAL game from an NTSC one by their length
++static void detectRegion(struct A26* a) {
++	if (a->detect && a->lastLines > 200) {
++		a->detect--;
++		a->detectPal += a->lastLines > 287 ? 1 : -1;
++		if (!a->detect) {
++			bool pal = a->detectPal > 0;
++			if (pal != a->pal) {
++				a->palColors |= pal;
++				setRegion(a, pal);
++			}
++		}
++	}
++}
++
++static struct A26* make(const struct AtrGame* game, char* error, size_t errorSize) {
+ 	struct A26* a = calloc(1, sizeof(*a));
+ 	if (!a) {
+ 		return NULL;
+@@ -581,18 +596,7 @@ static void run(void* console, const struct AtrInput* input) {
+ 	}
+ 	tiaCatchUp(a);
+ 	int lines = a->lastLines;
+-	// The first frames tell a PAL game from an NTSC one by their length
+-	if (a->detect && lines > 200) {
+-		a->detect--;
+-		a->detectPal += lines > 287 ? 1 : -1;
+-		if (!a->detect) {
+-			bool pal = a->detectPal > 0;
+-			if (pal != a->pal) {
+-				a->palColors |= pal;
+-				setRegion(a, pal);
+-			}
+-		}
+-	}
++	detectRegion(a);
+ 	for (int y = 0; y < a->height; y++) {
+ 		int line = y + a->firstLine;
+ 		uint32_t* out = a->pixels + (size_t) y * TIA_WIDTH;
+@@ -616,6 +620,43 @@ static void run(void* console, const struct AtrInput* input) {
+ 	a->frames++;
+ }
+ 
++// A frontend takes the frame rate as the game loads, and not all of them follow a later change, so
++// the game's first frames are run on a console of their own until most of the 40 that count agree.
++// The game then starts afresh on a console set for its TV; one that can't be told in time is still
++// watched as it plays.
++static void* create(const struct AtrGame* game, char* error, size_t errorSize) {
++	struct A26* a = make(game, error, errorSize);
++	if (!a || !a->detect) {
++		return a;
++	}
++	struct A26* probe = make(game, error, errorSize);
++	if (!probe) {
++		return a;
++	}
++	for (int f = 0; f < 60 && abs(probe->detectPal) <= probe->detect; f++) {
++		probe->frameDone = false;
++		for (int guard = 0; !probe->frameDone && guard < 200000; guard++) {
++			a26CpuStep(probe, &probe->cpu);
++			lineCheck(probe);
++		}
++		tiaCatchUp(probe);
++		blipEnd(&probe->blip, probe->tia.frameClock);
++		probe->tia.frameClock = 0;
++		detectRegion(probe);
++	}
++	if (abs(probe->detectPal) > probe->detect) {
++		bool pal = probe->detectPal > 0;
++		a->detect = 0;
++		if (pal != a->pal) {
++			a->palColors |= pal;
++			setRegion(a, pal);
++			a->key.writeCycles = pal ? 5911 : 5966;
++		}
++	}
++	destroy(probe);
++	return a;
++}
++
+ static void video(void* console, struct AtrVideo* v) {
+ 	struct A26* a = console;
+ 	v->pixels = a->pixels;

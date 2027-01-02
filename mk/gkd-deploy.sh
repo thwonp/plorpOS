@@ -15,6 +15,7 @@
 # Usage: mk/gkd-deploy.sh [elf|res|vendor|diatom|boot]
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/mk/plorpos-files.sh"
 WHAT=${1:-elf}
 GKD=${GKD:-root@192.168.0.55}
 CARD=/storage/games-external
@@ -75,6 +76,7 @@ case $WHAT in res)
 	put "$ROOT/res/fonts/menu.ttf" "$GKD:$P/res/web/menu.ttf"
 	# diatom's GLSL passes and the in-game menu's list of them (plorpos-gkd.72)
 	put "$ROOT/res/shaders/"* "$GKD:$P/shaders/"
+	T=$(mktemp -d); plorpos_bezels "$T"; put "$T/bezels" "$GKD:$P/"; rm -rf "$T"
 	echo "  + assets"
 esac
 case $WHAT in diatom)
@@ -102,7 +104,7 @@ case $WHAT in vendor)
 	put "$ROOT/vendor/cores-brick/dsperate_libretro.so" "$ROOT/vendor/cores-brick/gambatte_libretro.so" "$ROOT/vendor/cores-brick/armgba_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_gba_libretro.so" "$ROOT/vendor/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pokedaisy_ds_libretro.so" "$ROOT/vendor/cores-brick/arq_snes_libretro.so" \
-	    "$ROOT/vendor/cores-brick/yabanjin_libretro.so" \
+	    "$ROOT/vendor/cores-brick/yabanjin_libretro.so" "$ROOT/vendor/cores-brick/arq_atr_libretro.so" \
 	    "$ROOT/vendor/cores-brick/pico8_native_libretro.so" "$ROOT/vendor/cores-brick/pico8_native_shim64.so" "$GKD:$P/cores/"
 	$S "mkdir -p $P/pico8"
 	put "$ROOT/vendor/pico8-sdl2/"* "$GKD:$P/pico8/"   # native PICO-8's SDL2 (mk/build-pico8-sdl2.sh)

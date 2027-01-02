@@ -736,6 +736,10 @@ static run_sound vid_tick(void *ctx)
 	const char *out = child_volume(&s);  /* before the player is told of a DAC */
 
 	muse_poll();
+	/* The video engine leaves the CPU so little to do that ondemand clocks it too
+	 * low for the drawing: 52 to 57 of 60 pictures in busy scenes on the Brick
+	 * Pro, 59 to 60 so, at 50 C (2026-12-25). */
+	g_game_gov = VR.st.fast ? GOV_PERFORMANCE : GOV_ONDEMAND;
 	cpu_gov_follow(true);                /* a menu over it sets the shelf's, Muse's powersave */
 #if defined(PLATFORM_RGDS)
 	plat_rgds_child_tick();
@@ -886,7 +890,8 @@ static int vid_run(app *a, bool has_next)
 	unlink(VID_STATUS);
 	vid_quiet_muse();
 	plat_child_audio_reset();
-	if (!vr_write(VID_SESSION, &VR.p, &ses.s)) return -2;
+	ses.s.hw = VR.hw = vid_hw_start(VR.it.id);
+	if (!vr_write(VID_SESSION, &VR.p, &ses.s)) { if (ses.s.hw) vid_hw_done(VR.it.id, false); return -2; }
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_ANDROID)
 	/* As run_pico8: Diatom off the headset for as long as the player runs. */
 	g_pico8_runs = true;
@@ -912,6 +917,7 @@ static int vid_run(app *a, bool has_next)
 #else
 	rc = run_alone(a, argv, vid_on_menu, vid_tick);
 #endif
+	if (ses.s.hw) vid_hw_done(VR.it.id, rc == -1 || rc == VP_X_HUNG || rc == VP_X_HUNG_LEFT);
 	a->in_video = false;
 #if !defined(PLATFORM_GKD) && !defined(PLATFORM_H700) && !defined(PLATFORM_ANDROID)
 	g_pico8_runs = false;
@@ -1074,7 +1080,10 @@ static void vid_play_from(app *a, const vid_item *first, long start_ms, const ch
 		if (plat_run_power_pressed()) { power_off(a); return; }
 		if (vid_leaving(a)) return;
 		step = vpl_result(&VR, rc, V.autonext, plat_now_ms());
-		if (step == VPL_AGAIN) continue;
+		if (step == VPL_AGAIN) {
+			if (VR.hw && rc != 0) asked = true;      /* in software from here: it plays already */
+			continue;
+		}
 		if (step == VPL_OVER) {
 			if (VR.say) vid_say(a, VR.say);
 			return;

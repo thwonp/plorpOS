@@ -198,6 +198,26 @@ int main(int argc, char **argv)
 		o.w = 1280; o.h = 720; o.codec = VC_AV1;
 		OK(vn_heavy(&o, 0, &c), "10-bit av1 720: not measured");
 	}
+	{
+		vid_caps_t c = { .h264_h = 1080, .hevc_h = 720, .h264_kbps = 12000, .hevc_kbps = 5000, .hw_kbps = 35000, .hw60_kbps = 25000 };
+
+		o = (vn_probe_t){ .w = 1920, .h = 1080, .codec = VC_HEVC, .fps = 60 };
+		OK(!vn_heavy(&o, 25000, &c) && vn_heavy(&o, 25001, &c), "hevc 1080 at 60 in the video engine, and its bits");
+		o.codec = VC_H264;
+		OK(!vn_heavy(&o, 25000, &c), "h264 too");
+		o.fps = 24;
+		OK(!vn_heavy(&o, 35000, &c) && vn_heavy(&o, 35001, &c), "more bits at 24");
+		o.fps = 120;
+		OK(vn_heavy(&o, 0, &c), "not at 120");
+		o.fps = 24; o.w = 2560; o.h = 1440;
+		OK(vn_heavy(&o, 0, &c), "nor 1440");
+		o = (vn_probe_t){ .w = 1280, .h = 720, .codec = VC_HEVC, .fps = 24, .ten = true };
+		OK(vn_heavy(&o, 0, &c), "10 bits are for the CPU");
+		o = (vn_probe_t){ .w = 1920, .h = 1080, .codec = VC_VP9, .fps = 24 };
+		OK(vn_heavy(&o, 0, &c), "and so is vp9");
+		o.codec = VC_OTHER;
+		OK(vn_heavy(&o, 12001, &c), "and mpeg2");
+	}
 	o = (vn_probe_t){ .w = 1920, .h = 1080, .codec = VC_H264, .fps = 60 };
 	OK(heavy(&o, 0, 1080, 720), "1080 at 60");
 	{

@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.environ.get('BASEOS_TOOLS', os.path.expanduser('~/projects/git/BaseOS/tools')))
+sys.path.insert(0, os.environ.get('BASEOS_TOOLS', os.path.expanduser('~/projects/plorpos/git/BaseOS/tools')))
 import kernel_abi as k  # noqa: E402
 
 work = Path(sys.argv[1])

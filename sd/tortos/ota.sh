@@ -12,13 +12,17 @@
 #   ota.sh cancel CARD             forget a staged update
 #
 # The swap is renames on the one card, so it costs milliseconds, and a crash in
-# the middle of it leaves both folders whole. Files in plorpOS/ the release
-# does not ship (.last, the saved stock boot logo, a core someone added) are
-# moved into the new folder, the rule folder-move.sh follows. The zip's other
-# top-level items (.tmp_update/, System/, trimui/, Roms/'s folders) are merged
-# in file by file, each written beside its old self and renamed over it: one of
-# them can be the boot script running this. The GKD's zip keeps the card under
-# copy_to_sd/; its system.d/ is ROCKNIX's storage and stays as it is.
+# the middle of it leaves both folders whole. A power cut between the two
+# renames leaves no plorpOS/: the boot hooks on the card put plorpOS.prev/
+# back. One after them leaves .ota/ready, and the next apply finishes the rest.
+#
+# Files in plorpOS/ the release does not ship (.last, the saved stock boot
+# logo, a core someone added) are moved into the new folder, the rule
+# folder-move.sh follows. The zip's other top-level items (.tmp_update/,
+# System/, trimui/, Roms/'s folders) are merged in file by file, each written
+# beside its old self and renamed over it: one of them can be the boot script
+# running this. The GKD's zip keeps the card under copy_to_sd/; its system.d/
+# is ROCKNIX's storage and stays as it is.
 #
 # Progress for the launcher: one line in /tmp/plorpos-ota.state -
 #   verify | unpack DONE TOTAL | ready VERSION | error REASON
@@ -45,11 +49,21 @@ carry() {
 	done | wc -l
 }
 
+# ROCKNIX has no cmp. With no md5sum either every file counts as changed: all are
+# copied again, which is slow but safe.
+command -v cmp > /dev/null || cmp() {   # cmp -s A B
+	sum=$(md5sum < "$2") && [ "$sum" = "$(md5sum < "$3")" ]
+} 2> /dev/null
+
 case $CMD in
 stage)
 	ZIP=$3 SUM=$4
 	exec 9> /tmp/plorpos-ota.lock
 	flock -n 9 || { echo "ota: already staging"; exit 1; }
+	# An older download's marker goes first, and is off the card before its files
+	# are: a power cut from here on must not install half an update.
+	rm -f "$W/ready"
+	sync
 	[ -f "$ZIP" ] || fail "no download"
 	UNZIP=$(command -v unzip) || UNZIP=$NEW/unzip
 	[ -x "$UNZIP" ] || fail "no unzip"
@@ -88,27 +102,46 @@ apply)
 	ROOT=$(sed -n 1p "$W/ready")
 	VER=$(sed -n 2p "$W/ready")
 	S=$W/$ROOT
-	[ -f "$S/plorpOS/tortos.elf" ] || { echo "ota: staged update incomplete, dropped"; rm -rf "$W"; exit 0; }
-	# Left from an update that started and was never confirmed, or a rollback
-	# cut short: the folder in use now is the one that boots.
-	rm -rf "$PREV" "$CARD/plorpOS.failed"
-	mv "$NEW" "$PREV" || { echo "ota: cannot move plorpOS aside"; exit 1; }
-	if ! mv "$S/plorpOS" "$NEW"; then
-		mv "$PREV" "$NEW"
-		echo "ota: cannot move the update in; kept the old one"
-		exit 1
+	if [ ! -d "$S/plorpOS" ] && [ -d "$PREV" ] && [ -f "$NEW/tortos.elf" ]; then
+		echo "ota: power was cut during the update; finishing it"
+	else
+		[ -f "$S/plorpOS/tortos.elf" ] || { echo "ota: staged update incomplete, dropped"; rm -rf "$W"; [ ! -f "$W/ready" ]; exit; }
+		# Left from an update that started and was never confirmed, or a rollback
+		# cut short: the folder in use now is the one that boots.
+		rm -rf "$PREV" "$CARD/plorpOS.failed"
+		mv "$NEW" "$PREV" || { echo "ota: cannot move plorpOS aside"; exit 1; }
+		sync   # FAT may write the two renames in any order: one at a time
+		if ! mv "$S/plorpOS" "$NEW"; then
+			mv "$PREV" "$NEW"
+			echo "ota: cannot move the update in; kept the old one"
+			exit 1
+		fi
+		sync
 	fi
 	n=$(carry "$PREV" "$NEW")
-	( cd "$S" && find . ! -path ./plorpOS ! -path './plorpOS/*' ) | while IFS= read -r f; do
-		f=${f#./}
-		[ "$f" = . ] && continue
-		if [ -d "$S/$f" ]; then
-			mkdir -p "$CARD/$f"
-		else
-			cp "$S/$f" "$CARD/$f.ota-new" && mv -f "$CARD/$f.ota-new" "$CARD/$f"
-		fi
+	sync
+	# All the copies first, then the renames, each on the card before the next: the
+	# boot hook is one of these files, and FAT can lose a rename that is half
+	# written when the power goes. Files that did not change are left alone, also
+	# when an earlier power cut left a cut-off .ota-new beside one.
+	for step in copy rename; do
+		( cd "$S" && find . ! -path ./plorpOS ! -path './plorpOS/*' ) | while IFS= read -r f; do
+			f=${f#./}
+			[ "$f" = . ] && continue
+			if [ -d "$S/$f" ]; then
+				[ -d "$CARD/$f" ] || mkdir -p "$CARD/$f"
+			elif [ $step = copy ]; then
+				cmp -s "$S/$f" "$CARD/$f" || cp "$S/$f" "$CARD/$f.ota-new" || rm -f "$CARD/$f.ota-new"
+			elif [ -f "$CARD/$f.ota-new" ] && ! cmp -s "$S/$f" "$CARD/$f"; then
+				mv -f "$CARD/$f.ota-new" "$CARD/$f"
+				sync
+			fi
+		done
+		sync
 	done
 	rm -rf "$W"
+	# The launch scripts start again after a 0: with the marker still there, for ever.
+	[ ! -f "$W/ready" ] || { echo "ota: the card cannot be written; the update stays unfinished"; exit 1; }
 	MSG="ota: installed v$VER ($n files kept from the old plorpOS/)"
 	echo "$(date '+%Y-%m-%d %H:%M') $MSG" >> "$NEW/update.log"
 	sync

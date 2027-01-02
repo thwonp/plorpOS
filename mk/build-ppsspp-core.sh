@@ -1,12 +1,12 @@
 #!/bin/sh
-# Build PPSSPP's libretro core, the PSP shelf's core (plorpos-0spp.20), and its assets folder. Built from the v2.0.1
+# Build PPSSPP's libretro core, the PSP shelf's core (plorpos-0spp.20), and its assets folder. Built from the v2.0.2
 # tag in the tortos-toolchain image (GCC 10, glibc 2.31) plus cmake 3.27 and the GLES/EGL headers
 # (mk/toolchain-gles.Dockerfile), tuned for the A53. GLES only: it draws through Diatom's hardware render, and without
 # it falls back to its software renderer, 5-35 fps on the H700 (plorpos-0spp.13). One build for every device with that
 # render: the H700s, the Brick family (Brick, Zero 40/28) and the Rotate. GPL-2.0-or-later (THIRD-PARTY-LICENSES.md).
 #
-# v2.0.1 over v2.0: its shader cache is kept through the libretro VFS (mode "ab" was refused, so every boot
-# recompiled), and OpenGL fixes for Mali and PowerVR. Four patches:
+# Since v2.0.1 its shader cache is kept through the libretro VFS (mode "ab" was refused, so every boot
+# recompiled), with OpenGL fixes for Mali and PowerVR. Six patches, the last one after the others:
 # - mk/patches/ppsspp-context-destroy.patch: Diatom destroys the GL context after retro_unload_game, which has already
 #   deleted what context_destroy reaches for - every PSP exit crashed the resident (plorpos-0spp.8).
 # - mk/patches/ppsspp-paths.patch: the save directory (Saves/PSP, synced by Syncthing) is the memory stick and keeps
@@ -16,6 +16,11 @@
 #   anything to save (Syncthing would sync them): a game's own save makes SAVEDATA, the frontend keeps the states.
 # - mk/patches/ppsspp-memory-when-booted.patch: the PSP boots on a thread of its own, frames after the load, and its RAM
 #   is offered to the frontend (achievements) only once that is done, not while it is being mapped (plorpos-kvzz.1).
+# - mk/patches/ppsspp-scale-below-native.patch: the resolution option has 360x204 and 240x136, the game drawn at 0.75 or
+#   0.5 of the PSP's size and scaled up to 480x272, with 2D textures filtered so text keeps its strokes (plorpos-0spp.28),
+#   but not the games in compat.ini's TextureCLUTInShader (PoPoLoCrois), which stay at 480x272.
+# - mk/patches/ppsspp-limit-30fps.patch: jokubasver's 30 fps limit, which holds back a game's flips (plorpos-0spp.77), and
+#   its option ppsspp_limit_30fps (Auto: his list in compat.ini, God of War and two more).
 #
 # PPSSPP calls GL directly, so the core is linked against libGLESv2.so.2 and libEGL.so.1 (every device above has
 # both); empty stand-ins with those names are enough to link, nothing of a device's driver is needed here.
@@ -31,8 +36,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-ppsspp}
 REPO=${PPSSPP_REPO:-https://github.com/hrydgard/ppsspp.git}
-PIN=267700baf996270cbc17dc8df31d6f817f6a25b2 # tag v2.0.1 (2026-12-16)
-SHA=${PPSSPP_SHA:-3bee9a23799fb7f3b8a8faed6e4eb81388397c69a68d6384016765563d01ab92} # PPSSPP_SHA=- builds unpinned
+PIN=facf1f401c5fe1cf56c66463352c80ec1f2f7419 # tag v2.0.2 (2026-12-22)
+SHA=${PPSSPP_SHA:-584c626d57e3cec1697b86d4a643908c9081d4d37e4bcdef8ac19ffac9b2739e} # PPSSPP_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -45,7 +50,8 @@ git -C "$SRC" submodule -q update --init --recursive --force
 git -C "$SRC" submodule -q foreach --recursive git clean -qfdx
 git -C "$SRC" clean -qfdx
 git -C "$SRC" apply "$ROOT/mk/patches/ppsspp-context-destroy.patch" "$ROOT/mk/patches/ppsspp-paths.patch" "$ROOT/mk/patches/ppsspp-no-empty-dirs.patch" \
-	"$ROOT/mk/patches/ppsspp-memory-when-booted.patch"
+	"$ROOT/mk/patches/ppsspp-memory-when-booted.patch" "$ROOT/mk/patches/ppsspp-scale-below-native.patch" \
+	"$ROOT/mk/patches/ppsspp-limit-30fps.patch"
 # The image has no git: the version the core reports comes from here.
 GV=$(git -C "$SRC" describe --tags --always)
 # libpng stamps __DATE__ __TIME__ into its version string: the commit's time instead, so the build repeats.

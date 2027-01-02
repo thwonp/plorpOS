@@ -1,0 +1,246 @@
+From: jokubasver <jokubas.ver@gmail.com>
+Subject: PPSSPP: 30 fps by holding back a game's flips
+
+Source: https://github.com/lcdyk0517/3326_cores_builds/pull/5 (patch/ppsspp.patch, commit 3d7f9c5e, merged as 58043f89)
+Licence: GPL-2.0-or-later, as PPSSPP.
+
+Games that want 60 fps but are too heavy for it play at 30 instead of in slow motion: LimitFlipsTo30 in compat.ini (both
+God of War games, Silent Hill: Origins, Syphon Filter: Logan's Shadow), or any game with the limit always on.
+
+plorpOS: only this part of his patch, fitted to 2.0.2 without the rest of it, and the libretro option ppsspp_limit_30fps.
+It goes after ppsspp-scale-below-native.patch.
+---
+diff --git a/Core/Compatibility.cpp b/Core/Compatibility.cpp
+index d357d330f..8f6b17505 100644
+--- a/Core/Compatibility.cpp
++++ b/Core/Compatibility.cpp
+@@ -126,6 +126,7 @@ void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {
+ 	CheckSetting(iniFile, gameID, "FramerateHack30", &flags_.FramerateHack30);
+ 	CheckSetting(iniFile, gameID, "LimitFrameRateTo30", &flags_.LimitFrameRateTo30);
+ 	CheckSetting(iniFile, gameID, "LimitFrameRateTo30InAdhoc", &flags_.LimitFrameRateTo30InAdhoc);
++	CheckSetting(iniFile, gameID, "LimitFlipsTo30", &flags_.LimitFlipsTo30);
+ 	CheckSetting(iniFile, gameID, "HideISOFiles", &flags_.HideISOFiles);
+ 	CheckSetting(iniFile, gameID, "ForceSoftwareRenderer", &flags_.ForceSoftwareRenderer);
+ 	CheckSetting(iniFile, gameID, "DarkStalkersPresentHack", &flags_.DarkStalkersPresentHack);
+diff --git a/Core/Compatibility.h b/Core/Compatibility.h
+index 91a00b567..a339c40db 100644
+--- a/Core/Compatibility.h
++++ b/Core/Compatibility.h
+@@ -81,6 +81,7 @@ struct CompatFlags {
+ 	bool FramerateHack30;
+ 	bool LimitFrameRateTo30;
+ 	bool LimitFrameRateTo30InAdhoc;
++	bool LimitFlipsTo30;
+ 	bool HideISOFiles;
+ 	bool ForceSoftwareRenderer;
+ 	bool DarkStalkersPresentHack;
+diff --git a/Core/HLE/sceDisplay.cpp b/Core/HLE/sceDisplay.cpp
+index 03b224b89..5df9da849 100644
+--- a/Core/HLE/sceDisplay.cpp
++++ b/Core/HLE/sceDisplay.cpp
+@@ -224,6 +224,9 @@ static u64 lastVblankTicks = 0;
+ // When the GE was done with the last frame, paced or not. 0 when there's none yet.
+ static u64 pacedFrameDoneTicks = 0;
+ static bool flippedSincePacedFrame = false;
++// Since the game last called sceDisplaySetFramebuf.
++static int vblanksSinceSetFramebuf = 0;
++static constexpr int NO_FLIPS_VBLANKS = 30;
+ // Times the game switched to a different framebuffer: its real frame rate, for headless's
+ // --frame-stats. Setting the same buffer again (some games do it every vblank) doesn't count.
+ static u32 lastSetTopaddr = 0;
+@@ -332,6 +335,7 @@ void __DisplayInit() {
+ 	lastVblankTicks = 0;
+ 	pacedFrameDoneTicks = 0;
+ 	flippedSincePacedFrame = false;
++	vblanksSinceSetFramebuf = 0;
+ 	wasPaused = false;
+ 
+ 	enterVblankEvent = CoreTiming::RegisterEvent("EnterVBlank", &hleEnterVblank);
+@@ -828,6 +832,7 @@ void hleEnterVblank(u64 userdata, int cyclesLate) {
+ 	g_controlMapper.UpdateAutoMovements(CoreTiming::GetGlobalTimeUs() / 1000000.0);
+ 
+ 	numVBlanksSinceFlip++;
++	vblanksSinceSetFramebuf++;
+ 
+ 	// TODO: Should this be done here or in hleLeaveVblank?
+ 	if (framebufIsLatched) {
+@@ -1205,6 +1210,21 @@ void __DisplaySetFramebuf(u32 topaddr, int linesize, int pixelFormat, int sync)
+ 	}
+ }
+ 
++// Whether to hold back the game's flips to get to 30 fps. That's better than a slow GE for games that don't
++// have to be tricked, as it halves the work of the CPU too. And some of them (God of War) don't mind the GE being
++// late, they just keep enqueuing 60 frames a second.
++static bool LimitFlipsTo30() {
++	const CompatFlags &flags = PSP_CoreParameter().compat.flags();
++	if (flags.LimitFrameRateTo30) {
++		return false;
++	}
++	switch ((FrameRateLimit30)g_Config.iLimitFrameRateTo30) {
++	case FrameRateLimit30::ALWAYS: return true;
++	case FrameRateLimit30::OFF: return false;
++	default: return flags.LimitFlipsTo30;
++	}
++}
++
+ // Some games (GTA) never call this during gameplay, so bad place to put a framerate counter.
+ int sceDisplaySetFramebuf(MIPSState *mips, u32 topaddr, int linesize, int pixelformat, int sync) {
+ 	if (sync != PSP_DISPLAY_SETBUF_IMMEDIATE && sync != PSP_DISPLAY_SETBUF_NEXTFRAME) {
+@@ -1232,11 +1252,12 @@ int sceDisplaySetFramebuf(MIPSState *mips, u32 topaddr, int linesize, int pixelf
+ 	hleEatCycles(290);
+ 
+ 	s64 delayCycles = 0;
++	const bool limitTo30 = LimitFlipsTo30();
+ 	// Don't count transitions between display off and display on.
+ 	if (topaddr != 0 &&
+ 		(topaddr != framebuf.topaddr || PSP_CoreParameter().compat.flags().SplitFramebufferMargin) &&
+ 		framebuf.topaddr != 0 &&
+-		PSP_CoreParameter().compat.flags().ForceMax60FPS) {
++		(limitTo30 || PSP_CoreParameter().compat.flags().ForceMax60FPS)) {
+ 		// sceDisplaySetFramebuf() isn't supposed to delay threads at all.  This is a hack.
+ 		// So let's only delay when it's more than 1ms.
+ 		const s64 FLIP_DELAY_CYCLES_MIN = usToCycles(1000);
+@@ -1260,15 +1281,22 @@ int sceDisplaySetFramebuf(MIPSState *mips, u32 topaddr, int linesize, int pixelf
+ 		}
+ 
+ 		// 1001 to account for NTSC timing (59.94 fps.)
+-		u64 expected = msToCycles(1001) / framerate - LEEWAY_CYCLES_PER_FLIP;
++		u64 expected = msToCycles(1001) / (limitTo30 ? framerate / 2 : framerate) - LEEWAY_CYCLES_PER_FLIP;
+ 		lastFlipCycles = now;
+-		nextFlipCycles = std::max(lastFlipCycles, nextFlipCycles) + expected;
++		if (limitTo30 && delayCycles == 0) {
++			// The flips that only got counted came at twice the rate. Holding those back all at once
++			// would stop the game for half a second.
++			nextFlipCycles = lastFlipCycles + expected;
++		} else {
++			nextFlipCycles = std::max(lastFlipCycles, nextFlipCycles) + expected;
++		}
+ 	}
+ 
+ 	__DisplaySetFramebuf(topaddr, linesize, pixelformat, sync);
+ 
+ 	if (topaddr != 0) {
+ 		flippedSincePacedFrame = true;
++		vblanksSinceSetFramebuf = 0;
+ 		if (topaddr != lastSetTopaddr) {
+ 			framebufChanges++;
+ 			lastSetTopaddr = topaddr;
+@@ -1303,7 +1331,8 @@ int __DisplayGetFramebufChanges() {
+ 
+ bool __DisplayLimitTo30FPS() {
+ 	switch ((FrameRateLimit30)g_Config.iLimitFrameRateTo30) {
+-	case FrameRateLimit30::ALWAYS: return true;
++	// If the game flips, that's what gets limited.
++	case FrameRateLimit30::ALWAYS: return !LimitFlipsTo30() || vblanksSinceSetFramebuf >= NO_FLIPS_VBLANKS;
+ 	case FrameRateLimit30::OFF: return false;
+ 	default:
+ 	{
+diff --git a/assets/compat.ini b/assets/compat.ini
+index a724fb4fd..de6557318 100644
+--- a/assets/compat.ini
++++ b/assets/compat.ini
+@@ -2548,6 +2548,56 @@ UCJS18039 = true
+ UCAS40308 = true
+ NPJG00021 = true
+ 
++[LimitFlipsTo30]
++# Limits these to 30fps by holding back their flips, unless the 30fps limit is off. For games that want to run at 60fps
++# but are too heavy for it on slow devices, so they'd run in slow motion.
++# GOW : Ghost of Sparta
++UCUS98737 = true
++UCAS40323 = true
++NPHG00092 = true
++NPEG00044 = true
++NPEG00045 = true
++NPJG00120 = true
++NPUG80508 = true
++UCJS10114 = true
++UCES01401 = true
++UCES01473 = true
++# GOW : Ghost of Sparta Demo
++NPEG90035 = true
++NPUG70125 = true
++NPJG90095 = true
++# GOW : Chains Of Olympus
++UCAS40198 = true
++UCUS98653 = true
++UCES00842 = true
++ULJM05438 = true
++ULJM05348 = true
++UCKS45084 = true
++NPUG80325 = true
++NPEG00023 = true
++NPHG00027 = true
++NPHG00028 = true
++NPJH50170 = true
++UCET00844 = true
++# GOW: Chains of Olympus Demo
++UCUS98705 = true
++UCED00971 = true
++UCUS98713 = true
++# Silent Hill: Origins
++ULES00869 = true
++ULUS10285 = true
++ULKS46161 = true
++ULJM05281 = true
++NPJH50051 = true
++# Syphon Filter: Logan's Shadow
++UCUS98606 = true
++UCES00710 = true
++NPUG80173 = true
++NPUA80013 = true  # Demo
++UCUS98704 = true  # Demo
++NPEG90002 = true  # Demo
++SYPH04036 = true  # Prototype?
++
+ [SelfTextureCopyTracksDraws]
+ # A draw that textures from its own render target reads a copy of it, which is normally kept until the next
+ # TEXFLUSH. With this, the copy is taken again when a draw reads where another drew since. Off by default, since
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 3cd1144d1..000ca99cd 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -849,6 +849,17 @@ static void check_variables(CoreParameter &coreParam)
+          g_Config.bRenderDuplicateFrames = true;
+    }
+ 
++   var.key = "ppsspp_limit_30fps";
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++   {
++      if (!strcmp(var.value, "enabled"))
++         g_Config.iLimitFrameRateTo30 = (int)FrameRateLimit30::ALWAYS;
++      else if (!strcmp(var.value, "disabled"))
++         g_Config.iLimitFrameRateTo30 = (int)FrameRateLimit30::OFF;
++      else
++         g_Config.iLimitFrameRateTo30 = (int)FrameRateLimit30::AUTO;
++   }
++
+    var.key = "ppsspp_detect_vsync_swap_interval";
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
+index ab6797bee..a18c4d4c0 100644
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -443,6 +443,21 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       BOOL_OPTIONS,
+       "enabled"
+    },
++   {
++      "ppsspp_limit_30fps",
++      "Limit to 30 FPS",
++      NULL,
++      "Games that are too heavy for 60 FPS run at 30 instead of in slow motion. Auto does it for the games known to need it.",
++      NULL,
++      "video",
++      {
++         { "auto",     "Auto" },
++         { "enabled",  "On" },
++         { "disabled", "Off" },
++         { NULL, NULL },
++      },
++      "auto"
++   },
+    {
+       "ppsspp_detect_vsync_swap_interval",
+       "Detect Frame Rate Changes",

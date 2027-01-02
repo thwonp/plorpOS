@@ -99,6 +99,8 @@ static const struct { const char *folder, *remote[3]; } MAP[] = {
 	/* FBNeo's catalog second: it files every Neo Geo set as well, under
 	 * FBNeo's own names, and the Neo Geo one has 257 covers to its 6,456. */
 	{ "Neo Geo", { "SNK - Neo Geo", "FBNeo - Arcade Games" } },
+	{ "Atari 2600", { "Atari - 2600" } },
+	{ "Atari 7800", { "Atari - 7800" } },
 	{ "NES", { "Nintendo - Nintendo Entertainment System", "Nintendo - Family Computer Disk System" } },
 	{ "SNES", { "Nintendo - Super Nintendo Entertainment System" } },
 	{ "PlayStation", { "Sony - PlayStation" } },
@@ -1036,7 +1038,7 @@ void art_begin(const systems_cfg *sys, const char *roms_dir, const char *fbneo_d
 		 * happens to be missing. */
 		if (!sys->systems[i].folder[0]) continue;
 		if (snprintf(dir, sizeof dir, "%s/%s", g_romdir,
-		             sys->systems[i].folder) >= (int)sizeof dir) continue;
+		             cfg_romdir(sys->systems[i].folder)) >= (int)sizeof dir) continue;
 		if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
 
 		snprintf(g_sys[g_nsys].folder, CFG_STR, "%s", sys->systems[i].folder);
@@ -1187,7 +1189,7 @@ int art_step(void)
 		return 0;
 	}
 
-	snprintf(dir, sizeof dir, "%s/%s", g_romdir, g_sys[g_si].folder);
+	snprintf(dir, sizeof dir, "%s/%s", g_romdir, cfg_romdir(g_sys[g_si].folder));
 
 	switch (g_phase) {
 	case P_SYSTEM:

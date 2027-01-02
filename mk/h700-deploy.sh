@@ -13,12 +13,15 @@
 #                               and its systems.cfg row, once; the launcher restarts to show it
 #
 # More than one device on adb: ANDROID_SERIAL=<serial>.
+# Over Wi-Fi instead (a BaseOS unit with ssh set up): H700_HOST=root@<ip>, key
+# H700_KEY (default ~/.ssh/rgsp). For when another device holds the USB port.
 #
 # The first `all` on a card that ran plorpOS under ROCKNIX moves that build's
 # tortos.elf, diatom, muse and musectl to plorpOS/.rocknix/ - they cannot run on BaseOS, and
 # moving rather than deleting keeps the way back.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/mk/plorpos-files.sh"
 MODE=${1:-elf}
 CARD=/mnt/SDCARD
 ELF=$ROOT/build/h700/tortos.elf
@@ -26,7 +29,20 @@ LIB=$ROOT/sysroot-h700/usr/lib
 
 DIATOM=${DIATOM_ELF:-$ROOT/../diatom/build/h700/diatom}
 
-adb get-state > /dev/null 2>&1 || { echo "no device over adb" >&2; exit 1; }
+# ssh mode: the three adb calls this script makes, over ssh. Unlike BaseOS's
+# adbd, ssh passes a command's exit status on, so a failed step now stops here.
+if [ -n "${H700_HOST:-}" ]; then
+	KEY=${H700_KEY:-$HOME/.ssh/rgsp}
+	adb() {
+		case $1 in
+		get-state) ssh -i "$KEY" -o IdentitiesOnly=yes -o ConnectTimeout=8 "$H700_HOST" true < /dev/null ;;
+		shell) ssh -i "$KEY" -o IdentitiesOnly=yes "$H700_HOST" "$2" < /dev/null ;;
+		push) scp -q -i "$KEY" -o IdentitiesOnly=yes "$2" "$H700_HOST:$3" < /dev/null ;;
+		esac
+	}
+fi
+
+adb get-state > /dev/null 2>&1 || { echo "no device over adb (or at H700_HOST)" >&2; exit 1; }
 [ -f "$ELF" ] || { echo "no $ELF; run: make PLATFORM=h700" >&2; exit 1; }
 case $MODE in muse|all)
 	for f in muse btplayer pico8sdl.so; do
@@ -83,6 +99,10 @@ if [ "$MODE" = all ]; then
 	for f in cores-brick/pico8_native_libretro.so:cores cores-brick/pico8_native_shim64.so:cores pico8-sdl2/libSDL2-2.0.so.0:pico8; do
 		[ -f "$ROOT/vendor/${f%:*}" ] && adb push "$ROOT/vendor/${f%:*}" "$CARD/plorpOS/${f#*:}/" > /dev/null
 	done
+	T=$(mktemp -d); plorpos_bezels "$T"
+	adb shell "mkdir -p $CARD/plorpOS/bezels"
+	adb push "$T/bezels/." "$CARD/plorpOS/bezels/" > /dev/null
+	rm -rf "$T"
 	# PortMaster's runner and what it runs on (plorpos-2wl.10)
 	adb shell "mkdir -p $CARD/plorpOS/h700/portmaster"
 	for f in "$ROOT/sd/portmaster/pm-runtimes.py" "$ROOT/sd/h700/portmaster/"* "$ROOT/vendor/portmaster/PortMaster.zip" "$ROOT/build/h700/pmtools.squashfs" "$ROOT/build/h700/portcompat.so"; do

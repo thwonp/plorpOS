@@ -7,11 +7,11 @@
 # eMMC at first boot (plorpos-3yv.13.2.2); this one ships.
 #
 #   mk/rotate-pm-bootcode.sh [OUT]   (default build/rotate/pm_bootcode.bin)
-#   UBOOT (~/projects/git/u-boot-ums512) overrides
+#   UBOOT (~/projects/plorpos/git/u-boot-ums512) overrides
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$ROOT/build/rotate/pm_bootcode.bin}
-UBOOT=${UBOOT:-$HOME/projects/git/u-boot-ums512}
+UBOOT=${UBOOT:-$HOME/projects/plorpos/git/u-boot-ums512}
 SRC=$UBOOT/board/spreadtrum/ums512_1h10_go/cp_boot.h
 [ -r "$SRC" ] || { echo "missing $SRC" >&2; exit 1; }
 mkdir -p "$(dirname "$OUT")"

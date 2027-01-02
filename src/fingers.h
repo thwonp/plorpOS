@@ -14,7 +14,7 @@
 #define FINGERS_LEFT     0.70f     /* ... and the shorter way at most this part of the longer */
 
 typedef enum { FINGER_DOWN, FINGER_MOVE, FINGER_UP } finger_ev;
-typedef enum { FINGERS_NONE, FINGERS_IN, FINGERS_OUT } fingers_did;
+typedef enum { FINGERS_NONE, FINGERS_IN, FINGERS_OUT, FINGERS_THREE } fingers_did;
 typedef struct {
 	struct { bool down; long long id; float x0, y0, x, y; } f[5];
 	int  n, most;
@@ -70,10 +70,15 @@ static inline fingers_did fingers_step(fingers *m, finger_ev ev, long long id, f
 
 #ifdef __linux__
 #include <linux/input.h>
+#ifndef input_event_sec
+#define input_event_sec  time.tv_sec
+#define input_event_usec time.tv_usec
+#endif
 /* The same from a panel's own reports (type B slots), over a game. */
 typedef struct {
 	fingers m;
 	int  slot;
+	long long t0;                  /* ms, when the first of them came down */
 	struct { int x, y; bool on, was, moved; } s[5];
 } fingers_raw;
 
@@ -94,6 +99,8 @@ static inline fingers_did fingers_read(fingers_raw *r, const struct input_event 
 		for (int i = 0; i < 5; i++) {
 			if (!r->s[i].on && !r->s[i].was) continue;
 			if (r->s[i].on != r->s[i].was || r->s[i].moved) {
+				if (r->s[i].on && !r->s[i].was && !r->m.n)
+					r->t0 = (long long)ev->input_event_sec * 1000 + ev->input_event_usec / 1000;
 				d = fingers_step(&r->m, !r->s[i].on ? FINGER_UP : !r->s[i].was ? FINGER_DOWN : FINGER_MOVE,
 				                 i, r->s[i].x, r->s[i].y, side);
 				if (d != FINGERS_NONE) did = d;
@@ -101,6 +108,12 @@ static inline fingers_did fingers_read(fingers_raw *r, const struct input_event 
 			r->s[i].was = r->s[i].on;
 			r->s[i].moved = false;
 		}
+	/* A quick tap of three, once all are up: MENU, as on the shelf. */
+	if (ev->type == EV_SYN && ev->code == SYN_REPORT && !r->m.n && r->m.most >= 3 && !r->m.done && !r->m.strayed &&
+	    (long long)ev->input_event_sec * 1000 + ev->input_event_usec / 1000 - r->t0 <= FINGERS_TAP_MS) {
+		r->m.done = true;
+		did = FINGERS_THREE;
+	}
 	return did;
 }
 #endif

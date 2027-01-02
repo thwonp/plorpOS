@@ -3,8 +3,9 @@
 #define TORTOS_CONFIG_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
-#define CFG_MAX_SYSTEMS 32   /* twenty-three shipped where both lists are used, plus Favorites, Video and Muse */
+#define CFG_MAX_SYSTEMS 32   /* twenty-five shipped where both lists are used, plus Favorites, Video and Muse */
 #define CFG_STR 256
 
 typedef struct {
@@ -26,6 +27,9 @@ typedef struct {
 	 * because a PC Engine HuCard runs with no System Card and a CD does not -
 	 * declaring it for the whole shelf would refuse the cartridges too. */
 	char disc_bios[CFG_STR];
+	/* Other firmwares' names for the folder, comma separated (plorpos-lxzb.3.2):
+	 * see cfg_romdir. */
+	char aliases[CFG_STR];
 	/* Where the row sits for the System Order setting (plorpos-xpt.9): row is
 	 * its line in systems.cfg, which is release order; maker is its maker's
 	 * place on the makers| line, or past the end for a maker not on it. */
@@ -54,6 +58,16 @@ static const sys_order_name SYS_ORDERS[SYS_ORDER_COUNT] = {
 #define SYS_ORDER_DEFAULT "year"
 
 bool cfg_load_systems(const char *path, systems_cfg *out);
+
+/* The folder under Roms/ a shelf's games are in: its own, or the one of its
+ * aliases the scan found them in and set here. Only a path under Roms/ asks;
+ * everything else a shelf keeps hangs off `folder` itself, so a renamed folder
+ * loses nothing. */
+const char *cfg_romdir(const char *folder);
+void cfg_romdir_set(const char *folder, const char *dir);
+
+/* The nth alias into out; false past the last. */
+bool cfg_alias(const system_cfg *s, int n, char *out, size_t size);
 
 /* <0, 0, >0 as qsort's: which of two systems comes first in order o.
  * Never 0 for two different rows, so any sort gives the same shelf. */

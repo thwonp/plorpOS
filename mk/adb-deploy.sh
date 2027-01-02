@@ -8,6 +8,7 @@
 # Usage: mk/adb-deploy.sh [all|elf|res|diatom]
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/mk/plorpos-files.sh"
 WHAT=${1:-all}
 P=/mnt/SDCARD/plorpOS
 case $WHAT in elf|all)
@@ -130,6 +131,10 @@ case $WHAT in res|all)
 	# The device has curl and OpenSSL but no trust store, so without this
 	# every HTTPS request fails verification - see res/ssl/README.md.
 	$A push "$ROOT/res/ssl/cacert.pem"      "$P/" > /dev/null
+	T=$(mktemp -d); plorpos_bezels "$T"
+	$A shell "mkdir -p $P/bezels" > /dev/null
+	$A push "$T/bezels/."                   "$P/bezels/" > /dev/null
+	rm -rf "$T"
 	echo "  + assets"
 esac
 case $WHAT in diatom|all)
@@ -142,6 +147,8 @@ esac
 case $WHAT in vendor)
 	$A push "$ROOT/vendor/cores/."  "$P/cores/" > /dev/null
 	$A push "$ROOT/vendor/cores-brick/." "$P/cores/" > /dev/null   # the DS (plorpos-reo.21)
+	$A shell "mkdir -p $P/cores/arqn64-shaders"
+	$A push "$ROOT/mk/n64-packs/ge8300-1.19/." "$P/cores/arqn64-shaders/" > /dev/null   # arqN64's ready-made GPU programs
 	$A shell "mkdir -p $P/pico8" > /dev/null
 	$A push "$ROOT/vendor/pico8-sdl2/." "$P/pico8/" > /dev/null    # native PICO-8's SDL2 (mk/build-pico8-sdl2.sh)
 	echo "  + cores and runtime"

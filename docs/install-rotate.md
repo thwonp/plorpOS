@@ -96,7 +96,7 @@ page.
 | spread two fingers apart | closes Recent games |
 | long press | Y on what is under it (favorite a game) |
 | two-finger tap | X on what is under it (game info) |
-| three-finger tap | Menu |
+| three-finger tap | Menu, in a game too |
 | long press in a game | the in-game menu; not in a DS or PokeDaisy game |
 
 ### Buttons

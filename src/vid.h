@@ -71,6 +71,8 @@ typedef struct {
 	int h264_60_kbps;    /* and their bits, from a card; 0: h264_kbps */
 	int hevc_60_h;       /* hevc_h for HEVC at 50 or 60 frames; 0: 720 */
 	int hevc_ten_h;      /* hevc_h for 10-bit HEVC up to 30 frames; 0: two thirds of it, as for all 10-bit */
+	int hw_kbps, hw60_kbps; /* a decoder of its own for 8-bit H.264 and HEVC up to 1080, and the most bits it is
+	                       * given, up to 30 frames a second and up to 60. 0: none */
 } vid_caps_t;
 #define VN_NO_LIMIT 1000000    /* as the caps' lines: nothing is over it, whatever its bit rate, depth or frames */
 /* The user's two choices (Video's menu) are in what these return, good on the
@@ -95,6 +97,7 @@ typedef struct {
 	bool heavy;          /* the original, and over vid_caps_device(): the user is asked first. In a play
 	                      * beside (vid_src.beside): over 720p, and nothing else (plorpos-b94k.50) */
 	bool refused;        /* converted, but not with the tracks asked for: the server would not save them */
+	bool goes_on;        /* set for `stopped`: another play of it follows, so not seen to its end yet */
 	long start_ms;       /* where the player seeks to, on the item's own timeline (0: its beginning).
 	                      * A converted url is always the whole item too: nothing is offset. */
 	long dur_ms;
@@ -165,7 +168,7 @@ typedef struct vid_src {
 	/* Where it is, each second while it plays; the source paces what it sends. */
 	void (*report)(const vid_item *it, const vid_play *p, bool paused, long at_ms, long len_ms);
 	/* It ended: the server's conversion is stopped and the last place sent.
-	 * Never blocks the caller; `done` past 90 %. */
+	 * Never blocks the caller; `done` past 90 %, which p->goes_on holds off. */
 	void (*stopped)(const vid_item *it, const vid_play *p, long at_ms, long len_ms, bool done);
 	void (*set_watched)(const vid_item *it, bool on);
 

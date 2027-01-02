@@ -61,7 +61,7 @@ The 480x800 screen is portrait, and so is plorpOS:
 | spread two fingers apart | closes Recent games |
 | hold | Y (favorite) |
 | two-finger tap | X (game details) |
-| three-finger tap | Menu |
+| three-finger tap | Menu, in a game too |
 
 In a DS game, touches go to the lower screen.
 

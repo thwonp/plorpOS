@@ -212,6 +212,9 @@ static void say(const char *fmt, ...)
 	fputc('\n', stderr);
 }
 
+/* A file's name for the log. A stream's is the server's address and a token. */
+static const char *shown(const char *path) { return strstr(path, "://") ? "(a stream)" : path; }
+
 /* ---- the player thread -------------------------------------------------- */
 
 static void fail(const char *why)
@@ -669,7 +672,7 @@ static void *player(void *arg)
 				wake();
 				continue;
 			}
-			say("next %s: %s", g_next, err);
+			say("next %s: %s", shown(g_next), err);
 			g_next[0] = '\0';
 		}
 		if (n == 0) {
@@ -849,7 +852,7 @@ static void command(int fd, const char *line)
 		arg(line, "base", base, sizeof base);
 		if (!q.path[0] || !base[0]) return;
 		if (cover_extract(q.path, base, file, sizeof file) < 0)
-			say("no cover from %s", q.path);
+			say("no cover from %s", shown(q.path));
 		send_line(fd, "COVER\tbase=%s\tfile=%s", clean(base, a, sizeof a), file);
 		return;
 	}

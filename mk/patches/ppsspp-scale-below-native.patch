@@ -1,0 +1,504 @@
+diff --git a/Core/Config.h b/Core/Config.h
+index 2631c1018..a63960c6f 100644
+--- a/Core/Config.h
++++ b/Core/Config.h
+@@ -377,6 +377,7 @@ struct Config : public ConfigBlock {
+ 	bool bFullScreenMulti;
+ 	bool bAllowFullScreenExclusive;
+ 	int iInternalResolution;  // 0 = Auto (native), 1 = 1x (480x272), 2 = 2x, 3 = 3x, 4 = 4x and so on.
++	float fRenderScaleDown = 1.0f;  // Below 1x: 0.75 or 0.5 of the PSP's size, while iInternalResolution is 1. The libretro core sets it.
+ 	int iAnisotropyLevel;  // 0 - 5, powers of 2: 0 = 1x = no aniso
+ 	int iMultiSampleLevel;
+ 	int bHighQualityDepth;
+diff --git a/Core/CoreParameter.h b/Core/CoreParameter.h
+index db607535a..f28174d61 100644
+--- a/Core/CoreParameter.h
++++ b/Core/CoreParameter.h
+@@ -104,7 +104,7 @@ struct CoreParameter {
+ 	u32 disabledGPUFeatures = 0;
+ 
+ 	// Internal PSP rendering resolution and scale factor.
+-	int renderScaleFactor = 1;
++	float renderScaleFactor = 1.0f;
+ 	int renderWidth = 0;
+ 	int renderHeight = 0;
+ 
+diff --git a/Core/Util/PPGeDraw.cpp b/Core/Util/PPGeDraw.cpp
+index d3de037e0..5a7cb9b57 100644
+--- a/Core/Util/PPGeDraw.cpp
++++ b/Core/Util/PPGeDraw.cpp
+@@ -1111,7 +1111,7 @@ void PPGeDrawTextWrapped(std::string_view text, float x, float y, float wrapWidt
+ 	}
+ 
+ 	int zoom = (PSP_CoreParameter().pixelHeight + 479) / 480;
+-	zoom = std::min(zoom, PSP_CoreParameter().renderScaleFactor);
++	zoom = std::min(zoom, std::max(1, (int)PSP_CoreParameter().renderScaleFactor));
+ 	float maxScaleDown = zoom == 1 ? 1.3f : 2.0f;
+ 
+ 	if (HasTextDrawer()) {
+diff --git a/GPU/Common/DepthBufferCommon.cpp b/GPU/Common/DepthBufferCommon.cpp
+index a69445eda..128545b05 100644
+--- a/GPU/Common/DepthBufferCommon.cpp
++++ b/GPU/Common/DepthBufferCommon.cpp
+@@ -237,7 +237,7 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
+ 		draw_->DrawUP(positions, 3);
+ 
+ 		copied = draw_->CopyFramebufferToMemory(blitFBO, Aspect::COLOR_BIT,
+-			x * scaleX, y * scaleY, w * scaleX, h * scaleY,
++			x * scaleX, y * scaleY, destW, destH,
+ 			DataFormat::R8G8B8A8_UNORM, convBuf_, destW, mode, "ReadbackDepthbufferSync");
+ 
+ 		textureCache_->ForgetLastTexture();
+diff --git a/GPU/Common/Draw2D.cpp b/GPU/Common/Draw2D.cpp
+index 80f3f2a68..2724deb10 100644
+--- a/GPU/Common/Draw2D.cpp
++++ b/GPU/Common/Draw2D.cpp
+@@ -321,7 +321,7 @@ Draw2DPipeline *Draw2D::Create2DPipeline(std::function<Draw2DPipelineInfo (Shade
+ 	};
+ }
+ 
+-void Draw2D::Blit(Draw2DPipeline *pipeline, float srcX1, float srcY1, float srcX2, float srcY2, float dstX1, float dstY1, float dstX2, float dstY2, float srcWidth, float srcHeight, float dstWidth, float dstHeight, bool linear, int scaleFactor) {
++void Draw2D::Blit(Draw2DPipeline *pipeline, float srcX1, float srcY1, float srcX2, float srcY2, float dstX1, float dstY1, float dstX2, float dstY2, float srcWidth, float srcHeight, float dstWidth, float dstHeight, bool linear, float scaleFactor) {
+ 	float dX = 1.0f / (float)dstWidth;
+ 	float dY = 1.0f / (float)dstHeight;
+ 	float sX = 1.0f / (float)srcWidth;
+@@ -342,7 +342,7 @@ void Draw2D::Blit(Draw2DPipeline *pipeline, float srcX1, float srcY1, float srcX
+ 	DrawStrip2D(nullptr, vtx, 4, linear, pipeline, srcWidth, srcHeight, scaleFactor);
+ }
+ 
+-void Draw2D::DrawStrip2D(Draw::Texture *tex, const Draw2DVertex *verts, int vertexCount, bool linearFilter, Draw2DPipeline *pipeline, float texW, float texH, int scaleFactor) {
++void Draw2D::DrawStrip2D(Draw::Texture *tex, const Draw2DVertex *verts, int vertexCount, bool linearFilter, Draw2DPipeline *pipeline, float texW, float texH, float scaleFactor) {
+ 	using namespace Draw;
+ 
+ 	_dbg_assert_(pipeline);
+@@ -357,7 +357,7 @@ void Draw2D::DrawStrip2D(Draw::Texture *tex, const Draw2DVertex *verts, int vert
+ 	Draw2DUB ub;
+ 	ub.texSizeX = tex ? tex->Width() : texW;
+ 	ub.texSizeY = tex ? tex->Height() : texH;
+-	ub.scaleFactor = (float)scaleFactor;
++	ub.scaleFactor = scaleFactor;
+ 
+ 	draw_->BindPipeline(pipeline->pipeline);
+ 	draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
+diff --git a/GPU/Common/Draw2D.h b/GPU/Common/Draw2D.h
+index a311cf06d..e968443ef 100644
+--- a/GPU/Common/Draw2D.h
++++ b/GPU/Common/Draw2D.h
+@@ -69,9 +69,9 @@ class Draw2D {
+ 
+ 	Draw2DPipeline *Create2DPipeline(std::function<Draw2DPipelineInfo(ShaderWriter &)> generate);
+ 
+-	void DrawStrip2D(Draw::Texture *tex, const Draw2DVertex *verts, int vertexCount, bool linearFilter, Draw2DPipeline *pipeline, float texW = 0.0f, float texH = 0.0f, int scaleFactor = 0);
++	void DrawStrip2D(Draw::Texture *tex, const Draw2DVertex *verts, int vertexCount, bool linearFilter, Draw2DPipeline *pipeline, float texW = 0.0f, float texH = 0.0f, float scaleFactor = 0);
+ 
+-	void Blit(Draw2DPipeline *pipeline, float srcX1, float srcY1, float srcX2, float srcY2, float dstX1, float dstY1, float dstX2, float dstY2, float srcWidth, float srcHeight, float dstWidth, float dstHeight, bool linear, int scaleFactor);
++	void Blit(Draw2DPipeline *pipeline, float srcX1, float srcY1, float srcX2, float srcY2, float dstX1, float dstY1, float dstX2, float dstY2, float srcWidth, float srcHeight, float dstWidth, float dstHeight, bool linear, float scaleFactor);
+ 	void Ensure2DResources();
+ 
+ private:
+diff --git a/GPU/Common/FramebufferManagerCommon.cpp b/GPU/Common/FramebufferManagerCommon.cpp
+index 155e8dee0..99c6b1347 100644
+--- a/GPU/Common/FramebufferManagerCommon.cpp
++++ b/GPU/Common/FramebufferManagerCommon.cpp
+@@ -1038,11 +1038,11 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
+ 				// stencil tests after one of them. Only where the blit wrote: without stencil export the rebuild
+ 				// is a draw per stencil bit, and Silent Hill: Shattered Memories reinterprets a small shadow map
+ 				// into a corner of a screen-sized buffer every frame.
+-				const int scale = dst->renderScaleFactor;
++				const float scale = dst->renderScaleFactor;
+ 				const int x1 = dstX1 / scale;
+ 				const int y1 = dstY1 / scale;
+-				const int x2 = (dstX2 + scale - 1) / scale;
+-				const int y2 = (dstY2 + scale - 1) / scale;
++				const int x2 = (int)ceilf(dstX2 / scale);
++				const int y2 = (int)ceilf(dstY2 / scale);
+ 				if (dst->stencilFromAlphaPending) {
+ 					dst->stencilPendingX1 = std::min(dst->stencilPendingX1, x1);
+ 					dst->stencilPendingY1 = std::min(dst->stencilPendingY1, y1);
+@@ -1178,7 +1178,7 @@ bool FramebufferManagerCommon::BlitFramebufferDepth(VirtualFramebuffer *src, Vir
+ }
+ 
+ // Copies a rectangle of depth (in render pixels) between two framebuffers, by whichever means the device has.
+-void FramebufferManagerCommon::CopyDepthRect(Draw::Framebuffer *src, int srcX, int srcY, Draw::Framebuffer *dst, int dstX, int dstY, int w, int h, int scaleFactor, const char *tag) {
++void FramebufferManagerCommon::CopyDepthRect(Draw::Framebuffer *src, int srcX, int srcY, Draw::Framebuffer *dst, int dstX, int dstY, int w, int h, float scaleFactor, const char *tag) {
+ 	const Draw::DeviceCaps &caps = draw_->GetDeviceCaps();
+ 	const bool sameSamples = src->MultiSampleLevel() == dst->MultiSampleLevel();
+ 	// Only a copy takes all the samples, and blits of multisampled buffers aren't supported at all.
+@@ -1203,7 +1203,7 @@ void FramebufferManagerCommon::ShiftDepthForOffsetRendering(VirtualFramebuffer *
+ 	if (!vfb->fbo) {
+ 		return;
+ 	}
+-	const int scale = vfb->renderScaleFactor;
++	const float scale = vfb->renderScaleFactor;
+ 	const int w = std::min(xOffset, (int)vfb->bufferWidth - xOffset) * scale;
+ 	const int h = vfb->renderHeight;
+ 	if (w <= 0) {
+@@ -2212,14 +2212,14 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
+ 		force1x = true;
+ 	}
+ 
+-	if (force1x && g_Config.iInternalResolution != 1) {
++	if (force1x && renderScaleFactor_ != 1.0f) {
+ 		vfb->renderScaleFactor = 1;
+ 		vfb->renderWidth = vfb->bufferWidth;
+ 		vfb->renderHeight = vfb->bufferHeight;
+ 	} else {
+ 		vfb->renderScaleFactor = renderScaleFactor_;
+-		vfb->renderWidth = (u16)(vfb->bufferWidth * renderScaleFactor_);
+-		vfb->renderHeight = (u16)(vfb->bufferHeight * renderScaleFactor_);
++		vfb->renderWidth = std::max(1, (int)(vfb->bufferWidth * renderScaleFactor_));
++		vfb->renderHeight = std::max(1, (int)(vfb->bufferHeight * renderScaleFactor_));
+ 	}
+ 
+ 	bool creating = old.bufferWidth == 0;
+@@ -2829,10 +2829,10 @@ VirtualFramebuffer *FramebufferManagerCommon::CreateRAMFramebuffer(uint32_t fbAd
+ 	vfb->lastFrameNewSize = gpuStats.totals.numFlips;
+ 	// compat.ini's NativeResolutionFramebuffer, as in ResizeFramebufFBO.
+ 	const u32 nativeResAddress = PSP_CoreParameter().compat.flags().NativeResolutionFramebuffer;
+-	const int scale = nativeResAddress != 0 && vfb->fb_address == nativeResAddress ? 1 : renderScaleFactor_;
++	const float scale = nativeResAddress != 0 && vfb->fb_address == nativeResAddress ? 1.0f : renderScaleFactor_;
+ 	vfb->renderScaleFactor = scale;
+-	vfb->renderWidth = (u16)(vfb->width * scale);
+-	vfb->renderHeight = (u16)(vfb->height * scale);
++	vfb->renderWidth = std::max(1, (int)(vfb->width * scale));
++	vfb->renderHeight = std::max(1, (int)(vfb->height * scale));
+ 	vfb->bufferWidth = vfb->width;
+ 	vfb->bufferHeight = vfb->height;
+ 	vfb->fb_format = format == GE_FORMAT_DEPTH16 ? GE_FORMAT_8888 : format;
+@@ -3355,7 +3355,8 @@ void FramebufferManagerCommon::NotifyDisplayResized() {
+ void FramebufferManagerCommon::NotifyRenderResized(const DisplayLayoutConfig &config, int msaaLevel) {
+ 	gstate_c.skipDrawReason &= ~SKIPDRAW_NON_DISPLAYED_FB;
+ 
+-	int w, h, scaleFactor;
++	int w, h;
++	float scaleFactor;
+ 	presentation_->CalculateRenderResolution(config, &w, &h, &scaleFactor, &postShaderIsUpscalingFilter_, &postShaderIsSupersampling_);
+ 	PSP_CoreParameter().renderWidth = w;
+ 	PSP_CoreParameter().renderHeight = h;
+@@ -3573,7 +3574,7 @@ bool FramebufferManagerCommon::GetDisplayFramebuffer(GPUDebugBuffer &buffer, int
+ // Reads back a framebuffer, or the w x h at x, y in it (in PSP pixels) if w isn't 0.
+ bool FramebufferManagerCommon::ReadFramebufferForDebug(VirtualFramebuffer *vfb, int x, int y, int cropW, int cropH, GPUDebugBuffer &buffer, int maxScaleFactor) {
+ 	int w = vfb->renderWidth, h = vfb->renderHeight;
+-	int scale = vfb->renderScaleFactor;
++	float scale = vfb->renderScaleFactor;
+ 
+ 	Draw::Framebuffer *bound = nullptr;
+ 
+@@ -3608,10 +3609,10 @@ bool FramebufferManagerCommon::ReadFramebufferForDebug(VirtualFramebuffer *vfb,
+ 	int x0 = 0;
+ 	int y0 = 0;
+ 	if (cropW > 0 && useBufferedRendering_) {
+-		x0 = std::min(x * scale, w);
+-		y0 = std::min(y * scale, h);
+-		w = std::min(cropW * scale, w - x0);
+-		h = std::min(cropH * scale, h - y0);
++		x0 = std::min((int)(x * scale), w);
++		y0 = std::min((int)(y * scale), h);
++		w = std::min((int)(cropW * scale), w - x0);
++		h = std::min((int)(cropH * scale), h - y0);
+ 		if (w <= 0 || h <= 0) {
+ 			return false;
+ 		}
+@@ -3799,7 +3800,7 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int
+ 		_assert_msg_(vfb && vfb->z_address != 0 && vfb->z_stride != 0, "Depth buffer invalid");
+ 		ReadbackDepthbuffer(vfb->fbo,
+ 			x * vfb->renderScaleFactor, y * vfb->renderScaleFactor,
+-			w * vfb->renderScaleFactor, h * vfb->renderScaleFactor, (uint16_t *)destPtr, stride, w, h, mode);
++			(int)ceilf(w * vfb->renderScaleFactor), (int)ceilf(h * vfb->renderScaleFactor), (uint16_t *)destPtr, stride, w, h, mode);
+ 	} else {
+ 		draw_->CopyFramebufferToMemory(vfb->fbo, channel == RASTER_COLOR ? Draw::Aspect::COLOR_BIT : Draw::Aspect::DEPTH_BIT, x, y, w, h, destFormat, destPtr, stride, mode, "ReadbackFramebufferSync");
+ 	}
+@@ -3859,13 +3860,15 @@ bool FramebufferManagerCommon::ReadbackStencilToMemory(u32 addr, int size) {
+ 
+ 	FlushBeforeCopy();
+ 
+-	const int scale = vfb->renderScaleFactor;
+-	const int sw = w * scale;
+-	const int sh = h * scale;
++	const float scale = vfb->renderScaleFactor;
++	// Below 1x a row can share its pixels with the next one: at least one row, and none past the buffer.
++	const int sy = std::min((int)(y * scale), vfb->renderHeight - 1);
++	const int sw = std::min((int)ceilf(w * scale), (int)vfb->renderWidth);
++	const int sh = std::min((int)ceilf((y + h) * scale), (int)vfb->renderHeight) - sy;
+ 	std::vector<u8> stencil(sw * sh);
+-	bool ok = draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::STENCIL_BIT, 0, y * scale, sw, sh, Draw::DataFormat::S8, stencil.data(), sw, Draw::ReadbackMode::BLOCK, "ReadbackStencilToMemory");
++	bool ok = draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::STENCIL_BIT, 0, sy, sw, sh, Draw::DataFormat::S8, stencil.data(), sw, Draw::ReadbackMode::BLOCK, "ReadbackStencilToMemory");
+ 	if (!ok) {
+-		ok = ReadbackStencilbuffer(vfb->fbo, 0, y * scale, sw, sh, stencil.data(), sw, Draw::ReadbackMode::BLOCK);
++		ok = ReadbackStencilbuffer(vfb->fbo, 0, sy, sw, sh, stencil.data(), sw, Draw::ReadbackMode::BLOCK);
+ 	}
+ 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+ 	textureCache_->ForgetLastTexture();
+@@ -3878,10 +3881,10 @@ bool FramebufferManagerCommon::ReadbackStencilToMemory(u32 addr, int size) {
+ 	// PSP stencil is the alpha byte, so that's all that changes.
+ 	u8 *dest = Memory::GetPointerWriteUnchecked(vfb->fb_address + offset);
+ 	for (int row = 0; row < h; row++) {
+-		const u8 *src = &stencil[row * scale * sw];
++		const u8 *src = &stencil[std::min((int)((y + row) * scale) - sy, sh - 1) * sw];
+ 		u8 *dst = dest + row * byteStride;
+ 		for (int x = 0; x < w; x++) {
+-			dst[x * 4 + 3] = src[x * scale];
++			dst[x * 4 + 3] = src[std::min((int)(x * scale), sw - 1)];
+ 		}
+ 	}
+ 	NotifyMemInfo(MemBlockFlags::WRITE, vfb->fb_address + offset, h * byteStride, "ReadbackStencil");
+@@ -4284,7 +4287,7 @@ void FramebufferManagerCommon::BlitUsingRaster(
+ 	Draw::Framebuffer *src, float srcX1, float srcY1, float srcX2, float srcY2,
+ 	Draw::Framebuffer *dest, float destX1, float destY1, float destX2, float destY2,
+ 	bool linearFilter,
+-	int scaleFactor,
++	float scaleFactor,
+ 	Draw2DPipeline *pipeline, const char *tag) {
+ 
+ 	_dbg_assert_(src);
+diff --git a/GPU/Common/FramebufferManagerCommon.h b/GPU/Common/FramebufferManagerCommon.h
+index 821759ad3..913535fe4 100644
+--- a/GPU/Common/FramebufferManagerCommon.h
++++ b/GPU/Common/FramebufferManagerCommon.h
+@@ -110,7 +110,7 @@ struct VirtualFramebuffer {
+ 	u16 safeHeight;
+ 
+ 	// The scale factor at which we are rendering (to achieve higher resolution).
+-	u8 renderScaleFactor;
++	float renderScaleFactor;
+ 	// Whether it gets MSAA, if it's on.
+ 	bool multisampled;
+ 
+@@ -551,7 +551,7 @@ class FramebufferManagerCommon {
+ 		Draw::Framebuffer *src, float srcX1, float srcY1, float srcX2, float srcY2,
+ 		Draw::Framebuffer *dest, float destX1, float destY1, float destX2, float destY2,
+ 		bool linearFilter,
+-		int scaleFactor,  // usually unused, except for swizzle...
++		float scaleFactor,  // usually unused, except for swizzle...
+ 		Draw2DPipeline *pipeline, const char *tag);
+ 
+ 	void ReleasePipelines();
+@@ -648,7 +648,7 @@ class FramebufferManagerCommon {
+ 
+ 	// Returns true if it copied.
+ 	bool BlitFramebufferDepth(VirtualFramebuffer *src, VirtualFramebuffer *dst, bool allowSizeMismatch = false);
+-	void CopyDepthRect(Draw::Framebuffer *src, int srcX, int srcY, Draw::Framebuffer *dst, int dstX, int dstY, int w, int h, int scaleFactor, const char *tag);
++	void CopyDepthRect(Draw::Framebuffer *src, int srcX, int srcY, Draw::Framebuffer *dst, int dstX, int dstY, int w, int h, float scaleFactor, const char *tag);
+ 	void ShiftDepthForOffsetRendering(VirtualFramebuffer *vfb, int xOffset);
+ 	void EnsureStencilWritePipeline(bool useExportShader);
+ 	void DrawStencilWritePasses(GEBufferFormat format, int values, u8 usedBits, bool useExportShader);
+@@ -764,7 +764,7 @@ class FramebufferManagerCommon {
+ 	float renderHeight_ = 0.0f;
+ 
+ 	int msaaLevel_ = 0;
+-	int renderScaleFactor_ = 1;
++	float renderScaleFactor_ = 1.0f;
+ 	int pixelWidth_ = 0;
+ 	int pixelHeight_ = 0;
+ 	int bloomHack_ = 0;
+diff --git a/GPU/Common/GPUStateUtils.cpp b/GPU/Common/GPUStateUtils.cpp
+index ce0f40b76..62fcc4359 100644
+--- a/GPU/Common/GPUStateUtils.cpp
++++ b/GPU/Common/GPUStateUtils.cpp
+@@ -597,8 +597,9 @@ void ConvertViewportAndScissor(const DisplayLayoutConfig &config, bool useBuffer
+ 		} else {
+ 			out.scissorX = (scissorX1 + gstate_c.curRTOffsetX) * renderWidthFactor;
+ 			out.scissorY = (scissorY1 + gstate_c.curRTOffsetY) * renderHeightFactor;
+-			out.scissorW = scissorW * renderWidthFactor;
+-			out.scissorH = scissorH * renderHeightFactor;
++			// Up to the edge, not by the width: below 1x neighbouring scissors would leave gaps.
++			out.scissorW = (int)ceilf((scissorX1 + gstate_c.curRTOffsetX + scissorW) * renderWidthFactor) - out.scissorX;
++			out.scissorH = (int)ceilf((scissorY1 + gstate_c.curRTOffsetY + scissorH) * renderHeightFactor) - out.scissorY;
+ 		}
+ 		out.viewportX = 0.0f;
+ 		out.viewportY = 0.0f;
+diff --git a/GPU/Common/PresentationCommon.cpp b/GPU/Common/PresentationCommon.cpp
+index f3f25b8bb..c9eeee016 100644
+--- a/GPU/Common/PresentationCommon.cpp
++++ b/GPU/Common/PresentationCommon.cpp
+@@ -1288,7 +1288,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
+ 	presentedThisFrame_ = true;
+ }
+ 
+-void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &config, int *width, int *height, int *scaleFactor, bool *upscaling, bool *ssaa) const {
++void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &config, int *width, int *height, float *scaleFactor, bool *upscaling, bool *ssaa) const {
+ 	// Check if postprocessing shader is doing upscaling as it requires native resolution
+ 	std::vector<const ShaderInfo *> shaderInfo;
+ 	if (!g_Config.vPostShaderNames.empty()) {
+@@ -1352,4 +1352,10 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
+ 	}
+ 
+ 	*scaleFactor = zoom;
++	// Not for the 2D games whose palettes the shader applies: their tiles and text can't be filtered.
++	if (g_Config.fRenderScaleDown < 1.0f && zoom == 1 && !PSP_CoreParameter().compat.flags().TextureCLUTInShader) {
++		*width = (int)(*width * g_Config.fRenderScaleDown);
++		*height = (int)(*height * g_Config.fRenderScaleDown);
++		*scaleFactor = g_Config.fRenderScaleDown;
++	}
+ }
+diff --git a/GPU/Common/PresentationCommon.h b/GPU/Common/PresentationCommon.h
+index 489817570..e18f689c0 100644
+--- a/GPU/Common/PresentationCommon.h
++++ b/GPU/Common/PresentationCommon.h
+@@ -180,7 +180,7 @@ class PresentationCommon {
+ 	void RunPostshaderPasses(const DisplayLayoutConfig &config, OutputFlags flags, int uvRotation, float u0, float v0, float u1, float v1);
+ 	void CopyToOutput(const DisplayLayoutConfig &config);
+ 
+-	void CalculateRenderResolution(const DisplayLayoutConfig &config, int *width, int *height, int *scaleFactor, bool *upscaling, bool *ssaa) const;
++	void CalculateRenderResolution(const DisplayLayoutConfig &config, int *width, int *height, float *scaleFactor, bool *upscaling, bool *ssaa) const;
+ 
+ protected:
+ 	void CreateDeviceObjects();
+diff --git a/GPU/Common/StencilCommon.cpp b/GPU/Common/StencilCommon.cpp
+index f420e71b6..a147d42a3 100644
+--- a/GPU/Common/StencilCommon.cpp
++++ b/GPU/Common/StencilCommon.cpp
+@@ -312,11 +312,11 @@ void FramebufferManagerCommon::WriteStencilFromFramebufferAlpha(VirtualFramebuff
+ 	// Only the part the reinterprets changed: the rest of the stencil still matches its alpha.
+ 	const int w = dst->renderWidth;
+ 	const int h = dst->renderHeight;
+-	const int scale = dst->renderScaleFactor;
+-	const int x1 = std::clamp(dst->stencilPendingX1 * scale, 0, w);
+-	const int y1 = std::clamp(dst->stencilPendingY1 * scale, 0, h);
+-	const int x2 = std::clamp(dst->stencilPendingX2 * scale, 0, w);
+-	const int y2 = std::clamp(dst->stencilPendingY2 * scale, 0, h);
++	const float scale = dst->renderScaleFactor;
++	const int x1 = std::clamp((int)(dst->stencilPendingX1 * scale), 0, w);
++	const int y1 = std::clamp((int)(dst->stencilPendingY1 * scale), 0, h);
++	const int x2 = std::clamp((int)ceilf(dst->stencilPendingX2 * scale), 0, w);
++	const int y2 = std::clamp((int)ceilf(dst->stencilPendingY2 * scale), 0, h);
+ 	if (x1 >= x2 || y1 >= y2) {
+ 		return;
+ 	}
+diff --git a/GPU/Common/TextureCacheCommon.cpp b/GPU/Common/TextureCacheCommon.cpp
+index ea4c900c7..315a35f14 100644
+--- a/GPU/Common/TextureCacheCommon.cpp
++++ b/GPU/Common/TextureCacheCommon.cpp
+@@ -297,7 +297,7 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
+ 		case TEX_FILTER_AUTO:
+ 			// Follow what the game wants. We just do a single heuristic change to avoid bleeding of wacky color test colors
+ 			// in higher resolution (used by some games for sprites, and they accidentally have linear filter on).
+-			if (gstate.isModeThrough() && g_Config.iInternalResolution != 1) {
++			if (gstate.isModeThrough() && PSP_CoreParameter().renderScaleFactor != 1.0f) {
+ 				bool uglyColorTest = gstate.isColorTestEnabled() && !IsColorTestTriviallyTrue() && gstate.getColorTestRef() != 0;
+ 				if (uglyColorTest)
+ 					forceFiltering = TEX_FILTER_FORCE_NEAREST;
+@@ -305,6 +305,10 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
+ 			if (pixelMapped) {
+ 				forceFiltering = TEX_FILTER_FORCE_NEAREST;
+ 			}
++			// Below 1x, nearest would drop texels of text and icons. (Not for indices that the shader colors.)
++			if (gstate.isModeThrough() && PSP_CoreParameter().renderScaleFactor < 1.0f && !(entry && (entry->status & TexStatus::CLUT8_INDEXED))) {
++				forceFiltering = CanForceBilinear(gstate) ? TEX_FILTER_FORCE_LINEAR : TEX_FILTER_AUTO;
++			}
+ 			break;
+ 		case TEX_FILTER_FORCE_LINEAR:
+ 			// Override to linear filtering if there's no alpha or color testing going on.
+@@ -322,7 +326,7 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
+ 			if (canUseAniso) {
+ 				key.aniso = true;
+ 			}
+-			if (gstate.isModeThrough() && g_Config.iInternalResolution != 1) {
++			if (gstate.isModeThrough() && PSP_CoreParameter().renderScaleFactor != 1.0f) {
+ 				bool uglyColorTest = gstate.isColorTestEnabled() && !IsColorTestTriviallyTrue() && gstate.getColorTestRef() != 0;
+ 				if (uglyColorTest) {
+ 					forceFiltering = TEX_FILTER_FORCE_NEAREST;
+@@ -1546,13 +1550,13 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
+ }
+ 
+ bool TextureCacheCommon::GetFramebufferTextureDebug(const VirtualFramebuffer *vfb, RasterChannel channel, GPUDebugBuffer &buffer) {
+-	u8 sf = vfb->renderScaleFactor;
++	float sf = vfb->renderScaleFactor;
+ 	int x = gstate_c.curTextureXOffset * sf;
+ 	int y = gstate_c.curTextureYOffset * sf;
+ 	int desiredW = gstate.getTextureWidth(0) * sf;
+ 	int desiredH = gstate.getTextureHeight(0) * sf;
+-	int w = std::min(desiredW, vfb->bufferWidth * sf - x);
+-	int h = std::min(desiredH, vfb->bufferHeight * sf - y);
++	int w = std::min(desiredW, (int)(vfb->bufferWidth * sf) - x);
++	int h = std::min(desiredH, (int)(vfb->bufferHeight * sf) - y);
+ 
+ 	bool retval;
+ 	if (channel == RASTER_DEPTH) {
+@@ -1694,7 +1698,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
+ 			const int totalPixelsOffset = clutRenderOffset_ / fb_bpp;
+ 			const int clutYOffset = totalPixelsOffset / chosenFramebuffer->fb_stride;
+ 			const int clutXOffset = totalPixelsOffset % chosenFramebuffer->fb_stride;
+-			const int scale = chosenFramebuffer->renderScaleFactor;
++			const float scale = chosenFramebuffer->renderScaleFactor;
+ 
+ 			// Copy the pixels to our temp clut, scaling down if needed and wrapping.
+ 			framebufferManager_->BlitUsingRaster(
+@@ -2770,10 +2774,10 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
+ 		if (depalPass) {
+ 			// Nothing to crop.
+ 		} else if (bounds.minV < bounds.maxV) {
+-			u1 = floorf((bounds.minU + gstate_c.curTextureXOffset) / uDiv) * framebuffer->renderScaleFactor;
+-			v1 = (bounds.minV + gstate_c.curTextureYOffset) * framebuffer->renderScaleFactor;
+-			u2 = ceilf((bounds.maxU + gstate_c.curTextureXOffset) / uDiv) * framebuffer->renderScaleFactor;
+-			v2 = (bounds.maxV + gstate_c.curTextureYOffset) * framebuffer->renderScaleFactor;
++			u1 = floorf(floorf((bounds.minU + gstate_c.curTextureXOffset) / uDiv) * framebuffer->renderScaleFactor);
++			v1 = floorf((bounds.minV + gstate_c.curTextureYOffset) * framebuffer->renderScaleFactor);
++			u2 = ceilf(ceilf((bounds.maxU + gstate_c.curTextureXOffset) / uDiv) * framebuffer->renderScaleFactor);
++			v2 = ceilf((bounds.maxV + gstate_c.curTextureYOffset) * framebuffer->renderScaleFactor);
+ 			// We need to reapply the texture next time since we cropped UV.
+ 			gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+ 		}
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 21802779b..c4bcedc34 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -533,6 +533,7 @@ static void check_variables(CoreParameter &coreParam)
+    struct retro_variable var = {0};
+    std::string sTextureShaderName_prev;
+    int iInternalResolution_prev;
++   float fRenderScaleDown_prev = g_Config.fRenderScaleDown;
+    int iTexScalingType_prev;
+    int iTexScalingLevel_prev;
+    int iMultiSampleLevel_prev;
+@@ -713,7 +714,16 @@ static void check_variables(CoreParameter &coreParam)
+    {
+       iInternalResolution_prev = g_Config.iInternalResolution;
+ 
+-      if (!strcmp(var.value, "480x272"))
++      g_Config.fRenderScaleDown = 1.0f;
++      if (backend != RETRO_HW_CONTEXT_NONE)
++      {
++         if (!strcmp(var.value, "360x204"))
++            g_Config.fRenderScaleDown = 0.75f;
++         else if (!strcmp(var.value, "240x136"))
++            g_Config.fRenderScaleDown = 0.5f;
++      }
++
++      if (!strcmp(var.value, "480x272") || !strcmp(var.value, "360x204") || !strcmp(var.value, "240x136"))
+          g_Config.iInternalResolution = 1;
+       else if (!strcmp(var.value, "960x544"))
+          g_Config.iInternalResolution = 2;
+@@ -752,7 +762,10 @@ static void check_variables(CoreParameter &coreParam)
+ 
+       // Force resolution to 1x with software rendering
+       if (g_Config.bSoftwareRendering)
++      {
+          g_Config.iInternalResolution = 1;
++         g_Config.fRenderScaleDown = 1.0f;
++      }
+    }
+ 
+    var.key = "ppsspp_mulitsample_level";
+@@ -1125,7 +1138,7 @@ static void check_variables(CoreParameter &coreParam)
+       updateAvInfo = true;
+    }
+ 
+-   if (g_Config.iInternalResolution != iInternalResolution_prev && backend != RETRO_HW_CONTEXT_NONE)
++   if ((g_Config.iInternalResolution != iInternalResolution_prev || g_Config.fRenderScaleDown != fRenderScaleDown_prev) && backend != RETRO_HW_CONTEXT_NONE)
+    {
+       coreParam.pixelWidth  = coreParam.renderWidth  = g_Config.iInternalResolution * NATIVEWIDTH;
+       coreParam.pixelHeight = coreParam.renderHeight = g_Config.iInternalResolution * NATIVEHEIGHT;
+diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
+index 4ee024c01..0c49918e6 100644
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -330,6 +330,8 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       NULL,
+       "video",
+       {
++         { "240x136",   "0.5x (240x136)" },
++         { "360x204",   "0.75x (360x204)" },
+          { "480x272",   "1x (480x272)" },
+          { "960x544",   "2x (960x544)" },
+          { "1440x816",  "3x (1440x816)" },

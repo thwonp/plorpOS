@@ -7,6 +7,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -258,6 +259,18 @@ static void tmp_config(char *out, size_t n)
 
 	snprintf(out, n, PLAT_TMP "/tortos-ra-%ld-%u.curl", (long)getpid(),
 	         (unsigned)atomic_fetch_add(&seq, 1));
+}
+
+void net_sweep_tmp(const char *dir)
+{
+	DIR *d = opendir(dir);
+	struct dirent *e;
+
+	if (!d) return;
+	while ((e = readdir(d)))
+		if (!strncmp(e->d_name, "tortos-", 7) || !strcmp(e->d_name, "plorpos-ota.curl"))
+			unlinkat(dirfd(d), e->d_name, 0);
+	closedir(d);
 }
 
 /* The two blocking calls differ only in where they go and how the fields

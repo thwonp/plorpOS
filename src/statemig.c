@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utime.h>
 
 int statemig_fold(const char *from, const char *to)
 {
@@ -34,12 +35,14 @@ int statemig_fold(const char *from, const char *to)
 	return moved;
 }
 
-/* Copy, never move: the source stays. A copy is written under a dot name and renamed in, so a power cut leaves no
+/* Copy, never move: the source stays. The copy keeps the source's times, which Load picks its slot by and the slot
+ * strip shows (plorpos-lxzb.37); where they cannot be set the copy stands without them. A copy is written under a dot name and renamed in, so a power cut leaves no
  * half-file under a real name (a short .state would be read as one). */
 static int copy_file(const char *src, const char *dst)
 {
 	char tmp[1040], buf[16384];
 	FILE *in = fopen(src, "rb"), *out;
+	struct stat ss;
 	size_t n;
 	int ok = 1;
 
@@ -49,8 +52,10 @@ static int copy_file(const char *src, const char *dst)
 	while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0)
 		if (fwrite(buf, 1, n, out) != n) ok = 0;
 	if (ferror(in)) ok = 0;
+	int timed = !fstat(fileno(in), &ss);
 	fclose(in);
 	if (fclose(out)) ok = 0;
+	if (ok && timed) utime(tmp, &(struct utimbuf){ .actime = ss.st_atime, .modtime = ss.st_mtime });
 	if (ok && !rename(tmp, dst)) return 1;
 	unlink(tmp);
 	return 0;

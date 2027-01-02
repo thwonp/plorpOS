@@ -29,6 +29,7 @@
 #include "net.h"
 #include "plat_tmp.h"
 #include "tailscale.h"
+#include "vidhw.h"
 #include "vidmark.h"
 #include "vidname.h"
 
@@ -1523,7 +1524,7 @@ static void do_play(vsrv *v, vjob *j)
 	const char *want = NULL;
 	char show[320], why[160] = "", url[1200];
 	const char *px;
-	vid_caps_t c;
+	vid_caps_t c, dev;
 	int code = -1, nm = 0, mi, i, nt = 0, na = 0;
 	bool direct = false, file = false, wanted, left, tall = false, orig = false;
 
@@ -1538,9 +1539,12 @@ static void do_play(vsrv *v, vjob *j)
 	if (code != 200 || !wanted) goto out;
 again:
 	c = j->pl ? *vid_caps_beside() : *vid_caps();
+	dev = *vid_caps_device();
+	vid_hw_caps(&c, j->id);
+	vid_hw_caps(&dev, j->id);
 	if (orig || c.h264_h >= VN_NO_LIMIT) {       /* orig: below. Convert Videos: Never */
-		mi = orig ? vp_small(m, nm, vid_caps_device()) : -1;
-		if (mi < 0) mi = vp_original(m, nm, vid_caps_device(), &p.heavy);
+		mi = orig ? vp_small(m, nm, &dev) : -1;
+		if (mi < 0) mi = vp_original(m, nm, &dev, &p.heavy);
 		direct = mi >= 0;
 		if (!direct) mi = 0;
 	} else mi = vp_pick(m, nm, &c, &direct);
@@ -1589,7 +1593,7 @@ again:
 	if (code == 200 && !url_ok(p.url)) { code = -1; snprintf(why, sizeof why, "The server gave an address that cannot be used"); }
 	/* The server answered that it cannot: the original, which is asked about. */
 	if (tall && !direct && code != 200 && (code > 0 || why[0]) && !v->o->slow() && !GET(y->play_off) &&
-	    vp_original(m, nm, vid_caps_device(), &p.heavy) >= 0) {
+	    vp_original(m, nm, &dev, &p.heavy) >= 0) {
 		if (s.conv) conv_close(v, s.sid);
 		memset(&s, 0, sizeof s);
 		memset(&p, 0, sizeof p);
@@ -1828,7 +1832,7 @@ void vsrv_stopped(vsrv *v, int pl, const vid_item *it, const vid_play *p, long a
 
 	if (len_ms <= 0) len_ms = it->dur_ms;
 	if (at_ms <= 0) at_ms = p->start_ms;
-	done |= len_ms > 0 && at_ms >= len_ms / 10 * 9;
+	done |= !p->goes_on && len_ms > 0 && at_ms >= len_ms / 10 * 9;
 	if (j) {
 		job_play(v, y, j, p);
 		j->first = strcmp(y->rp_id, it->id) || strcmp(y->rp_sid, p->session) || !y->rp_ms;
@@ -2299,6 +2303,31 @@ static void side_path(vsrv *v, const dl_t *d, int i, char *out, size_t n)
 	else snprintf(out, n, "%s/%s.%s", v->card, st, d->side[i].ext);
 }
 
+static vsrv *g_all[4];
+
+/* The show's poster.jpg, while it is the one we put there (`s`) and all there is
+ * in the folder of `rel`'s show: it goes, and the folder with it. */
+static void show_drop(vsrv *v, const char *rel, const side_t *s)
+{
+	char p[1100];
+	struct dirent *e;
+	bool others = false;
+	DIR *dir;
+
+	snprintf(p, sizeof p, "%s/%.*sposter.jpg", v->card, (int)show_dir(rel), rel);
+	if (!side_is(p, s)) return;
+	*strrchr(p, '/') = '\0';
+	if (!(dir = opendir(p))) return;
+	while ((e = readdir(dir)))
+		others |= strcmp(e->d_name, ".") && strcmp(e->d_name, "..") && strcmp(e->d_name, "poster.jpg");
+	closedir(dir);
+	if (others) return;
+	snprintf(p, sizeof p, "%s/%.*sposter.jpg", v->card, (int)show_dir(rel), rel);
+	unlink(p);
+	*strrchr(p, '/') = '\0';
+	rmdir(p);
+}
+
 /* A copy, what we put beside it, and the folders it leaves empty. What is not
  * as we made it, or serves another video by now, stays. */
 static void erase(vsrv *v, const dl_t *d)
@@ -2321,25 +2350,33 @@ static void erase(vsrv *v, const dl_t *d)
 	card_path(v, d->path, p, sizeof p);
 	*strrchr(p, '/') = '\0';
 	rmdir(p);
-	for (i = 0; i < SIDES && d->side[i].size; i++) {
-		struct dirent *e;
-		bool others = false;
-		DIR *dir;
-
-		if (strcmp(d->side[i].ext, "show")) continue;
-		side_path(v, d, i, p, sizeof p);
-		if (!side_is(p, &d->side[i])) continue;
-		*strrchr(p, '/') = '\0';
-		if (!(dir = opendir(p))) return;
-		while ((e = readdir(dir)))
-			others |= strcmp(e->d_name, ".") && strcmp(e->d_name, "..") && strcmp(e->d_name, "poster.jpg");
-		closedir(dir);
-		if (others) return;
-		side_path(v, d, i, p, sizeof p);
-		unlink(p);
-	}
+	for (i = 0; i < SIDES && d->side[i].size; i++)
+		if (!strcmp(d->side[i].ext, "show")) show_drop(v, d->path, &d->side[i]);
 	snprintf(p, sizeof p, "%s/%.*s", v->card, (int)show_dir(d->path) - 1, d->path);
 	rmdir(p);
+}
+
+/* Local deleted `path`, which may have been a copy of ours: the records of the
+ * show's copies still say which poster we put there (plorpos-b94k.46). */
+void vsrv_local_removed(const char *path)
+{
+	vsrv *v;
+	size_t k;
+
+	for (k = 0; k < sizeof g_all / sizeof *g_all && (v = g_all[k]); k++) {
+		size_t c = strlen(v->card), n;
+		const char *rel = path + c + 1;
+		side_t s = { 0 };
+		int i, j;
+
+		if (strncmp(path, v->card, c) || path[c] != '/' || !(n = show_dir(rel))) continue;
+		LOCK();
+		for (i = 0; i < v->ndl && !s.size; i++)
+			for (j = 0; j < SIDES && !strncmp(v->dl[i].path, rel, n); j++)
+				if (!strcmp(v->dl[i].side[j].ext, "show") && v->dl[i].side[j].size) s = v->dl[i].side[j];
+		UNLOCK();
+		if (s.size) show_drop(v, rel, &s);
+	}
 }
 
 /* `from` as a new file: no size where there is one already. */
@@ -2414,7 +2451,6 @@ static void dl_err(vsrv *v, const char *s)
 
 /* Both sources put copies into the same folders: one at a time. */
 static pthread_mutex_t g_place = PTHREAD_MUTEX_INITIALIZER;
-static vsrv *g_all[4];
 
 /* `rel` (no extension) is some file's name, or that of a copy on record. */
 static bool stem_taken(vsrv *v, const char *rel)

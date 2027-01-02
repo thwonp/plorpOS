@@ -434,7 +434,11 @@ void ota_download(ota_job *j)
 		fail(j, "space");
 		return;
 	}
-	/* An update downloaded or unpacked before and never installed: gone. */
+	/* An update downloaded or unpacked before and never installed: gone. Its marker first, off the card before the
+	 * files are: a power cut in between must not leave half an update marked ready (plorpos-0spp.71). */
+	dir_path(path, sizeof path, "ready");
+	if (unlink(path) == 0) sync();
+	else if (errno != ENOENT) { fail(j, "failed"); return; }
 	dir_path(path, sizeof path, "");
 	if (access(path, F_OK) == 0) {
 		char cmd[700];

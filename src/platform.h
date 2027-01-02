@@ -183,8 +183,6 @@ void plat_resident_on_hung(bool (*fn)(bool first));
 /* fn the same way while a save holds up a start or the emulator's end; true
  * goes back to the shelf, and the save goes on. */
 void plat_resident_on_saving(bool (*fn)(bool first));
-/* The last game did not answer STOP, and was ended (as plorpos-0spp.58). */
-bool plat_resident_gave_up(void);
 /* PICO-8's core, which is in the app and not among the downloaded ones. */
 void plat_pico8_core(char *out, size_t n);
 /* The player's PICO-8 made ready to start: NULL, or what is wrong with it. */
@@ -298,11 +296,11 @@ bool plat_resident_ready(void);
 /* The same, for a launch: a Diatom that is up but still starting gets up to
  * 8 s to say READY rather than 400 ms (plorpos-7ny.34). */
 bool plat_resident_ready_wait(void);
-#if !defined(PLATFORM_ANDROID)
-/* The last game's state is still on its way to the card: no power off before it
- * is there (plorpos-0spp.60). */
+/* The last game's state is still on its way to the card: no start, no power off
+ * before it is there (plorpos-0spp.60). */
 bool plat_resident_saving(void);
-#endif
+/* STOP was sent, or Diatom ends the game itself: it draws nothing over it from then on. */
+bool plat_resident_leaving(void);
 /* A child's sound device, followed by native PICO-8's pico8sdl.so and by the
  * video player: NULL nothing, "" the default, else a PCM name with the
  * headset's link id (plorpos-7ny.35, the Brick's plorpos-cdd). */
@@ -327,8 +325,10 @@ typedef struct {
 	const char *save;
 	int         console;
 	const char *cheevos;
-	const char *opts[5];
+	const char *cheats; /* a file of the codes that are on (plorpos-4a6l); NULL: none */
+	const char *opts[6];
 	int         disc;   /* an .m3u's disc to start on, 1-based; 0 = the core's choice (plorpos-gkd.47) */
+	const char *bezel;  /* the folder of this system's bezels; NULL: none */
 	const char *shader; /* SETDISPLAY fields for the chain, "" for None, NULL with no shader list */
 	const char *mode;   /* Diatom display mode for the first frame, e.g. "aspect"; NULL = its own */
 	const char *fill;   /* the DS's "aspect"|"stretch" for the first frame (plorpos-6ei.13); NULL: not sent */
@@ -344,6 +344,9 @@ bool plat_resident_cleared(void);
 /* The game last sent was told to end, so a resident that died after that is no
  * reason to start it again (plorpos-d4g6). */
 bool plat_resident_told_stop(void);
+/* The game last sent hung and the player held Menu to end it (plorpos-0spp.58).
+ * On Android: it did not answer STOP, and was ended. */
+bool plat_resident_gave_up(void);
 bool plat_resident_running(void);
 #if defined(PLATFORM_ANDROID)
 /* The game last sent has lost its process, and nobody has read that yet. */
@@ -378,6 +381,8 @@ void plat_resident_on_toggle(void (*fn)(const char *name, bool on));
 
 /* The same, for Diatom's NOTICE (state-compat): its code ("state_compat_failed", "state_kept"). Unknown codes are the callback's to ignore. */
 void plat_resident_on_notice(void (*fn)(const char *code));
+/* The core works before its first picture: how far it is, up to 100. */
+void plat_resident_on_progress(void (*fn)(int percent));
 
 /* Called from inside plat_resident_wait roughly ten times a second, which is
  * the rate its socket poll already runs at. For work the launcher wants to do
@@ -520,12 +525,19 @@ bool plat_resident_sync_rect(int timeout_ms);
 bool plat_resident_audio_wait(const char *want, int timeout_ms);
 void plat_resident_audio_drain(void);   /* before that SETAUDIO: old answers out */   /* false: timed out, or ERROR */
 /* Read replies for up to timeout_ms until Diatom confirms the SAVE to path
- * (its SAVED line). False on an ERROR, a timeout, or no Diatom at all. */
+ * (its SAVED line). False on an ERROR: nothing was written, so the state's
+ * picture stays too. A timeout says nothing of the save, and is true. */
 bool plat_resident_saved(const char *path, int timeout_ms);
 /* Read replies for up to timeout_ms until Diatom's DISC line, the answer to a
  * DISC or a SETDISC (plorpos-gkd.47). index is 0-based; count 0 means the core
  * has no disc to swap. False on a timeout or no Diatom at all. */
 bool plat_resident_disc(int *index, int *count, int timeout_ms);
+/* The same for its CHEATS line, the answer to a CHEATS or a SETCHEATS: which
+ * of the codes that are on the core turned off over an error, "0,2", or "", and
+ * which of those for running too long. */
+bool plat_resident_cheats(char *failed, char *stopped, size_t n, int timeout_ms);
+/* The same line as Diatom sent it unasked in the game that has ended. */
+bool plat_resident_cheats_end(char *failed, char *stopped, size_t n);
 
 void plat_request_poweroff(void);
 void plat_leds_off(void);
@@ -820,7 +832,8 @@ bool plat_resident_sleep_asked(void);
  * narrows to GESTURE_TIGHT_PX and a swipe must be GESTURE_IN_PX in within
  * GESTURE_TIGHT_MS, the window Diatom holds such a touch back from the core
  * for - the two sides decide the same way from the same numbers. */
-/* GESTURE_MENU: a finger held still over the game - the in-game menu (RG DS,
+/* GESTURE_MENU: the in-game menu - a three-finger tap over the game (the
+ * touch ports, plorpos-vnkw.2), or a finger held still (RG DS,
  * plorpos-rgds.24.4; the Rotate's diatom does its own). */
 /* GESTURE_SHELF: the Rotate's swivel opened with "main shelf" and the game
  * not kept (plorpos-5eq.23): the game ends and the shelf is next. */

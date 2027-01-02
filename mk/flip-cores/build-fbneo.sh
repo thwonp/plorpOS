@@ -12,6 +12,7 @@
 # and no longer breaks the next Neo Geo game it runs (plorpos-f1p.95.15).
 # patches/fbneo-neogeo-drvname.patch: Neo Geo per-game fixes follow the game
 # being played, not the first one the resident ran (plorpos-f1p.95.16).
+# ../patches/fbneo-cheats.patch: cheats, as on the other ports (plorpos-4k08.1).
 #
 #   build-fbneo.sh            every driver          -> fbneo_libretro.so
 #   build-fbneo.sh cps12      CPS-1 and CPS-2 only  -> fbneo_cps12_libretro.so
@@ -30,6 +31,7 @@ fetch fbneo finalburnneo/FBNeo a836e52198aa5ce1f54be7b050e44872a1223797 a04fdb75
 (cd "$R" && git apply --directory=build/flip-cores/src/fbneo mk/flip-cores/patches/fbneo-family-cyclone.patch)
 (cd "$R" && git apply --directory=build/flip-cores/src/fbneo mk/flip-cores/patches/fbneo-failed-init.patch)
 (cd "$R" && git apply --directory=build/flip-cores/src/fbneo mk/flip-cores/patches/fbneo-neogeo-drvname.patch)
+(cd "$R" && git apply --directory=build/flip-cores/src/fbneo mk/patches/fbneo-cheats.patch)
 D=fbneo/src/burner/libretro
 A="platform=rpi2 $XCW"
 if [ -n "$SUB" ]; then

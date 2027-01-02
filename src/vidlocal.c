@@ -6,6 +6,7 @@
 #include "atomic.h"
 #include "db.h"
 #include "vidmark.h"
+#include "vidhw.h"
 #include "vidname.h"
 
 #include <dirent.h>
@@ -758,11 +759,12 @@ static void thumb(vid_item *o, const ent *e, bool own)
 static bool fill(vid_item *o, const ent *e)
 {
 	const place *p = place_at(e->rel, false);
-	const vid_caps_t *c = vid_caps_device();
+	vid_caps_t c = *vid_caps_device();
 
 	memset(o, 0, sizeof *o);
 	o->kind = e->ep ? VK_EPISODE : VK_MOVIE;
 	if (!set_id(o, e->rel)) return false;
+	vid_hw_caps(&c, o->id);
 	snprintf(o->title, sizeof o->title, "%s", e->title);
 	o->year = e->year;
 	o->added = e->mtime;
@@ -773,7 +775,7 @@ static bool fill(vid_item *o, const ent *e)
 	}
 	o->dur_ms = e->p.dur_ms ? e->p.dur_ms : p ? p->dur : 0;
 	if (p) { o->at_ms = p->at; o->watched = p->watched; }
-	o->heavy = vn_heavy(&e->p, e->p.dur_ms > 0 ? (long)(e->size * 8 / e->p.dur_ms) : 0, c);
+	o->heavy = vn_heavy(&e->p, e->p.dur_ms > 0 ? (long)(e->size * 8 / e->p.dur_ms) : 0, &c);
 	thumb(o, e, true);
 	return true;
 }
@@ -1107,6 +1109,9 @@ bool vid_local_sides(const vid_item *it)
 	return false;
 }
 
+/* vidsrv.c's, where the build has servers. */
+__attribute__((weak)) void vsrv_local_removed(const char *path) { (void)path; }
+
 /* Gigabytes on exFAT take a while to free: a thread's work. The files named
  * after the video go with it, unless another video has the name (Film.mkv
  * beside Film.mp4), and a folder left empty. */
@@ -1122,10 +1127,12 @@ static void *del_main(void *arg)
 			snprintf(p, sizeof p, "%.*s%s", (int)(dot - path), path, SIDE[i]);
 			(void)unlink(p);
 		}
+		snprintf(p, sizeof p, "%s", path);
 		if ((sl = strrchr(path, '/'))) {
 			*sl = '\0';
 			if (strcmp(base(path), ROOT_MOVIES) && strcmp(base(path), ROOT_SHOWS)) (void)rmdir(path);
 		}
+		vsrv_local_removed(p);
 	}
 	free(path);
 	scan();

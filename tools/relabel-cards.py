@@ -20,6 +20,7 @@ DIR = os.path.join(ROOT, "res", "cards", "classic")
 FONT = os.path.join(ROOT, "res", "fonts", "head.ttf")   # card labels are headings (plorpos-8m1.2)
 
 LABELS = {
+    "A2600": "ATARI 2600", "A7800": "ATARI 7800",
     "32X": "SEGA 32X", "ARCADE": "ARCADE", "FAVORITES": "FAVORITES",
     "GBA": "GBA", "GBC": "GAME BOY COLOR", "GB": "GAME BOY",
     "GENESIS": "GENESIS", "GG": "GAME GEAR", "MUSE": "MUSE+",

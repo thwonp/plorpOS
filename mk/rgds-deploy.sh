@@ -10,6 +10,7 @@
 #        RGDS=root@<ip> SSH_OPTS="-i <key>" to reach the device
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/mk/plorpos-files.sh"
 WHAT=${1:-elf}
 RGDS=${RGDS:-root@192.168.0.74}
 SSH_OPTS=${SSH_OPTS:--i $HOME/.ssh/rgds}
@@ -60,6 +61,7 @@ case $WHAT in res)
 	put "$ROOT/res/fbneo-titles.tsv" "$RGDS:$P/res/"
 	put "$ROOT/res/fonts/menu.ttf" "$RGDS:$P/res/web/menu.ttf"
 	put "$ROOT/res/shaders/"* "$RGDS:$P/shaders/"
+	T=$(mktemp -d); plorpos_bezels "$T"; put "$T/bezels" "$RGDS:$P/"; rm -rf "$T"
 	echo "  + assets"
 esac
 case $WHAT in diatom)
@@ -85,7 +87,7 @@ case $WHAT in vendor)
 	put "$V/cores-brick/dsperate_libretro.so" "$V/cores-brick/gambatte_libretro.so" "$V/cores-brick/armgba_libretro.so" \
 	    "$V/cores-brick/pokedaisy_gba_libretro.so" "$V/cores-brick/pokedaisy_gbc_libretro.so" \
 	    "$V/cores-brick/pokedaisy_ds_libretro.so" "$V/cores-brick/arq_snes_libretro.so" \
-	    "$V/cores-brick/yabanjin_libretro.so" \
+	    "$V/cores-brick/yabanjin_libretro.so" "$V/cores-brick/arq_atr_libretro.so" \
 	    "$V/cores-brick/pico8_native_libretro.so" "$V/cores-brick/pico8_native_shim64.so" "$RGDS:$P/cores/"
 	$S "mkdir -p $P/pico8"
 	put "$V/pico8-sdl2/"* "$RGDS:$P/pico8/"   # native PICO-8's SDL2 (mk/build-pico8-sdl2.sh)

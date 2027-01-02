@@ -35,8 +35,9 @@ not have, and names the script to run. Each script pins its own hashes:
 | `mk/fetch-armgba-core.sh` | Game Boy Advance | `vendor/cores-brick` |
 | `mk/fetch-arqsnes-core.sh` | SNES, second core (all but the Flip) | `vendor/cores-brick` |
 | `mk/build-pokedaisy-gba-core.sh`, `-gbc-core.sh`, `-ds-core.sh` | PokeDaisy | `vendor/cores-brick` |
+| `mk/build-arqatr-core.sh` | Atari 2600, Atari 7800 (arqATR + our `arqatr-*.patch`) | `vendor/cores-brick` |
 | `mk/build-yabanjin-core.sh` | Saturn (Yabanjin) | `vendor/cores-brick` |
-| `mk/build-arqn64-core.sh` | Nintendo 64 (arqN64 + our PowerVR, Mali-G52, cache-path and drawing patches) | `vendor/cores-brick` |
+| `mk/build-arqn64-core.sh` | Nintendo 64 (arqN64 + our PowerVR, cache-path and drawing patches) | `vendor/cores-brick` |
 | `mk/build-flycastrophe-core.sh` | Dreamcast (Flycastrophe) | `vendor/cores-brick` |
 | `mk/build-ppsspp-core.sh` | PSP (PPSSPP), and its assets for `Bios/PPSSPP` | `vendor/cores-brick`, `vendor/ppsspp-assets` |
 
@@ -90,11 +91,11 @@ Release payloads are built with `DIATOM_ELF` from diatom main: the Brick's Ninte
 | Device | Sysroot | Extra prerequisites | Build and package |
 |---|---|---|---|
 | TrimUI Brick / Brick Pro | `mk/fetch-sysroot.sh` (adb) | `mk/build-dsperate-brick.sh`, `mk/build-pmtools-brick.sh`, `mk/build-unzip.sh` | `make && make payload` -> `out/sd/`, `out/plorpOS-v<VER>-brick.zip` |
-| GKD 350H Ultra (BasedOS) | `mk/fetch-gkdb-sysroot.sh`: BasedOS's Buildroot output (`BR_OUT`) and the H700's sysroot for Muse+'s FFmpeg; no device | `mk/build-dsperate-brick.sh`, `mk/build-melondsds.sh` (-> `vendor/cores-gkd`); `mk/build-curl-zero40.sh`; the H700's `mk/build-pmtools-h700.sh` and `make PLATFORM=h700`; diatom's GKD build | `make PLATFORM=gkdb && make PLATFORM=gkdb payload` -> `out/gkdb/`, zip |
-| GKD 350H Ultra (ROCKNIX, not released in 2.0) | `mk/fetch-gkd-sysroot.sh` (ssh) | `mk/build-dsperate-brick.sh`, `mk/build-melondsds.sh` (-> `vendor/cores-gkd`) | `make PLATFORM=gkd && make PLATFORM=gkd payload` -> `out/gkd/` (development only, no zip) |
-| Anbernic RG DS (ROCKNIX) | `mk/fetch-rgds-sysroot.sh` (ssh) | `mk/build-dsperate-brick.sh`, `mk/build-melondsds.sh` (-> `vendor/cores-gkd`), `mk/fetch-rgds-adbd.sh` | `make PLATFORM=rgds && make PLATFORM=rgds payload` -> `out/rgds/card`, zip; then `mk/rgds-image.sh <ROCKNIX RK3566 image>` (card image; the base is `ROCKNIX-RK3566.aarch64-20261101-Specific.img.gz` from the ROCKNIX/distribution release `20261101`, gunzipped) |
+| GKD 350H Ultra (BasedOS) | `mk/fetch-gkdb-sysroot.sh`: BasedOS's Buildroot output (`BR_OUT`) and the H700's sysroot for Muse+'s FFmpeg; no device | `mk/build-dsperate-brick.sh`, `mk/build-curl-zero40.sh`; the H700's `mk/build-pmtools-h700.sh` and `make PLATFORM=h700`; diatom's GKD build | `make PLATFORM=gkdb && make PLATFORM=gkdb payload` -> `out/gkdb/`, zip |
+| GKD 350H Ultra (ROCKNIX, not released in 2.0) | `mk/fetch-gkd-sysroot.sh` (ssh) | `mk/build-dsperate-brick.sh` | `make PLATFORM=gkd && make PLATFORM=gkd payload` -> `out/gkd/` (development only, no zip) |
+| Anbernic RG DS (ROCKNIX) | `mk/fetch-rgds-sysroot.sh` (ssh) | `mk/build-dsperate-brick.sh`, `mk/fetch-rgds-adbd.sh` | `make PLATFORM=rgds && make PLATFORM=rgds payload` -> `out/rgds/card`, zip; then `mk/rgds-image.sh <ROCKNIX RK3566 image>` (card image; the base is `ROCKNIX-RK3566.aarch64-20261101-Specific.img.gz` from the ROCKNIX/distribution release `20261101`, gunzipped) |
 | Anbernic H700 (BaseOS) | `mk/fetch-h700-sysroot.sh` (~10 min) | `mk/build-dsperate-brick.sh`, `mk/build-pmtools-h700.sh`, `mk/build-sdl2-armhf.sh` | `make PLATFORM=h700 && make PLATFORM=h700 payload` -> `out/h700/`, zip |
-| RG Rotate | `mk/fetch-rotate-sysroot.sh` | `mk/build-dsperate-brick.sh`, `mk/build-melondsds.sh` (-> `vendor/cores-rotate`), `mk/build-unzip.sh`; image: `mk/build-ports-mesa.sh` | `make PLATFORM=rotate`, then `mk/rotate-deploy.sh package` (update zip) and `mk/rotate-image.sh` (card image) |
+| RG Rotate | `mk/fetch-rotate-sysroot.sh` | `mk/build-dsperate-brick.sh`, `mk/build-unzip.sh`; image: `mk/build-ports-mesa.sh` | `make PLATFORM=rotate`, then `mk/rotate-deploy.sh package` (update zip) and `mk/rotate-image.sh` (card image) |
 | Miyoo Mini Flip | `mk/fetch-miyoo-sysroot.sh` | `docker build -t miyoo-toolchain -f mk/miyoo-toolchain.Dockerfile mk`; cores: `sh mk/flip-cores/build-all.sh` | `make PLATFORM=miyoo`, then `mk/miyoo-deploy.sh package` and `verify` |
 | MagicX Zero 40 (oakMOSS) | the Brick's, `mk/fetch-sysroot.sh`; and the H700's (`mk/fetch-h700-sysroot.sh`) for Muse+'s FFmpeg | `mk/build-dsperate-brick.sh`, `mk/build-dropbear-zero40.sh`, `mk/build-curl-zero40.sh`, `mk/build-lib32-zero40.sh`, `mk/build-pmtools-h700.sh zero40`; diatom `make PORT=zero40` | `make PLATFORM=zero40 && make PLATFORM=zero40 payload` -> `out/zero40/`, zip |
 | MagicX Zero 28 (oakMOSS) | as the Zero 40 | as the Zero 40 (the oakMOSS tools in `build/zero40/` serve both); diatom `make PORT=zero28` | `make PLATFORM=zero28 && make PLATFORM=zero28 payload` -> `out/zero28/`, zip |
@@ -191,7 +192,7 @@ releases by these rules, so every release follows them:
    on it; for the Rotate update zip and the Nano zip run it by hand:
    `DIATOM_DIR=<diatom worktree> tools/check-payload.sh out/*.zip` (`nano=<zip>`
    for the Nano). It fails on a core that is not the build script's pinned
-   sha256 (arqN64, Flycastrophe, PPSSPP, fake08, PokeDaisy DS, DSperate),
+   sha256 (arqN64, Flycastrophe, PPSSPP, fake08, arqATR, PokeDaisy DS, DSperate),
    a dropped shelf, a core that matches no `vendor/` build, missing
    `Bios/PPSSPP` assets, a `plorpOS/diatom` that is not the intended build
    (md5), junk files, and for the Rotate the Mesa debs and `portsmesa.tar.xz`.
@@ -232,6 +233,9 @@ without anyone noticing.
 `check-paused` skips without host SDL2/SDL_ttf headers; `check-titles` needs
 sqlite3.
 
+The `.bez` files in `res/bezels` are made from `res/bezels/src` by
+`tools/bezels.py` (needs Pillow and numpy); run it after changing the art.
+
 ## Host build
 
 `make native` builds the launcher for the host (`build-native/tortos`). It
@@ -255,7 +259,7 @@ Each shot prints the screen and focused item on stderr.
 | Brick | `make adb`, `adb-elf`, `adb-res`, `adb-vendor`, `adb-restart`, `adb-restart-all`, `adb-run`, `adb-log` (`mk/adb-deploy.sh`); or `make deploy` / `restart` / `logs` over ssh (`BRICK=<ip>`) | Brick only. Never kill `launch.sh`: the boot hook's failsafe powers the device off when the launch loop exits |
 | GKD (ROCKNIX) | `mk/gkd-deploy.sh elf\|res\|vendor\|diatom\|boot`; `make PLATFORM=gkd deploy` / `logs` | ssh, `GKD=root@<ip>` |
 | RG DS | `mk/rgds-deploy.sh elf\|res\|vendor\|diatom\|boot` | ssh, `RGDS=root@<ip>`, `SSH_OPTS` |
-| H700 | `mk/h700-deploy.sh elf\|diatom\|muse\|all\|ds` | adb; cable attached at power-on |
+| H700 | `mk/h700-deploy.sh elf\|diatom\|muse\|all\|ds` | adb; cable attached at power-on. Or Wi-Fi: `H700_HOST=root@<ip>` |
 | Rotate | `mk/rotate-deploy.sh elf\|diatom\|all\|boot\|stage` | ssh, `ROTATE_HOST`, `ROTATE_KEY` |
 | Flip | `mk/miyoo-deploy.sh all\|elf\|diatom\|cores\|hook` | ssh over Wi-Fi only (USB is charge-only), `MIYOO=root@<ip>` |
 | Zero 40, Zero 28 | `adb push` to `/mnt/SDCARD/plorpOS/` (`.new`, then `mv`), then kill `tortos.elf` (launch.sh restarts it) | adb over USB (oakMOSS's gadget, root); ssh once Wi-Fi is on |

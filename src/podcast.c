@@ -232,7 +232,9 @@ int pod_subscribe(const char *feed_url, const char *title, const char *image)
 	s->added = (long long)time(NULL);
 	if (!subs_save_locked()) { g_nsubs--; r = -1; }
 	UNLOCK();
-	if (r > 0) fprintf(stderr, "pod: subscribed to %s\n", title && title[0] ? title : feed_url);
+	/* Never an address in the log (plorpos-yzz9): an OPML entry can be titled with its own. */
+	if (r > 0) fprintf(stderr, "pod: subscribed to %s\n",
+	                   title && title[0] && !strstr(title, "://") ? title : sid);
 	return r;
 }
 

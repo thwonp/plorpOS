@@ -154,6 +154,9 @@ fi
 # CPU governor: the launcher sets it, per game (plorpos-4ikp).
 
 LOG=$LOGS_PATH/tortos.log
+# A card that cannot be written (plorpos-0spp.74): the log goes to RAM. A
+# failed redirect on ":" would end this script, and nothing would start.
+true 2> /dev/null >> "$LOG" || LOG=/tmp/tortos.log
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.prev"
 : > "$LOG"
 (

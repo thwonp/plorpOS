@@ -356,6 +356,8 @@ elif [ "$PLATFORM" = brick ] || [ "$PLATFORM" = zero40 ] || [ "$PLATFORM" = zero
 	[ -f "$ROOT/vendor/cores-brick/dsperate_libretro.so" ] ||
 		{ echo "run mk/build-dsperate-brick.sh first" >&2; exit 1; }
 	plorpos_files "$P" "$ROOT/vendor/cores-brick $ROOT/vendor/cores" "pokedaisy_gba pokedaisy_gbc pokedaisy_ds mgba arq_snes"
+	# arqN64's GPU programs ready-made, for the GE8300 and the driver all of these have (mk/n64-packs/README.md)
+	mkdir -p "$P/cores/arqn64-shaders"; cp "$ROOT/mk/n64-packs/ge8300-1.19/"*.pack "$P/cores/arqn64-shaders/" || exit 1
 else
 	# The H700 loads the Brick's DSperate: GCC 10, glibc 2.29 symbols since DSperate 4.x (pow), BaseOS has 2.35.
 	[ "$PLATFORM" != h700 ] || [ -f "$ROOT/vendor/cores-brick/dsperate_libretro.so" ] ||
@@ -368,6 +370,7 @@ plorpos_bios "$P" "$CARD" || exit 1     # Bios/PPSSPP with the PSP shelf (plorpo
 plorpos_tailscale "$P" "${OB:-$B}" || exit 1
 plorpos_syncthing "$P" || exit 1
 plorpos_pico8 "$P" || exit 1
+plorpos_bezels "$P" || exit 1
 cp "$DIATOM_ELF" "$P/diatom"
 
 
