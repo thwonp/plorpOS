@@ -1,3 +1,17 @@
+diff --git a/core/hw/pvr/ta.h b/core/hw/pvr/ta.h
+index 24dd9389c..5546a8de6 100644
+--- a/core/hw/pvr/ta.h
++++ b/core/hw/pvr/ta.h
+@@ -17,7 +17,8 @@ void ta_vtx_data(const SQBuffer *data, u32 size);
+ 
+ // Deadcast: without fetchTextures, ta_fetch_textures() then fetches them (it may need the renderer's
+ // thread, which the parsing does not)
+-void ta_parse(TA_context *ctx, bool primRestart, bool fetchTextures = true);
++// Flycastrophe: flatAsSmooth draws flat-shaded polygons as smooth ones (flatToGouraud), for GPUs where that is faster
++void ta_parse(TA_context *ctx, bool primRestart, bool fetchTextures = true, bool flatAsSmooth = false);
+ void ta_fetch_textures(TA_context *ctx);
+ 
+ class TaTypeLut
 diff --git a/core/hw/pvr/ta_ctx.h b/core/hw/pvr/ta_ctx.h
 index cc3190cd6..75a904be3 100644
 --- a/core/hw/pvr/ta_ctx.h
@@ -11,7 +25,7 @@ index cc3190cd6..75a904be3 100644
  class TAParserException : public FlycastException
  {
 diff --git a/core/hw/pvr/ta_util.cpp b/core/hw/pvr/ta_util.cpp
-index d76a81c32..02c8b1139 100644
+index d76a81c32..d43983f20 100644
 --- a/core/hw/pvr/ta_util.cpp
 +++ b/core/hw/pvr/ta_util.cpp
 @@ -18,6 +18,7 @@
@@ -22,7 +36,7 @@ index d76a81c32..02c8b1139 100644
  #include <algorithm>
  #include <cmath>
  #include <glm/glm.hpp>
-@@ -633,6 +634,62 @@ const u8 *regroupTranslucent(std::vector<PolyParam>& polys, int first, int end,
+@@ -633,6 +634,69 @@ const u8 *regroupTranslucent(std::vector<PolyParam>& polys, int first, int end,
  	return regroupJoins.data();
  }
  
@@ -31,6 +45,7 @@ index d76a81c32..02c8b1139 100644
 +// With one colour at all its vertices a polygon only needs the flag. Otherwise each triangle of the strip gets
 +// vertices of its own, all with the colour of its last one, and an infinite vertex ends it (the index builder
 +// starts a new strip there). Every triangle starts at an even place, so the odd ones are turned to keep their side.
++// The shaders multiply and divide smooth colours by z, so a polygon with a vertex at z <= 0 (or NaN) stays flat.
 +void flatToGouraud(std::vector<PolyParam>& polys, int first, int end, rend_context& ctx)
 +{
 +	const auto sameColors = [](const Vertex& a, const Vertex& b) {
@@ -43,11 +58,17 @@ index d76a81c32..02c8b1139 100644
 +			continue;
 +		bool same = true;
 +		bool infinite = false;
++		bool badDepth = false;
 +		for (u32 v = pp.first; v < pp.first + pp.count; v++)
 +		{
 +			same = same && sameColors(ctx.verts[v], ctx.verts[pp.first]);
-+			infinite = infinite || is_vertex_inf(ctx.verts[v]);
++			if (is_vertex_inf(ctx.verts[v]))
++				infinite = true;
++			else
++				badDepth = badDepth || !(ctx.verts[v].z > 0.f);
 +		}
++		if (badDepth)
++			continue;
 +		if (!same)
 +		{
 +			if (infinite)
@@ -85,7 +106,7 @@ index d76a81c32..02c8b1139 100644
  //
  // Create the vertex index, eliminating invalid vertices and merging strips when possible.
  // Use primitive restart when merging strips.
-@@ -647,13 +704,16 @@ void makePrimRestartIndex(std::vector<PolyParam>& polys, int first, int end, boo
+@@ -647,13 +711,16 @@ void makePrimRestartIndex(std::vector<PolyParam>& polys, int first, int end, boo
  	{
  		int first_index;
  		bool dupe_next_vtx = false;
@@ -103,25 +124,37 @@ index d76a81c32..02c8b1139 100644
  			first_index = last_poly->first;
  		}
  		else
-@@ -683,7 +743,7 @@ void makePrimRestartIndex(std::vector<PolyParam>& polys, int first, int end, boo
+@@ -683,9 +750,8 @@ void makePrimRestartIndex(std::vector<PolyParam>& polys, int first, int end, boo
  							if (last_good_vtx >= 0)
  								// reset the strip
  								ctx.idx.push_back(~0);
 -							if (odd && poly->isp.CullMode >= 2)
-+							if (odd != turned && poly->isp.CullMode >= 2)
- 								// repeat next vertex to get culling right
- 								dupe_next_vtx = true;
+-								// repeat next vertex to get culling right
+-								dupe_next_vtx = true;
++							// repeat next vertex to get culling right
++							dupe_next_vtx = odd != turned && poly->isp.CullMode >= 2;
  						}
+ 						break;
+ 					}
 diff --git a/core/hw/pvr/ta_vtx.cpp b/core/hw/pvr/ta_vtx.cpp
-index 7ad47041f..93d4215b7 100644
+index 7ad47041f..b29fdbfd4 100644
 --- a/core/hw/pvr/ta_vtx.cpp
 +++ b/core/hw/pvr/ta_vtx.cpp
+@@ -1130,7 +1130,7 @@ private:
+ static void getRegionTileClipping(u32& xmin, u32& xmax, u32& ymin, u32& ymax);
+ static void getRegionSettings(int passNumber, RenderPass& pass);
+ 
+-static void parseRenderPass(RenderPass& pass, const RenderPass& previousPass, rend_context& ctx, bool primRestart)
++static void parseRenderPass(RenderPass& pass, const RenderPass& previousPass, rend_context& ctx, bool primRestart, bool flatAsSmooth)
+ {
+ 	const bool perPixel = config::RendererType == RenderType::OpenGL_OIT
+ 			|| config::RendererType == RenderType::DirectX11_OIT
 @@ -1143,6 +1143,12 @@ static void parseRenderPass(RenderPass& pass, const RenderPass& previousPass, re
  		fix_texture_bleeding(ctx.global_param_pt, previousPass.pt_count, pass.pt_count, ctx);
  		fix_texture_bleeding(ctx.global_param_tr, previousPass.tr_count, pass.tr_count, ctx);
  	}
-+	const bool regroup = config::TranslucentRegroup && !perPixel && primRestart && !config::NativeDepthInterpolation;
-+	if (regroup)
++	flatAsSmooth = flatAsSmooth && !perPixel && primRestart && !config::NativeDepthInterpolation;
++	if (flatAsSmooth)
 +	{
 +		flatToGouraud(ctx.global_param_op, previousPass.op_count, pass.op_count, ctx);
 +		flatToGouraud(ctx.global_param_pt, previousPass.pt_count, pass.pt_count, ctx);
@@ -129,7 +162,7 @@ index 7ad47041f..93d4215b7 100644
  	if (primRestart)
  	{
  		makePrimRestartIndex(ctx.global_param_op, previousPass.op_count, pass.op_count, true, ctx);
-@@ -1154,20 +1160,21 @@ static void parseRenderPass(RenderPass& pass, const RenderPass& previousPass, re
+@@ -1154,13 +1160,14 @@ static void parseRenderPass(RenderPass& pass, const RenderPass& previousPass, re
  		makeIndex(ctx.global_param_pt, previousPass.pt_count, pass.pt_count, true, ctx);
  	}
  	pass.sorted_tr_count = previousPass.sorted_tr_count;
@@ -144,18 +177,85 @@ index 7ad47041f..93d4215b7 100644
 +	const bool sortStrips = pass.autosort && !perPixel && config::PerStripSorting;
 +	if (sortStrips)
 +		sortPolyParams(ctx.global_param_tr, previousPass.tr_count, pass.tr_count, ctx);
-+	if (regroup)
++	if (flatAsSmooth)
 +		flatToGouraud(ctx.global_param_tr, previousPass.tr_count, pass.tr_count, ctx);
 +	if (pass.autosort && !perPixel && !sortStrips)
 +		sortTriangles(ctx, pass, previousPass);
  	// sortTriangles already created the index
  	if (!pass.autosort || perPixel || config::PerStripSorting)
  	{
- 		// Flycastrophe: translucent polygons that share no pixel grouped by state, then merged along the groups (exact;
- 		// with primitive restart only, which GLES 3 has). Exactness assumes a polygon draws inside the screen box of its
- 		// vertices, which fails when Native Depth Interpolation is on, so it stays off then
--		const u8 *joins = config::TranslucentRegroup && !perPixel && primRestart && !config::NativeDepthInterpolation
-+		const u8 *joins = regroup
- 				? regroupTranslucent(ctx.global_param_tr, previousPass.tr_count, pass.tr_count, mergeTranslucent, ctx) : nullptr;
- 		if (primRestart)
- 			makePrimRestartIndex(ctx.global_param_tr, previousPass.tr_count, pass.tr_count, mergeTranslucent, ctx, joins);
+@@ -1187,7 +1194,7 @@ void setTileClipping(rend_context& ctx)
+ 	ctx.tileClip.size.y = ymax - ctx.tileClip.origin.y;
+ }
+ 
+-static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
++static void ta_parse_vdrc(TA_context* ctx, bool primRestart, bool flatAsSmooth)
+ {
+ 	verify(vd_ctx == nullptr);
+ 	vd_ctx = ctx;
+@@ -1239,7 +1246,7 @@ static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
+ 			render_pass.mvo_count = vd_rc.global_param_mvo.size();
+ 			render_pass.mvo_tr_count = vd_rc.global_param_mvo_tr.size();
+ 
+-			parseRenderPass(render_pass, previousPass, vd_rc, primRestart);
++			parseRenderPass(render_pass, previousPass, vd_rc, primRestart, flatAsSmooth);
+ 			previousPass = render_pass;
+ 		}
+ 		childCtx = childCtx->nextContext;
+@@ -1249,7 +1256,7 @@ static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
+ 	vd_ctx = nullptr;
+ }
+ 
+-static void ta_parse_naomi2(TA_context* ctx, bool primRestart)
++static void ta_parse_naomi2(TA_context* ctx, bool primRestart, bool flatAsSmooth)
+ {
+ 	for (PolyParam& pp : ctx->rend.global_param_op)
+ 	{
+@@ -1278,7 +1285,7 @@ static void ta_parse_naomi2(TA_context* ctx, bool primRestart)
+ 
+ 	for (RenderPass& pass : ctx->rend.render_passes)
+ 	{
+-		parseRenderPass(pass, previousPass, ctx->rend, primRestart);
++		parseRenderPass(pass, previousPass, ctx->rend, primRestart, flatAsSmooth);
+ 		// Disable blending for opaque polys of the first pass
+ 		if (&pass == &ctx->rend.render_passes[0])
+ 		{
+@@ -1291,15 +1298,15 @@ static void ta_parse_naomi2(TA_context* ctx, bool primRestart)
+ 	}
+ }
+ 
+-void ta_parse(TA_context *ctx, bool primRestart, bool fetchTextures)
++void ta_parse(TA_context *ctx, bool primRestart, bool fetchTextures, bool flatAsSmooth)
+ {
+ 	if (settings.platform.isNaomi2())
+-		ta_parse_naomi2(ctx, primRestart);
++		ta_parse_naomi2(ctx, primRestart, flatAsSmooth);
+ 	else
+ 	{
+ 		BaseTAParser::fetchTextures = fetchTextures;
+ 		try {
+-			ta_parse_vdrc(ctx, primRestart);
++			ta_parse_vdrc(ctx, primRestart, flatAsSmooth);
+ 		} catch (...) {
+ 			BaseTAParser::fetchTextures = true;
+ 			throw;
+diff --git a/core/rend/gles/gles.cpp b/core/rend/gles/gles.cpp
+index ab3c933f8..c1b369ee1 100644
+--- a/core/rend/gles/gles.cpp
++++ b/core/rend/gles/gles.cpp
+@@ -1114,13 +1114,13 @@ void OpenGLRenderer::Process(TA_context* ctx)
+ 		// Deadcast: parsed on the parse thread already; the textures need this thread's GL context
+ 		ta_fetch_textures(ctx);
+ 	else
+-		ta_parse(ctx, gl.prim_restart_fixed_supported || gl.prim_restart_supported);
++		ta_parse(ctx, gl.prim_restart_fixed_supported || gl.prim_restart_supported, true, gl.powervr);
+ 	TexCache.uploadPendingMips();
+ }
+ 
+ void OpenGLRenderer::Parse(TA_context* ctx)
+ {
+-	ta_parse(ctx, gl.prim_restart_fixed_supported || gl.prim_restart_supported, false);
++	ta_parse(ctx, gl.prim_restart_fixed_supported || gl.prim_restart_supported, false, gl.powervr);
+ }
+ 
+ static void upload_vertex_indices()

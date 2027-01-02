@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-flycastrophe}
 REPO=${FLYCASTROPHE_REPO:-https://github.com/Helaas/Flycastrophe.git}
 PIN=9ad3d78639d608779a94e90aae7d337e375525c1 # main of 2026-12-20: 0.4.0 plus 51 commits, no tag
-SHA=${FC_SHA:-ba1db8e812c72245075a766be8ee81ff6a6f1eb4524c382a40007b146a8f1b8f} # FC_SHA=- builds unpinned
+SHA=${FC_SHA:-b9ab65d58218d360ee208e22ad554ebef47261280db433ccc44084756fb9ae22} # FC_SHA=- builds unpinned
 IMAGE=tortos-toolchain-gles
 GLIBC_MAX=30 # pthread_cond_clockwait; the Brick has 2.33, BaseOS 2.35, the Rotate 2.41
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
@@ -34,7 +34,8 @@ git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-one-port.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-cache-userdata.patch"
 # Two against late frames on PowerVR (the A133s; pdroid-40n.30): flycastrophe-powervr-uploads.patch sends a new texture's
 # full size at once and its smaller ones over the next frames; flycastrophe-flat-as-smooth.patch draws flat polygons with
-# the smooth ones' program (every GPU), so there are fewer changes of program.
+# the smooth ones' program, on PowerVR only, so there are fewer changes of program. It also fixes which side of a merged
+# strip is culled after an infinite vertex, on every GPU. Both are https://github.com/Helaas/Flycastrophe/pull/49.
 git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-powervr-uploads.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/flycastrophe-flat-as-smooth.patch"
 # flycastrophe-vmu-flush.patch: every write to a memory card reaches its file at once. Without it, a save made in the game

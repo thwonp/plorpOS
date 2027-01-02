@@ -201,7 +201,7 @@ core (https://github.com/flyinghead/flycast) with Deadcast's speed changes. Buil
 `mk/build-flycastrophe-core.sh` with five patches (`mk/patches/flycastrophe-one-port.patch`: the memory card attaches when the
 frontend sets only the first controller port; `mk/patches/flycastrophe-cache-userdata.patch`: the code cache goes to the
 device's `.userdata/`, not `Saves/`; `mk/patches/flycastrophe-powervr-uploads.patch`: new textures no longer make a frame
-late on PowerVR; `mk/patches/flycastrophe-flat-as-smooth.patch`: flat polygons use the smooth ones' shader;
+late on PowerVR; `mk/patches/flycastrophe-flat-as-smooth.patch`: flat polygons use the smooth ones' shader on PowerVR;
 `mk/patches/flycastrophe-vmu-flush.patch`: a memory card write reaches its file at once) (`-O2 -mcpu=cortex-a53`, GLES, no Vulkan; the version string set from the commit, since the
 build image has no git). **GPL-2.0.** Its README (section "Credits and licence"): "Flycastrophe is GPL-2.0, like Flycast:
 see LICENSE." Every card with the Dreamcast shelf ships that LICENSE as `LICENSE-flycastrophe.txt`. Bundled code keeps
