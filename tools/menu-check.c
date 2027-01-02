@@ -727,11 +727,16 @@ static void system_menu(void)
 	/* The core settings: what a database row says, and the step to the next. */
 	{
 		const core_setting *dc = core_setting_for("DC", 0), *n64 = core_setting_for("N64", 1), *psp = core_setting_for("PSP", 0),
-		                   *skip = core_setting_skip("PSP"), *lim = core_setting_other("PSP");
+		                   *skip = core_setting_skip("PSP"), *lim = core_setting_other("PSP"), *lang = core_setting_other("DC");
 
 		printf("core settings:\n");
-		ck(dc && n64 && psp && !core_setting_for("PS", 0) && !core_setting_for(NULL, 0) && !core_setting_for("DC", 1) &&
-		   core_setting_for("N64", 0) && !core_setting_for("N64", 2), "Dreamcast has one, N64 two; nothing else");
+		ck(dc && n64 && psp && !core_setting_for("PS", 0) && !core_setting_for(NULL, 0) && !core_setting_for("DC", 2) &&
+		   core_setting_for("N64", 0) && !core_setting_for("N64", 2), "Dreamcast and N64 have two; nothing else");
+		ck(lang && lang == core_setting_for("DC", 1) && !lang->res && !strcmp(lang->label, "Language") &&
+		   !strcmp(lang->key, "coreopt.DC.reicast_language") && lang->n == 6 && !strcmp(core_setting_name(lang, NULL), "English") &&
+		   !strcmp(core_setting_step(lang, NULL, 1), "Japanese") && !strcmp(core_setting_step(lang, NULL, -1), "Italian") &&
+		   !strcmp(core_setting_step(lang, "Italian", 1), "English") && core_setting_index(lang, "Default") == -1,
+		   "Dreamcast's Language: six, English unless picked, no Default (plorpos-8454)");
 		ck(skip && skip == core_setting_for("PSP", 2) && !core_setting_for("PSP", 3) && !skip->res && !core_setting_skip("N64") &&
 		   !core_setting_skip("DC") && !core_setting_skip("PS") && !core_setting_skip(NULL), "PSP: Resolution, 30 FPS Limit and Frame Skip, which no other system has");
 		ck(lim && lim == core_setting_for("PSP", 1) && !strcmp(lim->label, "30 FPS Limit") && !strcmp(core_setting_name(lim, NULL), "Auto") &&
@@ -754,7 +759,7 @@ static void system_menu(void)
 		   "and turns over");
 		ck(!strcmp(core_setting_name(n64, "auto"), "auto"), "an Auto set by hand still reads as itself");
 		ck(core_setting_res("N64") == core_setting_for("N64", 0) && core_setting_res("N64")->res &&
-		   core_setting_other("N64") == n64 && !n64->res && !core_setting_other("DC") &&
+		   core_setting_other("N64") == n64 && !n64->res && !core_setting_other("PS") &&
 		   core_setting_res("DC") == dc && core_setting_res("PSP") == psp && !core_setting_res("NES") &&
 		   !core_setting_res(NULL), "Resolution on N64/DC/PSP; Edge Coverage is N64's other one");
 		ck(!strcmp(core_setting_res("N64")->label, "Resolution") && !strcmp(n64->label, "Edge Coverage"),
@@ -804,6 +809,8 @@ static void system_menu(void)
 		}
 		ck(core_setting_game_opt(core_setting_other("PSP"), "disabled", o, sizeof o) && !strcmp(o, "ppsspp_limit_30fps=disabled"),
 		   "30 FPS Limit: the core's option, and a game's Off");
+		ck(core_setting_game_opt(core_setting_other("DC"), "English", o, sizeof o) && !strcmp(o, "reicast_language=English"),
+		   "Language: a game's own English is said, so it beats a shelf in another");
 		ck(core_setting_index(dc, "640x480") == 1 && core_setting_index(dc, NULL) == -1 && core_setting_index(NULL, "x") == -1,
 		   "index into the list, -1 for default");
 	}
@@ -876,6 +883,14 @@ static void system_menu(void)
 		ck(n == 6 && ids[5] == SR_PAD && !strcmp(rows[5].label, "Controller") && !strcmp(val(&rows[5]), "1") &&
 		   rows[5].live && rows[0].live, "PlayStation: Controller counted; Reset All covers it");
 		u.pad = false; memset(cnt, 0, sizeof cnt);
+		u.edge = "English"; u.edge_label = "Language"; cnt[SR_LANG] = 1;
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(n == 6 && ids[5] == SR_LANG && !strcmp(rows[5].label, "Language") && !strcmp(val(&rows[5]), "1") &&
+		   rows[5].live && rows[0].live, "Dreamcast: Language counted; Reset All covers it");
+		u.edge_label = "Edge Coverage"; memset(cnt, 0, sizeof cnt);
+		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
+		ck(n == 5, "and no Language row on another shelf");
+		u.edge = u.edge_label = NULL;
 		u.bezel = "Built-in"; cnt[SR_BEZEL] = 2;
 		n = sys_menu_reset_build(&u, cnt, rows, ids, &b, &heading);
 		ck(ids[2] == SR_BEZEL && !strcmp(rows[2].label, "Bezel") &&

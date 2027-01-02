@@ -107,6 +107,11 @@ static const core_setting CORE_SETTINGS[] = {
 	/* Flycastrophe renders at the height in the option; 640x480 is its own default, and 320x240 is the A133P's (db.c). */
 	{ "DC", "Resolution", "coreopt.DC.reicast_internal_resolution", "640x480", 3,
 	  { "320x240", "640x480", "960x720" }, { "320x240", "640x480", "960x720" }, true, false },
+	/* The console's own language setting, which the core writes into the flash at every start; the BIOS and discs with
+	 * several languages follow it. Its "Default" (whatever the flash holds) is left out (plorpos-8454). */
+	{ "DC", "Language", "coreopt.DC.reicast_language", "English", 6,
+	  { "English", "Japanese", "German", "French", "Spanish", "Italian" },
+	  { "English", "Japanese", "German", "French", "Spanish", "Italian" }, false, false },
 #if defined(PLATFORM_GKD)
 	/* PCSX-ReARMed's 2x 3D (neon_enhancement_enable). Native is the core's own default; the GKD's seed is "enabled" (db.c),
 	 * and the RG DS, which shares this build, starts native with this row to pick 2x (plorpos-0spp.40). The A53 and

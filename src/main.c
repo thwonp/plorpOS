@@ -797,11 +797,12 @@ static void game_dmode_save(app *a, int sys, const game_entry *g, int k)
 /* A core setting's per-game key, before ".<TAG>.<rom>". */
 static const char *coreset_kind(const core_setting *cs)
 {
-	return cs->res ? "res" : cs->skip ? "frameskip" : !strcmp(cs->tag, "PSP") ? "limit30" : "edge";
+	return cs->res ? "res" : cs->skip ? "frameskip" : !strcmp(cs->tag, "PSP") ? "limit30"
+	     : !strcmp(cs->tag, "DC") ? "language" : "edge";
 }
 
-/* A game's own Resolution, Edge Coverage, 30 FPS Limit or Frame Skip (coreset_kind's key, device db): the core's value, kept only
- * while the list knows it. NULL: the shelf's. Launch sends it after the shelf's rows (core_setting_game_opt), so it wins. */
+/* A game's own Resolution, Edge Coverage, Language, 30 FPS Limit or Frame Skip (coreset_kind's key, device db): the core's
+ * value, kept only while the list knows it. NULL: the shelf's. Launch sends it after the shelf's rows (core_setting_game_opt), so it wins. */
 static const char *game_res_value(app *a, int sys, const game_entry *g, const core_setting *cs)
 {
 	static char v[32];
@@ -10498,6 +10499,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_BLEND]   = { { "frameblend" }, '.', true },
 	[SR_SKIP]    = { { "frameskip", "limit30" }, '.', false },
 	[SR_PAD]     = { { "pad" }, '.', false },
+	[SR_LANG]    = { { "language" }, '.', false },
 };
 
 /* The file names a kind's rows are for, collected by db_each_prefix. */
@@ -28458,21 +28460,6 @@ static bool port_needs_download(const char *script)
 	return false;
 }
 
-/* A way out to the internet, as pm-runtimes.py asks it. Not net_online():
- * Tailscale's address stays with Wi-Fi off. */
-static bool has_default_route(void)
-{
-	char line[256], dest[16];
-	bool found = false;
-	FILE *f = fopen("/proc/net/route", "r");
-
-	if (!f) return net_online();
-	while (!found && fgets(line, sizeof line, f))
-		found = sscanf(line, "%*s %15s", dest) == 1 && !strcmp(dest, "00000000");
-	fclose(f);
-	return found;
-}
-
 #define PORT_NO_LOOP 90   /* pm-run.sh (sd/oakmoss/portmaster): nothing to mount PortMaster's files with */
 static int run_port(app *a, const system_cfg *s, const char *file)
 {
@@ -28491,7 +28478,7 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 		snprintf(script, sizeof script, "%s/%s/%s", P_ROMS, s->folder, file);
 	}
 	needs = strcmp(file, PORTMASTER) && port_needs_download(script);
-	if (needs && has_default_route()) shelf_notice(a, "Downloading, then it starts");
+	if (needs && net_online()) shelf_notice(a, "Downloading, then it starts");
 	a->in_port = true;
 	a->pico8_splore = false;
 #if !defined(PLAT_PIPEWIRE)
@@ -28530,7 +28517,7 @@ static int run_port(app *a, const system_cfg *s, const char *file)
 #endif
 	a->in_port = false;
 	/* Back soon and still without it: it gave up for want of a network. */
-	if (needs && a->running && plat_now_ms() - t0 < 60000u && !has_default_route() && port_needs_download(script))
+	if (needs && a->running && plat_now_ms() - t0 < 60000u && !net_online() && port_needs_download(script))
 		shelf_notice(a, "Needs Wi-Fi the first time");
 	/* PortMaster may have installed or removed ports: the shelf again, on
 	 * PortMaster's own entry, where it came back to. */
@@ -28888,7 +28875,7 @@ static void launch_one(app *a)
 	const char *ccp = NULL;   /* the game's Color Correction */
 	const char *fbp[2] = { NULL, NULL };   /* and its Frame Blending, one or two options */
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "", skpp[96] = "";   /* the game's own
-	                                * Resolution (res.<TAG>.<rom>), Edge Coverage or 30 FPS Limit, and Frame Skip */
+	                                * Resolution (res.<TAG>.<rom>), Edge Coverage, Language or 30 FPS Limit, and Frame Skip */
 	char discs[16] = "";
 	int  disc;   /* 0-based; -1 = the core's choice (plorpos-gkd.47) */
 	bool resident = false, ended = false, gave_up = false, want_menu, native;

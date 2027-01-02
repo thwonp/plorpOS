@@ -8,6 +8,9 @@ F-Zero X 38 and 58.7, Ocarina of Time 44 and 58.6.
 Zero 40 and Zero 28 all have. The GKD, RG DS and H700 are fast on a first start without. The Rotate is a little slow
 (Ocarina 46 fps, then 59) and has none.
 
+plorp keeps its own set in its repo, `cores/arqn64-shaders/`, for the Android Zero 28 (driver 1.11@5516664, Fast):
+F-Zero X 37 fps on a first start without, 54 with.
+
 **Lists last, packs don't.** `lists/<game>.keys` says which shaders a game needs, on any GPU. Only playing makes one.
 `<game>.pack` holds the built programs for one GPU and driver. A device makes them from the lists, without playing.
 
