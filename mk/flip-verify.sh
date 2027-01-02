@@ -24,7 +24,7 @@ done > "$W.hits"
 [ -s "$W.hits" ] && fail "Allium/RetroArch strings in: $(tr '\n' ' ' < "$W.hits")"
 rm -f "$W.hits"
 
-for so in plorpOS/cores/*_libretro.so; do
+for so in plorpOS/cores/*.so; do   # native PICO-8's shim too: its line has its whole file name
 	c=$(basename "$so" _libretro.so); m=$(md5sum < "$so" | cut -c1-32)
 	want=$(awk -F'\t' -v c="$c" '$1==c{print $7}' "$LOCK")
 	[ "$m" = "$want" ] || fail "core $c md5 $m, cores.lock says ${want:-nothing}"

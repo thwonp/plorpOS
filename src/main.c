@@ -848,6 +848,52 @@ static void game_shader_save(app *a, int sys, const game_entry *g, int i)
 	db_set_str(db_dev(), key, a->shaders.e[i].name);
 }
 
+/* Scaling (plorpos-c810), the Flip only: its 2D engine always smooths (Soft, the default); for Crisp diatom picks the
+ * nearest pixels first. scaling.<TAG>, and a game's own scaling.<TAG>.<file>, beside shader's. */
+enum { SCALING_COUNT = 2 };
+static const char *const SCALING_NAME[SCALING_COUNT]   = { "Soft", "Crisp" };
+static const char *const SCALING_FILTER[SCALING_COUNT] = { "sharp", "nearest" };   /* SETDISPLAY filter= */
+
+static bool scaling_shown(void)
+{
+#if defined(PLATFORM_MIYOO)
+	return true;
+#else
+	return false;
+#endif
+}
+
+/* `g` NULL: the shelf's. -1 when there is no row, or a name not in the list. */
+static int scaling_own(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 48], name[16];
+
+	if (g) ovr_key(key, sizeof key, "scaling", a, sys, g);
+	else   snprintf(key, sizeof key, "scaling.%s", a->sys.systems[sys].tag);
+	if (db_get_str(db_dev(), key, name, sizeof name, NULL))
+		for (int i = 0; i < SCALING_COUNT; i++) if (!strcmp(name, SCALING_NAME[i])) return i;
+	return -1;
+}
+
+static int scaling_of(app *a, int sys, const game_entry *g)
+{
+	int v = g ? scaling_own(a, sys, g) : -1;
+
+	if (v < 0) v = scaling_own(a, sys, NULL);
+	return v < 0 ? 0 : v;
+}
+
+/* `v` -1 drops the game's own. */
+static void scaling_save(app *a, int sys, const game_entry *g, int v)
+{
+	char key[LIB_PATH + 48];
+
+	if (g) ovr_key(key, sizeof key, "scaling", a, sys, g);
+	else   snprintf(key, sizeof key, "scaling.%s", a->sys.systems[sys].tag);
+	if (v < 0) db_del(db_dev(), key);
+	else db_set_str(db_dev(), key, SCALING_NAME[v]);
+}
+
 /* The CPU governor (plorpos-6u0z): the game's own, else the shelf's
  * governor.<TAG>, else gov_builtin. An unknown name in a row counts as none. */
 static cpu_gov sys_gov(app *a, int sys)
@@ -5990,6 +6036,9 @@ static void aout_retry_in_game(void)
 
 
 static bool battery_warn_tick(void);
+#if defined(PLATFORM_MIYOO)
+static void gm_warm_tick(void);
+#endif
 
 /* Save and Quit that takes long says so (plorpos-0qfy). Diatom drew nothing
  * after its pause and draws nothing now, so the display is still this
@@ -6022,6 +6071,9 @@ static void on_game_tick(void)
 	g_poll_in_game = false;
 	plat_resident_quiet(over_game_heard());
 	music_keys();
+#if defined(PLATFORM_MIYOO)
+	gm_warm_tick();
+#endif
 	/* A save the card refused (plorpos-0spp.67). In /tmp: the card may be full. Of an ending game the shelf says it. */
 	if (!plat_resident_leaving()) {
 		static const char p[] = "/tmp/notsaved.dtov";
@@ -10218,6 +10270,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.bezel      = bezel_shown(a, sys, NULL) ? bezel_label(bezels(a, sys), bezel_of(a, sys, NULL)) : NULL;
 		u.shader     = a->shaders.e[a->view[sys].shader].name;
 		u.shader_live = a->shaders.count > 1 && (!(is_pico8(sc) && a->view[sys].native) || p8_diatom(a, sys, NULL));
+		u.scaling    = scaling_shown() ? SCALING_NAME[scaling_of(a, sys, NULL)] : NULL;
 		u.governor   = u.muse || u.fav ? NULL : GOV_NAME[sys_gov(a, sys)];
 		u.muse_books = u.muse && muse_books_shown();
 		u.muse_list = u.muse && muse_tab() == MT_ARTISTS && muse_artist_filter() < 0;
@@ -10439,6 +10492,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_DISPLAY] = { { "display", "dsfill", "dsswap" }, '.', false },
 	[SR_BEZEL]   = { { "bezel" }, '.', false },
 	[SR_SHADER]  = { { "shader" }, '.', false },
+	[SR_SCALING] = { { "scaling" }, '.', false },
 	[SR_GOVERNOR] = { { "governor" }, '.', false },
 	[SR_HOTKEYS] = { { "ghotkey", "gbtnmap" }, '/', true },
 	[SR_PALETTE] = { { "palette" }, '.', true },
@@ -10865,8 +10919,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	ui_pace pace = {0};
 	MENU_VIEW(mv);
 	/* A menu opened at the standard width keeps to it when a Fonts size
-	 * change remeasures it underneath (plorpos-bn9.6); cached, so free. */
-	const int std0 = st->fixed_w > 0 ? menu_std_width(a) : 0;
+	 * change remeasures it underneath (plorpos-bn9.6). That width was measured
+	 * for the caller, so unmeasured means this is not it: the in-game menu, whose
+	 * first opening spent 215-253 ms on it on the Flip (plorpos-prsg.13). */
+	const int std0 = st->fixed_w > 0 && a->menu_w ? menu_std_width(a) : 0;
 
 	while (a->running && !want_quit) {
 		n = build(ctx, rows, max, &heading);
@@ -12696,7 +12752,7 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, res, edge, skip, fill, bezel, shader, gov, pal, color;
+	int core, dmode, res, edge, skip, fill, bezel, shader, scaling, gov, pal, color;
 	bool hotkeys, turbo, pal_shown, color_shown, dualshock;
 	go_row ids[GO_ROWS];
 } go_ctx;
@@ -12740,6 +12796,7 @@ static void go_refresh(go_ctx *c)
 	c->shader = db_has(db_dev(), key) ? game_shader(a, c->owner, g) : -1;
 	ovr_key(key, sizeof key, "bezel", a, c->owner, g);
 	c->bezel = db_has(db_dev(), key) ? bezel_of(a, c->owner, g) : -1;
+	c->scaling = scaling_own(a, c->owner, g);
 	c->gov = game_gov_own(a, c->owner, g);
 	c->pal = palette_of(a, c->owner, g);
 	c->pal_shown = c->pal >= 0;
@@ -12789,6 +12846,8 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.bezel = c->bezel >= 0 ? bezel_label(bezels(a, c->owner), c->bezel) : NULL;
 	u.shaders = a->shaders.count > 1;
 	u.shader = c->shader >= 0 ? a->shaders.e[c->shader].name : NULL;
+	u.scaling_shown = scaling_shown();
+	u.scaling = c->scaling >= 0 ? SCALING_NAME[c->scaling] : NULL;
 	u.governors = true;
 	u.governor = c->gov >= 0 ? GOV_NAME[c->gov] : NULL;
 	/* Not played in diatom (Ports, Splore, native PICO-8): the governor is all there is. */
@@ -12889,6 +12948,10 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		v = go_step(opts, n, c->shader, d);
 		if (v >= 0) game_shader_save(a, c->owner, g, v);
 		else { ovr_key(key_, sizeof key_, "shader", a, c->owner, g); db_del(db_dev(), key_); }
+		break;
+	case GO_SCALING:
+		for (n = 0; n < SCALING_COUNT; n++) opts[n] = n;
+		scaling_save(a, c->owner, g, go_step(opts, n, c->scaling, d));
 		break;
 	case GO_GOVERNOR:
 		for (n = 0; n < GOV_COUNT; n++) opts[n] = n;
@@ -13907,6 +13970,7 @@ static int menu_shelf_width(app *a)
 			if (mw > w) w = mw;
 			for (j = 0; j < dn; j++) {
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
+				      : ids[j] == SD_SCALING ? SCALING_COUNT
 				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
 				      : ids[j] == SD_PALETTE ? (nes_palette_tag(a->sys.systems[i].tag) ? NESPAL_COUNT : GBPAL_COUNT) : ids[j] == SD_FILL ? 3
 				      : ids[j] == SD_COLOR ? 2
@@ -13919,6 +13983,7 @@ static int menu_shelf_width(app *a)
 				for (k = 0; d[j].live && k < m; k++) {
 					d[j].value = ids[j] == SD_DISPLAY ? DMODES[k].label
 					           : ids[j] == SD_SHADER ? a->shaders.e[k].name
+					           : ids[j] == SD_SCALING ? SCALING_NAME[k]
 					           : ids[j] == SD_GOVERNOR ? GOV_NAME[k]
 					           : ids[j] == SD_PALETTE ? pal_label(a->sys.systems[i].tag, k)
 					           : ids[j] == SD_FILL ? FILL_LABEL[k]
@@ -17555,6 +17620,9 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 #endif
 		}
 		break;
+	case SD_SCALING:
+		scaling_save(a, sys, NULL, !scaling_of(a, sys, NULL));   /* two values: any key turns it over */
+		break;
 	case SD_GOVERNOR: {
 		/* Left and right step, A opens the list - as Shader. */
 		int g = sys_gov(a, sys);
@@ -18634,7 +18702,7 @@ static void game_switch(app *a)
 /* What the in-game menu changed in this session but did not keep, with Save
  * Per-Game Overrides off (plorpos-bn9.4): -1 = nothing, the saved one shows.
  * Emptied at every launch. The display mode needs no slot: diatom says it. */
-static struct { int fill, shader, pal, color, skip; } g_sess = { -1, -1, -1, -1, -1 };
+static struct { int fill, shader, scaling, pal, color, skip; } g_sess = { -1, -1, -1, -1, -1, -1 };
 /* The bezel the game is drawn with now, as last sent, whatever the saved settings say since. */
 static char g_bezel_now[BEZEL_NAME] = BEZEL_OFF;
 
@@ -18682,6 +18750,24 @@ static void gm_fill_step(app *a, int d)
 	if (plat_save_overrides()) game_fill_save(a, sys, g, v);
 	else g_sess.fill = v;
 	plat_resident_line("SETDISPLAY\tfill=%s", FILL_NAME[v]);
+	plat_resident_sync_rect(150);
+}
+
+static int gm_scaling_now(app *a, int sys, const game_entry *g)
+{
+	return g_sess.scaling >= 0 ? g_sess.scaling : scaling_of(a, sys, g);
+}
+
+/* Turned over for this game alone and sent to it at once, as gm_fill_step. */
+static void gm_scaling_step(app *a)
+{
+	int sys, v;
+	const game_entry *g = playing(a, &sys);
+
+	v = !gm_scaling_now(a, sys, g);
+	if (plat_save_overrides()) scaling_save(a, sys, g, v);
+	else g_sess.scaling = v;
+	plat_resident_line("SETDISPLAY\tfilter=%s", SCALING_FILTER[v]);
 	plat_resident_sync_rect(150);
 }
 
@@ -18763,6 +18849,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		u.fill   = ds_fill_shown(a->sys.systems[sys].tag)
 		           ? FILL_LABEL[g_sess.fill >= 0 ? g_sess.fill : game_fill(a, sys, g)] : NULL;
 		u.shader = a->shaders.e[g_sess.shader >= 0 ? g_sess.shader : game_shader(a, sys, g)].name;
+		u.scaling = scaling_shown() ? SCALING_NAME[gm_scaling_now(a, sys, g)] : NULL;
 		u.color  = colorcorr_label(gm_color_now(a, sys, g));
 		{
 			int k = gm_skip_now(a, sys, g);
@@ -25895,6 +25982,12 @@ static int gm_width(app *a)
 			if (mw > w) w = mw;
 		}
 	}
+	for (k = 0; k < SCALING_COUNT && rows[GM_SCALING].live; k++) {
+		int mw;
+		rows[GM_SCALING].value = SCALING_NAME[k];
+		mw = gm_measure(rows);
+		if (mw > w) w = mw;
+	}
 	for (k = 0; k < 2 && rows[GM_COLOR].live; k++) {
 		int mw;
 		rows[GM_COLOR].value = colorcorr_label(k);
@@ -25923,6 +26016,9 @@ static int gm_width(app *a)
 typedef struct gm_ctx {
 	app         *a;
 	SDL_Texture *bg;       /* the paused frame, as Diatom last wrote it */
+#if defined(PLATFORM_MIYOO)
+	SDL_Texture *dim;      /* the same as gm_backdrop shows it */
+#endif
 	gm_bufs      bufs;
 	menu_style   st;
 	bool         resume;
@@ -25947,6 +26043,9 @@ static void gm_backdrop(app *a, void *ctx)
 
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
 	SDL_RenderClear(a->r);
+#if defined(PLATFORM_MIYOO)
+	if (c->dim) { draw_paused_frame(a, c->dim); return; }
+#endif
 	draw_paused_frame(a, c->bg);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(a->r, 0, 0, 0, 120);
@@ -26938,6 +27037,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		gm_fill_step(a, key == IN_LEFT ? -1 : 1);
 		return MENU_STAY;
 	}
+	if (sel == GM_SCALING && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		gm_scaling_step(a);
+		return MENU_STAY;
+	}
 	if (sel == GM_COLOR && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		gm_color_step(a);
 		return MENU_STAY;
@@ -27141,6 +27244,78 @@ static void gm_resume(app *a, SDL_Texture *bg)
 	notice_release();
 }
 
+#if defined(PLATFORM_MIYOO)
+/* gm_backdrop's picture, dimmed before it is scaled up, which is far fewer pixels: the blend over the whole panel took
+ * 10 ms of every frame of the menu. The same arithmetic as SDL's blend, so the same picture (plorpos-prsg.17). */
+static SDL_Texture *gm_dimmed(SDL_Renderer *r, SDL_Surface *sf)
+{
+	SDL_Surface *d = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ARGB8888, 0);
+	SDL_Texture *t;
+
+	if (!d) return NULL;
+	for (int y = 0; y < d->h; y++) {
+		Uint8 *p = (Uint8 *)d->pixels + (size_t)y * (size_t)d->pitch;
+
+		for (int x = 0; x < d->w; x++, p += 4) {
+			for (int k = 0; k < 3; k++) p[k] = (Uint8)(p[k] * (255 - 120) / 255);
+			p[3] = 255;
+		}
+	}
+	t = SDL_CreateTextureFromSurface(r, d);
+	SDL_FreeSurface(d);
+	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+	return t;
+}
+
+/* The menu drawn once into the launcher's own surface, never presented, a second into each game. Loading a game pushes
+ * 1.2 MB of what drawing it needs (SDL_ttf, SDL_image, parts of SDL and of this program) out of memory, and the first
+ * opening read it back from the card, 10-15 page faults of 5-10 ms each (plorpos-prsg.17). Nothing is locked: the
+ * kernel can still take the pages. */
+#define GM_WARM_MS 1000u
+static app *g_warm;            /* set by launch(), until it is done */
+static unsigned g_warm_at;
+
+static void gm_warm(app *a)
+{
+	static const Uint8 dot[58] = { 'B', 'M', 58, [10] = 54, [14] = 40, [18] = 1, [22] = 1, [26] = 1, [28] = 24 };
+	gm_ctx c = { .a = a };
+	menu_row rows[GM_ROWS];
+	const char *heading;
+	ui_pace pace = {0};
+	SDL_Surface *sf = IMG_Load_RW(SDL_RWFromConstMem(dot, sizeof dot), 1);
+	int w, n, sel = 0;
+
+	if (sf) {
+		c.dim = gm_dimmed(a->r, sf);
+		SDL_FreeSurface(sf);
+	}
+	bezel_forget(a);               /* as game_menu: the folders are read again */
+	w = gm_width(a);
+	n = gm_menu_build(&c, rows, GM_ROWS, &heading);
+	while (sel < n - 1 && !rows[sel].live) sel++;
+	screen_draw_due(a, &pace, menu_fingerprint(heading, rows, n, sel));
+	tick_tint(a);
+	gm_backdrop(a, &c);
+	menu_draw(a, heading, rows, n, sel, w, a->tint);
+	draw_chrome(a->r);
+	SDL_RenderFlush(a->r);
+	if (c.dim) SDL_DestroyTexture(c.dim);
+	/* The runner's own pages, 5 kB and a page's start: nothing above runs them. */
+	for (size_t i = 0; i <= 8192; i += 4096) (void)*(const volatile char *)((uintptr_t)menu_run + i);
+}
+
+static void gm_warm_tick(void)
+{
+	app *a = g_warm;
+
+	if (!a || !plat_resident_running()) return;
+	if (!g_warm_at) g_warm_at = plat_now_ms() + GM_WARM_MS;
+	if ((int)(plat_now_ms() - g_warm_at) < 0) return;
+	g_warm = NULL;
+	gm_warm(a);
+}
+#endif
+
 /* GMO_MUSE: an edge swipe over the game (plorpos-3yv.46) - Muse straight
  * over the paused frame, and closing it (B, Select, the swipe again) is
  * back to the game, not to this menu. GMO_TYPE: the keyboard the same way. */
@@ -27152,6 +27327,9 @@ static void game_menu(app *a, gm_open what)
 	const char *pv = plat_resident_last_preview();
 
 	c.a = a;
+#if defined(PLATFORM_MIYOO)
+	g_warm = NULL;            /* this is the first opening */
+#endif
 	bezel_forget(a);
 	/* What was pressed in the game is not for this menu. The launcher reads
 	 * no input while a game runs, so it all waits in the queues, and the
@@ -27166,6 +27344,9 @@ static void game_menu(app *a, gm_open what)
 
 		if (sf) {
 			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
+#if defined(PLATFORM_MIYOO)
+			c.dim = gm_dimmed(a->r, sf);
+#endif
 			SDL_FreeSurface(sf);
 		}
 	}
@@ -27206,6 +27387,10 @@ static void game_menu(app *a, gm_open what)
 		}
 	} else if (menu_run(a, &c.st, gm_menu_build, gm_key, &c) == MENU_LEFT_BACK)
 		c.resume = true;
+#if defined(PLATFORM_MIYOO)
+	if (c.dim) SDL_DestroyTexture(c.dim);
+	c.dim = NULL;
+#endif
 	g_menu_closing = false;
 	g_game_under = false;
 	/* SELECT set to the switcher, somewhere under this menu: the switcher
@@ -27808,8 +27993,13 @@ static bool p8_diatom(app *a, int sys, const char *file)
 	static const int here = 1;
 #else
 	/* Where the card has the core, its shim and the SDL2 PICO-8 runs on. P8N_LIBS is the launch script's, like the
-	 * rest of what the core reads and Diatom got at boot: without it (the Flip, a script from before) the core would
-	 * not find PICO-8's own folder. */
+	 * rest of what the core reads and Diatom got at boot: without it (a script from before) the core would not find
+	 * PICO-8's own folder. The Flip's PICO-8 is 32-bit, so is its shim. */
+#if defined(PLATFORM_MIYOO)
+	static const char shim[] = "pico8_native_shim32.so";
+#else
+	static const char shim[] = "pico8_native_shim64.so";
+#endif
 	static int here = -1;
 
 	if (here < 0) {
@@ -27817,7 +28007,7 @@ static bool p8_diatom(app *a, int sys, const char *file)
 		char p[3][CFG_STR * 2];
 
 		snprintf(p[0], sizeof p[0], "%s/cores/pico8_native_libretro.so", P_ROOT);
-		snprintf(p[1], sizeof p[1], "%s/cores/pico8_native_shim64.so", P_ROOT);
+		snprintf(p[1], sizeof p[1], "%s/cores/%s", P_ROOT, shim);
 		snprintf(p[2], sizeof p[2], "%s/libSDL2-2.0.so.0", libs ? libs : "");
 		here = libs && !access(p[0], R_OK) && !access(p[1], R_OK) && !access(p[2], R_OK);
 		fprintf(stderr, "pico8_64: runs %s\n", here ? "in Diatom" : "by itself");
@@ -28812,7 +29002,7 @@ static void launch_one(app *a)
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
 	if (v->list.count == 0) return;
-	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.color = g_sess.skip = -1;   /* a new session (plorpos-bn9.4) */
+	g_sess.fill = g_sess.shader = g_sess.scaling = g_sess.pal = g_sess.color = g_sess.skip = -1;   /* a new session (plorpos-bn9.4) */
 #if defined(PLAT_STILL)
 	g_still_up = false;                  /* a video's, long drawn over */
 #endif
@@ -29082,6 +29272,7 @@ static void launch_one(app *a)
 			          skpp[0] ? skpp : NULL, ccp },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
+			.filter = scaling_shown() ? SCALING_FILTER[scaling_of(a, o, &v->list.items[v->cursor])] : NULL,
 			.bezel = bezel,
 			/* The mode is Diatom's own global and survives from the last
 			 * game, so a system never set would otherwise inherit whatever
@@ -29163,6 +29354,10 @@ static void launch_one(app *a)
 			 * shelf simply holds until the game's first frame replaces it. */
 			a->game_on = true;
 			sleep_timer_game(true);
+#if defined(PLATFORM_MIYOO)
+			g_warm = a;
+			g_warm_at = 0;
+#endif
 			for (;;) {
 				r = plat_resident_wait();
 				/* A tap mid-game: Diatom paused for it (platform.c), and

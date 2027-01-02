@@ -348,7 +348,7 @@ On Favorites the menu is only Sort By and Layout.
 | **Core** | a choice on Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS (and some systems on some devices); PICO-8: fake-08 or native. Elsewhere it names the core |
 | **Display Mode** | `Stretch`, `Aspect`, `Integer` (and `Integer Overscale` on square screens). Nintendo DS: **Layout** and **Display** |
 | **Bezel** | a picture in the black bars around the game: `Off` (the default), `Built-in`, or [your own PNG](bezels.md). Left/Right steps, A opens the list. Not on Ports or PokeDaisy, or where the game fills the screen |
-| **Shader** | Left/Right steps, A opens the list. Greyed on native PICO-8 on the Mini Flip |
+| **Shader** | Left/Right steps, A opens the list |
 | **Governor** | the CPU governor this shelf's games play at - `ondemand`, `performance` or `powersave`. Left/Right steps, A opens the list. Default `ondemand` for the 8- and 16-bit systems, Arcade, Neo Geo and PlayStation, `performance` for the rest. Measured exceptions: PlayStation is `performance` on the RG35XX family and RG SP, Nintendo DS is `ondemand` on the RG DS and Rotate, Arcade is `performance` on the GKD and Flip, and so is Neo Geo on the Flip |
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
 | **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list. A Game Boy game on arqGBA has four: `Grayscale`, `DMG Green`, `GB Pocket`, `GB Light` |
@@ -369,7 +369,7 @@ X on a game:
 |---|---|
 | **Synopsis**, **Year**, **Genre** | once scraped; A opens the synopsis |
 | **Achievements** | earned / total; A opens the list |
-| **Game Overrides** | this game's own settings. On Ports, and on native PICO-8 on the Mini Flip, only Governor |
+| **Game Overrides** | this game's own settings. On Ports, only Governor |
 | **Rename** | the shown name, on the keyboard. The file keeps its name; a rescrape never undoes it. Empty restores the old name |
 | **Get Box Art** / **Replace Box Art** | a cover for this game (needs Wi-Fi). The old one stays unless a new one is found |
 | **Delete Game** | asked first. Removes the file; saves stay. On Ports, PortMaster's uninstall, saves included |
@@ -472,8 +472,6 @@ time you start the game. The Brick, Zero 40 and Zero 28 start Dreamcast at 320x2
   have their own. Splore has none, and there is no rewind. Add PICO-8 favorites
   in Splore: a cart started from the shelf has no Favourite row.
   Splore's search opens the keyboard by itself; in a cart that wants text, it is **Keyboard** in this menu.
-- Native PICO-8 on the Mini Flip: Continue, Display Mode, Reset, Splore, Quit.
-  Its Display Mode applies at the next Reset ("Reset game to apply").
 - Over a port: Continue, Reset, Quit.
 - A game that hangs (while starting, playing or quitting) shows no menu. Hold
   MENU: once it has not answered for 15 seconds (30 while quitting) it is ended
