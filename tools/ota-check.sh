@@ -21,6 +21,7 @@ mkzip() {   # mkzip NAME LAYOUT
 	echo new-elf > "$b/plorpOS/tortos.elf"
 	echo new-core > "$b/plorpOS/cores/a.so"
 	echo new-updater > "$b/.tmp_update/updater"
+	mkdir -p "$b/Bios/PPSSPP"; echo new-compat > "$b/Bios/PPSSPP/compat.ini"
 	echo readme > "$b/INSTALL.md"
 	( cd "$T/z" && zip -qr "$T/$1" . )
 }
@@ -34,6 +35,7 @@ mkcard() {
 	echo last > "$C/plorpOS/.last"
 	echo logo > "$C/plorpOS/bootlogo.stock.bmp"
 	echo old-updater > "$C/.tmp_update/updater"
+	mkdir -p "$C/Bios/PPSSPP/NAND"; echo old-compat > "$C/Bios/PPSSPP/compat.ini"; echo font > "$C/Bios/PPSSPP/NAND/font"
 	echo rom > "$C/Roms/GB/game.gb"
 	echo save > "$C/Saves/GB/game.sav"
 	mkdir -p "$C/.ota"
@@ -56,6 +58,7 @@ ok "apply installs it"                 'grep -q new-elf "$C/plorpOS/tortos.elf" 
 ok "  keeps the old one aside"         'grep -q old-elf "$C/plorpOS.prev/tortos.elf"'
 ok "  carries what it does not ship"   '[ -f "$C/plorpOS/.last" ] && [ -f "$C/plorpOS/bootlogo.stock.bmp" ] && [ -f "$C/plorpOS/cores/added.so" ]'
 ok "  replaces the boot hook"          'grep -q new-updater "$C/.tmp_update/updater" && [ ! -e "$C/.tmp_update/updater.ota-new" ]'
+ok "  replaces PPSSPP's game list"     'grep -q new-compat "$C/Bios/PPSSPP/compat.ini" && [ -f "$C/Bios/PPSSPP/NAND/font" ]'
 ok "  leaves games and saves"          'grep -q rom "$C/Roms/GB/game.gb" && grep -q save "$C/Saves/GB/game.sav" && [ -d "$C/Roms/GB/.media" ]'
 ok "  clears the staging area"         '[ ! -e "$C/.ota" ]'
 ok "  says so"                         'grep -q "installed v1.10 (3 files kept" "$T/out"'

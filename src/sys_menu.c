@@ -374,7 +374,7 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	if (!u->ports) { ids[n] = SD_DISPLAY; out[n++] = (menu_row){ u->nds ? "Layout" : "Display Mode", u->dmode, true }; }
 	/* N64, Dreamcast, PSP and the RG DS/GKD's PS1: the core's render size, read at the game's next launch. */
 	if (u->res) { ids[n] = SD_RES; out[n++] = (menu_row){ "Resolution", u->res, true }; }
-	if (u->edge) { ids[n] = SD_EDGE; out[n++] = (menu_row){ "Edge Coverage", u->edge, true }; }
+	if (u->edge) { ids[n] = SD_EDGE; out[n++] = (menu_row){ u->edge_label, u->edge, true }; }
 	if (u->skip) { ids[n] = SD_SKIP; out[n++] = (menu_row){ "Frame Skip", u->skip, true }; }
 	/* The DS's Display, only where the panel has more than one. */
 	if (u->fill) { ids[n] = SD_FILL; out[n++] = (menu_row){ "Display", u->fill, true }; }

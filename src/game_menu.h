@@ -132,7 +132,8 @@ int gi_rows(menu_row *out, const game_info *gi, bool net);
  * runs, so it is in the in-game menu too.
  *
  * Both are edited with no game running - <Shelf> Defaults and a game's Game Overrides, each under Display Mode, Resolution
- * then Edge Coverage or Frame Skip. The game's own is db_dev's res.<TAG>.<rom> / edge.<TAG>.<rom> / frameskip.<TAG>.<rom>,
+ * then N64's Edge Coverage or PSP's 30 FPS Limit and Frame Skip. The game's own is db_dev's res.<TAG>.<rom> /
+ * edge.<TAG>.<rom> / limit30.<TAG>.<rom> / frameskip.<TAG>.<rom>,
  * a core value; it beats the shelf's, which beats the built-in one. */
 typedef struct {
 	const char *tag;             /* the system */
@@ -142,13 +143,13 @@ typedef struct {
 	int         n;
 	const char *val[4];          /* the core's values... */
 	const char *name[4];         /* ...and what the row says for each */
-	bool        res;             /* the system's Resolution; else Edge Coverage, or... */
+	bool        res;             /* the system's Resolution; else Edge Coverage, 30 FPS Limit, or... */
 	bool        skip;            /* ...Frame Skip */
 } core_setting;
 
-/* The system's i'th setting (0, 1); NULL: no more. */
+/* The system's i'th setting; NULL: no more. */
 const core_setting *core_setting_for(const char *tag, int i);
-/* The system's Resolution, and its other setting (N64's Edge Coverage); NULL: none. */
+/* The system's Resolution, and its other setting (N64's Edge Coverage, PSP's 30 FPS Limit); NULL: none. */
 const core_setting *core_setting_res(const char *tag);
 const core_setting *core_setting_other(const char *tag);
 /* PSP's Frame Skip; NULL: none. */
@@ -180,7 +181,8 @@ typedef struct {
 	const char *core;     bool core_live;   /* a shelf with more than one core */
 	const char *dmode;    bool nds;         /* the DS: the mode row is Layout */
 	const char *res;      bool res_shown;   /* the system's Resolution (core_setting_res): N64, Dreamcast, PSP, PS1 on the RG DS/GKD */
-	const char *edge;     bool edge_shown;  /* N64's Edge Coverage (core_setting_other) */
+	const char *edge;     bool edge_shown;  /* core_setting_other: N64's Edge Coverage, PSP's 30 FPS Limit... */
+	const char *edge_label;                 /* ...and which it is */
 	const char *skip;     bool skip_shown;  /* PSP's Frame Skip (core_setting_skip) */
 	bool        dualshock, pad_shown;       /* PlayStation's Controller, where the device has a stick; no shelf default */
 	const char *fill;     bool fill_shown;  /* the DS's Display, where the panel has more than one */
