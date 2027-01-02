@@ -1,0 +1,29 @@
+diff --git a/src/glr.c b/src/glr.c
+index 3b2a2c9..c131bde 100644
+--- a/src/glr.c
++++ b/src/glr.c
+@@ -1560,7 +1560,8 @@ static bool drawState(struct N64* n, struct Glr* g, struct RDP* r, bool textured
+ 		}
+ 		g->chained = true;
+ 	}
+-	s.k[0] = r->k4 / 255.0f, s.k[1] = r->k5 / 255.0f;
++	// K4 and K5 are 9 bits, read as draw.frag's x9 and s9 read the first cycle's result.
++	s.k[0] = (float) (r->k4 - (r->k4 >= 384 ? 512 : 0)) / 255.0f, s.k[1] = (float) (r->k5 - (r->k5 >= 256 ? 512 : 0)) / 255.0f;
+ 	s.primDepth = (float) r->primZ / 0x3FFFF;
+ 	s.depthTest = depth && r->zCompare;
+ 	s.depthWrite = depth && r->zUpdate;
+diff --git a/src/shaders/draw.frag b/src/shaders/draw.frag
+index 6898abc..ec2078a 100644
+--- a/src/shaders/draw.frag
++++ b/src/shaders/draw.frag
+@@ -375,9 +375,7 @@ float alphaIn(int sel, bool multiplier) {
+ vec3 rgb8(int which, int sel, bool afterFirst) {
+ 	if ((which == 0 || which == 3) && sel == 6) return vec3(256.0);
+ 	vec3 v = rgbIn(which, sel);
+-	// K4 and K5 are 9 bits, read as the first cycle's result is.
+-	if (which == 1 && sel == 7) return x9(v);
+-	if (which == 2 && sel == 15) return s9(v);
++	// (K4 and K5 come with their sign, see glr.c. Worked out here, PowerVR's GE8300 took twice as long a frame.)
+ 	if (afterFirst && (sel == 0 || (which == 2 && sel == 7))) return which == 2 ? s9(v) : x9(v);
+ 	return e8(v);
+ }

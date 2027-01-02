@@ -10,19 +10,17 @@ line (at most 4 bytes a pixel) of address 0 is no picture: the exception vectors
 Seen in v1.7, v1.9.3 (88239f4) and v1.9.4 (3a5d207), on the GL and CPU renderers. Not in lle.
 ---
 diff --git a/src/n64.c b/src/n64.c
-index f1b3000..1a60b19 100644
 --- a/src/n64.c
 +++ b/src/n64.c
-@@ -638,8 +638,10 @@ static bool viSetup(struct N64* n, struct ViSetup* s) {
- 	int vStart = (v[10] >> 16) & 0x3FF, vEnd = v[10] & 0x3FF;
- 	uint32_t xScale = v[12] & 0xFFF, yScale = v[13] & 0xFFF;
+@@ -651,8 +651,10 @@
  	// In mle and hle an empty window still shows the picture in the TV type's usual window, for hacks
--	// that never set one. Once the game has set a window of its own, an empty one is osViBlack.
--	if (n->emulatorLike && !n->viWindowShown && (hEnd <= hStart || vEnd <= vStart)) {
-+	// that never set one. Once the game has set a window of its own, an empty one is osViBlack. So is
-+	// one before the game has a frame buffer (libultra's mode set adds up to a line to address 0): a
+ 	// that never set one. Once the game has set a window of its own, an empty one is osViBlack, unless the
+ 	// game goes on giving it new frames: some hacks never end it, which those emulators don't show.
++	// So is one before the game has a frame buffer (libultra's mode set adds up to a line to address 0): a
 +	// puzzle game showed its loading RDRAM for three seconds.
-+	if (n->emulatorLike && !n->viWindowShown && s->origin > s->stride * 4 && (hEnd <= hStart || vEnd <= vStart)) {
+ 	enum { FRAMES = 30 };
+-	if (n->emulatorLike && (!n->viWindowShown || n->viBlankFrames >= FRAMES) && (hEnd <= hStart || vEnd <= vStart)) {
++	if (n->emulatorLike && (!n->viWindowShown || n->viBlankFrames >= FRAMES) && s->origin > s->stride * 4 && (hEnd <= hStart || vEnd <= vStart)) {
  		bool pal = n->fieldCycles == hwCycles(n, CPU_HZ / 50);
  		hStart = pal ? 0x80 : 0x6C, hEnd = pal ? 0x300 : 0x2EC;
  		vStart = pal ? 0x5F : 0x25, vEnd = pal ? 0x239 : 0x1FF;

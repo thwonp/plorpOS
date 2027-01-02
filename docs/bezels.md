@@ -46,7 +46,7 @@ A PNG with no window fills the whole screen behind the game, so a photo or a pat
 ## If it does not show
 
 - **No Bezel row:** there is nothing to pick for that system, or its games fill your screen in every shape (Game Boy and
-  Game Boy Color on the GKD, Game Boy Advance on the RG SP and RG34XX SP). Ports and PokeDaisy have none.
+  Game Boy Color on the GKD, Game Boy Advance on the RG SP and RG34XX SP). The DS, Ports and PokeDaisy have none.
 - **The bars stay black:** there are no bars in **Display Mode** `Stretch`. Or the PNG is damaged, or larger than
   3840x2160 (1920x1200 on the Mini Flip).
 - **It is not in the list:** the name must end in `.png`, and the file must be in the right system's folder.

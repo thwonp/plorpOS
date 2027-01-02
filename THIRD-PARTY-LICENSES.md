@@ -107,14 +107,14 @@ row (plorpos-lxzb.2, plorpos-lxzb.2.1). The source is at that tag.
 ## arqN64 (`arq_n64_libretro.so`, `vendor/cores-brick/`, every device but the Miyoo Mini Flip and RG Nano)
 
 A Nintendo 64 libretro core, loaded by Diatom and never linked into the launcher: arqN64, https://github.com/Arqulation/arqN64,
-release v1.11 (commit 4ca3198e4b00b84b5d15a6025c842a2675d545f0) with its Arqulators submodule
-(https://github.com/Arqulation/Arqulators, commit b617d8100ea7ad6113ec232e21874c277905497b), built by
-`mk/build-arqn64-core.sh` with six changes of ours, applied as the patches
+release v1.14 (commit e6529f07dc62dd588e56c6be047f4dee5ac95e34) with its Arqulators submodule
+(https://github.com/Arqulation/Arqulators, commit 140c3fd5f436ad69dac610edf258242c87191f1d), built by
+`mk/build-arqn64-core.sh` with seven changes of ours, applied as the patches
 `mk/patches/arqn64-powervr-draw-frag.patch` and `mk/patches/arqulators-gl-powervr-first-link.patch` (PowerVR fixes),
 `mk/patches/arqn64-cache-userdata.patch` (the compiled-program cache goes to the device's `.userdata/`, not `Bios/`),
-`mk/patches/arqn64-fill-halves.patch` (a two-colour fill is drawn on the GPU),
-`mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise) and
-`mk/patches/arqulators-gl-mali-g52-samplers.patch` (no lost picture blocks on Arm's Mali-G52 driver);
+`mk/patches/arqn64-boot-blank.patch` (a screen blanked at the start is black, not noise),
+`mk/patches/arqn64-powervr-k4-k5.patch` (full speed on PowerVR), and
+`mk/patches/arqulators-gl-host-programs.patch` with `mk/patches/arqn64-shader-packs.patch` (ready-made GPU programs per game);
 all GPL-2.0-or-later like the code they change. **GPL-2.0-or-later** (its source files' SPDX lines; `arq_n64_libretro.info`:
 `license = "GPLv2+"`); every card with the Nintendo 64 shelf ships the repository's LICENSE, the GPL-2.0 text, as
 `LICENSE-arqn64.txt`. Bundled code keeps its own licence, as its README's Credits list: mupen64plus-rsp-hle
@@ -216,7 +216,6 @@ release v2.0.2 (tag v2.0.2, commit facf1f401c5fe1cf56c66463352c80ec1f2f7419), bu
 port's `context_destroy`; `mk/patches/ppsspp-paths.patch`: the firmware goes to `Bios/PPSSPP/NAND` and the shader cache to
 `.userdata/`, off the memory stick; `mk/patches/ppsspp-no-empty-dirs.patch`: no empty folders in `Saves/PSP`;
 `mk/patches/ppsspp-memory-when-booted.patch`: the PSP's RAM is not handed out while it is still being set up;
-`mk/patches/ppsspp-scale-below-native.patch`: drawing at 0.75 or 0.5 of the PSP's size), all GPL-2.0-or-later. **GPL-2.0-or-later**: the source headers say "version 2.0 or later versions", the README
 "GPL 2.0 (and later)". Its `LICENSE.TXT` (the GPL-2.0 text, after the PSPSDK's BSD-style notice) ships on every card
 with the PSP shelf as `LICENSE-ppsspp.txt`. Bundled code built into the core keeps its own licence, as the repository's
 `ext/` folders state: FFmpeg's decoders (LGPL-2.1-or-later), glslang, SPIRV-Cross, libchdr, Zstandard, zlib, libpng,
