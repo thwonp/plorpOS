@@ -344,6 +344,7 @@ On Favorites the menu is only Sort By and Layout.
 | **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list. A Game Boy game on arqGBA has four: `Grayscale`, `DMG Green`, `GB Pocket`, `GB Light` |
 | **Color Correction** | Game Boy Color and Game Boy Advance games, on cores that have it (PokeDaisy's Game Boy core does not): `On` draws the softer colors of the console's own screen. `Off` by default |
 | **Resolution**, **Edge Coverage** | under Display Mode: Dreamcast, PSP, Nintendo 64 and, on the RG DS and GKD, PlayStation (Edge Coverage: N64 only) - [below](#render-settings) |
+| **Language** | Dreamcast, under Resolution: the console's language, `English` by default, or Japanese, German, French, Spanish, Italian. Only a disc that holds that language changes. From the next time you start the game; a resumed game or a save state keeps the language it was made in, so pick **Reset** in the in-game menu |
 | **30 FPS Limit** | PSP, under Resolution: holds a heavy game to 30 pictures a second, so it runs closer to full speed. `Auto` (the default) does it for God of War (both), Silent Hill: Origins and Syphon Filter: Logan's Shadow; `On` for every game, `Off` for none. From the next time you start the game |
 | **Frame Skip** | PSP, under 30 FPS Limit: `Off`, `1` or `2` frames left out after each one drawn. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed, and while you go for achievements: with it on, some take longer or are missed |
 
@@ -364,7 +365,7 @@ X on a game:
 | **Delete Game** | asked first. Removes the file; saves stay. On Ports, PortMaster's uninstall, saves included |
 
 **Game Overrides** lists Core, Display Mode (Layout and Display on the DS),
-Resolution, Edge Coverage, 30 FPS Limit and Frame Skip (below Display Mode, where the system
+Resolution, Edge Coverage, Language, 30 FPS Limit and Frame Skip (below Display Mode, where the system
 has them - [below](#render-settings)), Controller (PlayStation), Bezel, Shader,
 Governor, Hotkeys, Palette and Color Correction.
 
@@ -707,6 +708,8 @@ Hotkeys**).
   **Resolution** is 640x480 by default, 320x240 on the Brick, Brick Pro, Zero 40
   and Zero 28.
 - Each game gets its own memory card, `Saves/Dreamcast/<disc ID>.A1.bin`.
+- **Language** is English by default: shelf menu > Defaults, or X > Game Overrides
+  for one game.
 - No rewind. Save states work.
 
 ### PSP
