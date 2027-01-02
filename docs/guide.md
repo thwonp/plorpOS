@@ -215,6 +215,7 @@ devices. Not on the Miyoo Mini Flip.
 | **Auto Sleep** | idle time before it sleeps, as a POWER tap. Counts only on the shelf and in menus, never during play |
 | **Shortcuts** | what START, MENU and SELECT open. See [Shortcuts](#shortcuts) |
 | **Swap A and B in Menus** | `on`: B confirms and A goes back (Xbox layout) on every plorpOS screen, Muse+ and the in-game menu included. Games keep their buttons (see Button Mapping). Off by default |
+| **Keyboard Layout** | the on-screen keyboard's letters: `QWERTY` (the default) or `ABC`, in alphabetical order |
 
 - Device rows (Mute Switch, USB Debugging, Sleep Poweroff, Lid Close, Rotate
   rows): see your install guide.

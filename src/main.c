@@ -10496,6 +10496,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.face_swap = g_face_swap;
 #endif
 		u.ab_swap = ab_swapped();
+		u.kb_abc = kb_abc();
 
 		/* The connected headset's name.
 		 *
@@ -17356,6 +17357,12 @@ static menu_result system_settings_key(app *a, void *ctx, in_button key, int sel
 		return MENU_STAY;
 	}
 #endif
+	/* Keyboard Layout (plorpos-ztc4). */
+	if (sel == ST_KEYBOARD && (d || key == IN_ACCEPT)) {
+		kb_abc_set(!kb_abc());
+		db_set_int(db_dev(), "keyboard.abc", kb_abc());
+		return MENU_STAY;
+	}
 #if defined(PLATFORM_MIYOO)
 	/* Lid Close (f1p.61): sleep or nothing, a toggle. */
 	if (sel == ST_LID && (d || key == IN_ACCEPT)) {
@@ -34922,6 +34929,7 @@ int main(int argc, char *argv[])
 		g_right_videos = db_get_int(db_dev(), "swipe.right", 1) != 0;
 #endif
 		ab_swap_set(db_get_int(db_dev(), "menu.abswap", 0) != 0);
+		kb_abc_set(db_get_int(db_dev(), "keyboard.abc", 0) != 0);
 		shortcut_told();
 
 		snprintf(cp, sizeof cp, "%s/cacert.pem", P_ROOT);

@@ -30,28 +30,27 @@
 #include "ui.h"
 
 /* Four rows of ten, three layers. Digits are row 0 of every layer so they
- * never cost a switch. The tail of the letter rows carries the four symbols
- * that turn up most in passwords and mail addresses, so the common ones do
- * not need the symbol layer either. */
+ * never cost a switch. The letter rows end in the four symbols that turn up
+ * most in passwords and mail addresses, so the common ones do not need the
+ * symbol layer either. Two orders of letters, the same keys in both
+ * (plorpos-ztc4). */
 #define KB_COLS 10
 #define KB_ROWS 4
 
-static const char *LAYER[3] = {
-	"1234567890"
-	"abcdefghij"
-	"klmnopqrst"
-	"uvwxyz-_.@",
+#define KB_SYMBOLS "1234567890" "!@#$%^&*()" "=+[]{}\\|/~" ";:'\",.<>?`"
 
-	"1234567890"
-	"ABCDEFGHIJ"
-	"KLMNOPQRST"
-	"UVWXYZ-_.@",
-
-	"1234567890"
-	"!@#$%^&*()"
-	"=+[]{}\\|/~"
-	";:'\",.<>?`",
+static const char *LAYER[2][3] = {
+	{ "1234567890" "qwertyuiop" "asdfghjkl-" "zxcvbnm_.@",
+	  "1234567890" "QWERTYUIOP" "ASDFGHJKL-" "ZXCVBNM_.@",
+	  KB_SYMBOLS },
+	{ "1234567890" "abcdefghij" "klmnopqrst" "uvwxyz-_.@",
+	  "1234567890" "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ-_.@",
+	  KB_SYMBOLS },
 };
+static bool abc;
+
+void kb_abc_set(bool on) { abc = on; }
+bool kb_abc(void)        { return abc; }
 
 /* The space bar is its own row: one wide key under the grid. It is a key
  * rather than a face button because every face button is already a verb, and
@@ -176,7 +175,7 @@ static void kb_draw(SDL_Renderer *r, const kb_state *k, const char *title,
 	/* The grid. */
 	for (i = 0; i < KB_ROWS; i++) {
 		for (c = 0; c < KB_COLS; c++) {
-			char lbl[2] = { LAYER[k->layer][i * KB_COLS + c], '\0' };
+			char lbl[2] = { LAYER[abc][k->layer][i * KB_COLS + c], '\0' };
 			SDL_Rect q = { gx + c * (KEY_W + KEY_GAP), gy + i * (KEY_H + KEY_GAP),
 			               KEY_W, KEY_H };
 			bool sel = (k->row == i && k->col == c);
@@ -351,7 +350,7 @@ static kb_result kb_loop(SDL_Renderer *r, in_state *in, const char *title, const
 
 		if (in->pressed[IN_ACCEPT]) {
 			if (k.row == ROW_SPACE) ins(&k, ' ', cap);
-			else ins(&k, LAYER[k.layer][k.row * KB_COLS + k.col], cap);
+			else ins(&k, LAYER[abc][k.layer][k.row * KB_COLS + k.col], cap);
 		}
 		/* Repeating, so holding it clears a field instead of asking for
 		 * thirty presses. */
