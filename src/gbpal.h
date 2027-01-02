@@ -52,4 +52,9 @@ int nespal_opt(int i, char *opt, size_t cap);
  * it ("gambatte", "gpsp"), on shelf `tag`. NULL for a core with no such option. */
 const char *colorcorr_opt(const char *tag, const char *core, int on);
 
+/* The core options ("key=value") that turn frame blending on or off on `core`: i = 0 is the switch itself, i = 1 what it
+ * needs beside it (arqGBA's On alone), NULL for none. NULL at 0: a core with no such option. `mono`: an original Game Boy
+ * game, whose screen arqGBA makes slower. */
+const char *frameblend_opt(const char *core, int mono, int on, int i);
+
 #endif

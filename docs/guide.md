@@ -343,6 +343,7 @@ On Favorites the menu is only Sort By and Layout.
 | **Hotkeys** | the shelf's hotkeys, Button Mapping and [Turbo Assignments](#turbo) |
 | **Palette** | Game Boy / Game Boy Color / NES: the starting palette. Left/Right steps, A opens the list. A Game Boy game on arqGBA has four: `Grayscale`, `DMG Green`, `GB Pocket`, `GB Light` |
 | **Color Correction** | Game Boy Color and Game Boy Advance games, on cores that have it (PokeDaisy's Game Boy core does not): `On` draws the softer colors of the console's own screen. `Off` by default |
+| **Frame Blending** | Game Boy, Game Boy Color and Game Boy Advance games, on every core but PokeDaisy: `On` mixes each picture with the one before, so things that flicker to look see-through do look see-through, as on the original screens. The downside: moving things leave a slight trail (longer on arqGBA, which also leaves a little flicker). `Off` by default |
 | **Resolution**, **Edge Coverage** | under Display Mode: Dreamcast, PSP, Nintendo 64 and, on the RG DS and GKD, PlayStation (Edge Coverage: N64 only) - [below](#render-settings) |
 | **30 FPS Limit** | PSP, under Resolution: holds a heavy game to 30 pictures a second, so it runs closer to full speed. `Auto` (the default) does it for God of War (both), Silent Hill: Origins and Syphon Filter: Logan's Shadow; `On` for every game, `Off` for none. From the next time you start the game |
 | **Frame Skip** | PSP, under 30 FPS Limit: `Off`, `1` or `2` frames left out after each one drawn. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed, and while you go for achievements: with it on, some take longer or are missed |
@@ -366,7 +367,7 @@ X on a game:
 **Game Overrides** lists Core, Display Mode (Layout and Display on the DS),
 Resolution, Edge Coverage, 30 FPS Limit and Frame Skip (below Display Mode, where the system
 has them - [below](#render-settings)), Controller (PlayStation), Bezel, Shader,
-Governor, Hotkeys, Palette and Color Correction.
+Governor, Hotkeys, Palette, Color Correction and Frame Blending.
 
 - Each reads **Shelf Default** until the game has its own. Left/Right/A cycle;
   picking Shelf Default drops the game's own.
@@ -429,6 +430,7 @@ MENU in a game:
 | **Shader** | the game's shader |
 | **Palette** | Game Boy, NES |
 | **Color Correction** | Game Boy Color, Game Boy Advance |
+| **Frame Blending** | Game Boy, Game Boy Color, Game Boy Advance, not on PokeDaisy: makes flickering things see-through; moving things leave a slight trail |
 | **Frame Skip** | PSP: `Off`, `1`, `2`. Faster in heavy games, less smooth. Leave it `Off` if the game runs at full speed |
 | **Disc** | multi-disc games |
 | **Cheats** | games with a cheat file: [below](#cheats) |

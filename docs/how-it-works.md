@@ -272,6 +272,7 @@ makers|Arcade|Nintendo|Sega|...
 | Hotkeys + Button Mapping | `hotkey.<TAG>`, `btnmap.<TAG>` | `ghotkey.<TAG>/<rom>` + `gbtnmap.<TAG>/<rom>` (written together) | library |
 | Palette | `palettedef.<TAG>` (Auto; NES: Default) | `palette.<TAG>.<rom>` | library |
 | Color Correction | `colorcorrdef.<TAG>` (off) | `colorcorr.<TAG>.<rom>` | library |
+| Frame Blending | `frameblenddef.<TAG>` (off) | `frameblend.<TAG>.<rom>` | library |
 | Turbo | `turbomap.<TAG>` | `turbomap.<TAG>/<rom>` | library |
 | Disc | - | `disc.<TAG>.<m3u>` (0-based) | library |
 
@@ -296,6 +297,13 @@ makers|Arcade|Nintendo|Sega|...
   `coreopt` row added by hand, which the row then shows. A choice wins over it.
   No Color Correction row on `pokedaisy_gbc` (no such option) or on mGBA on the
   Game Boy shelf (`mgba_gb_model` = Game Boy: Color games run as original ones).
+- **Frame Blending** (`src/gbpal.c`) works the same way: nothing chosen =
+  nothing sent. On is an even mix of two frames (Gambatte
+  `gambatte_mix_frames=mix`, mGBA `mgba_interframe_blending=mix`, gpSP
+  `gpsp_frame_mixing=enabled`): no flicker left, a trail one frame long. arqGBA
+  has only `arq_gba_lcd_ghosting` (`enabled`; `half` for original Game Boy
+  games), which needs `arq_gba_lcd_effects=enabled` beside it and leaves some
+  flicker. No row on PokeDaisy: neither of its cores blends.
 - **Core per game:** GB, GBC, GBA and DS shelves (and the Flip's SNES and Neo
   Geo Pocket) have several: Gambatte (GB/GBC) or arqGBA (GBA) by default,
   PokeDaisy, mGBA, and arqGBA on GB/GBC too (`ALT_CORES`; its states are in

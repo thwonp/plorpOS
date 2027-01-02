@@ -174,3 +174,27 @@ const char *colorcorr_opt(const char *tag, const char *core, int on)
 		if (!strcmp(CC[k].core, core)) return on ? CC[k].on : CC[k].off;
 	return NULL;
 }
+
+/* Frame Blending (plorpos-ptoa), off and on, as the cores that ship declare it; Off is each core's own default. On is the
+ * even mix of two frames where the core has one: it alone takes a blinking sprite's flicker out whole, and its trail is
+ * one frame long (mGBA's mix_smart has no trail, but leaves flicker where sprite and background both move). arqGBA has
+ * only its slow-screen effect, and only with its LCD Effects on, which are all off until chosen. At full strength that
+ * leaves about a third of the flicker on the Color's and Advance's screens; on the first Game Boy's, much slower, half
+ * strength leaves a fifth, and full would smear for a quarter of a second.
+ * Neither PokeDaisy core blends: pokedaisy_gbc declares no option, pokedaisy_gba answers arqGBA's itself, always off. */
+static const struct { const char *core, *off, *on, *with; } FB[] = {
+	{ "gambatte", "gambatte_mix_frames=disabled",  "gambatte_mix_frames=mix",      NULL },
+	{ "gpsp",     "gpsp_frame_mixing=disabled",    "gpsp_frame_mixing=enabled",    NULL },
+	{ "mgba",     "mgba_interframe_blending=OFF",  "mgba_interframe_blending=mix", NULL },
+	{ "armgba",   "arq_gba_lcd_ghosting=disabled", "arq_gba_lcd_ghosting=enabled", "arq_gba_lcd_effects=enabled" },
+};
+
+const char *frameblend_opt(const char *core, int mono, int on, int i)
+{
+	size_t k;
+
+	if (!strcmp(core, "armgba") && mono && on && i == 0) return "arq_gba_lcd_ghosting=half";
+	for (k = 0; k < sizeof FB / sizeof FB[0]; k++)
+		if (!strcmp(FB[k].core, core)) return i == 0 ? on ? FB[k].on : FB[k].off : i == 1 && on ? FB[k].with : NULL;
+	return NULL;
+}

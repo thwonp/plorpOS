@@ -273,7 +273,7 @@ typedef struct {
 	int         console;
 	const char *cheevos;
 	const char *cheats; /* a file of the codes that are on (plorpos-4a6l); NULL: none */
-	const char *opts[6];
+	const char *opts[8];
 	int         disc;   /* an .m3u's disc to start on, 1-based; 0 = the core's choice (plorpos-gkd.47) */
 	const char *bezel;  /* the folder of this system's bezels; NULL: none */
 	const char *shader; /* SETDISPLAY fields for the chain, "" for None, NULL with no shader list */

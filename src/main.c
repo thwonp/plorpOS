@@ -1497,6 +1497,56 @@ static int colorcorr_of(app *a, int sys, const game_entry *g)
 	return db_get_int(db_lib(), key, def) != 0;
 }
 
+/* Frame Blending (plorpos-ptoa), off or on, kept and sent as Color Correction is: frameblend.<TAG>.<file>, else
+ * frameblenddef.<TAG>, else off. One choice whatever the core; gbpal.c has each core's own words for it. */
+static void frameblend_key(char *out, size_t n, const char *tag, const game_entry *g)
+{
+	const char *base = strrchr(g->file, '/');
+
+	snprintf(out, n, "frameblend.%s.%s", tag, base ? base + 1 : g->file);
+}
+
+/* gbpal.c's frameblend_opt for a game: what option i says on the core it plays on. */
+static const char *frameblend_game_opt(app *a, int sys, const game_entry *g, int on, int i)
+{
+	bool mono = gb_palette_tag(a->sys.systems[sys].tag) && game_cgb(a, sys, g) == CGB_NO;
+
+	return frameblend_opt(shelf_core(a, sys, g->file), mono, on, i);
+}
+
+/* 0 or 1; -1 for a core with no such option. */
+static int frameblend_default_of(const char *tag, const char *core)
+{
+	const char *off = frameblend_opt(core, 0, 0, 0), *v;
+	char key[40];
+	int on;
+
+	if (!off) return -1;
+	snprintf(key, sizeof key, "frameblenddef.%s", tag);
+	if ((on = db_get_int(db_lib(), key, -1)) >= 0) return on != 0;
+	v = coreopt_value(tag, off);
+	return v && strcmp(v, strchr(off, '=') + 1);
+}
+
+static void frameblend_default_step(const char *tag, const char *core)
+{
+	char key[40];
+
+	snprintf(key, sizeof key, "frameblenddef.%s", tag);
+	db_set_int(db_lib(), key, !frameblend_default_of(tag, core));
+}
+
+static int frameblend_of(app *a, int sys, const game_entry *g)
+{
+	char key[LIB_PATH + 32];
+	const char *tag = a->sys.systems[sys].tag;
+	int def = frameblend_default_of(tag, shelf_core(a, sys, g->file));
+
+	if (def < 0) return -1;
+	frameblend_key(key, sizeof key, tag, g);
+	return db_get_int(db_lib(), key, def) != 0;
+}
+
 /* engine.<TAG>, beside display.<TAG>: PICO-8's engine, or the default core
  * of a shelf with more (plorpos-bn9.3). No row means the default (fake08, the
  * shelf's own core): only a shelf someone has turned has one. Exact core names
@@ -10200,6 +10250,7 @@ static void menu_ui(app *a, screen_id screen, int sys, sys_ui *u_,
 		u.fill       = ds_fill_shown(sc->tag) ? ds_fill_label() : NULL;
 		u.palette    = palette_tag(sc->tag) ? pal_label(sc->tag, palette_default_of(sc->tag, shelf_core(a, sys, NULL))) : NULL;
 		u.color      = colorcorr_label(colorcorr_default_of(sc->tag, shelf_core(a, sys, NULL)));
+		u.blend      = colorcorr_label(frameblend_default_of(sc->tag, shelf_core(a, sys, NULL)));
 		{
 			const core_setting *res = core_setting_res(sc->tag), *edge = core_setting_other(sc->tag),
 			                   *skip = core_setting_skip(sc->tag);
@@ -10444,6 +10495,7 @@ static const struct { const char *kind[3]; char sep; bool lib; } OVR_KINDS[SR_RO
 	[SR_TURBO]   = { { "turbomap" }, '/', true },
 	[SR_RES]     = { { "res", "edge" }, '.', false },
 	[SR_COLOR]   = { { "colorcorr" }, '.', true },
+	[SR_BLEND]   = { { "frameblend" }, '.', true },
 	[SR_SKIP]    = { { "frameskip", "limit30" }, '.', false },
 	[SR_PAD]     = { { "pad" }, '.', false },
 };
@@ -12666,8 +12718,8 @@ static void game_rename(app *a, int owner, const game_entry *g, const char *name
 typedef struct {
 	app *a; int owner; const game_entry *g;
 	/* Each value's index into its own list, -1 for Shelf Default. */
-	int core, dmode, res, edge, skip, fill, bezel, shader, gov, pal, color;
-	bool hotkeys, turbo, pal_shown, color_shown, dualshock;
+	int core, dmode, res, edge, skip, fill, bezel, shader, gov, pal, color, blend;
+	bool hotkeys, turbo, pal_shown, color_shown, blend_shown, dualshock;
 	go_row ids[GO_ROWS];
 } go_ctx;
 
@@ -12719,6 +12771,10 @@ static void go_refresh(go_ctx *c)
 	c->color_shown = c->color >= 0;
 	colorcorr_key(key, sizeof key, s->tag, g);
 	if (!db_has(db_lib(), key)) c->color = -1;
+	c->blend = frameblend_of(a, c->owner, g);
+	c->blend_shown = c->blend >= 0;
+	frameblend_key(key, sizeof key, s->tag, g);
+	if (!db_has(db_lib(), key)) c->blend = -1;
 	c->hotkeys = plat_game_keys(s->tag, g->file, hk, sizeof hk, bm, sizeof bm);
 	snprintf(key, sizeof key, "turbomap.%s/%s", s->tag, b ? b + 1 : g->file);
 	c->turbo = db_has(db_lib(), key);
@@ -12768,6 +12824,8 @@ static int go_build(void *ctx, menu_row *rows, int max, const char **heading)
 	u.palette = c->pal >= 0 ? pal_label(s->tag, c->pal) : NULL;
 	u.color_shown = c->color_shown;
 	u.color = colorcorr_label(c->color);
+	u.blend_shown = c->blend_shown;
+	u.blend = colorcorr_label(c->blend);
 	u.hotkeys = c->hotkeys;
 	u.turbo = c->turbo;
 	return go_rows(&u, rows, c->ids);
@@ -12881,9 +12939,11 @@ static menu_result go_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	}
 	case GO_COLOR:
+	case GO_BLEND:
 		for (n = 0; n < 2; n++) opts[n] = n;
-		v = go_step(opts, n, c->color, d);
-		colorcorr_key(key_, sizeof key_, s->tag, g);
+		v = go_step(opts, n, c->ids[sel] == GO_BLEND ? c->blend : c->color, d);
+		if (c->ids[sel] == GO_BLEND) frameblend_key(key_, sizeof key_, s->tag, g);
+		else colorcorr_key(key_, sizeof key_, s->tag, g);
 		if (v >= 0) db_set_int(db_lib(), key_, v);
 		else db_del(db_lib(), key_);
 		break;
@@ -13879,7 +13939,7 @@ static int menu_shelf_width(app *a)
 				int m = ids[j] == SD_DISPLAY ? DMODE_COUNT : ids[j] == SD_SHADER ? a->shaders.count
 				      : ids[j] == SD_GOVERNOR ? GOV_COUNT
 				      : ids[j] == SD_PALETTE ? (nes_palette_tag(a->sys.systems[i].tag) ? NESPAL_COUNT : GBPAL_COUNT) : ids[j] == SD_FILL ? 3
-				      : ids[j] == SD_COLOR ? 2
+				      : ids[j] == SD_COLOR || ids[j] == SD_BLEND ? 2
 				      : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->n
 				      : ids[j] == SD_SKIP ? core_setting_skip(a->sys.systems[i].tag)->n
@@ -13892,7 +13952,7 @@ static int menu_shelf_width(app *a)
 					           : ids[j] == SD_GOVERNOR ? GOV_NAME[k]
 					           : ids[j] == SD_PALETTE ? pal_label(a->sys.systems[i].tag, k)
 					           : ids[j] == SD_FILL ? FILL_LABEL[k]
-					           : ids[j] == SD_COLOR ? colorcorr_label(k)
+					           : ids[j] == SD_COLOR || ids[j] == SD_BLEND ? colorcorr_label(k)
 					           : ids[j] == SD_RES ? core_setting_res(a->sys.systems[i].tag)->name[k]
 					           : ids[j] == SD_EDGE ? core_setting_other(a->sys.systems[i].tag)->name[k]
 					           : ids[j] == SD_SKIP ? core_setting_skip(a->sys.systems[i].tag)->name[k]
@@ -17545,6 +17605,9 @@ static menu_result sd_key(app *a, void *ctx, in_button key, int sel)
 	case SD_COLOR:
 		colorcorr_default_step(sc->tag, shelf_core(a, sys, NULL));
 		break;
+	case SD_BLEND:
+		frameblend_default_step(sc->tag, shelf_core(a, sys, NULL));
+		break;
 	case SD_RES:
 	case SD_EDGE:
 	case SD_SKIP: {
@@ -18604,7 +18667,7 @@ static void game_switch(app *a)
 /* What the in-game menu changed in this session but did not keep, with Save
  * Per-Game Overrides off (plorpos-bn9.4): -1 = nothing, the saved one shows.
  * Emptied at every launch. The display mode needs no slot: diatom says it. */
-static struct { int fill, shader, pal, color, skip; } g_sess = { -1, -1, -1, -1, -1 };
+static struct { int fill, shader, pal, color, blend, skip; } g_sess = { -1, -1, -1, -1, -1, -1 };
 /* The bezel the game is drawn with now, as last sent, whatever the saved settings say since. */
 static char g_bezel_now[BEZEL_NAME] = BEZEL_OFF;
 
@@ -18679,6 +18742,33 @@ static void gm_color_step(app *a)
 	} else g_sess.color = on;
 }
 
+/* As gm_color_now and gm_color_step, for Frame Blending: every core that has it reads it as the game runs. */
+static int gm_blend_now(app *a, int sys, const game_entry *g)
+{
+	int on = frameblend_of(a, sys, g);
+
+	return on >= 0 && g_sess.blend >= 0 ? g_sess.blend : on;
+}
+
+static void gm_blend_step(app *a)
+{
+	int sys, i, on;
+	const game_entry *g = playing(a, &sys);
+	const char *opt;
+	char key[LIB_PATH + 32];
+
+	on = !gm_blend_now(a, sys, g);
+	for (i = 0; (opt = frameblend_game_opt(a, sys, g, on, i)); i++) {
+		const char *eq = strchr(opt, '=');
+
+		plat_resident_line("SETOPT\tkey=%.*s\tvalue=%s", (int)(eq - opt), opt, eq + 1);
+	}
+	if (plat_save_overrides()) {
+		frameblend_key(key, sizeof key, a->sys.systems[sys].tag, g);
+		db_set_int(db_lib(), key, on);
+	} else g_sess.blend = on;
+}
+
 /* The paused game's Frame Skip, an index into core_setting_skip's list (its own, else the shelf's); -1: not a PSP game. */
 static int gm_skip_now(app *a, int sys, const game_entry *g)
 {
@@ -18734,6 +18824,7 @@ static int gm_build(app *a, menu_row *out, gm_bufs *b)
 		           ? FILL_LABEL[g_sess.fill >= 0 ? g_sess.fill : game_fill(a, sys, g)] : NULL;
 		u.shader = a->shaders.e[g_sess.shader >= 0 ? g_sess.shader : game_shader(a, sys, g)].name;
 		u.color  = colorcorr_label(gm_color_now(a, sys, g));
+		u.blend  = colorcorr_label(gm_blend_now(a, sys, g));
 		{
 			int k = gm_skip_now(a, sys, g);
 
@@ -25871,6 +25962,12 @@ static int gm_width(app *a)
 		mw = gm_measure(rows);
 		if (mw > w) w = mw;
 	}
+	for (k = 0; k < 2 && rows[GM_BLEND].live; k++) {
+		int mw;
+		rows[GM_BLEND].value = colorcorr_label(k);
+		mw = gm_measure(rows);
+		if (mw > w) w = mw;
+	}
 	for (k = 0; k < g_disc.count && rows[GM_DISC].live; k++) {
 		char l[16];
 		int mw;
@@ -26910,6 +27007,10 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (sel == GM_COLOR && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		gm_color_step(a);
+		return MENU_STAY;
+	}
+	if (sel == GM_BLEND && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
+		gm_blend_step(a);
 		return MENU_STAY;
 	}
 	if (sel == GM_SKIP && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
@@ -28781,10 +28882,11 @@ static void launch_one(app *a)
 	 * loader's own cap so the two cannot drift apart: the previous 20 was
 	 * already 18 full, and a silent bound check would have dropped every
 	 * option rather than failing loudly. */
-	char *argv[24 + 2 * PLAT_COREOPT_MAX + 14];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
-	                                * Color Correction, --disc (plorpos-gkd.47) and --bezel */
+	char *argv[24 + 2 * PLAT_COREOPT_MAX + 18];   /* platform.h's PLAT_COREOPT_MAX. And the palette's two (plorpos-gkd.76),
+	                                * Color Correction, Frame Blending's two, --disc (plorpos-gkd.47) and --bezel */
 	char bezel[CFG_STR * 2 + BEZEL_NAME];   /* the art's folder, "" for none */
 	const char *ccp = NULL;   /* the game's Color Correction */
+	const char *fbp[2] = { NULL, NULL };   /* and its Frame Blending, one or two options */
 	char palp[64] = "", palc[64] = "", resp[96] = "", edgp[96] = "", skpp[96] = "";   /* the game's own
 	                                * Resolution (res.<TAG>.<rom>), Edge Coverage or 30 FPS Limit, and Frame Skip */
 	char discs[16] = "";
@@ -28797,7 +28899,7 @@ static void launch_one(app *a)
 	unsigned t_in = plat_now_ms(), t_prep, t_ready, t_a, t_b, t_c, t_d;
 
 	if (v->list.count == 0) return;
-	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.color = g_sess.skip = -1;   /* a new session (plorpos-bn9.4) */
+	g_sess.fill = g_sess.shader = g_sess.pal = g_sess.color = g_sess.blend = g_sess.skip = -1;   /* a new session (plorpos-bn9.4) */
 #if defined(PLAT_STILL)
 	g_still_up = false;                  /* a video's, long drawn over */
 #endif
@@ -28821,6 +28923,9 @@ static void launch_one(app *a)
 			         palp, sizeof palp, palc, sizeof palc);
 		pal = colorcorr_of(a, o, g);
 		if (pal >= 0 && shelf_or_game_has("colorcorr", s->tag, g)) ccp = colorcorr_opt(s->tag, shelf_core(a, o, romfile), pal);
+		pal = frameblend_of(a, o, g);
+		if (pal >= 0 && shelf_or_game_has("frameblend", s->tag, g))
+			for (int i = 0; i < 2; i++) fbp[i] = frameblend_game_opt(a, o, g, pal, i);
 	}
 	{
 		const core_setting *cs = core_setting_res(s->tag);
@@ -29064,7 +29169,7 @@ static void launch_one(app *a)
 			.console = console, .cheevos = active[0] ? active : NULL,
 			.cheats = cheats_active(chts, sizeof chts) ? chts : NULL,
 			.opts = { palp[0] ? palp : NULL, palc[0] ? palc : NULL, resp[0] ? resp : NULL, edgp[0] ? edgp : NULL,
-			          skpp[0] ? skpp : NULL, ccp },
+			          skpp[0] ? skpp : NULL, ccp, fbp[0], fbp[1] },
 			.disc = disc + 1,
 			.shader = shader_fields(a, game_shader(a, o, &v->list.items[v->cursor]), shf, sizeof shf),
 			.bezel = bezel,
@@ -29390,7 +29495,7 @@ static void launch_one(app *a)
 		 * the same whether the resident was up or the fallback ran it. */
 		{
 			int ci;
-			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 14; ci++) {   /* room for the six pairs below and NULL, whichever way n falls */
+			for (ci = 0; ci < plat_coreopt_count(s->tag) && n < (int)(sizeof argv / sizeof argv[0]) - 18; ci++) {   /* room for the eight pairs below and NULL, whichever way n falls */
 				argv[n++] = (char *)"--core-option";
 				argv[n++] = (char *)plat_coreopt(s->tag, ci);
 			}
@@ -29402,6 +29507,7 @@ static void launch_one(app *a)
 			argv[n++] = (char *)"--core-option"; argv[n++] = palc;
 		}
 		if (ccp) { argv[n++] = (char *)"--core-option"; argv[n++] = (char *)ccp; }
+		for (int i = 0; i < 2; i++) if (fbp[i]) { argv[n++] = (char *)"--core-option"; argv[n++] = (char *)fbp[i]; }
 		if (resp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = resp; }
 		if (edgp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = edgp; }   /* after the shelf's: the game's own wins */
 		if (skpp[0]) { argv[n++] = (char *)"--core-option"; argv[n++] = skpp; }

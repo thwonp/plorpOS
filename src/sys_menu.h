@@ -170,7 +170,7 @@ static inline sm_row sm_row_at(bool reset, int i) { return (sm_row)(!reset && i 
  * than one; Palette a Game Boy or NES shelf's, Color a Game Boy or Advance one's; Hotkeys (Turbo Assignments inside it,
  * plorpos-5tm.26) only where diatom plays. sys_menu_defaults_build says which
  * rows are there. */
-typedef enum { SD_CORE, SD_DISPLAY, SD_RES, SD_EDGE, SD_SKIP, SD_FILL, SD_BEZEL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE, SD_COLOR,
+typedef enum { SD_CORE, SD_DISPLAY, SD_RES, SD_EDGE, SD_SKIP, SD_FILL, SD_BEZEL, SD_SHADER, SD_GOVERNOR, SD_HOTKEYS, SD_PALETTE, SD_COLOR, SD_BLEND,
                SD_ROWS } sd_row;
 
 /* The CPU governor a game plays at (plorpos-6u0z): the H700 family pinned
@@ -188,7 +188,7 @@ int     gov_find(const char *name);   /* -1 for a name not in GOV_NAME */
 /* Reset Overrides (plorpos-bn9.3): one row per kind of per-game setting,
  * each with how many games on the shelf have one. Display covers the DS's
  * fill and swap too, Hotkeys the Button Mapping. */
-typedef enum { SR_CORE, SR_DISPLAY, SR_BEZEL, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES, SR_COLOR, SR_SKIP, SR_PAD,
+typedef enum { SR_CORE, SR_DISPLAY, SR_BEZEL, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES, SR_COLOR, SR_BLEND, SR_SKIP, SR_PAD,
                SR_ROWS,
                SR_ALL = SR_ROWS   /* Reset All, the top row (plorpos-bn9.24): every kind at once */
 } sr_row;
@@ -354,6 +354,7 @@ typedef struct {
 	bool        nds;
 	const char *palette;     /* a Game Boy or NES shelf's Default Palette; NULL elsewhere */
 	const char *color;       /* a Game Boy, Color or Advance shelf's Color Correction, "Off"|"On"; NULL elsewhere */
+	const char *blend;       /* its Frame Blending, the same; NULL elsewhere and on a core without it (plorpos-ptoa) */
 	const char *res;         /* the shelf's Resolution (game_menu.h core_setting_res); NULL elsewhere */
 	const char *edge;        /* core_setting_other: N64's Edge Coverage, PSP's 30 FPS Limit; NULL elsewhere */
 	const char *edge_label;  /* its row's name */

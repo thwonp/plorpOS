@@ -394,6 +394,7 @@ int sys_menu_defaults_build(const sys_ui *u, menu_row *out, sd_row *ids, menu_bu
 	if (u->overrides) { ids[n] = SD_HOTKEYS; out[n++] = (menu_row){ "Hotkeys", NULL, true }; }
 	if (u->palette)   { ids[n] = SD_PALETTE; out[n++] = (menu_row){ "Palette", u->palette, true }; }
 	if (u->color)     { ids[n] = SD_COLOR;   out[n++] = (menu_row){ "Color Correction", u->color, true }; }
+	if (u->blend)     { ids[n] = SD_BLEND;   out[n++] = (menu_row){ "Frame Blending", u->blend, true }; }
 	return n;
 }
 
@@ -439,11 +440,11 @@ int sys_menu_reset_build(const sys_ui *u, const int *count, menu_row *out, sr_ro
 {
 	static const char *const L[SR_ROWS] = {
 		"Core", "Display Mode", "Bezel", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments", "Resolution",
-		"Color Correction", "Frame Skip", "Controller"
+		"Color Correction", "Frame Blending", "Frame Skip", "Controller"
 	};
 	/* A kind that can never be set here is left out, unless a card from
 	 * another build or an older one left rows of it behind. */
-	bool can[SR_ROWS] = { u->core_game, true, u->bezel != NULL, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL, u->skip != NULL, u->pad };
+	bool can[SR_ROWS] = { u->core_game, true, u->bezel != NULL, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL, u->blend != NULL, u->skip != NULL, u->pad };
 	int n = 0, k;
 
 	/* A shelf diatom does not play (Ports) resets its games' governors only. */

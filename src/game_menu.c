@@ -242,6 +242,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 	ids[n] = GO_HOTKEYS; out[n++] = (menu_row){ "Hotkeys", u->hotkeys || u->turbo ? "custom" : GO_DEFAULT, true };
 	if (u->palette_shown) { ids[n] = GO_PALETTE; out[n++] = (menu_row){ "Palette", V(u->palette), true }; }
 	if (u->color_shown) { ids[n] = GO_COLOR; out[n++] = (menu_row){ "Color Correction", V(u->color), true }; }
+	if (u->blend_shown) { ids[n] = GO_BLEND; out[n++] = (menu_row){ "Frame Blending", V(u->blend), true }; }
 	return n;
 #undef V
 }
@@ -250,7 +251,7 @@ int go_rows(const go_ui *u, menu_row *out, go_row *ids)
 int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 {
 	static const char *label[GM_ROWS] = {
-		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", "Bezel", SHADER_LABEL, "Palette", "Color Correction", "Frame Skip", "Disc",
+		"Continue", "Save", "Load", "Keyboard", "Display Mode", "Display", "Bezel", SHADER_LABEL, "Palette", "Color Correction", "Frame Blending", "Frame Skip", "Disc",
 		"Cheats", "Achievements", "Hotkeys", "Stylus Stick", "Reset", "Splore", "Save and Quit"
 	};
 	int i;
@@ -285,6 +286,8 @@ int gm_rows(const gm_ui *u, menu_row *out, gm_bufs *b)
 	out[GM_PALETTE].live  = u->palette != NULL;
 	out[GM_COLOR].value = u->color ? u->color : "None";
 	out[GM_COLOR].live  = u->color != NULL;
+	out[GM_BLEND].value = u->blend ? u->blend : "None";
+	out[GM_BLEND].live  = u->blend != NULL;
 	out[GM_SKIP].value = u->skip ? u->skip : "None";
 	out[GM_SKIP].live  = u->skip != NULL;
 	/* Under Palette, and only for a game launched from an .m3u whose core
@@ -319,7 +322,7 @@ int gm_compact(menu_row *rows, int n, int *ids)
 	int i, k = 0;
 
 	for (i = 0; i < n; i++) {
-		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_BEZEL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_SKIP || i == GM_DISC || i == GM_CHEATS || i == GM_STYLUS) && !rows[i].live)
+		if ((i == GM_DISPLAY || i == GM_FILL || i == GM_BEZEL || i == GM_SHADER || i == GM_PALETTE || i == GM_COLOR || i == GM_BLEND || i == GM_SKIP || i == GM_DISC || i == GM_CHEATS || i == GM_STYLUS) && !rows[i].live)
 			continue;
 		if ((i == GM_SAVE || i == GM_LOAD || i == GM_TYPE || i == GM_SPLORE) && !rows[i].live) continue;
 		rows[k] = rows[i];

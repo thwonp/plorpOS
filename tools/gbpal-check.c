@@ -58,6 +58,14 @@ static int declared(const char *v)
 	return 0;
 }
 
+/* Each core's frame blending option, as declared by the cores that ship (read from the .so files, 2.1.3). */
+static const struct { const char *core, *key, *vals[6]; } FB[] = {
+	{ "gambatte", "gambatte_mix_frames",      { "disabled", "mix", "lcd_ghosting", "lcd_ghosting_fast" } },
+	{ "gpsp",     "gpsp_frame_mixing",        { "disabled", "enabled" } },
+	{ "mgba",     "mgba_interframe_blending", { "OFF", "mix", "mix_smart", "lcd_ghosting", "lcd_ghosting_fast" } },
+	{ "armgba",   "arq_gba_lcd_ghosting",     { "disabled", "25", "half", "75", "enabled" } },
+};
+
 int main(void)
 {
 	char p[64], c[64], what[128];
@@ -150,6 +158,24 @@ int main(void)
 		}
 	ck(!colorcorr_opt("NES", "fceumm", 1) && !colorcorr_opt("GBC", "pokedaisy_gbc", 1) && !colorcorr_opt("GBC", "", 0),
 	   "a core with no such option has none");
+
+	printf("frame blending:\n");
+	for (i = 0; i < (int)(sizeof FB / sizeof FB[0]); i++)
+		for (j = 0; j < 4; j++) {   /* off and on, a color game and an original Game Boy one */
+			const char *o = frameblend_opt(FB[i].core, j >> 1, j & 1, 0);
+			size_t k, len = strlen(FB[i].key);
+			int hit = -1;
+
+			for (k = 0; o && k < 6 && FB[i].vals[k]; k++)
+				if (!strncmp(o, FB[i].key, len) && o[len] == '=' && !strcmp(o + len + 1, FB[i].vals[k])) hit = (int)k;
+			snprintf(what, sizeof what, "%-9s%s %s %s", FB[i].core, j >> 1 ? " mono" : "", j & 1 ? "on " : "off", o ? o : "(none)");
+			ck(j & 1 ? hit > 0 : hit == 0, what);   /* each list starts with the core's default, off */
+		}
+	ck(!strcmp(frameblend_opt("armgba", 0, 1, 1), "arq_gba_lcd_effects=enabled") && !frameblend_opt("armgba", 0, 0, 1) &&
+	   !frameblend_opt("armgba", 0, 1, 2) && !frameblend_opt("mgba", 0, 1, 1),
+	   "arqGBA's On needs LCD Effects too; its Off, and every other core, one option alone");
+	ck(!frameblend_opt("pokedaisy_gba", 0, 1, 0) && !frameblend_opt("pokedaisy_gbc", 0, 1, 0) &&
+	   !frameblend_opt("fceumm", 0, 1, 0) && !frameblend_opt("", 0, 0, 0), "none on PokeDaisy or any other core");
 
 	printf(fails ? "%d FAILED\n" : "ALL PASS\n", fails);
 	return fails != 0;
