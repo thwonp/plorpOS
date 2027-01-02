@@ -4,7 +4,7 @@
 # the same bytes (fixed timestamps), so a release can be checked against them.
 #
 #   mk/rotate-boot-files.sh FWDIR [OUT]   (default OUT: build/rotate/boot)
-#   KBUILD (~/projects/git/build-ums512), MKIMAGE (u-boot-ums512's) override
+#   KBUILD (~/projects/plorpos/git/build-ums512), MKIMAGE (u-boot-ums512's) override
 #
 #   Image-plorpos.uimg  gzip uImage (U-Boot a125ca1+: kernel_addr_r 0x9a200000,
 #                       64 MiB gunzip limit), unpacks to 0x80080000
@@ -26,8 +26,8 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 FW=$(cd "${1:?usage: mk/rotate-boot-files.sh FWDIR [OUT]}" && pwd)
 OUT=${2:-$ROOT/build/rotate/boot}
-KBUILD=${KBUILD:-$HOME/projects/git/build-ums512}
-MKIMAGE=${MKIMAGE:-$HOME/projects/git/u-boot-ums512/out/tools/mkimage}
+KBUILD=${KBUILD:-$HOME/projects/plorpos/git/build-ums512}
+MKIMAGE=${MKIMAGE:-$HOME/projects/plorpos/git/u-boot-ums512/out/tools/mkimage}
 IMG=$KBUILD/arch/arm64/boot/Image
 for f in "$IMG" "$KBUILD/usr/gen_init_cpio" "$MKIMAGE" \
 	"$FW/lib/firmware/updates/agdsp.bin" "$FW/lib/firmware/sprd/pm_bootcode.bin" \

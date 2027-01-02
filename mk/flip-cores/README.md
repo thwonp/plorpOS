@@ -11,7 +11,7 @@ checks a release zip against it.
 
 `build-<core>.sh` (helpers in `common.sh`) fetch GitHub archive tarballs of the
 pinned commits once into
-`~/projects/misc/coding-team/plorpos-miyoo-mini-flip/dist-inputs/src/` (override
+`~/projects/plorpos/context/work/plorpos-miyoo-mini-flip/dist-inputs/src/` (override
 with `DL`), check their sha256, unpack under `build/flip-cores/src/`, apply our
 patches (`patches/`, `../patches/`) and write stripped results to
 `build/flip-cores/out/` (`out/bin/dropbearmulti` for ssh). `mk/miyoo-deploy.sh

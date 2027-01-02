@@ -191,9 +191,11 @@ static bool pick_base(msrv *m, char *out, size_t n)
 			if (!strcmp(id, C.server_id)) {
 				LOCK(); snprintf(g_base, sizeof g_base, "%.255s", at[i]); UNLOCK();
 				snprintf(out, n, "%s", at[i]);
-				fprintf(stderr, "jellyfin: server %s at %s\n", C.server_name, at[i]);
+				/* Never an address in the log (plorpos-8epc). */
+				fprintf(stderr, "jellyfin: server %s via its %s address\n", C.server_name,
+				        strcmp(at[i], C.tailnet) ? "saved" : "tailnet");
 				ok = true;
-			} else fprintf(stderr, "jellyfin: %s is another server now\n", at[i]);
+			} else fprintf(stderr, "jellyfin: another server answers where %s was\n", C.server_name);
 		}
 		free(b);
 	}
@@ -311,7 +313,7 @@ static void do_addr(msrv_job *j)
 	msrv_rel_root_set(P);
 	UNLOCK();
 	cfg_save();
-	fprintf(stderr, "jellyfin: %s (%s) at %s\n", name, id, j->a);
+	fprintf(stderr, "jellyfin: %s (%s)\n", name, id);
 	g_auth = 2;
 }
 

@@ -262,6 +262,7 @@ int sys_menu_system_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	out[ST_SHORTCUTS] = (menu_row){ "Shortcuts", NULL, true };
 	/* The launcher's screens only; a game's buttons are Button Mapping's. */
 	out[ST_ABSWAP]   = (menu_row){ "Swap A and B in Menus", u->ab_swap ? "on" : "off", true };
+	out[ST_KEYBOARD] = (menu_row){ "Keyboard Layout", u->kb_abc ? "ABC" : "QWERTY", true };
 #if defined(PLATFORM_ROTATE)
 	{
 		/* In SWC_ / SWO_ order (platform.h). Opening always wakes a sleeping
@@ -438,11 +439,12 @@ int sys_menu_reset_build(const sys_ui *u, const int *count, menu_row *out, sr_ro
 {
 	static const char *const L[SR_ROWS] = {
 		"Core", "Display Mode", "Bezel", SHADER_LABEL, "Governor", "Hotkeys", "Palette", "Turbo Assignments", "Resolution",
-		"Color Correction", "Frame Skip", "Controller"
+		"Color Correction", "Frame Skip", "Controller", "Language"
 	};
 	/* A kind that can never be set here is left out, unless a card from
 	 * another build or an older one left rows of it behind. */
-	bool can[SR_ROWS] = { u->core_game, true, u->bezel != NULL, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL, u->skip != NULL, u->pad };
+	bool can[SR_ROWS] = { u->core_game, true, u->bezel != NULL, u->shader_live, u->governor != NULL, true, u->palette != NULL, true, u->res != NULL, u->color != NULL, u->skip != NULL, u->pad,
+	                      u->edge && !strcmp(u->edge_label, "Language") };
 	int n = 0, k;
 
 	/* A shelf diatom does not play (Ports) resets its games' governors only. */

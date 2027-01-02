@@ -117,6 +117,7 @@ typedef enum {
 #endif
 	ST_SHORTCUTS,               /* a door: Shortcuts (plorpos-b94k.64) */
 	ST_ABSWAP,                  /* Swap A and B in Menus (plorpos-ip8t) */
+	ST_KEYBOARD,                /* Keyboard Layout (plorpos-ztc4) */
 #if defined(PLATFORM_ROTATE)
 	ST_SW_CLOSED, ST_SW_OPEN,   /* what a turn of the swivel does (plorpos-5eq.1) */
 	ST_SW_GAME,                 /* opening never leaves a running game (5eq.23) */
@@ -187,7 +188,7 @@ int     gov_find(const char *name);   /* -1 for a name not in GOV_NAME */
 /* Reset Overrides (plorpos-bn9.3): one row per kind of per-game setting,
  * each with how many games on the shelf have one. Display covers the DS's
  * fill and swap too, Hotkeys the Button Mapping. */
-typedef enum { SR_CORE, SR_DISPLAY, SR_BEZEL, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES, SR_COLOR, SR_SKIP, SR_PAD,
+typedef enum { SR_CORE, SR_DISPLAY, SR_BEZEL, SR_SHADER, SR_GOVERNOR, SR_HOTKEYS, SR_PALETTE, SR_TURBO, SR_RES, SR_COLOR, SR_SKIP, SR_PAD, SR_LANG,
                SR_ROWS,
                SR_ALL = SR_ROWS   /* Reset All, the top row (plorpos-bn9.24): every kind at once */
 } sr_row;
@@ -330,6 +331,7 @@ typedef struct {
 	int         sc[SCB_COUNT]; /* Shortcuts, sc_actions by sc_button (b94k.64) */
 	bool        right_videos; /* RG DS: Right Swipe opens Videos (b94k.40) */
 	bool        ab_swap;     /* Swap A and B in Menus (ip8t) */
+	bool        kb_abc;      /* Keyboard Layout: ABC, else QWERTY (ztc4) */
 
 	/* Bluetooth: the name of the connected headset, or NULL. The row used to
 	 * read "not yet" and be dead, which was true of the pairing screen and
@@ -353,7 +355,7 @@ typedef struct {
 	const char *palette;     /* a Game Boy or NES shelf's Default Palette; NULL elsewhere */
 	const char *color;       /* a Game Boy, Color or Advance shelf's Color Correction, "Off"|"On"; NULL elsewhere */
 	const char *res;         /* the shelf's Resolution (game_menu.h core_setting_res); NULL elsewhere */
-	const char *edge;        /* core_setting_other: N64's Edge Coverage, PSP's 30 FPS Limit; NULL elsewhere */
+	const char *edge;        /* core_setting_other: N64's Edge Coverage, Dreamcast's Language, PSP's 30 FPS Limit; NULL elsewhere */
 	const char *edge_label;  /* its row's name */
 	const char *skip;        /* PSP's Frame Skip (core_setting_skip); NULL elsewhere */
 	bool        pad;         /* PlayStation on a unit with a stick: its games have a Controller row */

@@ -93,10 +93,10 @@ bool vp_status_write(const char *path, const vp_status *s)
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)) < 0) return false;
 	if (!(f = fdopen(fd, "w"))) { close(fd); return false; }
-	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\naud=%d\nsub=%d\nswap=%d\ntouches=%d\nedges=%d\nedge=%s\nfast=%d\n",
+	fprintf(f, "state=%s\nat_ms=%ld\nlen_ms=%ld\nwhy=%s\nnext=%d\nalang=%s\nslang=%s\ngone=%d\nturn=%d\nidle_ms=%ld\naud=%d\nsub=%d\nswap=%d\ntouches=%d\nedges=%d\nedge=%s\nfast=%d\npaused=%d\n",
 	        names[s->state], s->at_ms, s->len_ms, s->why ? s->why : "", s->next,
 	        s->alang, s->slang, s->gone, s->turn, s->idle_ms,
-	        s->aud, s->sub, s->swap, s->touches, s->edges, edge, s->fast);
+	        s->aud, s->sub, s->swap, s->touches, s->edges, edge, s->fast, s->paused);
 	if (fclose(f) != 0) return false;
 	return rename(tmp, path) == 0;
 }

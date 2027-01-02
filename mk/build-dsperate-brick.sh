@@ -17,8 +17,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${SRC:-$HOME/.cache/tortos-dsperate-brick}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
-LR=${LR:-93a3a871775f1604a37e02a1e17ec7a9653541c2} # v4.6.0-lr.1 (DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic, plorpos-me11.7) and cheats, Action Replay DS codes (plorpos-4k08.2); the shipped core of EVERY port (GKD, RG DS and Rotate too, plorpos-me11.6)
-SHA=d5b0084133ce5c07883adea14b87b5ae56ffeb6de612b6ceeac277107adb5fc8 # the core this LR + toolchain image builds; tools/check-payload.sh reads it from here
+LR=${LR:-ea90ece6ad5e1678ccd57b88c1a3338084c03d5c} # v4.6.0-lr.1 (DSperate v4.6.0, dsperate_threads layout, dsperate_timing classic, plorpos-me11.7) and cheats, Action Replay DS codes (plorpos-4k08.2); a refused state keeps the game, a finished game leaves no fault handler behind (plorpos-0spp.53.1, plorpos-lxzb.32); the shipped core of EVERY port (GKD, RG DS and Rotate too, plorpos-me11.6)
+SHA=e47530d91879e39f6054767324c6f2577a5bf5b7671d614074274519910e64b3 # the core this LR + toolchain image builds; tools/check-payload.sh reads it from here
 IMAGE=${TOOLCHAIN_IMAGE:-tortos-toolchain}
 TUNE=${TUNE--mcpu=cortex-a53}
 

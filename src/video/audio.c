@@ -12,9 +12,11 @@
 #include <stdlib.h>
 static const char *want_path(void) { const char *e = getenv("VIDEO_AUDIO"); return e ? e : ""; }
 static const char *now_path(void) { static char p[256]; snprintf(p, sizeof p, "%s-now", want_path()); return p; }
+static const char *level_path(void) { const char *e = getenv("VIDEO_LEVEL"); return e ? e : ""; }
 #else
 static const char *want_path(void) { return "/tmp/plorpos-pico8-audio"; }
 static const char *now_path(void) { return "/tmp/plorpos-pico8-audio-now"; }
+static const char *level_path(void) { return "/tmp/plorpos-video-level"; }
 #endif
 
 /* What a build calls the codec besides "" (platform.h AOUT_CODEC_PCM). */
@@ -40,6 +42,17 @@ bool vp_sink_read(vp_sink *out, char *raw, size_t n)
 
 	if (!f) return false;
 	if (fgets(raw, (int)n, f)) ok = vp_sink_parse(raw, out);
+	fclose(f);
+	return ok;
+}
+
+bool vp_level_read(vp_level *out)
+{
+	FILE *f = fopen(level_path(), "re");
+	bool ok;
+
+	if (!f) return false;
+	ok = fscanf(f, "%u %d %d %d", &out->n, &out->kind, &out->val, &out->max) == 4 && out->max > 0;
 	fclose(f);
 	return ok;
 }

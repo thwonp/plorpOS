@@ -266,6 +266,7 @@ makers|Arcade|Nintendo|Sega|...
 | Core | `engine.<TAG>` | `engine.<TAG>/<rom>` | device |
 | Resolution (N64, DC, PSP, PS1 on RG DS/GKD) | `coreopt.<TAG>.<option>` (library) | `res.<TAG>.<rom>` = the core's value | device |
 | Edge Coverage (N64) | `coreopt..arq_n64_gl_coverage` (library) | `edge.<TAG>.<rom>` = the core's value | device |
+| Language (DC) | `coreopt.DC.reicast_language` (library; no row = English) | `language.<TAG>.<rom>` = the core's value | device |
 | 30 FPS Limit (PSP) | `coreopt.PSP.ppsspp_limit_30fps` (library; no row = Auto) | `limit30.<TAG>.<rom>` = the core's value | device |
 | Frame Skip (PSP) | `coreopt.PSP.ppsspp_frameskip` (library; no row = Off) | `frameskip.<TAG>.<rom>` = the core's value | device |
 | Controller (PS1, devices with a stick) | - (Standard) | `pad.PS.<rom>` = `dualshock` | device |

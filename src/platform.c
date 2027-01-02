@@ -700,6 +700,11 @@ void plat_child_audio_reset(void)
 static bool own_menu_next, run_own_menu;
 void plat_run_own_menu(void) { own_menu_next = true; }
 
+/* A level key while the video player runs: nothing of the launcher's is on
+ * the screen then, so the player is told and draws the bar (plorpos-lxzb.45).
+ * tmpfs; video/audio.c reads it. */
+#define VIDEO_LEVEL "/tmp/plorpos-video-level"
+
 #if !defined(PLAT_PIPEWIRE)
 /* Before the menu freezes it: a headset PICO-8 holds is let go first, so Muse
  * started from the menu can have it - a bluealsa PCM takes one opener, and a
@@ -1062,6 +1067,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir,
 	run_own_menu = own_menu_next;
 	own_menu_next = false;
 	if (!env) return -1;
+	if (run_own_menu) unlink(VIDEO_LEVEL);   /* the last run's */
 #if defined(PLATFORM_RGDS)
 	/* A video over the whole screen: never two players. */
 	if (bs.pid > 0 && !strcmp(bs.prog, argv[0])) plat_beside_stop(true);
@@ -1997,8 +2003,10 @@ void plat_resident_flush(unsigned timeout_ms)
  * button; its EXIT is on the way. Until then the game is not handed the
  * screen back (screen_yield): Quit's last frame stays up instead. */
 static bool d_stopping;
+static bool d_ending;   /* and so Diatom says itself (STOPPING), Save and Quit on a hotkey too */
 
 bool plat_resident_stopping(void) { return d_stopping; }
+bool plat_resident_leaving(void) { return d_stopping || d_ending; }
 
 /* Diatom's last CHEATS line in a game that nobody waited for. */
 static char d_cheats_line[900];
@@ -2013,7 +2021,7 @@ bool plat_resident_send(const plat_game *g)
 #endif
 
 	run_power_pressed = false;
-	d_stopping = false;
+	d_stopping = d_ending = false;
 	d_told_stop = false;
 	d_gave_up = d_owed = false;
 	/* A new game has not reported RUNNING yet. Cleared HERE rather than in
@@ -2767,7 +2775,7 @@ bool plat_resident_saved(const char *path, int timeout_ms)
 	unsigned t0 = SDL_GetTicks();
 	char *l;
 
-	if (dsock < 0) return false;
+	if (dsock < 0) return true;
 	for (;;) {
 		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
 
@@ -2776,12 +2784,12 @@ bool plat_resident_saved(const char *path, int timeout_ms)
 		 * its own SAVED unread on this socket. */
 		if (strncmp(l, "SAVED\tpath=", 11) == 0 && !strcmp(l + 11, path))
 			return true;
-		if (strncmp(l, "ERROR\t", 6) == 0) return false;
+		if (strncmp(l, "ERROR\tcode=save_failed\tmsg=", 27) == 0 && !strcmp(l + 27, path)) return false;
 		if (strncmp(l, "DISPLAY\t", 8) == 0) d_note_display(l);
 		else if (strncmp(l, "LEVEL\t", 6) == 0) d_note_level(l);
 		else if (strncmp(l, "AUDIO\t", 6) == 0) d_note_audio(l);
 	}
-	return false;
+	return true;
 }
 
 /* Lines a wait read but is not the one to act on, put back in front of the
@@ -3033,7 +3041,7 @@ static int diatom_wait(void)
 			else if (strcmp(l, "STATES\ton=0") == 0) d_no_states = true;
 			else if (strcmp(l, "TEXTBOX\ton=0") == 0) d_no_textbox = true;
 			else if (strncmp(l, "CHEATS\t", 7) == 0) snprintf(d_cheats_line, sizeof d_cheats_line, "%s", l);
-			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = true; d_no_states = false; d_owe(); }
+			else if (strncmp(l, "STOPPING", 8) == 0) { stopping = d_ending = true; d_no_states = false; d_owe(); }
 			else if (strncmp(l, "SPEED\t", 6) == 0) d_owed = stopping || d_stopping;
 			else if (strncmp(l, "PAUSED", 6) == 0) {
 				d_owed = false;
@@ -3278,7 +3286,7 @@ int plat_resident_wait(void)
 	gesture_read();                  /* touches from before the game */
 	r = diatom_wait();
 	d_wake_fd = -1;
-	d_stopping = false;
+	d_stopping = d_ending = false;
 	/* RES_DEAD sends the launcher to the one-shot fallback, which must not
 	 * run beside the first emulator: a TERM or KILL is a request, and one
 	 * still writing its exit save (or already EOF'd, mid-teardown) holds the
@@ -3618,7 +3626,7 @@ bool plat_light_sleep(unsigned waited_ms)
 
 	plat_input_flush();                   /* PAD_reset */
 	backlight_off();
-#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_BASEDOS)
+#if !defined(PLAT_PIPEWIRE)
 	if (mixer_fd >= 0) apply_volume(0);
 #endif
 	/* Dark first: the SRAM write can take a second or two on a slow card, and
@@ -3668,12 +3676,12 @@ bool plat_light_sleep(unsigned waited_ms)
 	if (awake)    /* going on to power off: stay dark, no flash of the shelf */
 #endif
 	apply_brightness(cur_bright);
-#if !defined(PLATFORM_ROTATE) && !defined(PLATFORM_BASEDOS)
+#if !defined(PLAT_PIPEWIRE)
 	if (mixer_fd >= 0 && saved_vol >= 0) apply_volume(saved_vol);
 #else
-	/* Not on the Rotate, nor the GKD on the BasedOS fork (plorpos-gkd.94.18,
-	 * the WF-C510 came back at 0 after a sleep in a game): its volume is a
-	 * PipeWire sink's, which WirePlumber
+	/* Not under PipeWire: on the GKD the WF-C510 came back at 0 after a sleep
+	 * in a game (plorpos-gkd.94.18), on the RG DS one that dropped and came
+	 * back in the dark (plorpos-lxzb.51). Its volume is a sink's, which WirePlumber
 	 * saves - the 0 became a headset's stored level - and the default sink
 	 * here can be another than at the mute, a headset gone across the
 	 * suspend, so the speaker took the headset's level (plorpos-3yv.76).
@@ -3800,6 +3808,14 @@ void plat_osd_show(int kind, int val, int max)
 	osd_max = max > 0 ? max : 1;
 	osd_val = val < 0 ? 0 : (val > osd_max ? osd_max : val);
 	osd_shown_at = SDL_GetTicks();
+	if (run_own_menu && g_run_pid > 0) {
+		static unsigned n;
+		FILE *f = fopen(VIDEO_LEVEL ".tmp", "w");
+
+		if (!f) return;
+		fprintf(f, "%u %d %d %d\n", ++n, osd_kind, osd_val, osd_max);
+		if (fclose(f) == 0) rename(VIDEO_LEVEL ".tmp", VIDEO_LEVEL);
+	}
 }
 
 /* One past the last tick plat_draw_osd still draws it on, since that test is
