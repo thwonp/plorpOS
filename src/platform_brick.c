@@ -1494,11 +1494,22 @@ static void ctl_set(const char *name, long val)
  * for the jack alone. The headphone case is handled by its own window on
  * GAIN_CTL instead - see HP_RAW_TOP. The one exception is the cut, in
  * apply_volume. */
+/* How long the kernel keeps the speaker's amplifier on once the last stream is
+ * closed, in ms; its own is 5000. On with nothing playing, it hisses
+ * (plorpos-duyr). Diatom and Muse close theirs after 1.5 s of rest. */
+#define PMDOWN "/sys/devices/platform/soc/sndcodec/audiocodec/pmdown_time"
+
 static void mixer_defaults(void)
 {
+	int fd;
+
 	if (mixer_fd < 0) return;
 	ctl_set(HP_CTL, 0);
 	ctl_set(SWAP_CTL, 0);
+	if ((fd = open(PMDOWN, O_WRONLY | O_CLOEXEC)) >= 0) {
+		if (write(fd, "500", 3) < 0) { /* the kernel's own it is */ }
+		close(fd);
+	}
 }
 
 /* Is there a plug in the headphone jack?

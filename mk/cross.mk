@@ -56,6 +56,11 @@ ifeq ($(PLATFORM),zero28)
 # R3, no touch, RTL8189ES, no Bluetooth.
 CFLAGS += -DPLATFORM_OAKMOSS -DPLATFORM_ZERO28 -DOAKMOSS_BOARD='"zero28"'
 endif
+ifneq ($(filter brick zero40 zero28,$(PLATFORM)),)
+# Muse lets the codec go while nothing plays, or the speaker hisses
+# (src/muse/muse.c, MUSE_HANDOVER_CODEC).
+MUSE_DEFS := -DMUSE_HANDOVER -DMUSE_HANDOVER_CODEC
+endif
 ifeq ($(PLATFORM),h700)
 # Anbernic H700 on BaseOS (plorpos-7ny), NOT "on ROCKNIX": bt.c, btvol.c and
 # wifi.c keep their host stubs until it has radio code of its own (.5, v2).
